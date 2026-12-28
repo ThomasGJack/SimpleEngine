@@ -1,5 +1,6 @@
 //! Contrôleur de personnage dans le monde physique 3D (voir [`crate::character`]).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{DVec3, Quat, Vec3};
@@ -13,6 +14,7 @@ use crate::character::{
     Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep,
     CharacterWater, Space, Touch, free_place, step,
 };
+use crate::climb::Seen;
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
 use crate::physics3d::{Physics3d, RigidBody3d, exact, from_exact, from_v, pose_of, single, v};
 use crate::query3d::owner;
@@ -31,6 +33,9 @@ pub fn character_blockers() -> CollisionMask {
 /// Eau connue en un point (les pieds d'un personnage).
 pub type WaterMap = Arc<dyn Fn(Vec3) -> Option<CharacterWater> + Send + Sync>;
 
+/// Part de l'allure qu'un sol meuble laisse à qui a les pieds en ce point : 1 sur un sol dur.
+pub type SoilMap = Arc<dyn Fn(DVec3) -> f32 + Send + Sync>;
+
 /// Phase 113 : point du monde d'où mesurer les positions d'un personnage placé en `feet` : le
 /// centre du monde près de lui, sinon le personnage lui-même, pour que ses pas ne soient pas
 /// arrondis. Il ne dépend que de `feet` : serveur et client font le même calcul.
@@ -44,10 +49,15 @@ fn frame(feet: DVec3) -> DVec3 {
 
 struct Space3d<'a> {
     waters: Option<&'a WaterMap>,
+    soils: Option<&'a SoilMap>,
     world: &'a rp::PhysicsWorld,
     /// Point du monde d'où sont mesurées les positions.
     origin: rp::Vector,
     exclude: Option<Entity>,
+    /// Ce que le personnage porte ne l'arrête pas.
+    families: Option<&'a crate::family::Families>,
+    /// Objets dont le jeu dit si l'on y grimpe.
+    climbables: &'a HashMap<Entity, bool>,
 }
 
 impl Space3d<'_> {
@@ -58,7 +68,10 @@ impl Space3d<'_> {
             let me = CollisionMask::ALL.groups(CollisionLayer::Character);
             layers.contains(layer_of(c))
                 && groups.filter.intersects(me.memberships)
-                && self.exclude != Some(owner(c))
+                && self.exclude.is_none_or(|e| {
+                    let other = owner(c);
+                    e != other && !self.families.is_some_and(|f| f.same(e, other))
+                })
         };
         run(rp::QueryFilter::default()
             .exclude_sensors()
@@ -136,9 +149,36 @@ impl Space for Space3d<'_> {
         .map(|(_, hit)| (from.y - single(hit.time_of_impact), from_v(hit.normal)))
     }
 
+    fn ray(&self, from: Vec3, dir: Vec3, far: f32) -> Option<Seen> {
+        let ray = rp::Ray::new(v(from) + self.origin, v(dir));
+        let (handle, hit) = self.with(|f| {
+            self.world
+                .cast_ray_and_get_normal(&ray, far.into(), true, f)
+        })?;
+        let collider = self.world.colliders.get(handle)?;
+        let distance = single(hit.time_of_impact);
+        let velocity = collider
+            .parent()
+            .and_then(|h| self.world.bodies.get(h))
+            .map_or(Vec3::ZERO, |b| {
+                from_v(b.velocity_at_point(ray.origin + v(dir * distance)))
+            });
+        Some(Seen {
+            distance,
+            normal: from_v(hit.normal),
+            velocity,
+            climbable: self.climbables.get(&owner(collider)).copied(),
+            rock: layer_of(collider) == CollisionLayer::Terrain,
+        })
+    }
+
     fn water(&self, feet: Vec3) -> Option<CharacterWater> {
         self.waters
             .and_then(|water| water((from_exact(self.origin) + feet.as_dvec3()).as_vec3()))
+    }
+
+    fn pace(&self, feet: Vec3) -> f32 {
+        (self.soils).map_or(1.0, |pace| pace(from_exact(self.origin) + feet.as_dvec3()))
     }
 
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
@@ -171,6 +211,17 @@ impl Physics3d {
         self.waters = waters;
     }
 
+    /// Sols meubles qui ralentissent les personnages. Donnés par `se_grains`.
+    pub fn set_soils(&mut self, soils: Option<SoilMap>) {
+        self.soils = soils;
+    }
+
+    /// Part de l'allure que le sol laisse aux pieds posés en `p`.
+    #[must_use]
+    pub fn pace_at(&self, p: DVec3) -> f32 {
+        self.soils.as_ref().map_or(1.0, |pace| pace(p))
+    }
+
     /// Un pas de personnage : `feet` est la position de ses pieds. Lecture seule (utilisable
     /// en parallèle pour une foule) ; appliquer ensuite [`Physics3d::push_bodies`] là où la
     /// physique fait autorité.
@@ -186,9 +237,12 @@ impl Physics3d {
     ) -> CharacterStep {
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude,
+            families: Some(&self.families),
+            climbables: &self.climbables,
         };
         step(&space, config, feet, state, input, dt, false)
     }
@@ -209,15 +263,42 @@ impl Physics3d {
         let origin = frame(feet);
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: exact(origin),
             exclude,
+            families: Some(&self.families),
+            climbables: &self.climbables,
         };
         let feet = (feet - origin).as_vec3();
         let mut out = step(&space, config, feet, state, input, dt, false);
         let place = out.position.as_dvec3() + origin;
         out.position = place.as_vec3();
         (out, place)
+    }
+
+    /// Prise la plus proche de `near` pour une main ou un pied d'un corps tourné vers `ahead` :
+    /// point du monde et normale. `rough` : la paroi tient partout (roche, grillage, tronc).
+    #[must_use]
+    pub fn hold_near(
+        &self,
+        near: DVec3,
+        ahead: Vec3,
+        rough: bool,
+        exclude: Option<Entity>,
+    ) -> Option<(DVec3, Vec3)> {
+        let origin = frame(near);
+        let space = Space3d {
+            waters: None,
+            soils: None,
+            world: self.rapier(),
+            origin: exact(origin),
+            exclude,
+            families: Some(&self.families),
+            climbables: &self.climbables,
+        };
+        crate::climb::hold_near(&space, (near - origin).as_vec3(), ahead, rough)
+            .map(|(p, n)| (origin + p.as_dvec3(), n))
     }
 
     /// Pousse les objets rencontrés par un personnage : chacun prend au plus la vitesse de
@@ -259,9 +340,12 @@ impl Physics3d {
     pub fn glide(&self, config: &CharacterConfig, from: Vec3, to: Vec3) -> Vec3 {
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude: None,
+            families: None,
+            climbables: &self.climbables,
         };
         let raised = Vec3::Y * config.step_height;
         let mut capsule = config.capsule(false);
@@ -311,9 +395,12 @@ impl Physics3d {
         let origin = local_origin(feet);
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: exact(origin),
             exclude: None,
+            families: None,
+            climbables: &self.climbables,
         };
         let capsule = config.capsule(false);
         let down = |from: Vec3| {

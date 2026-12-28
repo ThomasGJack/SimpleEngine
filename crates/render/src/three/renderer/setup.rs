@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::three::brdf::FLESH_WGSL;
+use crate::three::caustics::{CausticScreen, WATER_ROWS};
 use crate::three::pipelines::both;
 
 /// Biais des cartes d'ombre.
-const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+pub(super) const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     constant: 2,
     slope_scale: 2.0,
     clamp: 0.0,
@@ -79,6 +80,7 @@ impl Renderer3d {
                 dynamic_entry(0, wgpu::ShaderStages::VERTEX, 64),
                 storage_entry(1),
                 storage_entry(2),
+                storage_entry(3),
             ],
         });
         let gi_project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -159,6 +161,26 @@ impl Renderer3d {
             None,
             (SHADOW_BIAS, true, None),
         );
+        let morph_shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.shadow_morph_layout"),
+            bind_group_layouts: &[Some(&shadow_layout), Some(&morph_layout)],
+            immediate_size: 0,
+        });
+        let morph_shadow_pipelines = [
+            ("vs_shadow_morph", false),
+            ("vs_shadow_morph_skinned", true),
+        ]
+        .map(|(entry, skinned)| {
+            make_pipeline(
+                device,
+                "se_render.shadow_morph",
+                &morph_shadow_layout,
+                (&shadow_shader, entry),
+                (skinned, 1),
+                None,
+                (SHADOW_BIAS, true, None),
+            )
+        });
         // Teinte du soleil : produit des faces traversées, profondeur de la plus proche du soleil.
         let sun_tint_target = [Some(wgpu::ColorTargetState {
             format: SUN_TINT_FORMAT,
@@ -276,6 +298,8 @@ impl Renderer3d {
             samples: 1,
             layers_and_style: false,
             detail: false,
+            living: false,
+            relief: false,
         };
         let ray_traced = || {
             let support = gpu.ray_tracing();
@@ -339,7 +363,7 @@ impl Renderer3d {
                     source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
                 });
                 RtState {
-                    tracer: RayTracer::new(support.vertex_return),
+                    tracer: RayTracer::new(device.clone(), support.vertex_return),
                     module,
                     layouts: (plain, morph, glass),
                     pipelines: Vec::new(),
@@ -349,11 +373,12 @@ impl Renderer3d {
                     sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     light: None,
+                    caustics: None,
                     glass: crate::three::raytrace::GlassMirror::new(device),
                     glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: 32,
+                        size: (4 + WATER_ROWS as u64) * 16,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),
@@ -500,6 +525,9 @@ impl Renderer3d {
         Ok(Self {
             cut_shadow: None,
             detail_used: false,
+            living_used: false,
+            relief_used: false,
+            relief_on: false,
             map_sampler,
             base_module: shader,
             base,
@@ -511,6 +539,7 @@ impl Renderer3d {
             custom: HashMap::new(),
             overrides,
             override_capacity,
+            wear: super::super::wear::WearArena::default(),
             effects,
             style_target: None,
             panels: None,
@@ -518,6 +547,7 @@ impl Renderer3d {
             upscaler,
             shadow_pipeline,
             skinned_shadow_pipeline,
+            morph_shadow_pipelines,
             pbr_morph_layout: morph_pipeline_layout,
             pbr_glass_layout: glass_pipeline_layout,
             volumes,
@@ -572,12 +602,16 @@ impl Renderer3d {
             instance_capacity,
             models: Vec::new(),
             crowd: None,
+            swarm: None,
+            grains: None,
+            rubble: None,
             rt,
             rt_used: false,
             rt_stats: RayTracingStats::default(),
             reference_hold: false,
             reference_error: None,
             path_covers: false,
+            unseen: None,
             early_submitted: false,
             massive,
             maille,
@@ -588,6 +622,8 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             patient: false,
+            scale_cap: None,
+            fit_light_now: false,
             hlod_scratch: Vec::new(),
             nature,
             clouds,
@@ -613,6 +649,8 @@ impl Renderer3d {
             main_probes: [false; 2],
             view_histories: Vec::new(),
             velocity: None,
+            skin: None,
+            strands: None,
             origin: DVec3::ZERO,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
@@ -624,7 +662,7 @@ impl Renderer3d {
             shadow_pipeline_layout,
             occlusion_pause: 0,
             prepared_msaa: None,
-            prepared_kinds: (false, 0),
+            prepared_kinds: (false, false, 0),
             background: BackgroundWork::default(),
             background_planned: false,
             spare: BackgroundWork::default(),
@@ -700,7 +738,17 @@ impl Renderer3d {
         if let Some(liquid) = &self.liquid {
             liquid.plan_kinds(self.post.msaa_for(settings.msaa), liquids, &mut common);
         }
-        self.background.run(common, true);
+        // Dans une page, seul ce qui sert à coup sûr est demandé d'avance : la suite attend d'être
+        // utile.
+        if cfg!(target_arch = "wasm32") {
+            if settings.gi.enabled || settings.reflections.enabled {
+                self.capture_pipelines[0].plan(&mut common);
+            }
+            if settings.sky.enabled {
+                self.vault.plan_next(&mut common);
+            }
+        }
+        self.background.begin(common);
         self.start_background(true);
     }
 
@@ -725,7 +773,7 @@ impl Renderer3d {
         let msaa = self.post.msaa_for(settings.msaa);
         // Le premier modèle à cartes et chaque shader du jeu, même arrivés en cours de partie,
         // amènent leurs pipelines.
-        let kinds = (self.detail_used, self.custom.len());
+        let kinds = (self.detail_used, self.relief_used, self.custom.len());
         if self.prepared_msaa == Some(msaa) && self.prepared_kinds == kinds {
             return;
         }
@@ -742,6 +790,9 @@ impl Renderer3d {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
         self.rain.wake(&gpu.device, self.nature.over_layouts());
+        if let Some(rt) = &mut self.rt {
+            (rt.caustics).get_or_insert_with(|| CausticScreen::new(&gpu.device));
+        }
         // Pas de saccade quand apparaît le premier modèle à cartes chargé en cours de partie.
         self.ensure_detail(&gpu.device, msaa);
         for samples in [msaa, 1] {
@@ -755,14 +806,16 @@ impl Renderer3d {
             }
         }
         // Ni quand apparaît le premier objet à couches ou à style.
-        for detail in [false, true] {
-            if !detail || self.detail_used {
+        for (detail, living) in [(false, false), (true, false), (true, true)] {
+            if (!detail || self.detail_used) && (!living || self.living_used) {
                 self.ensure_pbr(
                     &gpu.device,
                     PbrVariant {
                         samples: msaa,
                         layers_and_style: true,
                         detail,
+                        living,
+                        relief: false,
                     },
                 );
             }
@@ -780,6 +833,15 @@ impl Renderer3d {
         }
         if let Some(crowd) = &self.crowd {
             crowd.plan(&mut jobs);
+        }
+        if let Some(swarm) = &self.swarm {
+            swarm.plan(&mut jobs);
+        }
+        if let Some(grains) = &self.grains {
+            grains.plan(&mut jobs);
+        }
+        if let Some(rubble) = &self.rubble {
+            rubble.plan(&mut jobs);
         }
         self.rain.plan(&mut jobs);
         self.background.run(jobs, hurry);
@@ -805,8 +867,15 @@ impl Renderer3d {
             }
         }
         // Coupés au départ, le joueur peut les demander dans les options.
-        if let Some(rt) = &self.rt {
+        if let Some(rt) = &mut self.rt {
             rt.hybrid.plan(&mut jobs);
+            // Phase 212 : le premier verre ou la première eau amène ses caustiques.
+            rt.programs.plan_photons(&mut jobs);
+            if let Some(screen) = &mut rt.caustics {
+                for samples in self.prepared_msaa.into_iter().chain([1]) {
+                    screen.plan(samples, &mut jobs);
+                }
+            }
         }
         if let Some(liquid) = &self.liquid {
             liquid.plan(&mut jobs);
@@ -905,8 +974,22 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: true,
+                living: false,
+                relief: false,
             },
         );
+        if self.living_used {
+            self.ensure_pbr(
+                device,
+                PbrVariant {
+                    samples,
+                    layers_and_style: false,
+                    detail: true,
+                    living: true,
+                    relief: false,
+                },
+            );
+        }
         if self.cut_shadow.is_none() {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.cut_shadow_layout"),
@@ -939,6 +1022,15 @@ impl Renderer3d {
     /// Crée au besoin les pipelines PBR d'une variante (moteur, shaders de matériau, ombres
     /// ray tracées).
     pub(super) fn ensure_pbr(&mut self, device: &wgpu::Device, variant: PbrVariant) {
+        if variant.detail && !variant.relief && self.relief_used {
+            self.ensure_pbr(
+                device,
+                PbrVariant {
+                    relief: true,
+                    ..variant
+                },
+            );
+        }
         let layouts = (
             &self.pbr_layout,
             &self.pbr_morph_layout,
@@ -970,6 +1062,8 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: false,
+                living: false,
+                relief: false,
             },
         );
         if for_samples(&self.outlines, samples).is_none() {
@@ -991,7 +1085,41 @@ impl Renderer3d {
                 None,
                 (wgpu::DepthBiasState::default(), true, None),
             );
-            self.depth_pipelines.push((samples, pipeline));
+            // Sans elle, chaque feuille cachée par une autre était éclairée pour rien.
+            let cut = make_pipeline(
+                device,
+                "se_render.depth_first_cut",
+                &self.pbr_layout,
+                (&self.base_module, "vs_detail"),
+                (false, samples),
+                Some(wgpu::FragmentState {
+                    module: &self.base_module,
+                    entry_point: Some("fs_cut"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[],
+                }),
+                (wgpu::DepthBiasState::default(), true, None),
+            );
+            // Mèches et peau : des dizaines de mèches se recouvrent dans chaque pixel, et chaque
+            // point du visage caché par un autre était éclairé pour rien. Puis les vêtements.
+            let [strands, face, clothes] = [
+                ("vs_detail_skinned", &self.pbr_layout),
+                ("vs_detail_morph_skinned", &self.pbr_morph_layout),
+                ("vs_skinned", &layout),
+            ]
+            .map(|(vs, layout)| {
+                make_pipeline(
+                    device,
+                    "se_render.depth_first_bodies",
+                    layout,
+                    (&self.base_module, vs),
+                    (true, samples),
+                    None,
+                    (wgpu::DepthBiasState::default(), true, None),
+                )
+            });
+            self.depth_pipelines
+                .push((samples, [pipeline, cut, strands, face, clothes]));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache
@@ -1009,7 +1137,8 @@ impl Renderer3d {
         }
         let (effects, volumes) = (&mut self.effects, &mut self.volumes);
         let (massive, maille) = (&mut self.massive, &mut self.maille);
-        let crowd = &mut self.crowd;
+        let (crowd, grains) = (&mut self.crowd, &mut self.grains);
+        let (rubble, swarm) = (&mut self.rubble, &mut self.swarm);
         both(
             || {
                 both(
@@ -1026,6 +1155,15 @@ impl Renderer3d {
                             || {
                                 if let Some(crowd) = crowd {
                                     crowd.ensure_samples(device, samples);
+                                }
+                                if let Some(swarm) = swarm {
+                                    swarm.ensure_samples(device, samples);
+                                }
+                                if let Some(grains) = grains {
+                                    grains.ensure_samples(device, samples);
+                                }
+                                if let Some(rubble) = rubble {
+                                    rubble.ensure_samples(device, samples);
                                 }
                             },
                         )

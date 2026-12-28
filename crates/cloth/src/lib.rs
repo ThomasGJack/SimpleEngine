@@ -17,6 +17,7 @@ mod cpu;
 pub mod energy;
 mod error;
 mod gpu;
+pub mod living;
 mod mesh;
 pub mod nedo;
 mod params;

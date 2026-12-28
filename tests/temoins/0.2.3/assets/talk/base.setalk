@@ -1,0 +1,35 @@
+version = 1
+name = "base"
+base = ""
+precision = "i8"
+weights = "base.setalk.bin"
+weights_sha256 = "a7355099710846c870750ebd033bdf64d1fe851dc3cf0fad6601cdb4e2286334"
+
+[config]
+vocab = 2048
+dim = 256
+layers = 6
+heads = 4
+hidden = 768
+context = 256
+
+[persona]
+name = ""
+role = ""
+home = ""
+traits = []
+shop = []
+quests = []
+banned_words = []
+max_tokens = 0
+
+[world]
+lore = []
+quests = []
+
+[[history]]
+version = 1
+score = 0.7504999
+examples = 60000
+steps = 3000
+focus = ["générique"]

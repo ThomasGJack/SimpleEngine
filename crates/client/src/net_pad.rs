@@ -44,7 +44,7 @@ talk = ["Pad:LeftThumb"]
 /// ne fait rien.
 const BUTTONS: [(&str, &[&str]); 13] = [
     ("south", &["Sauter", "Frein", "Avancer"]),
-    ("east", &["Accroupi", "Reculer"]),
+    ("east", &["Accroupi", "Reculer", "Klaxon"]),
     ("west", &["Agir"]),
     (
         "north",

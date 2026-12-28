@@ -84,3 +84,24 @@ fn walk_stance_ankle_moves_back_at_walk_speed() {
     // Recule (+Z) à 1,1 m/s pendant que le corps avance vers −Z.
     assert!((speed - 1.1).abs() < 0.05, "{speed}");
 }
+
+/// Le dernier instant d'un cycle est le premier : sinon tout le corps saute à chaque boucle.
+#[test]
+fn cycles_close_without_a_jump() {
+    for file in ["personnage", "corps_reference"] {
+        let path = format!(
+            "{}/../../assets/models/{file}.glb",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let s = load_skeleton_glb(std::path::Path::new(&path)).unwrap();
+        for name in ["repos", "marche", "course", "recul"] {
+            let clip = &s.clips[s.clip_index(name).unwrap()];
+            let at = |t: f32| LocalPose::sample(&s, clip, t, false).globals(&s, Mat4::IDENTITY);
+            let (first, last) = (at(0.0), at(clip.duration));
+            for (node, (a, b)) in s.nodes.iter().zip(first.iter().zip(&last)) {
+                let jump = a.w_axis.truncate().distance(b.w_axis.truncate());
+                assert!(jump < 0.005, "{file}, {name}, {} : {jump} m", node.name);
+            }
+        }
+    }
+}

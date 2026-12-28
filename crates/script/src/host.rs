@@ -31,6 +31,11 @@ use crate::{LogLevel, Script, ScriptError, ScriptLogs};
 /// Temps maximal accordé à un appel de script avant de l'interrompre (boucle infinie).
 pub const DEFAULT_TICK_BUDGET: Duration = Duration::from_millis(250);
 
+/// Le chargement d'un script et son `on_start` ont huit fois ce temps : ils préparent la partie et
+/// ne tournent qu'une fois. Coupés par une machine occupée, ils laissaient un jeu en ligne sans
+/// règles (aucun point compté) jusqu'au rechargement du script.
+const START_BUDGET_FACTOR: u32 = 8;
+
 /// Mémoire maximale de la machine Luau (tous les scripts et mods d'un même hôte) : au-delà,
 /// l'allocation échoue avec une erreur de script lisible au lieu de faire tomber le
 /// processus. Surchargeable par [`MEMORY_LIMIT_ENV`] ou [`ScriptHost::set_memory_limit`].
@@ -212,8 +217,8 @@ pub struct ScriptHost {
     /// Phase 135 : dernier signal lu dans [`Signals`].
     signal_cursor: u64,
     /// Entités dont `on_start(self)` a échoué : rappelé quand le script est corrigé.
-    failed_starts: BTreeMap<EntityId, String>,
-    retry_starts: BTreeSet<EntityId>,
+    failed_starts: BTreeSet<(EntityId, String)>,
+    retry_starts: BTreeSet<(EntityId, String)>,
     /// Scripts globaux dont `on_start()` doit être appelé au prochain tick.
     pending_start: BTreeSet<String>,
     filter: Option<LoadFilter>,
@@ -436,7 +441,7 @@ impl ScriptHost {
             failed: BTreeMap::new(),
             globals: BTreeSet::new(),
             signal_cursor: 0,
-            failed_starts: BTreeMap::new(),
+            failed_starts: BTreeSet::new(),
             retry_starts: BTreeSet::new(),
             pending_start: BTreeSet::new(),
             filter: None,
@@ -756,9 +761,9 @@ impl ScriptHost {
 
     #[allow(clippy::unused_self)]
     fn apply_native(&self, on: bool) {
-        #[cfg(feature = "luau-native")]
+        #[cfg(all(feature = "luau-native", not(target_arch = "wasm32")))]
         self.lua.enable_jit(on);
-        #[cfg(not(feature = "luau-native"))]
+        #[cfg(not(all(feature = "luau-native", not(target_arch = "wasm32"))))]
         let _ = on;
     }
 
@@ -767,7 +772,7 @@ impl ScriptHost {
     #[must_use]
     pub fn native_enabled(&self) -> bool {
         self.native
-            && cfg!(feature = "luau-native")
+            && cfg!(all(feature = "luau-native", not(target_arch = "wasm32")))
             && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
     }
 
@@ -836,7 +841,7 @@ impl ScriptHost {
 
     fn arm(&self) {
         #[allow(clippy::cast_possible_truncation)]
-        let limit = (self.epoch.elapsed() + self.budget).as_nanos() as u64;
+        let limit = (self.epoch.elapsed() + self.budget * START_BUDGET_FACTOR).as_nanos() as u64;
         self.deadline.store(limit, Ordering::Relaxed);
     }
 
@@ -1033,10 +1038,10 @@ impl ScriptHost {
                     self.pending_start.insert(name.to_owned());
                 }
                 let retry_starts = &mut self.retry_starts;
-                self.failed_starts.retain(|id, script| {
+                self.failed_starts.retain(|(id, script)| {
                     let fixed = script == name;
                     if fixed {
-                        retry_starts.insert(*id);
+                        retry_starts.insert((*id, script.clone()));
                     }
                     !fixed
                 });
@@ -1151,9 +1156,10 @@ impl ScriptHost {
         let mut query = world.query::<(&EntityId, &Script)>();
         let mut targets: Vec<(EntityId, String)> = query
             .iter(world)
-            .map(|(id, s)| (*id, s.path.clone()))
+            .flat_map(|(id, s)| s.paths().map(|p| (*id, p.to_owned())))
             .collect();
-        targets.sort_unstable();
+        // Tri stable : les scripts d'un même objet gardent leur ordre.
+        targets.sort_by_key(|t| t.0);
         for (_, path) in &targets {
             if !self.scripts.contains_key(path) && !self.failed.contains_key(path) {
                 let _ = self.reload(path);
@@ -1209,15 +1215,28 @@ impl ScriptHost {
             let Ok(e) = entity_by_id(world, *id) else {
                 continue;
             };
-            let retry = self.retry_starts.remove(id);
-            let started = world
-                .get::<ScriptState>(e)
-                .is_some_and(|s| s.script == *path);
+            let retry = self.retry_starts.remove(&(*id, path.clone()));
+            let first = world.get::<Script>(e).is_some_and(|s| s.path == *path);
+            let started = world.get::<ScriptState>(e).is_some_and(|s| {
+                if first {
+                    s.script == *path
+                } else {
+                    s.others.contains_key(path)
+                }
+            });
             if started && !retry {
                 continue;
             }
             if !started {
-                world.entity_mut(e).insert(ScriptState::new(path));
+                let mut state = world.get::<ScriptState>(e).cloned().unwrap_or_default();
+                let all: Vec<&str> = targets
+                    .iter()
+                    .skip(targets.partition_point(|t| t.0 < *id))
+                    .take_while(|t| t.0 == *id)
+                    .map(|t| t.1.as_str())
+                    .collect();
+                state.begin(path, &all);
+                world.entity_mut(e).insert(state);
             }
             calls.push(Pending::Fresh(CallKind::EntityStart(*id), path.clone(), f));
         }
@@ -1272,8 +1291,7 @@ impl ScriptHost {
             for (id, path) in targets {
                 if self.scripts.contains_key(path)
                     && let Ok(e) = entity_by_id(world, *id)
-                    && let Some(state) = world.get::<ScriptState>(e)
-                    && state.script == *path
+                    && let Some(state) = world.get::<ScriptState>(e).and_then(|s| s.of(path))
                 {
                     add(Some(*id), state);
                 }
@@ -1480,8 +1498,8 @@ impl ScriptHost {
         calls: &mut Vec<Pending>,
     ) {
         self.queue_global_event(name, args, calls);
-        for (id, _) in targets {
-            self.queue_entity_event(targets, *id, name, args.to_vec(), calls);
+        for of_entity in targets.chunk_by(|a, b| a.0 == b.0) {
+            self.queue_entity_event(targets, of_entity[0].0, name, args.to_vec(), calls);
         }
     }
 
@@ -1505,16 +1523,15 @@ impl ScriptHost {
         args: Vec<EventArg>,
         calls: &mut Vec<Pending>,
     ) {
-        let Ok(at) = targets.binary_search_by_key(&id, |t| t.0) else {
-            return;
-        };
-        let path = &targets[at].1;
-        if let Some(f) = self.scripts.get(path).and_then(|l| l.handlers.get(name)) {
-            calls.push(Pending::Fresh(
-                CallKind::Event(Some(id), args),
-                path.clone(),
-                f.clone(),
-            ));
+        let first = targets.partition_point(|t| t.0 < id);
+        for (_, path) in targets[first..].iter().take_while(|t| t.0 == id) {
+            if let Some(f) = self.scripts.get(path).and_then(|l| l.handlers.get(name)) {
+                calls.push(Pending::Fresh(
+                    CallKind::Event(Some(id), args.clone()),
+                    path.clone(),
+                    f.clone(),
+                ));
+            }
         }
     }
 
@@ -1563,15 +1580,20 @@ impl ScriptHost {
         let mut rings: Vec<(EntityId, String, String, serde_json::Value)> = Vec::new();
         let mut query = world.query::<(&EntityId, &Script, &mut ScriptState)>();
         for (id, script, mut state) in query.iter_mut(world) {
-            if state.timers.is_empty()
-                || state.script != script.path
-                || !self.scripts.contains_key(&script.path)
-            {
+            if state.timers.is_empty() && state.others.is_empty() {
                 continue;
             }
             // Le compte à rebours n'est pas un « changement » : ni réplication ni resynchro.
-            for (function, data) in state.bypass_change_detection().advance(dt) {
-                rings.push((*id, script.path.clone(), function, data));
+            let state = state.bypass_change_detection();
+            for path in script.paths() {
+                if let Some(state) = state.of_mut(path)
+                    && !state.timers.is_empty()
+                    && self.scripts.contains_key(path)
+                {
+                    for (function, data) in state.advance(dt) {
+                        rings.push((*id, path.to_owned(), function, data));
+                    }
+                }
             }
         }
         // Tri stable : par entité, puis ordre de création des minuteries.
@@ -1620,6 +1642,13 @@ impl ScriptHost {
                     {
                         continue;
                     }
+                    let budget = match &call {
+                        Pending::Fresh(CallKind::Start | CallKind::EntityStart(_), ..)
+                        | Pending::Resume(CallKind::Start | CallKind::EntityStart(_), ..) => {
+                            budget * START_BUDGET_FACTOR
+                        }
+                        _ => budget,
+                    };
                     #[allow(clippy::cast_possible_truncation)]
                     deadline.store(
                         (epoch.elapsed() + budget).as_nanos() as u64,

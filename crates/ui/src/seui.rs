@@ -96,7 +96,7 @@ pub enum NodeType {
     /// Champ de texte d'une ligne (`text` : indication grisée, `value` : texte de départ,
     /// `max` : nombre de lettres, `action` : lancée par Entrée).
     Input,
-    /// Barre de valeur (vie, progression).
+    /// Barre de valeur (vie, progression) ; plus haute que large, elle se remplit vers le haut.
     Bar,
     /// Cadran rond : compteur de vitesse, compte-tours (`value`, `max`, `bind`, `bind_max`,
     /// `start`, `sweep`, `thickness`, `step`, `unit`, `red`, `bind_red`, `needle`).

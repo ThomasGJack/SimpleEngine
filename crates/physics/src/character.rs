@@ -12,9 +12,14 @@
 
 use glam::Vec3;
 use se_ecs::entity::Entity;
+use se_ecs::{Gesture, GestureKind};
 use serde::{Deserialize, Serialize};
 
 use crate::WindStance;
+use crate::climb::{self, Climb, ClimbKind, Held, Seen};
+use crate::effort;
+use crate::float::{self, Floater};
+use crate::leap::Leap;
 use crate::momentum::{self, CharacterMotion};
 
 /// Écart gardé entre la capsule et le décor (m).
@@ -31,6 +36,8 @@ const MAX_FALL_SPEED: f32 = 55.0;
 const GROUND_SEARCH: f32 = 1000.0;
 /// Part de l'endurance à retrouver avant de courir à nouveau après un essoufflement.
 const SECOND_WIND: f32 = 0.3;
+/// Vitesse de montée (m/s) sous laquelle un corps en l'air peut attraper une prise.
+const GRAB_RISE: f32 = 2.0;
 
 /// Point de vue d'un jeu 2D.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +92,15 @@ pub struct CharacterConfig {
     /// Nerveux (défaut) ou réaliste : élan, arrêt en plusieurs pas, virages et marches à
     /// l'allure d'une personne ; `acceleration` et `braking` ne servent alors pas.
     pub motion: CharacterMotion,
+    /// Grimpe aux rebords, échelles, troncs et murs à prises, en tenant le saut vers eux (3D).
+    pub climb: bool,
+    /// Vitesse d'escalade, en multiple de celle d'une personne (échelle 0,26 m/s, mur 0,17 m/s).
+    /// Un personnage nerveux grimpe déjà deux fois et demie plus vite.
+    pub climb_speed: f32,
+    /// Sait nager ; sinon il flotte ou coule selon sa densité, sans rien pouvoir y faire.
+    pub swims: bool,
+    /// Flottaison de ses habits (litres) : 15 pour un gilet de sauvetage, négatif pour une armure.
+    pub buoyancy: f32,
     /// Vue d'un jeu 2D (sans effet en 3D).
     pub view: CharacterView,
 }
@@ -110,6 +126,10 @@ impl Default for CharacterConfig {
             grip: 0.7,
             wind_area: 0.75,
             motion: CharacterMotion::Nervous,
+            climb: true,
+            climb_speed: 1.0,
+            swims: true,
+            buoyancy: 0.0,
             view: CharacterView::TopDown,
         }
     }
@@ -124,6 +144,7 @@ impl CharacterConfig {
             crouch_height: 0.7,
             step_height: 0.25,
             jump_height: 2.0,
+            climb: false,
             view,
             ..Self::default()
         }
@@ -228,6 +249,18 @@ impl CharacterConfig {
         check(self.mass > 0.0, "mass", self.mass, "doit être > 0")?;
         check(self.grip >= 0.0, "grip", self.grip, "doit être ≥ 0")?;
         check(
+            (0.0..=20.0).contains(&self.climb_speed),
+            "climb_speed",
+            self.climb_speed,
+            "entre 0, il ne grimpe pas, et 20 fois une personne",
+        )?;
+        check(
+            (-200.0..=200.0).contains(&self.buoyancy),
+            "buoyancy",
+            self.buoyancy,
+            "entre -200 et 200 litres",
+        )?;
+        check(
             self.wind_area >= 0.0,
             "wind_area",
             self.wind_area,
@@ -272,8 +305,17 @@ impl CharacterConfig {
 
     /// Vitesse choisie par le personnage pendant ce pas (m/s) : course, élan, essoufflement.
     /// `pace` : part de l'allure que la pente laisse.
-    fn gait(&self, s: &mut CharacterState, input: &CharacterInput, pace: f32, dt: f32) -> Vec3 {
-        let mut target = input.wish * pace;
+    /// `on_foot` : ses pieds touchent le sol, marcher et courir coûtent alors leur effort.
+    fn gait(
+        &self,
+        s: &mut CharacterState,
+        input: &CharacterInput,
+        pace: f32,
+        on_foot: bool,
+        dt: f32,
+    ) -> Vec3 {
+        let walking = input.wish.length();
+        let mut target = input.wish * (pace * effort::loaded_pace(self.mass, s.load, walking));
         if s.crouched {
             target *= self.crouch_speed;
         }
@@ -285,20 +327,13 @@ impl CharacterConfig {
         if runs {
             target *= self.sprint_speed;
         }
-        if self.sprint_speed > 1.0 && self.stamina > 0.0 {
-            if runs {
-                s.effort = (s.effort + dt).min(self.stamina);
-                s.winded = s.effort >= self.stamina;
-            } else {
-                s.effort = (s.effort - self.stamina * dt / self.stamina_recovery).max(0.0);
-                s.winded &= s.effort > self.stamina * (1.0 - SECOND_WIND);
-            }
-        } else {
-            (s.effort, s.winded) = (0.0, false);
+        if on_foot {
+            let rate = effort::drain_on_foot(self.mass, s.load, target.length(), runs);
+            self.tire(s, rate, dt);
         }
         if self.motion == CharacterMotion::Realistic {
             let speed = s.moving.length();
-            let heading = input.facing.unwrap_or_else(|| {
+            let heading = input.facing.filter(|_| !input.strafes).unwrap_or_else(|| {
                 let up = if self.view == CharacterView::TopDown
                     && target.z == 0.0
                     && s.moving.z == 0.0
@@ -334,7 +369,21 @@ impl CharacterConfig {
         s.moving
     }
 
-    fn walkable_y(&self) -> f32 {
+    /// Vide ou refait la réserve d'effort, la même pour courir, porter, nager et grimper.
+    fn tire(&self, s: &mut CharacterState, rate: f32, dt: f32) {
+        if self.stamina <= 0.0 {
+            (s.effort, s.winded) = (0.0, false);
+        } else if rate > 0.0 {
+            s.effort = (s.effort + rate * dt).min(self.stamina);
+            s.winded |= s.effort >= self.stamina;
+        } else {
+            let back = self.stamina * dt / self.stamina_recovery;
+            s.effort = (s.effort + rate * back).max(0.0);
+            s.winded &= s.effort > self.stamina * (1.0 - SECOND_WIND);
+        }
+    }
+
+    pub(crate) fn walkable_y(&self) -> f32 {
         self.max_slope.to_radians().cos()
     }
 }
@@ -366,6 +415,18 @@ pub struct CharacterState {
     pub effort: f32,
     /// Essoufflé : il ne court plus tant qu'il n'a pas récupéré.
     pub winded: bool,
+    /// Masse portée (kg) : il marche moins vite, saute moins haut, flotte moins bien. Écrite par
+    /// ce qui lui met un objet dans les mains ou sur le dos.
+    pub load: f32,
+    /// Volume de ce qu'il porte (litres) : une caisse vide le porte dans l'eau.
+    pub load_volume: f32,
+    /// Les mains prises par ce qu'il porte : il ne peut pas s'agripper.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub laden: bool,
+    /// Paroi, échelle, tronc ou rebord auquel il est accroché.
+    pub climb: Option<Climb>,
+    /// Depuis combien de temps ses jambes poussent sur le sol pour sauter (s) ; 0 = non.
+    pub push: f32,
     /// Entité sous les pieds. Propre à chaque machine.
     #[serde(skip)]
     pub ground: Option<Entity>,
@@ -385,6 +446,62 @@ impl CharacterState {
     }
 }
 
+impl CharacterState {
+    /// Geste à montrer. `deep` : hauteur d'eau au-dessus de ses pieds (m), `lean` : son buste
+    /// penché par la charge (degrés, voir [`crate::Burden::lean`]).
+    #[must_use]
+    pub fn gesture(
+        &self,
+        config: &CharacterConfig,
+        input: &CharacterInput,
+        deep: f32,
+        lean: f32,
+    ) -> Gesture {
+        let tired = if config.stamina > 0.0 {
+            // Par dixièmes : l'essoufflement monte lentement, inutile de l'envoyer à chaque pas.
+            (self.effort / config.stamina * 10.0).round() / 10.0
+        } else {
+            0.0
+        };
+        let mut out = Gesture {
+            lean: lean.round(),
+            tired,
+            ..Gesture::default()
+        };
+        if let Some(climb) = self.climb {
+            out.normal = climb.normal;
+            out.kind = match climb.kind {
+                ClimbKind::Wall => GestureKind::ClimbWall,
+                ClimbKind::Ladder => GestureKind::ClimbLadder,
+                ClimbKind::Pole => GestureKind::ClimbPole,
+                ClimbKind::Ledge => GestureKind::Hoist,
+            };
+            return out;
+        }
+        if self.push > 0.0 {
+            out.kind = GestureKind::Push;
+            out.push =
+                Leap::new(config.jump_height, config.mass, self.load, config.gravity).seconds;
+            return out;
+        }
+        let height = config.height_of(self.crouched);
+        if !self.grounded && deep > 0.6 * height {
+            out.kind = if !config.swims || self.winded {
+                GestureKind::Drift
+            } else if deep > height + 0.1 {
+                GestureKind::Dive
+            } else if input.wish.length() < 0.2 {
+                GestureKind::Tread
+            } else if input.wish.length() < 0.95 || self.load > 2.0 {
+                GestureKind::Breaststroke
+            } else {
+                GestureKind::Crawl
+            };
+        }
+        out
+    }
+}
+
 /// Ce que veut le personnage pendant un pas.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -400,6 +517,10 @@ pub struct CharacterInput {
     /// Direction du corps pendant ce pas (réaliste) ; absente, celle de sa vitesse.
     #[serde(skip)]
     pub facing: Option<Vec3>,
+    /// Garde `facing` en marchant, de côté ou à reculons : il porte quelque chose à deux, ou il
+    /// tire.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub strafes: bool,
     /// Vitesse de l'air autour de lui (m/s), écrite par le moteur à chaque pas.
     #[serde(skip)]
     pub air: Vec3,
@@ -441,6 +562,11 @@ pub struct CharacterStep {
     /// Part du trajet que le personnage n'a pas marchée : porté par le sol, bousculé par un
     /// véhicule, en chute. Le reste ne dépasse jamais la vitesse demandée.
     pub carried: Vec3,
+    /// Force moyenne des pieds sur le sol pendant ce pas (N) : le poids, plus l'élan d'un saut
+    /// ou le choc d'une réception ; 0 en l'air.
+    pub ground_force: f32,
+    /// Hauteur d'eau au-dessus des pieds (m) ; 0 au sec.
+    pub deep: f32,
 }
 
 /// Contact trouvé par un balayage.
@@ -466,11 +592,19 @@ pub(crate) trait Space {
     fn sweep(&self, capsule: Capsule, from: Vec3, delta: Vec3, skin: f32) -> Option<Touch>;
     /// Hauteur et normale du sol sous `from`, sur `depth` mètres.
     fn ray_down(&self, from: Vec3, depth: f32) -> Option<(f32, Vec3)>;
+    /// Premier point touché par un rayon ; `None` en 2D, où l'on ne grimpe pas.
+    fn ray(&self, _from: Vec3, _dir: Vec3, _far: f32) -> Option<Seen> {
+        None
+    }
     /// Correction qui sort la capsule de l'obstacle où elle est le plus enfoncée.
     fn penetration(&self, capsule: Capsule, at: Vec3) -> Option<Vec3>;
     /// Eau aux pieds du personnage.
     fn water(&self, _feet: Vec3) -> Option<CharacterWater> {
         None
+    }
+    /// Part de l'allure que le sol laisse aux pieds (sable, neige, boue).
+    fn pace(&self, _feet: Vec3) -> f32 {
+        1.0
     }
 }
 
@@ -490,23 +624,13 @@ struct Slide {
     ceiling: bool,
 }
 
-/// Corps humain dans l'eau.
+/// Corps humain dans l'eau (flottaison : [`crate::float`]).
 mod body {
-    /// Masse d'un adulte (kg) de 1,8 m.
-    pub const MASS: f32 = 75.0;
-    /// Densité (kg/m³), poumons pleins à moitié : un corps immobile affleure.
-    pub const DENSITY: f32 = 985.0;
     /// Traînée d'une personne debout face au courant, et sa largeur (m).
     pub const DRAG: f32 = 1.1;
     pub const WIDTH: f32 = 0.45;
     /// Adhérence des pieds sur un sol mouillé.
     pub const GRIP: f32 = 0.6;
-    /// Vitesse d'un nageur ordinaire (m/s).
-    pub const SWIM: f32 = 1.3;
-    /// Part du corps sous l'eau quand on nage la tête dehors.
-    pub const AFLOAT: f32 = 0.85;
-    /// Freinage vertical d'un corps plongé (1/s).
-    pub const DAMPING: f32 = 4.0;
     /// Plus haut rebord où un nageur se hisse, au-dessus de l'eau (m).
     pub const LEDGE: f32 = 0.7;
 }
@@ -522,36 +646,44 @@ struct Wading {
 }
 
 impl Wading {
-    fn of(water: CharacterWater, feet: f32, height: f32) -> Option<Self> {
+    fn of(water: CharacterWater, feet: f32, height: f32, body: &Floater) -> Option<Self> {
         let part = ((water.surface - feet) / height).clamp(0.0, 1.0);
+        // Il quitte le fond quand l'eau le porte, tête dehors.
+        let lifted = body.force(part, 0.0, water.density, 1.0) > -0.1 * body.mass;
         (part > 0.0).then_some(Self {
             water,
             part,
-            afloat: part * water.density / 1000.0 > body::AFLOAT + 0.02,
+            afloat: part > float::CHIN + 0.02 && (lifted || part >= 1.0),
         })
     }
 
-    /// Vitesse réelle de qui veut aller à `wish` : les jambes (adhérence au sol) ou la nage ne
-    /// donnent qu'une certaine vitesse par rapport à l'eau. Au-delà, le courant emporte.
-    fn velocity(&self, wish: Vec3, height: f32, gravity: f32, grounded: bool) -> Vec3 {
-        let size = height / 1.8;
-        let weight = body::MASS * size * size * size * gravity;
-        let lift = self.part * self.water.density / body::DENSITY;
-        let grip = if grounded {
-            body::GRIP * weight * (1.0 - lift).max(0.0)
+    /// Vitesse réelle de qui veut aller à `wish` : les jambes (adhérence au sol) ou la nage
+    /// (`swim`, m/s) ne donnent qu'une certaine vitesse par rapport à l'eau. Au-delà, le courant
+    /// emporte.
+    fn velocity(&self, wish: Vec3, height: f32, body: &Floater, swim: f32, g: Ground) -> Vec3 {
+        let grip = if g.under {
+            let weight = -body.force(self.part, 0.0, self.water.density, g.gravity);
+            body::GRIP * weight.max(0.0)
         } else {
             0.0
         };
-        let area = body::WIDTH * size * self.part * height;
+        let area = body::WIDTH * height / 1.8 * self.part * height;
         let legs = (2.0 * grip / (self.water.density * body::DRAG * area)).sqrt();
-        let swim = if self.part > 0.5 { body::SWIM } else { 0.0 };
+        let swim = if self.part > 0.5 { swim } else { 0.0 };
         let current = flat(self.water.velocity);
-        if grounded || self.afloat || self.part > 0.5 {
+        if g.under || self.afloat || self.part > 0.5 {
             current + (wish - current).clamp_length_max(legs.max(swim))
         } else {
             wish
         }
     }
+}
+
+/// Sol sous les pieds d'un corps dans l'eau.
+#[derive(Clone, Copy)]
+struct Ground {
+    under: bool,
+    gravity: f32,
 }
 
 fn flat(v: Vec3) -> Vec3 {
@@ -799,7 +931,9 @@ pub(crate) fn step<S: Space>(
         mover.pushes.clear();
     }
     // Un obstacle est venu sur nous (porte, véhicule, plateforme).
-    for _ in 0..4 {
+    // Sauf en se hissant : il frôle l'arête, et l'échelle qui dépasse du toit.
+    let hoists = s.climb.is_some_and(|c| c.kind == ClimbKind::Ledge);
+    for _ in 0..if hoists { 0 } else { 4 } {
         let Some(out) = space.penetration(mover.capsule, p) else {
             break;
         };
@@ -808,7 +942,7 @@ pub(crate) fn step<S: Space>(
     let set_down = p;
     if top_down {
         s.crouched = false;
-        let wish = config.gait(&mut s, input, 1.0, dt);
+        let wish = config.gait(&mut s, input, 1.0, true, dt);
         let moved = mover.slide_flat(p, wish * dt);
         s.lose_momentum((moved - p) / dt);
         return CharacterStep {
@@ -817,10 +951,13 @@ pub(crate) fn step<S: Space>(
                 moving: s.moving,
                 effort: s.effort,
                 winded: s.winded,
+                load: s.load,
                 ..CharacterState::default()
             },
             pushes: mover.pushes,
             carried: set_down - position,
+            ground_force: config.mass * config.gravity,
+            deep: 0.0,
         };
     }
 
@@ -845,6 +982,32 @@ pub(crate) fn step<S: Space>(
         s.crouched = false;
     }
     mover.capsule = config.capsule(s.crouched);
+    let all = config.mass + s.load;
+    if let Some(climb) = s.climb {
+        let moved = mover.climb(p, climb, &mut s, input);
+        s.jump_held = input.jump;
+        let gone = moved - position;
+        return CharacterStep {
+            position: moved,
+            state: s,
+            pushes: mover.pushes,
+            carried: gone,
+            ground_force: 0.0,
+            deep: 0.0,
+        };
+    }
+    let height = config.height_of(s.crouched);
+    let floater = Floater {
+        mass: config.mass,
+        load: s.load,
+        load_volume: s.load_volume,
+        clothes: config.buoyancy,
+        breathed_out: s.winded,
+    };
+    let wading = space
+        .water(p)
+        .and_then(|water| Wading::of(water, p.y, height, &floater));
+    let swims = (wading.as_ref()).is_some_and(|w| w.afloat || (w.part > 0.5 && !s.grounded));
     // Une personne ralentit dans un escalier comme dans une pente.
     let ahead = flat(input.wish).normalize_or_zero();
     let pace = if config.motion == CharacterMotion::Realistic && s.grounded && ahead != Vec3::ZERO {
@@ -862,24 +1025,35 @@ pub(crate) fn step<S: Space>(
     } else {
         1.0
     };
-    let mut wish = flat(config.gait(&mut s, input, pace, dt));
+    let pace = if s.grounded {
+        pace * space.pace(p)
+    } else {
+        pace
+    };
+    let mut wish = flat(config.gait(&mut s, input, pace, !swims, dt));
 
     let asked = wish.length();
-    let height = config.height_of(s.crouched);
-    let wading = space
-        .water(p)
-        .and_then(|water| Wading::of(water, p.y, height));
     if let Some(w) = &wading {
         if w.afloat {
             s.grounded = false;
         }
-        wish = w.velocity(wish, height, config.gravity, s.grounded);
+        let swim = if config.swims {
+            float::swim_speed(s.load, s.load_volume, s.winded)
+        } else {
+            0.0
+        };
+        let ground = Ground {
+            under: s.grounded,
+            gravity: config.gravity,
+        };
+        wish = w.velocity(wish, height, &floater, swim, ground);
         if !s.grounded {
             s.ground_velocity = Vec3::ZERO;
         }
         if input.jump
             && !s.jump_held
             && !s.grounded
+            && config.swims
             && let Some(rise) = mover.ledge(p, flat(input.wish), w.water.surface)
         {
             // Se hisser hors de l'eau : juste l'élan qu'il faut pour passer le rebord.
@@ -901,9 +1075,72 @@ pub(crate) fn step<S: Space>(
         s.blown = Vec3::ZERO;
     }
 
-    if input.jump && !s.jump_held && s.grounded && !s.crouched {
-        s.vertical_speed = (2.0 * config.gravity * config.jump_height).sqrt();
-        s.grounded = false;
+    // Tenir le saut vers une paroi, une échelle ou un rebord : on s'y agrippe. D'un bond, il faut
+    // être presque en haut de sa course.
+    let reaches = if s.grounded {
+        !s.jump_held
+    } else {
+        s.vertical_speed < GRAB_RISE
+    };
+    if config.climb
+        && config.climb_speed > 0.0
+        && input.jump
+        && reaches
+        && !s.crouched
+        && !s.winded
+        && !s.laden
+        && let Some(climb) = climb::grab(space, config, p, &s, input.wish)
+    {
+        s = CharacterState {
+            climb: Some(climb),
+            grounded: false,
+            vertical_speed: 0.0,
+            ground_velocity: Vec3::ZERO,
+            blown: Vec3::ZERO,
+            moving: Vec3::ZERO,
+            push: 0.0,
+            ground: None,
+            jump_held: true,
+            ..s
+        };
+        return CharacterStep {
+            position: p,
+            state: s,
+            pushes: mover.pushes,
+            carried: p - position,
+            ground_force: 0.0,
+            deep: 0.0,
+        };
+    }
+
+    let landing = s.vertical_speed;
+    let mut ground_force = 0.0;
+    // Durée de vol pendant ce pas : moins qu'un pas entier quand les jambes poussent encore.
+    let mut flight = dt;
+    let asks = input.jump && !s.jump_held && s.grounded && !s.crouched;
+    if asks || s.push > 0.0 {
+        let leap = Leap::new(config.jump_height, config.mass, s.load, config.gravity);
+        let left = if config.motion == CharacterMotion::Realistic {
+            (leap.seconds - s.push).max(0.0)
+        } else {
+            0.0
+        };
+        if !s.grounded || leap.speed <= 0.0 {
+            s.push = 0.0;
+        } else if left > dt {
+            s.push += dt;
+            ground_force = leap.force;
+        } else {
+            s.push = 0.0;
+            s.vertical_speed = leap.speed;
+            s.grounded = false;
+            flight = dt - left;
+            ground_force = if left > 0.0 {
+                leap.force * left / dt
+            } else {
+                all * leap.speed / dt
+            };
+        }
     }
     s.jump_held = input.jump;
 
@@ -922,20 +1159,32 @@ pub(crate) fn step<S: Space>(
         // Trajectoire exacte d'un corps en chute libre.
         let fall = if let Some(w) = &wading {
             // Le nageur se tient la tête dehors ; accroupi il plonge, le saut le fait remonter.
-            let afloat = if input.crouch {
-                2.0
-            } else if input.jump {
-                0.7 * body::AFLOAT
+            // Immobile et sans force, il flotte ou coule selon sa densité.
+            let depth = (w.water.surface - p.y - height).max(0.0);
+            let lift = floater.force(w.part, depth, w.water.density, config.gravity);
+            let kick = if config.swims && !s.winded && w.part > 0.5 {
+                let wanted = if input.crouch {
+                    -float::DIVE
+                } else {
+                    let out = if input.jump { 0.75 } else { float::CHIN };
+                    ((w.water.surface - out * height - p.y) * 1.5).clamp(-0.3, float::DIVE)
+                };
+                ((wanted - s.vertical_speed) * 4.0 * all - lift).clamp(-float::KICK, float::KICK)
             } else {
-                body::AFLOAT
+                0.0
             };
-            let lift = w.part * w.water.density / 1000.0 / afloat;
-            let pull = config.gravity * (lift - 1.0);
-            s.vertical_speed = (s.vertical_speed + pull * dt) / (1.0 + body::DAMPING * w.part * dt);
+            if swims {
+                let through = (wish - flat(w.water.velocity)).length();
+                let power = effort::swimming(config.mass, through, kick);
+                let rate = effort::drain(power, config.mass);
+                config.tire(&mut s, rate, dt);
+            }
+            s.vertical_speed =
+                floater.rise(s.vertical_speed, lift + kick, w.part, w.water.density, dt);
             s.vertical_speed * dt
         } else {
-            let fall = s.vertical_speed * dt - 0.5 * config.gravity * dt * dt;
-            s.vertical_speed = (s.vertical_speed - config.gravity * dt).max(-MAX_FALL_SPEED);
+            let fall = s.vertical_speed * flight - 0.5 * config.gravity * flight * flight;
+            s.vertical_speed = (s.vertical_speed - config.gravity * flight).max(-MAX_FALL_SPEED);
             fall
         };
         // L'élan d'une plateforme quittée reste.
@@ -989,6 +1238,9 @@ pub(crate) fn step<S: Space>(
             };
         }
         s.grounded = true;
+        if ground_force == 0.0 {
+            ground_force = all * (config.gravity + (-landing).max(0.0) / dt);
+        }
         s.vertical_speed = 0.0;
         s.ground_velocity = touch.velocity;
         s.ground = Some(touch.entity);
@@ -1013,10 +1265,72 @@ pub(crate) fn step<S: Space>(
         state: s,
         pushes: mover.pushes,
         carried: p - position - walked,
+        ground_force,
+        deep: wading.map_or(0.0, |w| (w.water.surface - p.y).max(0.0)),
     }
 }
 
 impl<S: Space> Mover<'_, S> {
+    /// Un pas d'un corps accroché en `p` : rend sa nouvelle place, écrit son état.
+    fn climb(
+        &mut self,
+        p: Vec3,
+        climb: Climb,
+        s: &mut CharacterState,
+        input: &CharacterInput,
+    ) -> Vec3 {
+        let config = self.config;
+        s.vertical_speed = 0.0;
+        s.grounded = false;
+        s.push = 0.0;
+        // Un nouvel appui sur le saut : on se détache, vers le haut si l'on veut encore monter.
+        if input.jump && !s.jump_held && climb.kind != ClimbKind::Ledge {
+            let leap = Leap::new(
+                0.5 * config.jump_height,
+                config.mass,
+                s.load,
+                config.gravity,
+            );
+            s.climb = None;
+            s.vertical_speed = leap.speed;
+            return p + climb.normal * (2.0 * SKIN);
+        }
+        match climb::step(self.space, config, p, climb, s, input, self.dt) {
+            Held::Moves(next, delta, rise) => {
+                let moved = if next.kind == ClimbKind::Ledge {
+                    // Chemin déjà vérifié : frotter sur l'arête l'arrêterait.
+                    p + delta
+                } else {
+                    self.slide(p, delta, false).position
+                };
+                s.climb = Some(next);
+                let power = effort::climbing(config.mass, s.load, rise, config.gravity);
+                let rate = effort::drain(power, config.mass);
+                config.tire(s, rate, self.dt);
+                // Le pied trouve le sol en descendant.
+                if delta.y < 0.0
+                    && next.kind != ClimbKind::Ledge
+                    && let Some((landed, touch)) = self.stand(moved, 2.0 * SKIN)
+                    && self.walkable(&touch)
+                {
+                    s.climb = None;
+                    s.grounded = true;
+                    return landed;
+                }
+                moved
+            }
+            Held::Stands(delta) => {
+                s.climb = None;
+                s.grounded = true;
+                p + delta
+            }
+            Held::Falls => {
+                s.climb = None;
+                p
+            }
+        }
+    }
+
     /// Glissade d'une vue de dessus : toutes les surfaces sont des murs.
     fn slide_flat(&mut self, from: Vec3, delta: Vec3) -> Vec3 {
         let (mut p, mut rest) = (from, delta);

@@ -7,6 +7,8 @@
 //! les tests et la console. `&backend=webgl` force WebGL2 (sinon WebGPU d'abord),
 //! `&assets=URL` change le dossier des images et modèles (`assets/` à côté de la page).
 //!
+//! Partie d'un ami : `?code=8E9EC9#SECRET` (voir [`crate::friends`]).
+//!
 //! Serveur en mode sécurisé : `wt_token=HEX&cert=HEX` (WebTransport) ou `ws_token=HEX`
 //! (WebSocket), jeton émis pour ce joueur par l'outil d'admin `admin_connect_token` ; le
 //! jeton porte l'adresse du serveur, `wt` / `ws` ne sont alors plus utiles.
@@ -21,6 +23,7 @@ use renet2_netcode::{
     WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient,
     WebTransportClientConfig, webtransport_is_available,
 };
+use se_invite::peer::GuestState;
 use se_net::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NETCODE_PROTOCOL_ID,
 };
@@ -30,6 +33,7 @@ use wasm_bindgen::prelude::*;
 use crate::SessionState;
 use crate::bench::Bench;
 use crate::canvas::Renderer;
+use crate::friends::Friends;
 use crate::loading::{LoadingPage, Now};
 use crate::log;
 use crate::retry::Retry;
@@ -222,7 +226,11 @@ fn hex_hash(hex: &str) -> Option<ServerCertHash> {
 fn open_transport(
     params: &web_sys::UrlSearchParams,
     attempt: u32,
+    friends: Option<&mut Friends>,
 ) -> Result<(NetcodeClientTransport, std::net::SocketAddr, &'static str), JsValue> {
+    if let Some(friends) = friends {
+        return friends.transport(now());
+    }
     let socket_of =
         |key: &str| -> u8 { param(params, key).and_then(|v| v.parse().ok()).unwrap_or(0) };
     let auth = |socket_id: u8, server_addr: std::net::SocketAddr| ClientAuthentication::Unsecure {
@@ -326,6 +334,8 @@ struct App {
     transport: NetcodeClientTransport,
     /// Réglages de la page, pour rouvrir la connexion.
     params: web_sys::UrlSearchParams,
+    /// Partie rejointe par un code.
+    friends: Option<Friends>,
     retry: Retry,
     attempt: Option<Attempt>,
     renderer: Renderer,
@@ -413,9 +423,18 @@ impl App {
         let dt = Duration::from_secs_f64(((time - self.last) / 1000.0).clamp(0.0, 0.25));
         self.last = time;
         let input = self.input();
+        if let Some(friends) = &mut self.friends {
+            friends.turn(now());
+            if friends.has_moved() {
+                self.session.lost("l'hôte est parti");
+            }
+        }
         drive(&mut self.session, &mut self.transport, dt, input);
         if !self.quit {
             self.reconnect(time, dt);
+        }
+        if let Some(friends) = &mut self.friends {
+            friends.turn(now());
         }
         dt
     }
@@ -452,7 +471,7 @@ impl App {
             }
         }
         if let Some(number) = self.retry.due(now) {
-            match open_transport(&self.params, number) {
+            match open_transport(&self.params, number, self.friends.as_mut()) {
                 Ok((transport, _, via)) => {
                     self.attempt = Some(Attempt {
                         session: self.session.again(via == "WebSocket"),
@@ -504,6 +523,13 @@ impl App {
             json["backend"] = self.renderer.backend.clone().into();
             json["render"] = serde_json::to_value(&self.renderer.report).unwrap_or_default();
             json["frames"] = self.frames.into();
+            json["view"] = serde_json::to_value(self.renderer.view).unwrap_or_default();
+            json["place"] = (scene.own())
+                .map(|e| match e.transform3d {
+                    Some(t) => serde_json::json!(t.position()),
+                    None => serde_json::json!(e.transform.translation),
+                })
+                .unwrap_or_default();
             json["widgets"] = serde_json::json!(self.screens.widgets());
             json["screens"] = self
                 .screens
@@ -544,6 +570,9 @@ impl App {
         let answer = loading.frame(&mut self.renderer.cover, &now, seconds);
         for message in loading.messages.drain(..) {
             log(&format!("Toile : {message}"));
+        }
+        if std::mem::take(&mut loading.real_light) {
+            self.renderer.post = self.renderer.post.for_real_light();
         }
         if answer == Some(se_loading::Answer::Retry) {
             // Fichiers absents redemandés ; serveur muet : nouvel essai tout de suite.
@@ -683,6 +712,7 @@ impl App {
             _ if self.quit => {
                 "Vous avez quitté la partie. Recharger la page pour y revenir.".to_owned()
             }
+            _ if let Some(text) = self.friends.as_ref().and_then(Friends::text) => text,
             SessionState::Connecting => "Connexion au jeu…".to_owned(),
             SessionState::Disconnected(_) if !self.retry.gave_up(self.last) => {
                 if self.session.token().is_some() {
@@ -735,6 +765,53 @@ impl App {
             .transport
             .update(Duration::ZERO, &mut self.session.client);
         self.transport.disconnect();
+        if let Some(friends) = &mut self.friends {
+            friends.leave(now());
+        }
+    }
+}
+
+/// Laisse la page vivre `ms` millisecondes.
+async fn pause(ms: i32) {
+    let wait = js_sys::Promise::new(&mut |done, _| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, ms);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(wait).await;
+}
+
+/// Entre dans la partie d'un ami si l'adresse porte un code.
+async fn join_friends(
+    params: &web_sys::UrlSearchParams,
+    secret: &str,
+    name: &str,
+) -> Result<Option<Friends>, JsValue> {
+    let Some(code) = param(params, "code") else {
+        return Ok(None);
+    };
+    let (relay, app) = (param(params, "relay"), param(params, "app"));
+    let mut friends = Friends::join(
+        &format!("?code={code}{secret}"),
+        relay.as_deref(),
+        app,
+        name,
+    )?;
+    let mut said = String::new();
+    loop {
+        friends.turn(now());
+        match friends.text() {
+            None => return Ok(Some(friends)),
+            Some(text) if matches!(friends.state(), GuestState::Failed(_)) => {
+                return Err(text.into());
+            }
+            Some(text) if text != said => {
+                set_hud(&text);
+                said = text;
+            }
+            Some(_) => {}
+        }
+        pause(16).await;
     }
 }
 
@@ -752,8 +829,10 @@ async fn run() -> Result<(), JsValue> {
     let webgl = param(&params, "backend").is_some_and(|b| b == "webgl");
     let assets = param(&params, "assets").unwrap_or_else(|| "assets/".to_owned());
     let renderer = Renderer::new(canvas, webgl, assets).await?;
-    let (transport, server_addr, via) = open_transport(&params, 0)?;
     let name = param(&params, "name").unwrap_or_else(|| "Navigateur".to_owned());
+    let secret = window.location().hash()?;
+    let mut friends = join_friends(&params, &secret, &name).await?;
+    let (transport, server_addr, via) = open_transport(&params, 0, friends.as_mut())?;
     log(&format!(
         "Toile : {via} vers {server_addr}, rendu {}",
         renderer.backend
@@ -824,7 +903,10 @@ async fn run() -> Result<(), JsValue> {
     }
 
     // Même adresse de serveur : la partie laissée dans cet onglet reprend.
-    let server = ["wt", "ws"].iter().find_map(|key| param(&params, key));
+    let server = match &friends {
+        Some(friends) => Some(friends.code()),
+        None => ["wt", "ws"].iter().find_map(|key| param(&params, key)),
+    };
     let token_key = format!("se-partie:{}:{name}", server.unwrap_or_default());
     let mut session = WebSession::new(name, via == "WebSocket");
     if let Some(token) = storage().and_then(|s| s.get_item(&token_key).ok().flatten()) {
@@ -846,6 +928,7 @@ async fn run() -> Result<(), JsValue> {
             .map(Bench::new),
         debug: param(&params, "debug").is_some(),
         params,
+        friends,
         retry: Retry::default(),
         attempt: None,
         renderer,

@@ -11,6 +11,8 @@ pub(super) struct DrawGroup {
     pub(super) model: ModelId,
     pub(super) shader: Option<ShaderId>,
     pub(super) transparent: bool,
+    /// Voile : son pipeline à lui.
+    pub(super) veil: bool,
     pub(super) outline: bool,
     /// Surface d'une lampe : absente des ombres et des captures (sa lumière est calculée).
     pub(super) lamp: bool,
@@ -106,11 +108,14 @@ pub(super) enum LodMetric {
 }
 
 impl LodMetric {
-    pub(super) fn pick(&self, model: &GpuModel, sphere: &Sphere) -> u8 {
+    pub(super) fn pick(&self, model: &GpuModel, transform: &Mat4, sphere: &Sphere) -> u8 {
         if model.lods.is_empty() || sphere.radius < 0.0 {
             return 0;
         }
-        let scale = sphere.radius / model.radius.max(1e-4);
+        // Sans la marge des modèles animés, qui les croirait plus grands.
+        let slack = model.slack();
+        let radius = sphere.radius / slack;
+        let scale = radius / model.radius.max(1e-4);
         match *self {
             Self::Full => 0,
             Self::Perspective {
@@ -118,8 +123,14 @@ impl LodMetric {
                 focal,
                 tolerance,
             } => {
-                let distance = (sphere.center.distance(eye) - sphere.radius).max(0.05);
-                model.pick_lod(scale * focal / distance, tolerance)
+                let distance = if slack > 1.0 {
+                    // Un personnage est haut et mince : sa sphère arrive bien avant lui.
+                    let (lo, hi) = world_box(transform, model.bounds);
+                    eye.clamp(lo, hi).distance(eye)
+                } else {
+                    sphere.center.distance(eye) - radius
+                };
+                model.pick_lod(scale * focal / distance.max(0.05), tolerance)
             }
             Self::Ortho { texel, tolerance } => model.pick_lod(scale / texel.max(1e-6), tolerance),
         }
@@ -219,6 +230,11 @@ pub(super) fn key_transparent(key: u128) -> bool {
     (key >> 67) & 1 == 1
 }
 
+/// La clé compacte (sans indice) désigne-t-elle un voile ?
+pub(super) fn key_veil(key: u128) -> bool {
+    (key >> 69) & 1 == 1
+}
+
 /// La clé compacte (sans indice) désigne-t-elle un objet à couches ou à style ?
 pub(super) fn key_layers_and_style(key: u128) -> bool {
     (key >> 66) & 1 == 1
@@ -282,6 +298,7 @@ pub(super) fn groups_of(
                     model,
                     shader,
                     transparent,
+                    veil: key_veil(key),
                     outline,
                     lamp,
                     // Celle de la clé : un objet dont les couches se compilent encore se dessine
@@ -409,9 +426,16 @@ pub(super) fn view_lods(
         return vec![0; list.len()];
     }
     let pick = |i: u32| {
+        let instance = order[i as usize];
         models
-            .get(order[i as usize].model.0 as usize)
-            .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
+            .get(instance.model.0 as usize)
+            // La chair retrouve ses sommets par leur numéro : modèle complet.
+            .filter(|m| {
+                instance.flesh.is_none() || m.skeleton.as_ref().is_none_or(|s| s.body.is_none())
+            })
+            .map_or(0, |m| {
+                metric.pick(m, &instance.transform, &spheres[i as usize])
+            })
     };
     let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();
     if lods.iter().all(|&l| l == 0) {

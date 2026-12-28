@@ -1,0 +1,15 @@
+# Configuration du serveur de démonstration (phase 8).
+version = 1
+name = "Arène SimpleEngine"
+bind = "0.0.0.0"
+port = 5000
+slots = 64
+tick_rate = 20.0
+scene = "scenes/net_arena.sescene"
+player_sprite = "net/player_16.png"
+player_speed = 4.0
+spawn = [-3.0, 1.5]
+# Où réapparaît un joueur qui revient (reconnexion, redémarrage) : "last_position" ou "spawn".
+respawn_mode = "last_position"
+# Phase 35 : budget d'envoi par client (octets/s, surcoût UDP compris) ; les entités importantes passent d'abord.
+client_budget_bytes_per_sec = 8000

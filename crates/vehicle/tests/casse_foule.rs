@@ -213,7 +213,7 @@ fn the_damage_alone_stays_cheap() {
                 energy: 30_000.0,
                 jolt: 6.0,
                 reach: (-0.6, 0.6),
-                band: None,
+                ..Crash::default()
             };
             (*car, crash)
         });

@@ -226,10 +226,10 @@ class Car:
         return tuple(p[i] + n[i] * d for i in range(3))
 
     # --- Maillages : (sommets, faces), demi-voiture côté droit ---
-    def arche(self, axle, n=40):
-        """Contour (u, t) du passage de roue, du dessous avant au dessous arrière."""
+    def arche(self, axle, n=40, marge=0.0):
+        """Contour (u, t) du passage de roue, du dessous avant au dessous arrière ; `marge` l'agrandit."""
         inner = 0.58 * self.s["width"] / 2
-        r, zc = self.arch, self.s["wheel"]
+        r, zc = self.arch + marge, self.s["wheel"]
 
         def t_at(u, z):
             lo, hi = 1.0, 5.0

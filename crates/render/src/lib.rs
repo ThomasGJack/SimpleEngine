@@ -36,6 +36,7 @@ mod hdr;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
+pub mod optics;
 mod perf_overlay;
 mod prepared;
 mod screenshot;
@@ -48,7 +49,9 @@ mod window;
 pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
-pub use compare::{CompareSettings, Comparison, DiffRegion, HdrImage, compare_images};
+pub use compare::{
+    CompareSettings, CompareTarget, Comparison, DiffRegion, HdrImage, compare_images,
+};
 pub use error::RenderError;
 pub use eye::EyeImage;
 pub use filter::TextureFilter;
@@ -57,7 +60,9 @@ pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRO
 pub use gpu_timer::GpuTimer;
 pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
-pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport, read_texture};
+pub use offscreen::{
+    MeterSettings, OffscreenRenderer, ReferenceImage, ReferenceReport, TextureCopy, read_texture,
+};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
@@ -74,6 +79,9 @@ pub use se_color::{
 pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
 pub use sprite::{Sprite, SpriteArc, SpriteRenderer};
 pub use texture::{ImageData, TextureId, Upload, decode_hdr_file};
+pub use three::builtin_shape;
+pub use three::grains;
+pub use three::rubble;
 pub use three::{
     AIR_HEAT_CAPACITY, AIR_TEMPERATURE, COARSEST_FINENESS, ENGINE_PER_LUX, FUEL_HEAT, FireSample,
     FireTrial, FireTrialAsk, GROUND_PATCH_SIDE, GasState, GroundPatch, MAX_EFFECT_OBSTACLES,
@@ -86,22 +94,24 @@ pub use three::{
     AverageMaterial, BUILTIN_MODELS, Bloom, CABLE_LAY, Camera3d, ColorGrading, ContactShadows,
     DecalInstance, DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES,
     EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel,
-    FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, FoliageParams,
-    Frame3d, Gi, GrassPatch, HEAT_POINTS, HeatLook, Heavens, Interpolation, KTX2_MIME, LINK_PITCH,
-    LiquidKinds, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS,
-    MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS,
-    MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps,
-    MaterialOverride, MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelPrep, MoonLook,
-    MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle,
-    OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, ParticleParams, ParticleSystem,
-    PlanetBelow, PlanetPoint, PointLight, PostSettings, ProbeGrid, Quality, ROPE_LAY,
-    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
-    ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
-    Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
-    SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
-    SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette,
-    WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, heat_glow,
-    sky_radiance_cpu, sun_transmittance,
+    FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, Folds,
+    FoliageParams, Frame3d, Gi, GrassMap, GrassPatch, HAIR_BONES, HEAT_POINTS, HairModel, HeatLook,
+    Heavens, Interpolation, KTX2_MIME, LINK_PITCH, LiquidKinds, LiquidLook, LivingLook, LodChain,
+    LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS, MAX_MORPH_TARGETS,
+    MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS,
+    MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps, MaterialOverride,
+    MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelPrep, MoonLook, MorphTarget,
+    MotionBlur, Mover, NITS_PER_UNIT, Nature, NatureRenderer, NodeData, NprStyle, OLD_SUN_RADIUS,
+    ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, PartView, ParticleParams, ParticleSystem, PlanetBelow,
+    PlanetPoint, PointLight, PostSettings, ProbeGrid, Quality, ROPE_LAY, RayTracingSettings,
+    RayTracingStats, ReflectionProbe, Reflections, Relief, Renderer3d, SHADOW_MAP_SIZE,
+    ScatterInstance, ScatterSettings, SeaView, ShaderId, ShadingModel, ShadowFilter, Shadows,
+    SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode,
+    StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    SurfacePlacement, SwarmBody, SwarmKind, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace,
+    Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap,
+    fold_normal, has_fixed_side, heat_glow, machine_model, skull, sky_radiance_cpu,
+    sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent,
@@ -116,8 +126,9 @@ pub use three::{
     far_update_period, half_image, image_pyramid,
 };
 pub use three::{
-    CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProfile, LightProfileId,
-    MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
+    CANDELA_PER_UNIT, CameraReading, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProbe,
+    LightProfile, LightProfileId, LightScale, MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
+    PhysicalCamera, ProbeLight, REAL_DAYLIGHT, ThinLens, blur_diameter, exact_aperture,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
@@ -145,6 +156,9 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
+pub use three::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
+#[cfg(not(target_arch = "wasm32"))]
+pub use three::{limit_shader_threads, use_pipeline_cache};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

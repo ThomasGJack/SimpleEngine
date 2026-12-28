@@ -719,7 +719,7 @@ impl ToolContext<'_> {
         self.screenshot(args)
     }
 
-    fn screenshot(&mut self, args: &Map<String, Value>) -> Out {
+    pub(crate) fn screenshot(&mut self, args: &Map<String, Value>) -> Out {
         let request = screenshot_request(args)?;
         let Some(capture) = self.screenshot.as_mut() else {
             return Err(
@@ -1278,6 +1278,7 @@ impl ToolContext<'_> {
                 let summary = format!("modèle « {rel} » inspecté");
                 Ok((vec![json_text(&info)], summary))
             }
+            "model_relief" => self.model_relief(client, args),
             "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
             "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(change) = file_change(self.assets_root, other, args) => {
@@ -1289,7 +1290,9 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_access(client, other, args) => out,
             other if let Some(out) = self.call_render(client, other, args) => out,
             other if let Some(out) = crate::crowd::call(self, client, other, args) => out,
+            other if let Some(out) = crate::evacuation::call(self, client, other, args) => out,
             other if let Some(out) = crate::pantin::call(self, client, other, args) => out,
+            other if let Some(out) = crate::tree::call(self, client, other, args) => out,
             other if let Some(out) = self.call_character(client, other, args) => out,
             other if let Some(out) = self.call_anim(client, other, args) => out,
             other if let Some(out) = self.call_body(client, other, args) => out,
@@ -1304,11 +1307,15 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_audio(client, other, args) => out,
             other if let Some(out) = self.call_mixer(client, other, args) => out,
             other if let Some(out) = self.call_audio_space(other, args) => out,
+            other if let Some(out) = self.call_horn(client, other, args) => out,
             other if let Some(out) = self.call_sound_reference(other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
+            other if let Some(out) = self.call_photo(client, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
             other if let Some(out) = self.call_terrain(client, other, args) => out,
+            other if let Some(out) = self.call_river(client, other, args) => out,
+            other if let Some(out) = self.call_rock(client, other, args) => out,
             other if let Some(out) = self.call_vehicle(client, other, args) => out,
             other if let Some(out) = self.call_race(client, other, args) => out,
             other if let Some(out) = self.call_trail(client, other, args) => out,
@@ -1335,11 +1342,13 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_building(client, other, args) => out,
             other if let Some(out) = self.call_reliability(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
+            other if let Some(out) = self.call_prefab(client, other, args) => out,
             other if let Some(out) = self.call_asset_links(client, other, args) => out,
             other if let Some(out) = self.call_upgrade(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
             other if let Some(out) = self.call_figure(client, other, args) => out,
+            other if let Some(out) = self.call_face(client, other, args) => out,
             other if let Some(out) = self.call_mirror(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_senses(client, other, args) => out,
@@ -1354,24 +1363,34 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,
             other if let Some(out) = self.call_rain(client, other, args) => out,
+            "tyre_bench" => self.tyre_bench(args),
             other if let Some(out) = self.call_heavens(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
+            other if let Some(out) = self.call_loose(client, other, args) => out,
             other if let Some(out) = self.call_gas(client, other, args) => out,
             other if let Some(out) = self.call_heat(client, other, args) => out,
+            other if let Some(out) = self.call_wear(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
+            other if let Some(out) = self.call_hands(client, other, args) => out,
+            other if let Some(out) = self.call_gestures(client, other, args) => out,
             other if let Some(out) = self.call_ropes(client, other, args) => out,
+            other if let Some(out) = self.call_creatures(client, other, args) => out,
+            other if let Some(out) = self.call_machines(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
             other if let Some(out) = self.call_lab(client, other, args) => out,
             other if let Some(out) = self.call_detail(client, other, args) => out,
             other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
+            other if let Some(out) = self.call_clothes(client, other, args) => out,
             other if let Some(out) = self.call_space(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
+            other if let Some(out) = self.call_auto_tune(other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other if let Some(out) = self.call_inputs(client, other, args) => out,
             other if let Some(out) = self.call_creator(client, other, args) => out,
+            other if let Some(out) = self.call_publish(other, args) => out,
             other if let Some(out) = self.call_mobile(client, other, args) => out,
             other if let Some(out) = self.call_loading(other, args) => out,
             other

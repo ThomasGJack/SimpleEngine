@@ -3,19 +3,19 @@
 
 use glam::Vec3;
 
-use super::crush::Stiffness;
+use super::crush::{Face, Law, Sheet, Strips, outline, shock};
 use super::parts::{Layout, Place, Role, usual_place};
 use super::shape::{Dent, bent};
 use super::{Crash, EngineTrouble, MAX_DENTS, VehicleDamage};
 
 /// Enfoncement sous lequel la peinture marque à peine (m) : rien n'est noté.
 const SCRATCH: f32 = 0.012;
-/// Largeur des bandes où l'écrasement est calculé (m).
-const STRIP: f32 = 0.1;
-/// Largeur de carrosserie que même un obstacle étroit fait travailler (m).
-const BEAM: f32 = 0.7;
-/// Points du contour de la caisse vue de dessus.
-const OUTLINE: usize = 64;
+/// Le toit et le ventre, par mètre de long : force au premier pli (N/m), puis sa croissance
+/// (N/m²).
+const ROOF: (f32, f32) = (40_000.0, 600_000.0);
+/// Part de la hauteur d'un flanc qui suit la portière. Au-dessus, le bord du toit résiste : un
+/// poteau n'y entre que du tiers (Jetta 2012, essai NHTSA CC5803).
+const DOOR: f32 = 0.78;
 
 /// Un véhicule vu par la casse.
 #[derive(Debug, Clone, Copy)]
@@ -26,6 +26,10 @@ pub struct Frame<'a> {
     pub high: Vec3,
     /// Pièces de son modèle.
     pub layout: &'a Layout,
+    /// Masse (kg).
+    pub mass: f32,
+    /// Longueur de l'avant, du pare-chocs au tablier (m).
+    pub front: f32,
     /// Raideur (1 : voiture de série en acier).
     pub stiffness: f32,
     /// Tenue des pièces (1 : série).
@@ -53,36 +57,28 @@ impl Frame<'_> {
             .or_else(|| (role == Role::Engine).then(|| usual_place(role, self.low, self.high)))
     }
 
-    fn face(&self, push: Vec3) -> Stiffness {
-        let a = push.abs();
-        let face = if a.y > a.x.max(a.z) {
-            Stiffness::ROOF
-        } else if a.x > a.z {
-            Stiffness::SIDE
-        } else if push.z > 0.0 {
-            Stiffness::FRONT
-        } else {
-            Stiffness::REAR
-        };
-        face.times(self.stiffness)
+    /// Résistance de la face poussée vers `push`, à plat.
+    fn law(&self, push: Vec3) -> Law {
+        let width = self.high.x - self.low.x;
+        let face = Face::of(push);
+        Law::new(face, self.mass, width, self.front, self.stiffness)
     }
 
     /// Contour de la caisse vue de dessus, coins arrondis, tôle déjà pliée.
     fn outline(&self, y: f32, dents: &[Dent]) -> Vec<Vec3> {
-        let (c, half) = (self.center(), (self.high - self.low) * 0.5);
-        let round = |v: f32| v.signum() * v.abs().powf(0.3);
-        (0..OUTLINE)
-            .map(|i| {
-                let a = i as f32 / OUTLINE as f32 * std::f32::consts::TAU;
-                let p = Vec3::new(
-                    c.x + half.x * round(a.cos()),
-                    y,
-                    c.z + half.z * round(a.sin()),
-                );
-                bent(p, dents, c)
-            })
-            .collect()
+        let mut points = outline(self.low, self.high, y);
+        for p in &mut points {
+            *p = bent(*p, dents, self.center());
+        }
+        points
     }
+}
+
+/// Enfoncement (m) d'un toit de `long` m qui absorbe `energy` joules.
+fn roof_depth(energy: f32, long: f32, stiffness: f32) -> f32 {
+    let (a, b) = (ROOF.0 * stiffness * long, ROOF.1 * stiffness * long);
+    // a·c + b·c²/2 = énergie.
+    ((a * a + 2.0 * b * energy.max(0.0)).sqrt() - a) / b
 }
 
 /// Ce qu'un choc vient de faire.
@@ -96,17 +92,34 @@ pub struct Outcome {
     pub changed: bool,
 }
 
+/// Enfoncement qui reste d'un choc connu par son énergie, et non par la physique (essai,
+/// souffle, objet poussé, tôle d'une autre raideur).
+fn depth_of(law: &Law, strips: &Strips, crash: &Crash) -> f32 {
+    let speed = if crash.closing > 0.0 {
+        crash.closing
+    } else {
+        crash.jolt.max(1.5)
+    };
+    let e = crate::impact::restitution(speed);
+    let ease = 0.5 * speed * speed * (1.0 - e * e) / crash.energy.max(1.0);
+    let sheet = Sheet {
+        law,
+        strips,
+        from: 0.0,
+    };
+    shock(&[sheet], speed, ease).taken[0].left
+}
+
 /// Enfoncement laissé par un choc sur une caisse déjà pliée par `dents`.
 #[must_use]
 pub fn dent_of(frame: &Frame, dents: &[Dent], crash: &Crash) -> Option<Dent> {
     let push = crash.push.try_normalize()?;
     let size = frame.high - frame.low;
-    let stiff = frame.face(push);
     let (at, depth, width, height);
     if push.y.abs() > 0.7 {
         // Sur le toit ou le ventre : la cellule résiste sur sa longueur.
         let roof = 0.45 * size.z;
-        depth = stiff.depth(crash.energy, roof, &[0.0], 0.45 * size.y);
+        depth = roof_depth(crash.energy, roof, frame.stiffness).min(0.45 * size.y);
         let y = if push.y < 0.0 {
             frame.high.y
         } else {
@@ -117,44 +130,27 @@ pub fn dent_of(frame: &Frame, dents: &[Dent], crash: &Crash) -> Option<Dent> {
     } else {
         let flat = Vec3::new(push.x, 0.0, push.z).normalize();
         let side = flat.cross(Vec3::Y);
-        let (low, high) = crash.band.unwrap_or((frame.low.y, frame.high.y));
+        let law = frame.law(flat);
+        let top = if Face::of(flat) == Face::Side {
+            frame.low.y + DOOR * size.y
+        } else {
+            frame.high.y
+        };
+        let (low, high) = crash.band.unwrap_or((frame.low.y, top));
+        // Rien au-dessus de la portière seule : un choc contre le toit garde sa hauteur.
+        let high = if low < top { high.min(top) } else { high };
         let (low, high) = (low.max(frame.low.y), high.min(frame.high.y));
         let middle = 0.5 * (low + high);
         let outline = frame.outline(middle, dents);
-        let contact = crash.at.dot(side);
-        // Bandes de l'obstacle, et la première tôle qu'elles rencontrent.
-        let first = |s: f32| {
-            let mut best: Option<f32> = None;
-            for (i, a) in outline.iter().enumerate() {
-                let b = outline[(i + 1) % outline.len()];
-                let (u, v) = (a.dot(side), b.dot(side));
-                if (u <= s) == (v <= s) {
-                    continue;
-                }
-                let along = a.lerp(b, (s - u) / (v - u)).dot(flat);
-                best = Some(best.map_or(along, |x| x.min(along)));
-            }
-            best
-        };
-        let (from, to) = (contact + crash.reach.0, contact + crash.reach.1);
-        let count = (((to - from) / STRIP).ceil() as usize).clamp(1, 80);
-        let each = ((to - from) / count as f32).max(0.02);
-        let strips: Vec<(f32, f32)> = (0..count)
-            .filter_map(|i| {
-                let s = from + (i as f32 + 0.5) * each;
-                first(s).map(|x| (s, x))
-            })
-            .collect();
-        let start = strips.iter().map(|(_, x)| *x).reduce(f32::min)?;
-        let gaps: Vec<f32> = strips.iter().map(|(_, x)| x - start).collect();
+        let strips = Strips::new(&law, &outline, flat, crash.at, crash.reach)?;
         let across = size.x * flat.x.abs() + size.z * flat.z.abs();
-        // Un poteau plie la traverse du pare-chocs : la tôle travaille plus large que lui.
-        let engaged = each * (BEAM / (to - from).max(0.02)).max(1.0);
-        depth = stiff.depth(crash.energy, engaged, &gaps, 0.4 * across);
-        let touched = || strips.iter().filter(|(_, x)| x - start < depth.max(0.005));
-        let left = touched().map(|(s, _)| *s).reduce(f32::min)? - 0.5 * each;
-        let right = touched().map(|(s, _)| *s).reduce(f32::max)? + 0.5 * each;
-        at = flat * start + side * (0.5 * (left + right)) + Vec3::Y * middle;
+        let known = crash.told.as_ref();
+        let known = known.filter(|t| (t.stiffness - frame.stiffness).abs() < 1e-3);
+        depth = known
+            .map_or_else(|| depth_of(&law, &strips, crash), |t| t.depth)
+            .min(0.4 * across);
+        let (left, right) = strips.touched(depth / law.kept)?;
+        at = flat * strips.start + side * (0.5 * (left + right)) + Vec3::Y * middle;
         (width, height) = (0.5 * (right - left), 0.5 * (high - low).max(0.05));
     }
     (depth > SCRATCH).then(|| {
@@ -218,8 +214,8 @@ fn limits(role: Role) -> Option<(f32, f32)> {
     Some(match role {
         R::Hood => (0.22, 0.85),
         R::Trunk => (0.2, 0.8),
-        _ if role.is_door() => (0.18, 0.4),
-        R::BumperFront | R::BumperRear => (0.12, 0.4),
+        _ if role.is_door() => (0.18, 0.32),
+        R::BumperFront | R::BumperRear => (0.12, 0.35),
         R::FenderFl | R::FenderFr | R::FenderRl | R::FenderRr => (0.25, 0.55),
         R::Spoiler => (0.1, 0.25),
         R::MirrorL | R::MirrorR => (0.05, 0.07),
@@ -328,9 +324,9 @@ pub fn strike(frame: &Frame, damage: &mut VehicleDamage, crash: &Crash) -> Outco
         && felt(&place) > 0.01
     {
         let moved = strain(&place, &dents, center);
-        if moved > 0.62 * frame.hold {
+        if moved > 0.45 * frame.hold {
             damage.engine = EngineTrouble::Fire;
-        } else if moved > 0.24 * frame.hold && damage.engine == EngineTrouble::None {
+        } else if moved > 0.16 * frame.hold && damage.engine == EngineTrouble::None {
             damage.engine = EngineTrouble::Smoke;
         }
     }
@@ -442,14 +438,17 @@ pub fn blast(frame: &Frame, damage: &mut VehicleDamage, from: Vec3, pressure: f3
         // Travail du souffle sur la face, comme un choc qui la pousse d'autant.
         let depth = ((pressure - 35_000.0) / 600_000.0).min(0.6) / frame.stiffness.max(0.05);
         let across = half.x * push.z.abs() + half.z * push.x.abs();
-        let stiff = frame.face(push);
+        let at = frame.center() - push * (half.x * push.x.abs() + half.z * push.z.abs());
+        let law = frame.law(push);
+        let shape = outline(frame.low, frame.high, at.y);
+        let strips = Strips::new(&law, &shape, push, at, (-across, across));
         let crash = Crash {
-            at: frame.center() - push * (half.x * push.x.abs() + half.z * push.z.abs()),
+            at,
             push,
-            energy: stiff.energy(depth) * 2.0 * across,
+            energy: strips.map_or(0.0, |s| law.work(&s, depth)),
             jolt: pressure / 20_000.0,
             reach: (-across, across),
-            band: None,
+            ..Crash::default()
         };
         let more = strike(frame, damage, &crash);
         out.fallen.extend(more.fallen);
@@ -498,6 +497,8 @@ mod tests {
         Frame {
             low: LOW,
             high: HIGH,
+            mass: 1500.0,
+            front: 1.23,
             layout,
             stiffness: 1.0,
             hold: 1.0,
@@ -514,7 +515,8 @@ mod tests {
             energy: absorbed(v, 1.0 / 1500.0),
             jolt: v,
             reach: (-1.5, 1.5),
-            band: None,
+            closing: v,
+            ..Crash::default()
         }
     }
 
@@ -525,7 +527,7 @@ mod tests {
         let out = strike(&frame(&layout), &mut d, &wall(50.0));
         assert!(out.changed && d.dents.len() == 1, "{d:?}");
         let dent = d.dents[0];
-        assert!((0.4..0.65).contains(&dent.depth), "{dent:?}");
+        assert!((0.34..0.45).contains(&dent.depth), "{dent:?}");
         assert!(dent.width > 0.7 && dent.at.x.abs() < 0.05);
         assert!(d.broken.has(Role::HeadlightL) && d.broken.has(Role::HeadlightR));
         assert!(!d.broken.has(Role::TaillightL));
@@ -569,10 +571,11 @@ mod tests {
         let crash = Crash {
             at: Vec3::new(-0.9, 0.0, -0.3),
             push: Vec3::X,
-            energy: 90_000.0,
-            jolt: 8.0,
+            energy: 130_000.0,
+            jolt: 12.0,
             reach: (-0.8, 0.8),
             band: Some((-0.2, 0.4)),
+            ..Crash::default()
         };
         let out = strike(&frame(&layout), &mut d, &crash);
         assert!(d.is_gone(Role::DoorFl), "{d:?}");
@@ -637,7 +640,7 @@ mod tests {
                 energy: 20_000.0,
                 jolt: 5.0,
                 reach: (-0.3, 0.3),
-                band: None,
+                ..Crash::default()
             };
             strike(&f, &mut d, &crash);
         }

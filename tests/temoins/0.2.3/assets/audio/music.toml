@@ -1,0 +1,21 @@
+# Musique dynamique (phase 55) : l'état actif le plus prioritaire est joué, en fondu enchaîné.
+version = 1
+default = "exploration"
+fade_secs = 2.0
+
+[[states]]
+name = "exploration"
+track = "audio/music_exploration.ogg"
+priority = 0
+
+[[states]]
+name = "combat"
+track = "audio/music_combat.ogg"
+priority = 10
+hold_secs = 6.0
+fade_secs = 0.8
+
+[[states]]
+name = "menu"
+track = "audio/music_menu.ogg"
+priority = 20

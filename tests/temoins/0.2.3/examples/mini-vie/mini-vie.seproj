@@ -1,0 +1,12 @@
+version = 1
+engine = "0.1.0"
+name = "Mini vie"
+description = "Un village dont les habitants vivent seuls grâce à de petites IA locales."
+game_version = "0.1.0"
+executable = "MiniVie"
+assets = "assets"
+start_scene = "scenes/village.sescene"
+filter = "linear"
+# Phase 69 : ressource officielle embarquée dans le .sepak au build (avec son cerveau
+# villageois.sebrain et les modèles de dialogue du moteur).
+resources = ["mini-vie"]

@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::view3d::{SceneModels, with_offscreen_frame};
 
 /// Scènes du banc.
-pub const SCENES: [&str; 10] = [
+pub const SCENES: [&str; 12] = [
     "piece_noire",
     "piece_fermee",
     "piece_fenetre",
@@ -31,6 +31,8 @@ pub const SCENES: [&str; 10] = [
     "salle_lampes",
     "rue_mouillee_nuit",
     "marche_de_nuit",
+    "piscine",
+    "verres_soleil",
 ];
 /// Images d'un trajet, et images avant de juger une caméra immobile.
 const PATH_FRAMES: u32 = 32;
@@ -71,6 +73,9 @@ pub struct LightTrial {
     pub game: bool,
     /// Puissance des lampes dans le rendu temps réel seul : autre chose que 1 simule un défaut.
     pub lamps: f32,
+    /// Mesure le programme taillé pour la scène (phase 173), compilé avant les images. Coupé, le
+    /// programme général donne la même image, plus lentement.
+    pub fitted: bool,
     /// Écrit chaque étape sur la sortie d'erreur.
     pub verbose: bool,
 }
@@ -88,6 +93,7 @@ impl Default for LightTrial {
             references: None,
             game: false,
             lamps: 1.0,
+            fitted: false,
             verbose: false,
         }
     }
@@ -226,8 +232,12 @@ fn begin(r: &mut OffscreenRenderer, f: &mut Frame3d<'_>, game: bool) -> Result<(
     Ok(())
 }
 
-/// Image vue par une caméra arrêtée depuis `wait` images.
-fn stand(
+/// Image vue par une caméra arrêtée depuis `wait` images. `game` : on regardait ailleurs avant,
+/// comme dans un jeu.
+///
+/// # Errors
+/// GPU perdu ou réglages refusés.
+pub fn stand(
     r: &mut OffscreenRenderer,
     frame: &Frame3d<'_>,
     wait: u32,
@@ -273,6 +283,7 @@ fn measure(
     (name, content): (&str, u64),
 ) -> Result<LightMeasure, RenderError> {
     let compare = CompareSettings::default();
+    r.renderer_3d()?.fit_light_now = trial.fitted;
     let mut frame = scene.clone();
     frame.dt = 1.0 / 60.0;
     let start = std::time::Instant::now();

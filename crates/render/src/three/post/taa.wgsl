@@ -53,7 +53,21 @@ fn history_catmull_rom(uv: vec2<f32>) -> vec3<f32> {
 // lumière des rayons (phase 121) : le halo d'un lampadaire s'assombrissait de 15 à 30 % dès que la
 // caméra bougeait, et revenait à l'arrêt.
 fn tone_weight(c: vec3<f32>) -> f32 {
-    return select(1.0 / (1.0 + luma(c)), 1.0, post.exposure2.w != 0.0);
+    return select(1.0 / (1.0 + luma(c) / post.grading_highlights.w), 1.0, post.exposure2.w != 0.0);
+}
+
+// Arrondi au hasard, juste en moyenne, vers une valeur que l'historique à 16 bits sait ranger. Le GPU
+// arrondit toujours dans le même sens : répétée à chaque image, cette perte minuscule assombrissait
+// peu à peu une vue immobile (1,3 % en une seconde). En mouvement, l'historique oublie avant.
+fn round_fairly(c: vec3<f32>, at: vec2<f32>) -> vec3<f32> {
+    let step = exp2(max(floor(log2(max(c, vec3<f32>(1e-9)))), vec3<f32>(-14.0)) - 10.0);
+    // Mélange pcg3d.
+    var h = vec3<u32>(vec2<u32>(at), u32(post.frame.z)) * 1664525u + 1013904223u;
+    h += h.yzx * h.zxy;
+    h ^= h >> vec3<u32>(16u);
+    h += h.yzx * h.zxy;
+    let dice = vec3<f32>(h >> vec3<u32>(8u)) / 16777216.0;
+    return floor(c / step + dice) * step;
 }
 
 // Ramène `h` vers le centre de la boîte [lo, hi] (au lieu d'écrêter chaque canal).
@@ -117,6 +131,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     var m2 = vec3<f32>(0.0);
     var closest = 1.0;
     var closest_texel = center;
+    var own_sample = vec3<f32>(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let texel = clamp(center + vec2<i32>(x, y), vec2<i32>(0), in_dims - vec2<i32>(1));
@@ -133,6 +148,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
             if w > best {
                 best = w;
                 alpha = c.a;
+                own_sample = rgb;
             }
             let y_c = rgb_to_ycocg(rgb);
             m1 += y_c;
@@ -160,8 +176,16 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     // Phase 121 : ni la vue, ni la scène ne changent, et la lumière vient des rayons. Vraie moyenne
     // des images, comme la référence : aucun historique à corriger.
     if post.exposure2.w > 0.0 {
+        // Sur un contour, l'échantillon le plus proche seul : la gigue le promène dans tout le pixel,
+        // et leur moyenne couvre exactement ce pixel. Le noyau, plus large, faisait déborder le côté
+        // clair sur le côté sombre. Ailleurs, il efface du grain sans rien flouter. Scène rendue plus
+        // petite : il comble les trous, on le garde partout.
         let kept = textureSampleLevel(aux1_tex, lin_sampler, target_uv, 0.0).rgb;
-        return vec4<f32>(mix(kept, current, post.exposure2.w), alpha);
+        let average = m1.x / 9.0;
+        let contrast = sqrt(max(m2.x / 9.0 - average * average, 0.0)) / max(average, 1e-4);
+        let edge = smoothstep(0.05, 0.2, contrast) * f32(max(out_per_in.x, out_per_in.y) < 1.01);
+        let now = mix(current, own_sample, edge);
+        return vec4<f32>(round_fairly(mix(kept, now, post.exposure2.w), in.pos.xy), alpha);
     }
     let mean = m1 / 9.0;
     let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));

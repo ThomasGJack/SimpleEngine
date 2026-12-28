@@ -151,6 +151,8 @@ impl ToolContext<'_> {
         tool: &str,
         args: &Map<String, Value>,
     ) -> Option<Out> {
+        // Lit l'échelle de lumière du projet : une lampe neuve la suit.
+        self.real_light();
         let world = &mut self.engine.world;
         let plan = match tool {
             "electric_device" => request(args).and_then(|r| device_command(world, &r)),

@@ -41,15 +41,17 @@ expected = 861
 unit = "tr/min"
 tolerance = "20 tr/min"
 source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
-phase = 183
+probe = "engine"
+measure = "idle"
 
 [[line]]
 id = "demarreur"
-title = "Régime au démarreur"
+title = "Régime moyen au démarreur"
 accept = [150.0, 250.0]
 unit = "tr/min"
 source = "vidéo du mainteneur"
-phase = 183
+probe = "engine"
+measure = "starter"
 
 [[line]]
 id = "coup-de-gaz-1"
@@ -58,7 +60,8 @@ expected = 3540
 unit = "tr/min"
 tolerance = "5 %"
 source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
-phase = 183
+probe = "engine"
+measure = "peak/1"
 
 [[line]]
 id = "coup-de-gaz-2"
@@ -67,7 +70,8 @@ expected = 4215
 unit = "tr/min"
 tolerance = "5 %"
 source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
-phase = 183
+probe = "engine"
+measure = "peak/2"
 
 [[line]]
 id = "coup-de-gaz-3"
@@ -76,7 +80,38 @@ expected = 5890
 unit = "tr/min"
 tolerance = "5 %"
 source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
-phase = 183
+probe = "engine"
+measure = "peak/3"
+
+[[line]]
+id = "retour-1"
+title = "Premier coup de gaz : retour sous 950 tr/min"
+expected = 1.85
+unit = "s"
+tolerance = "0.5 s"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+probe = "engine"
+measure = "back/1"
+
+[[line]]
+id = "retour-2"
+title = "Deuxième coup de gaz : retour sous 950 tr/min"
+expected = 2.03
+unit = "s"
+tolerance = "0.5 s"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+probe = "engine"
+measure = "back/2"
+
+[[line]]
+id = "retour-3"
+title = "Troisième coup de gaz : retour sous 950 tr/min"
+expected = 2.48
+unit = "s"
+tolerance = "0.5 s"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+probe = "engine"
+measure = "back/3"
 
 [[line]]
 id = "acceleration-1"
@@ -122,3 +157,57 @@ unit = "s"
 tolerance = "0.3 s"
 source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
 phase = 182
+
+[[line]]
+id = "explosions-1-a-16"
+title = "Explosions de 1 à 16 cylindres à 3 000 tr/min : pire écart"
+accept = [0.0, 0.5]
+unit = "%"
+source = "régime × cylindres ÷ 120, moteur à quatre temps"
+probe = "sound"
+measure = "block/firing"
+
+[[line]]
+id = "tuyau-resonance"
+title = "Résonances d'un tuyau de 0,5 à 3,5 m : pire écart"
+accept = [0.0, 3.0]
+unit = "%"
+source = "quart d'onde et demi-onde, bouts corrigés ; Munjal, Acoustics of Ducts and Mufflers"
+probe = "sound"
+measure = "block/pipe"
+
+[[line]]
+id = "silencieux-chambre"
+title = "Atténuation d'une chambre de 12 L, de 25 à 1 500 Hz : pire écart"
+accept = [0.0, 2.0]
+unit = "dB"
+source = "Munjal, Acoustics of Ducts and Mufflers : 10 log(1 + ¼ (m − 1/m)² sin² kL)"
+probe = "sound"
+measure = "block/chamber"
+
+[[line]]
+id = "timbre-v8"
+title = "Timbre d'un vieux V8 sans silencieux, par tiers d'octave"
+accept = [0.0, 4.0]
+unit = "dB"
+source = "enregistrement CC0 Freesound 432508, régime déduit des explosions ; seuil fixé à la première mesure"
+probe = "sound"
+measure = "timbre/v8"
+
+[[line]]
+id = "timbre-camion"
+title = "Timbre d'un camion Dodge Dakota, par tiers d'octave"
+accept = [0.0, 11.0]
+unit = "dB"
+source = "enregistrement CC0 Freesound 433866, régime déduit des explosions ; seuil fixé à la première mesure"
+probe = "sound"
+measure = "timbre/camion"
+
+[[line]]
+id = "timbre-berline"
+title = "Timbre d'une Hyundai Elantra 2004, par tiers d'octave"
+accept = [0.0, 14.5]
+unit = "dB"
+source = "enregistrement CC0 Freesound 865228, régime déduit des explosions ; seuil fixé à la première mesure"
+probe = "sound"
+measure = "timbre/berline"

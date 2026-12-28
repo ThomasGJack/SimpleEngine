@@ -38,7 +38,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_design",
             description: leak(format!(
-                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch », « un camion avec remorque », « un train »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `trailers` attelle des remorques ({}) : [\"caravane\"] ou [{{\"example\": \"wagon\", \"count\": 10, \"parts\": {{\"chargement\": {{\"mass\": 20000}}}}}}]. Un train se pose sur la voie la plus proche ; sans voie à moins de 30 m, une voie en ovale est créée (vehicle_rails trace les autres). `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `instruments: false` cache le tableau de bord d'un aéronef (vitesse, altitude, horizon, alertes), affiché par défaut à son pilote. `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses (et la stabilité d'une coque), les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
+                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un bateau de 8 m et 300 ch », « un camion avec remorque »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `trailers` attelle des remorques ({}) : [\"caravane\"] ou [{{\"example\": \"wagon\", \"count\": 10, \"parts\": {{\"chargement\": {{\"mass\": 20000}}}}}}]. Un train se pose sur la voie la plus proche ; sans voie à moins de 30 m, une voie en ovale est créée (vehicle_rails trace les autres). `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `instruments: false` cache le tableau de bord d'un aéronef (vitesse, altitude, horizon, alertes), affiché par défaut à son pilote. `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses (et la stabilité d'une coque), les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
                 examples.join(", "),
                 trailers.join(", ")
             )),
@@ -358,7 +358,9 @@ impl ToolContext<'_> {
             "vehicle_convert" => self.vehicle_convert(client, args),
             "vehicle_leak" => self.vehicle_leak(client, args),
             "vehicle_sonar" => self.vehicle_sonar(args),
+            "vehicle_engine" => self.vehicle_engine(client, args),
             "vehicle_sound" => self.vehicle_sound(client, args),
+            "vehicle_compare" => self.vehicle_compare(args),
             "vehicle_tyres" => self.vehicle_tyres(client, args),
             "vehicle_trailers" => self.vehicle_trailers(client, args),
             "vehicle_arm" => self.vehicle_arm(client, args),
@@ -472,6 +474,9 @@ impl ToolContext<'_> {
                 let placed: Value = serde_json::from_str(text).unwrap_or_default();
                 value["id"] = placed["id"].clone();
                 value["position"] = placed["position"].clone();
+                if let Some(wear) = placed.get("wear") {
+                    value["wear"] = wear.clone();
+                }
             }
         } else {
             self.execute(

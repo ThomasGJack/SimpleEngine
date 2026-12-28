@@ -31,6 +31,20 @@ Parle normalement. L'assistant cherche lui-même les bons outils avec `find_tool
 
 La [liste des outils](Outils-MCP) donne tous les noms, classés par sujet.
 
+## Elle connaît les technologies du moteur
+
+Demande « un ciel réaliste » et l'IA n'écrit pas un ciel à elle : sa recherche lui montre d'abord la fiche du sujet, qu'elle ouvre avec `tech_guide`. Une fiche dit :
+
+- quelle technologie du moteur utiliser, et ce qu'il ne faut pas recoder ;
+- une suite d'appels prête à jouer ;
+- les réglages réalistes, comme les lumens d'une ampoule ou la hauteur des vagues ;
+- le coût mesuré et la machine de la mesure, ou ce qui n'a pas encore été mesuré ;
+- comment alléger et comment vérifier le résultat.
+
+Il y a vingt-deux fiches : ciel, pluie, eau, lumière, voiture, engins, foule, PNJ, personnage, nature, ville, feu, destruction, matière, machines, tissu, son, caméra, objets prêts à poser, photo en objet, 2D et performance.
+
+C'est un conseil, pas une barrière : une IA peut l'ignorer. Si elle se met à écrire un shader de ciel ou une conduite de voiture, dis-lui « lis d'abord `tech_guide` ».
+
 ## Bien travailler avec elle
 
 **Demande une chose à la fois.** « Ajoute un double saut » donne un résultat facile à juger. « Fais un jeu complet comme mon préféré » en donne un que tu ne sauras pas corriger.
@@ -50,6 +64,8 @@ L'IA peut jouer comme un joueur : elle appuie sur les actions du jeu (`press_act
 > Joue la quête jusqu'au bout. Si tu restes bloqué, dis où et pourquoi, puis écris un rapport.
 
 `playtest_report` écrit ce rapport en Markdown dans les assets du projet. `record_video` enregistre une courte séquence en GIF.
+
+Pour chercher les défauts sans la guider, dis-lui « joue à mon jeu et dis-moi ce qui ne va pas » : voir [Tester son jeu](Tester-son-jeu).
 
 Pour un bug difficile à reproduire, `session_record` garde la partie et `session_replay` la rejoue à l'identique, tick par tick. Un tick est un pas de calcul du jeu ; il y en a 20 par seconde.
 

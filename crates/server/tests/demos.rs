@@ -18,9 +18,9 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Démarre le serveur `config` de Dernier Virage et le fait tourner. Renvoie les erreurs.
+/// Démarre le serveur `config` (chemin depuis `demos/`) et le fait tourner. Renvoie les erreurs.
 fn serve(config: &str, resources: Option<&Path>) -> Vec<String> {
-    let file = root().join("demos/dernier-virage/assets").join(config);
+    let file = root().join("demos").join(config);
     let settings = ServerConfig {
         port: 0,
         ..ServerConfig::load(&file).unwrap()
@@ -54,14 +54,20 @@ fn serve(config: &str, resources: Option<&Path>) -> Vec<String> {
 
 #[test]
 fn the_race_server_runs() {
-    let found = serve("course.seserver", None);
+    let found = serve("dernier-virage/assets/course.seserver", None);
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn the_cevenne_cup_server_runs() {
+    let found = serve("circuit-cevenne/assets/course.seserver", None);
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
 #[test]
 fn the_open_map_runs_with_all_its_zones() {
     let zones = root().join("demos/dernier-virage/zones");
-    let found = serve("demo.seserver", Some(&zones));
+    let found = serve("dernier-virage/assets/demo.seserver", Some(&zones));
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
@@ -87,6 +93,7 @@ fn every_file_cited_by_a_demo_scene_exists() {
     let engine = root().join("assets");
     let mut missing = Vec::new();
     for scene in [
+        "circuit-cevenne/assets/scenes/course.sescene",
         "dernier-virage/assets/scenes/course.sescene",
         "dernier-virage/assets/scenes/demo.sescene",
         "essais-physique/assets/scenes/09_portance_decollage.sescene",

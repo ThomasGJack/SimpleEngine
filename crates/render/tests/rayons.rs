@@ -18,8 +18,8 @@ use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
-    Mover, OffscreenRenderer, PostSettings, Quality, ShadingModel,
+    Camera3d, CrowdAgent, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData,
+    ModelInstance, Mover, OffscreenRenderer, PostSettings, Quality, ShadingModel,
 };
 
 const W: u32 = 256;
@@ -915,4 +915,341 @@ fn a_window_reflects_what_really_stands_in_front_of_it() {
         double[2] < red[2] + 12.0,
         "la vitre du fond n'ajoute pas de ciel : {double:?}"
     );
+}
+
+/// Les rayons ne voient ni les squelettes ni les foules : en « ultra », un personnage au soleil
+/// ne faisait aucune ombre au sol. Elle doit valoir celle du même corps sans squelette, que les
+/// rayons voient, à l'arrêt comme en marchant.
+#[test]
+fn ultra_animated_bodies_cast_their_shadow() {
+    const SIDE: u32 = 320;
+    #[derive(Clone, Copy)]
+    enum Body {
+        Nobody,
+        Alone(se_render::ModelId),
+        Crowd,
+    }
+    let mut r = match OffscreenRenderer::new(SIDE, SIDE) {
+        Ok(r) => r,
+        Err(e) if std::env::var_os("SE_REQUIRE_GPU").is_none() => {
+            eprintln!("pas de GPU, test ignoré : {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    if !r.gpu().ray_tracing().ray_query {
+        println!("carte sans ray tracing : rien à vérifier");
+        return;
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/personnage_lod0.glb"
+    );
+    let model = ModelData::from_glb_file(path).unwrap();
+    let mut stiff = model.clone();
+    stiff.skeleton = ModelData::cube(1.0, [1.0; 4]).skeleton;
+    for mesh in &mut stiff.meshes {
+        mesh.skin.clear();
+        mesh.morph_targets.clear();
+    }
+    let animated = r.load_model(&model).unwrap();
+    let known = r.load_model(&stiff).unwrap();
+    let (gpu, three) = r.gpu_and_3d().unwrap();
+    let crowd = three
+        .load_crowd_model(gpu, "personnage", std::slice::from_ref(&model))
+        .unwrap();
+    let ground = r
+        .load_model(&ModelData::plane(60.0, [0.42, 0.4, 0.36, 1.0]))
+        .unwrap();
+    let wall = r
+        .load_model(&ModelData::cube(1.0, [0.7, 0.68, 0.64, 1.0]))
+        .unwrap();
+    let mut post = PostSettings::preset(Quality::Ultra);
+    post.exposure.auto = false;
+    post.bloom.enabled = false;
+    // Vue de dos : le corps cache peu l'ombre, qui part vers la droite sur le sol puis le mur.
+    let camera = Camera3d::look_at(Vec3::new(0.6, 3.2, 5.0), Vec3::new(0.6, 0.6, 0.0));
+    let mut shot = |body: Body, moving: bool, name: &str| {
+        let frames = 24u32;
+        let mut image = None;
+        for i in 0..frames {
+            // 6 m/s, arrivé au même endroit à la dernière image.
+            let x = if moving {
+                (i as f32 - (frames - 1) as f32) * 0.1
+            } else {
+                0.0
+            };
+            let mut scene = vec![
+                ModelInstance::new(ground, Mat4::IDENTITY),
+                ModelInstance::new(
+                    wall,
+                    Mat4::from_translation(Vec3::new(2.6, 1.0, -0.5))
+                        * Mat4::from_scale(Vec3::new(0.4, 2.0, 4.0)),
+                ),
+            ];
+            let place = Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+            let mut agents = Vec::new();
+            match body {
+                Body::Nobody => {}
+                Body::Alone(b) => scene.push(ModelInstance::new(b, place)),
+                Body::Crowd => agents.push(CrowdAgent::new(crowd, 1, place)),
+            }
+            let movers = [Mover {
+                instance: 2,
+                key: 7,
+            }];
+            let frame = Frame3d {
+                post: post.clone(),
+                light: DirectionalLight {
+                    direction: Vec3::new(0.8, -0.8, -0.25),
+                    intensity: 3.0,
+                    ..DirectionalLight::default()
+                },
+                continuous: i > 0,
+                time: i as f32 / 60.0,
+                movers: if matches!(body, Body::Alone(_)) {
+                    &movers
+                } else {
+                    &[]
+                },
+                crowd: &agents,
+                ..Frame3d::new(camera, &scene)
+            };
+            image = Some(r.render_3d(&frame).unwrap());
+        }
+        let image = image.unwrap();
+        save(&format!("ombre_anime_{name}"), &image);
+        image
+    };
+    let at = |image: &ImageData, i: usize| -> f32 {
+        let p = &image.rgba()[i * 4..i * 4 + 3];
+        p.iter().map(|v| f32::from(*v)).sum::<f32>() / 3.0
+    };
+    let mut seen = Vec::new();
+    // Ombre vraie : celle du corps rigide à l'arrêt, sans le retard que garde la lumière des
+    // rayons derrière un objet rapide.
+    let empty = shot(Body::Nobody, false, "vide");
+    let wanted = shot(Body::Alone(known), false, "rigide");
+    // Sol au soleil, à plus d'un pixel de toute ombre et du corps : un contour en marche est
+    // lissé sur un pixel, une traînée en couvrirait cinq par image.
+    let clear_around = |i: usize| {
+        let (x, y, side) = (i % SIDE as usize, i / SIDE as usize, SIDE as usize);
+        (y.saturating_sub(1)..=(y + 1).min(side - 1)).all(|y| {
+            (x.saturating_sub(1)..=(x + 1).min(side - 1))
+                .all(|x| at(&wanted, y * side + x) > 0.97 * at(&empty, y * side + x))
+        })
+    };
+    for moving in [false, true] {
+        let word = if moving { "marche" } else { "arret" };
+        for (body, kind) in [(Body::Alone(animated), "os"), (Body::Crowd, "foule")] {
+            let word = format!("{word}, {kind}");
+            let drawn = shot(body, moving, &word.replace(", ", "_"));
+            // Ombre attendue : ce que le corps rigide assombrit nettement, hors de lui-même
+            // (à droite).
+            let cells = (0..(SIDE * SIDE) as usize).filter(|i| (i % SIDE as usize) > 150);
+            let (mut count, mut full, mut got, mut extra) = (0, 0.0, 0.0, 0);
+            for i in cells {
+                let (e, w, d) = (at(&empty, i), at(&wanted, i), at(&drawn, i));
+                if w < 0.85 * e {
+                    count += 1;
+                    full += e - w;
+                    got += e - d;
+                } else if d < 0.8 * e && clear_around(i) {
+                    extra += 1;
+                }
+            }
+            let share = got / full;
+            println!("{word} : {count} pixels d'ombre, {share:.3} de l'attendue, {extra} en trop");
+            seen.push((word, count, share, extra));
+        }
+    }
+    for (word, count, share, extra) in seen {
+        assert!(
+            count > 400,
+            "{word} : la scène ne montre pas l'ombre ({count})"
+        );
+        assert!((0.85..1.15).contains(&share), "{word} : {share} de l'ombre");
+        assert!(
+            extra * 50 < count,
+            "{word} : {extra} pixels d'ombre en trop"
+        );
+    }
+}
+
+/// Un corps que les rayons ne voient pas garde son image tout près du sol : à 15 m, l'« ultra »
+/// prenait pour le sol tout ce qui en était à moins de 32 cm (sabots d'un cerf, museau qui broute).
+#[test]
+fn ultra_keeps_animated_bodies_close_to_the_ground() {
+    let mut r = match OffscreenRenderer::new(W, H) {
+        Ok(r) => r,
+        Err(e) if std::env::var_os("SE_REQUIRE_GPU").is_none() => {
+            eprintln!("pas de GPU, test ignoré : {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    if !r.gpu().ray_tracing().ray_query {
+        println!("carte sans ray tracing : rien à vérifier");
+        return;
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/personnage_lod0.glb"
+    );
+    let model = ModelData::from_glb_file(path).unwrap();
+    let alone = r.load_model(&model).unwrap();
+    let (gpu, three) = r.gpu_and_3d().unwrap();
+    let crowd = three
+        .load_crowd_model(gpu, "personnage", std::slice::from_ref(&model))
+        .unwrap();
+    let ground = r
+        .load_model(&ModelData::plane(60.0, [0.1, 0.3, 0.05, 1.0]))
+        .unwrap();
+    // Couché sur l'herbe, à 15 m, et regardé à la longue-vue.
+    let place = Mat4::from_translation(Vec3::new(0.0, 0.1, 1.0))
+        * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+        * Mat4::from_scale(Vec3::new(1.0, 1.0, 0.4));
+    let camera = Camera3d {
+        fov_y: 0.14,
+        ..Camera3d::look_at(Vec3::new(0.0, 8.0, 12.7), Vec3::ZERO)
+    };
+    let mut post = PostSettings::off();
+    post.ray_tracing.enabled = true;
+    let mut shot = |ultra: bool, body: u32| {
+        post.ray_tracing.path_lighting = ultra;
+        let mut scene = vec![ModelInstance::new(ground, Mat4::IDENTITY)];
+        let mut agents = Vec::new();
+        match body {
+            0 => {}
+            1 => scene.push(ModelInstance::new(alone, place)),
+            _ => agents.push(CrowdAgent::new(crowd, 1, place)),
+        }
+        let mut image = None;
+        for i in 0..4 {
+            let frame = Frame3d {
+                post: post.clone(),
+                continuous: i > 0,
+                crowd: &agents,
+                ..Frame3d::new(camera, &scene)
+            };
+            image = Some(r.render_3d(&frame).unwrap());
+        }
+        let image = image.unwrap();
+        save(&format!("pres_du_sol_{ultra}_{body}"), &image);
+        image
+    };
+    let far = |a: &[u8], b: &[u8]| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap() > 24;
+    let bare = [false, true].map(|ultra| shot(ultra, 0));
+    for (body, kind) in [(1, "seul"), (2, "foule")] {
+        let shots = [false, true].map(|ultra| shot(ultra, body));
+        // Pixels où le corps se voit sans l'éclairage par rayons, et ce qu'il en reste avec.
+        let (mut drawn, mut kept) = (0, 0);
+        for i in (0..(W * H * 4) as usize).step_by(4) {
+            let seen = |k: usize| far(&shots[k].rgba()[i..i + 3], &bare[k].rgba()[i..i + 3]);
+            if seen(false.into()) {
+                drawn += 1;
+                kept += u32::from(seen(true.into()));
+            }
+        }
+        println!("{kind} : {kept} pixels gardés sur {drawn}");
+        assert!(drawn > 1500, "{kind} : le corps ne se voit pas ({drawn})");
+        assert!(
+            kept * 100 > drawn * 95,
+            "{kind} : {kept} pixels sur {drawn}"
+        );
+    }
+}
+
+/// L'ombre d'un corps animé touche son contour : en « ultra », un liseré clair d'un pixel les
+/// séparait.
+#[test]
+fn ultra_animated_shadow_touches_the_feet() {
+    const SIDE: u32 = 256;
+    let mut r = match OffscreenRenderer::new(SIDE, SIDE) {
+        Ok(r) => r,
+        Err(e) if std::env::var_os("SE_REQUIRE_GPU").is_none() => {
+            eprintln!("pas de GPU, test ignoré : {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    if !r.gpu().ray_tracing().ray_query {
+        println!("carte sans ray tracing : rien à vérifier");
+        return;
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/personnage_lod0.glb"
+    );
+    let model = ModelData::from_glb_file(path).unwrap();
+    let mut stiff = model.clone();
+    stiff.skeleton = ModelData::cube(1.0, [1.0; 4]).skeleton;
+    for mesh in &mut stiff.meshes {
+        mesh.skin.clear();
+        mesh.morph_targets.clear();
+    }
+    let bodies = [&stiff, &model].map(|m| r.load_model(m).unwrap());
+    let ground = r
+        .load_model(&ModelData::plane(60.0, [0.42, 0.4, 0.36, 1.0]))
+        .unwrap();
+    // Les pieds et le début de l'ombre, à 15 m, à la longue-vue.
+    let camera = Camera3d {
+        fov_y: 0.05,
+        ..Camera3d::look_at(Vec3::new(0.0, 6.0, 13.7), Vec3::new(0.2, 0.1, 0.0))
+    };
+    let mut post = PostSettings::preset(Quality::Ultra);
+    post.exposure.auto = false;
+    post.bloom.enabled = false;
+    let mut shot = |body: Option<se_render::ModelId>, name: &str| {
+        let mut scene = vec![ModelInstance::new(ground, Mat4::IDENTITY)];
+        scene.extend(body.map(|b| ModelInstance::new(b, Mat4::IDENTITY)));
+        let mut image = None;
+        for i in 0..12 {
+            let frame = Frame3d {
+                post: post.clone(),
+                light: DirectionalLight {
+                    direction: Vec3::new(0.8, -0.8, -0.25),
+                    intensity: 3.0,
+                    ..DirectionalLight::default()
+                },
+                continuous: i > 0,
+                ..Frame3d::new(camera, &scene)
+            };
+            image = Some(r.render_3d(&frame).unwrap());
+        }
+        let image = image.unwrap();
+        save(&format!("pieds_{name}"), &image);
+        image
+    };
+    let empty = shot(None, "vide");
+    let [wanted, drawn] =
+        [(bodies[0], "rigide"), (bodies[1], "os")].map(|(b, name)| shot(Some(b), name));
+    let at = |image: &ImageData, i: usize| -> f32 {
+        let p = &image.rgba()[i * 4..i * 4 + 3];
+        p.iter().map(|v| f32::from(*v)).sum::<f32>() / 3.0
+    };
+    // Au contour, un pixel vaut un mélange du corps et de l'ombre : plus clair que ses deux
+    // voisins opposés, il laisse voir un sol en plein soleil.
+    let side = SIDE as usize;
+    let light = |i: usize| {
+        let around = [(i - 1, i + 1), (i - side, i + side)];
+        (around.iter()).any(|&(a, b)| at(&drawn, i) > at(&drawn, a).max(at(&drawn, b)) + 12.0)
+    };
+    let (mut dark, mut lit) = (0, 0);
+    for i in (side..side * (side - 1)).filter(|i| (1..side - 1).contains(&(i % side))) {
+        // Ombre nette du corps rigide, que les rayons voient, et tout autour d'elle.
+        if [i, i - 1, i + 1, i - side, i + side]
+            .iter()
+            .all(|&k| at(&wanted, k) < 0.85 * at(&empty, k))
+        {
+            dark += 1;
+            lit += u32::from(light(i));
+        }
+    }
+    println!("{lit} pixels clairs sur {dark}");
+    assert!(
+        dark > 2000,
+        "les pieds et l'ombre ne se voient pas ({dark})"
+    );
+    assert!(lit <= 3, "{lit} pixels clairs sur {dark}");
 }

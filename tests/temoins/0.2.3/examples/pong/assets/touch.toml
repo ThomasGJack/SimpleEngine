@@ -1,0 +1,15 @@
+# Commandes sur téléphone : le pouce gauche tient la raquette de gauche, le droit celle de
+# droite. Toute la moitié d'écran sert de manche, qui se centre là où le doigt se pose.
+version = 1
+
+[[control]]
+kind = "stick"
+zone = [0.0, 0.0, 0.5, 1.0]
+up = "Key:KeyW"
+down = "Key:KeyS"
+
+[[control]]
+kind = "stick"
+zone = [0.5, 0.0, 1.0, 1.0]
+up = "Key:ArrowUp"
+down = "Key:ArrowDown"

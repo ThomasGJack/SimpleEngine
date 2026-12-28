@@ -218,7 +218,7 @@ impl Cave {
                 let rise = map
                     .height_at(p.x + ahead.x * radius * 2.0, p.y + ahead.y * radius * 2.0)
                     - map.height_at(p.x - ahead.x * radius * 2.0, p.y - ahead.y * radius * 2.0);
-                let slope = (rise / (radius * 4.0)).atan().to_degrees();
+                let slope = crate::exact::atan2(rise, radius * 4.0).to_degrees();
                 // Le tunnel doit rester sous terre : le terrain continue de monter devant.
                 let deep = map
                     .height_at(p.x + ahead.x * length * 0.6, p.y + ahead.y * length * 0.6)
@@ -248,7 +248,7 @@ impl Cave {
         let points = (0..5)
             .map(|k| {
                 let s = length * k as f32 / 4.0;
-                let bend = (k as f32 * 1.3).sin() * length * 0.08;
+                let bend = crate::exact::sin(k as f32 * 1.3) * length * 0.08;
                 let q = Vec2::new(entry.x, entry.z) + dir * s + side * bend * (k as f32 / 4.0);
                 [q.x, entry.y - s * 0.06, q.y]
             })
@@ -286,10 +286,12 @@ impl Cave {
             }
             for s in 0..=segments {
                 let a = s as f32 / segments as f32 * std::f32::consts::TAU;
-                let dir = normal * a.cos() + bi * a.sin();
+                let dir = normal * crate::exact::cos(a) + bi * crate::exact::sin(a);
                 // Paroi irrégulière : rayon modulé, sol un peu aplati.
-                let wobble =
-                    1.0 + 0.08 * ((a * 3.0 + along * 0.21).sin() + (a * 5.0 - along * 0.13).cos());
+                let wobble = 1.0
+                    + 0.08
+                        * (crate::exact::sin(a * 3.0 + along * 0.21)
+                            + crate::exact::cos(a * 5.0 - along * 0.13));
                 let mut p = *c + dir * self.radius * wobble;
                 p.y = p.y.max(c.y - self.radius * 0.7);
                 mesh.positions.push(p.to_array());

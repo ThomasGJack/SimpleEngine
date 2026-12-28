@@ -12,14 +12,20 @@
 //! ```
 //!
 //! Règles (celles de la RFC) : un objet est comparé clé par clé, récursivement ; tout le
-//! reste (nombres, textes, tableaux) est remplacé en bloc. Une clé retirée s'écrirait `null`
+//! reste (nombres, textes, tableaux de nombres) est remplacé en bloc. Une clé retirée s'écrirait `null`
 //! dans un correctif, ce qui est ambigu avec un champ qui vaut `null` : dans ces cas
 //! [`merge_diff`] renonce et le serveur renvoie le composant entier (message `Update`).
+//!
+//! Un tableau d'objets qui garde ou gagne des éléments (enfoncements d'une carrosserie) ne renvoie
+//! que ceux qui changent, par leur rang : `{"dents": {"#": {"2": {"depth": 0.4}}}}`.
 //!
 //! Appliquer deux fois le même correctif donne le même résultat (idempotent) : un client
 //! qui reçoit l'apparition et le correctif du même tick reste juste.
 
 use serde_json::{Map, Value};
+
+/// Clé qui annonce des éléments de tableau, par leur rang.
+const ITEMS: &str = "#";
 
 /// Correctif qui transforme `old` en `new`, ou `None` si un correctif n'est pas sûr (clé
 /// retirée, `null` dans la nouvelle valeur, ou types différents à la racine).
@@ -34,7 +40,7 @@ pub fn merge_diff(old: &Value, new: &Value) -> Option<Value> {
 }
 
 fn diff_objects(old: &Map<String, Value>, new: &Map<String, Value>) -> Option<Map<String, Value>> {
-    if old.keys().any(|k| !new.contains_key(k)) {
+    if old.keys().any(|k| !new.contains_key(k)) || new.contains_key(ITEMS) {
         return None; // clé retirée : il faudrait un `null`
     }
     let mut out = Map::new();
@@ -52,6 +58,10 @@ fn diff_objects(old: &Map<String, Value>, new: &Map<String, Value>) -> Option<Ma
                     out.insert(key.clone(), value.clone());
                 }
             },
+            Some(Value::Array(a)) => {
+                let items = value.as_array().and_then(|b| diff_items(a, b));
+                out.insert(key.clone(), items.unwrap_or_else(|| value.clone()));
+            }
             _ => {
                 if contains_null(value) {
                     return None;
@@ -61,6 +71,30 @@ fn diff_objects(old: &Map<String, Value>, new: &Map<String, Value>) -> Option<Ma
         }
     }
     Some(out)
+}
+
+/// Éléments changés ou ajoutés d'un tableau d'objets. `None` : à remplacer en bloc.
+fn diff_items(old: &[Value], new: &[Value]) -> Option<Value> {
+    if old.is_empty() || new.len() < old.len() {
+        return None;
+    }
+    let mut out = Map::new();
+    for (i, value) in new.iter().enumerate() {
+        let Value::Object(b) = value else {
+            return None;
+        };
+        let change = match old.get(i) {
+            Some(previous) if previous == value => continue,
+            Some(previous) => diff_objects(previous.as_object()?, b)?,
+            None if contains_null(value) || b.contains_key(ITEMS) => return None,
+            None => b.clone(),
+        };
+        out.insert(i.to_string(), Value::Object(change));
+    }
+    Some(Value::Object(Map::from_iter([(
+        ITEMS.to_owned(),
+        Value::Object(out),
+    )])))
 }
 
 fn contains_null(value: &Value) -> bool {
@@ -78,6 +112,22 @@ pub fn apply_merge_patch(target: &mut Value, patch: &Value) {
         *target = patch.clone();
         return;
     };
+    if let (Value::Array(list), Some(Value::Object(items))) = (&mut *target, patch.get(ITEMS)) {
+        // Par rang croissant : un élément ajouté se pose au bout.
+        let mut items: Vec<(usize, &Value)> = items
+            .iter()
+            .filter_map(|(i, v)| Some((i.parse().ok()?, v)))
+            .collect();
+        items.sort_unstable_by_key(|(i, _)| *i);
+        for (i, value) in items {
+            if let Some(item) = list.get_mut(i) {
+                apply_merge_patch(item, value);
+            } else if i == list.len() {
+                list.push(value.clone());
+            }
+        }
+        return;
+    }
     if !target.is_object() {
         *target = Value::Object(Map::new());
     }
@@ -155,5 +205,40 @@ mod tests {
         let mut once = base.clone();
         apply_merge_patch(&mut once, &compose(&p1, &p2));
         assert_eq!(seq, once);
+    }
+
+    #[test]
+    fn a_list_of_objects_sends_only_what_changes() {
+        let dent = |depth: f64| json!({"at": [0.1, 0.2, 0.3], "depth": depth});
+        let base = json!({"dents": [dent(0.1), dent(0.2)], "engine": "none"});
+        let one = json!({"dents": [dent(0.1), dent(0.4)], "engine": "none"});
+        let more: Vec<Value> = (0..12).map(|i| dent(f64::from(i))).collect();
+        let two = json!({"dents": more, "engine": "smoke"});
+        let p1 = merge_diff(&base, &one).unwrap();
+        assert_eq!(p1, json!({"dents": {"#": {"1": {"depth": 0.4}}}}));
+        let p2 = merge_diff(&one, &two).unwrap();
+        let mut seq = base.clone();
+        for (patch, wanted) in [(&p1, &one), (&p2, &two), (&p2, &two)] {
+            apply_merge_patch(&mut seq, patch);
+            assert_eq!(&seq, wanted);
+        }
+        // Retenus ensemble, dans les deux sens : élément par élément puis en bloc, et l'inverse.
+        let less = json!({"dents": [dent(9.0)], "engine": "smoke"});
+        let p3 = merge_diff(&two, &less).unwrap();
+        assert!(p3["dents"].is_array());
+        let again = json!({"dents": [dent(9.0), dent(8.0)], "engine": "smoke"});
+        let p4 = merge_diff(&less, &again).unwrap();
+        let all = [&p2, &p3, &p4]
+            .into_iter()
+            .fold(p1, |sum, p| compose(&sum, p));
+        let mut once = base;
+        apply_merge_patch(&mut once, &all);
+        assert_eq!(once, again);
+        // Un rang impossible ne casse rien.
+        apply_merge_patch(
+            &mut once,
+            &json!({"dents": {"#": {"99999999": {}, "x": {}}}}),
+        );
+        assert_eq!(once, again);
     }
 }

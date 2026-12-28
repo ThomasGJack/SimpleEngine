@@ -26,6 +26,20 @@ Un script peut le faire quand il pleut. Les nouvelles images sont calculées à 
 
 `placement: "model"` suit les coordonnées de texture du modèle, pour un objet arrondi. `part` ne remplace qu'un des matériaux du modèle. Les images PNG de la matière sont dans le dossier `.patine` à côté du fichier.
 
+## Du vrai creux
+
+![Les mêmes pavés, texture plate puis vrai creux](images/relief-paves.jpg)
+
+Vus de près, les joints s'enfoncent et les pierres se font de l'ombre, sans polygone de plus. Les briques, pierres, pavés, galets, tuiles, roches, terres, herbes et tissus l'ont dès leur création. Le curseur **Creux** règle la profondeur en centimètres ; à 0, la surface redevient plate.
+
+- Le creux part toujours vers l'intérieur : un objet posé sur des pavés touche leur dessus.
+- Le bord d'un objet reste droit. Pour un rebord de fenêtre, un cadre ou une moulure, garde de vrais polygones.
+- Il est coupé en qualité basse, et ne coûte rien au loin.
+
+Pour une matière faite nœud par nœud, relie à l'entrée `depth` du nœud Material l'inverse de la hauteur (nœud `math`, A-B avec A = 1), puis règle **Creux**.
+
+**Sur un modèle Blender**, demande à l'IA : « creuse les joints de ce mur de 2 centimètres ». L'outil `model_relief` prend ton image de hauteur (blanc en haut, noir au fond), ou la retrouve à partir de la normal map du modèle.
+
 ## Aller plus loin : les nœuds
 
 Le bas du panneau montre le graphe de la matière. Fais glisser une sortie vers une entrée pour relier, clic droit sur une entrée pour débrancher, molette pour zoomer. **Voir ce nœud** montre ce qu'il produit. « Nouveau nœud » cherche parmi plus de 380 nœuds, en français ou en anglais.
@@ -48,4 +62,5 @@ Les nœuds et le format viennent de [Material Maker](https://github.com/RodZill4
 | `patine_apply` | Poser, régler ou retirer une matière sur des objets |
 | `patine_preview` | Voir la matière, une de ses cartes ou un nœud |
 | `patine_nodes`, `patine_read`, `patine_edit` | Chercher, lire et modifier les nœuds |
+| `model_relief` | Creuser une matière d'un modèle `.glb` |
 | `patine_import`, `patine_export` | Fichiers `.ptex` de Material Maker |

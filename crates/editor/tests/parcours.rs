@@ -68,6 +68,8 @@ journeys! {
     inspecteur => "inspecteur",
     jouer_arreter => "jouer-arreter",
     jouer_en_3d => "jouer-en-3d",
+    luxmetre => "luxmetre",
+    machine_a_la_souris => "machine-a-la-souris",
     machine_dessai => "machine-dessai",
     matiere_par_phrase => "matiere-par-phrase",
     ne_rien_perdre => "ne-rien-perdre",
@@ -80,8 +82,10 @@ journeys! {
     piece_meublee => "piece-meublee",
     reglages_du_jeu => "reglages-du-jeu",
     sauver_rouvrir => "sauver-rouvrir",
+    se_promener_3d => "se-promener-3d",
     selection_multiple => "selection-multiple",
     tous_les_panneaux => "tous-les-panneaux",
+    vetements => "vetements",
     vue_3d => "vue-3d",
 }
 

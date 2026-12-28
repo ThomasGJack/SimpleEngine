@@ -270,6 +270,15 @@
               },
               {
                 "type": "setting",
+                "text": "Image nette (sans flou d'objectif)",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.clear_image",
+                  "value": false
+                }
+              },
+              {
+                "type": "setting",
                 "text": "Commandes adaptées",
                 "control": {
                   "type": "button",

@@ -10,10 +10,15 @@ use glam::{Mat3, Mat4, Quat, Vec3};
 
 use super::names::{Cams, Link, Part, Pedal};
 use super::rig::{Item, Rig};
+use super::works::GearPlan;
+use super::works::build::LINKS;
+use super::works::plan::{BALLS, SATELLITE_TEETH, SIDE_TEETH, ball_ratio, cage_ratio};
 use crate::damage::details::STEERING_RATIO;
 use crate::equipment::{Gearbox, VehicleEquipment, Wipers, share};
 use crate::lights::Turn;
+use crate::mechanics::Faults;
 use crate::real::RealCarParams;
+use crate::real::engine::RPM;
 use crate::real::engine::{gear_count, gears};
 
 /// Levée des soupapes (m), celle des cames dessinées.
@@ -26,11 +31,20 @@ const TURBO: f64 = 37.0;
 const ROCK: f32 = 0.047;
 /// Tremblement du moteur au ralenti (rad).
 const SHAKE: f32 = 0.0026;
+/// Moteur sur ses silentblocs : pulsation propre (rad/s) et amortissement (part du critique),
+/// ceux de la voiture de référence (7 kg·m² sur 4 000 N·m/rad).
+const MOUNT: (f32, f32) = (23.9, 0.14);
+/// Bascule (rad) par N·m de couple du moteur au point mort : un coup de gaz franc penche le bloc
+/// de 2,5 à 3°, comme sur la vidéo de référence (le calcul 17, plus raide, en donne 2,3 à 3,2).
+const TILT: f32 = 1.0 / 3200.0;
+/// Angle (part de l'écart entre deux dents ou deux rayons) au-delà duquel une pièce qui tourne se
+/// montre brouillée : plus loin, l'œil la verrait tourner à l'envers.
+const BLURRED: f64 = 0.3;
 /// Balayage d'un essuie-glace (rad).
 const SWEEP: (f32, f32) = (1.42, 1.75);
 
 /// Ce que fait la voiture à cette image.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Drive {
     /// Moteur en marche.
     pub running: bool,
@@ -50,8 +64,38 @@ pub struct Drive {
     pub rolled: [f32; 4],
     /// Clignotants.
     pub turn: Turn,
+    /// Pannes, et part de cylindres morts.
+    pub faults: Faults,
+    /// Part des cylindres qui n'allument plus (0 à 1).
+    pub dead: f32,
+    /// Inertie du moteur (kg·m²) : débrayé, ses à-coups le font basculer sur ses supports.
+    pub inertia: f32,
     /// Pluie sur le pare-brise (mm/h).
     pub rain: f32,
+}
+
+/// Aspect d'une pièce selon sa vitesse à l'image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Blur {
+    /// Nette.
+    #[default]
+    Sharp,
+    /// Tourne trop vite : volume de révolution.
+    Swept,
+    /// Va et vient trop vite : plusieurs positions fondues.
+    Ghost,
+}
+
+/// Tour de chaque arbre depuis l'image d'avant (rad).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Step {
+    crank: f64,
+    input: f64,
+    counter: f64,
+    output: f64,
+    wheel: f64,
+    fan: f64,
+    turbo: f64,
 }
 
 /// Un bras d'essuie-glace qui balaie.
@@ -111,13 +155,27 @@ pub struct Mechanism {
     input: f64,
     output: f64,
     diff: f64,
+    /// Arbre intermédiaire d'une boîte calculée ; ses pignons en découlent, dent pour dent.
+    counter: f64,
+    step: Step,
     wheels: [f64; 4],
-    gears: [f64; 8],
+    gears: [f64; 9],
     turbo: f64,
     fan: (f64, f32),
     /// Course de chaque crabot : −1 vers le petit rapport, 1 vers le grand.
-    dogs: [f32; 4],
+    dogs: [f32; 5],
     rock: f32,
+    rocking: f32,
+    /// Tour que les accessoires n'ont pas fait, courroie cassée (rad).
+    slack: f64,
+    /// Régime de l'image d'avant (tr/min), et couple moyen sur le bloc (N·m, lissé).
+    revs: f32,
+    push: f32,
+    /// Remplissage montré par les gaz d'échappement (0 à 1).
+    pub load: f32,
+    faults: Faults,
+    /// Part du tremblement ajoutée par les cylindres morts.
+    limp: f32,
     steer: f32,
     /// Levier : côté, puis avant (1) ou arrière (−1).
     lever: [f32; 2],
@@ -188,6 +246,20 @@ fn slot_of(gear: i8) -> [f32; 2] {
 
 fn spin(at: Vec3, axis: Vec3, angle: f32) -> Mat4 {
     Mat4::from_translation(at) * Mat4::from_axis_angle(axis, angle) * Mat4::from_translation(-at)
+}
+
+/// Sens d'un axe : les pièces en travers tournent vers l'avant, celles en long comme le moteur.
+fn way_of(axis: Vec3) -> f64 {
+    if axis.x < -0.5 { -1.0 } else { 1.0 }
+}
+
+/// Part du chemin faite en `dt` secondes vers une valeur, à `rate` par seconde.
+fn blend(dt: f32, rate: f32) -> f32 {
+    if dt == 0.0 {
+        1.0
+    } else {
+        1.0 - (-rate * dt.abs()).exp()
+    }
 }
 
 fn wrapped(angle: f64) -> f32 {
@@ -265,10 +337,36 @@ impl Mechanism {
         self.crank
     }
 
+    /// Le moteur brûle encore : ses gaz se voient.
+    #[must_use]
+    pub fn is_firing(&self) -> bool {
+        self.revs > 380.0
+    }
+
     /// Avance d'une image de `dt` secondes ; `dt` nul montre l'état atteint.
     pub fn advance(
         &mut self,
         rig: &Rig,
+        gear: &VehicleEquipment,
+        params: Option<&RealCarParams>,
+        drive: &Drive,
+        dt: f32,
+    ) {
+        self.advance_both((rig, rig), gear, params, drive, dt);
+    }
+
+    /// Capot et coffre sont fermés, `gear` ne demande ni à les ouvrir, ni une carrosserie
+    /// transparente.
+    #[must_use]
+    pub fn is_shut(&self, gear: &VehicleEquipment) -> bool {
+        [self.hood, self.trunk, gear.hood, gear.trunk] == [0.0; 4] && !gear.cutaway
+    }
+
+    /// Comme [`Self::advance`], avec les pièces de la voiture, puis celles de son moteur et de sa
+    /// boîte.
+    pub fn advance_both(
+        &mut self,
+        (rig, works): (&Rig, &Rig),
         gear: &VehicleEquipment,
         params: Option<&RealCarParams>,
         drive: &Drive,
@@ -287,6 +385,9 @@ impl Mechanism {
         toward(&mut self.trunk, share(gear.trunk), 0.55, still);
         self.cabin(rig, gear, drive, still);
         self.steer = drive.steer;
+        if self.faults != drive.faults {
+            self.faults = drive.faults.clone();
+        }
         let (speed, wait) = match gear.wipers.under(drive.rain) {
             Wipers::Off | Wipers::Auto => (0.0, 0.0),
             Wipers::Pause => (0.75, 3.0),
@@ -297,7 +398,7 @@ impl Mechanism {
         wiper(&mut self.wiper, speed, wait, still);
         let speed: f64 = if gear.rear_wiper { 0.6 } else { 0.0 };
         wiper(&mut self.rear_wiper, speed, 2.0, still);
-        self.engine(rig, gear, params, drive, still);
+        self.engine(works, gear, params, drive, still);
     }
 
     fn engine(
@@ -316,16 +417,35 @@ impl Mechanism {
         };
         let turned = f64::from(rpm / 60.0 * dt) * TAU * pace;
         self.crank = (self.crank + turned).rem_euclid(TAU * 5040.0);
-        self.turbo += turned * TURBO * f64::from(0.15 + 0.85 * drive.gas);
+        if drive.faults.belt {
+            self.slack = (self.slack + turned).rem_euclid(TAU * 5040.0);
+        }
+        let spool = turned * TURBO * f64::from(0.15 + 0.85 * drive.gas);
+        self.turbo += spool;
+        self.load += (drive.gas - self.load) * blend(dt, 8.0);
+        self.step = Step {
+            crank: turned,
+            turbo: spool,
+            ..Step::default()
+        };
         let fan = if drive.running { 24.0 } else { 0.0 };
         toward(&mut self.fan.1, fan, 12.0, dt);
-        self.fan.0 += f64::from(self.fan.1 * dt) * pace;
+        self.step.fan = f64::from(self.fan.1 * dt) * pace;
+        self.fan.0 += self.step.fan;
 
         for (total, rolled) in self.wheels.iter_mut().zip(drive.rolled) {
             *total += f64::from(rolled) * pace;
         }
-        let carrier = f64::from(drive.rolled[0] + drive.rolled[1]) * 0.5 * pace;
+        let first = rig.axle.min(2);
+        let carrier = f64::from(drive.rolled[first] + drive.rolled[first + 1]) * 0.5 * pace;
         self.diff += carrier;
+        self.step.wheel = carrier;
+        if let Some(g) = &rig.gears {
+            self.toothed(g, drive, (turned, carrier));
+            self.slide_dogs(drive, dt);
+            self.lean(drive, rpm, self.ratio_share(g, drive.gear), dt);
+            return;
+        }
         let fallback = RealCarParams::default();
         let p = params.unwrap_or(&fallback);
         let ratios = gears(p);
@@ -347,25 +467,241 @@ impl Mechanism {
                 *total += input / f64::from(ratio);
             }
         }
+        self.slide_dogs(drive, dt);
+        // Le couple aux roues fait basculer le moteur sur ses silentblocs.
+        let strength = engaged.map_or(0.0, |r| r / ratios[0].max(0.1));
+        self.lean(drive, rpm, strength, dt);
+    }
+
+    fn slide_dogs(&mut self, drive: &Drive, dt: f32) {
         for (pair, dog) in self.dogs.iter_mut().enumerate() {
             let low = i8::try_from(2 * pair + 1).unwrap_or(1);
-            let to = if drive.clutch > 0.6 && drive.gear == 0 {
+            let to = if pair == 4 {
+                -f32::from(drive.gear < 0)
+            } else if drive.clutch > 0.6 && drive.gear == 0 {
                 0.0
             } else {
                 f32::from(drive.gear == low + 1) - f32::from(drive.gear == low)
             };
             toward(dog, to, 14.0, dt);
         }
-        // Le couple aux roues fait basculer le moteur sur ses silentblocs.
-        let strength = engaged.map_or(0.0, |r| r / ratios[0].max(0.1));
-        let push = if rpm > 0.0 { drive.gas } else { 0.0 } * (1.0 - drive.clutch) * strength;
-        let settled = if dt == 0.0 {
-            1.0
-        } else {
-            1.0 - (-9.0 * dt.abs()).exp()
+    }
+
+    /// Démultiplication d'un rapport, rapportée à celle de la première.
+    fn ratio_share(&self, g: &GearPlan, gear: i8) -> f32 {
+        let first = g.ratio(1).unwrap_or(1.0);
+        g.ratio(gear).map_or(0.0, |r| (r / first) as f32)
+    }
+
+    /// Boîte calculée : chaque arbre suit l'autre dent pour dent, du moteur aux roues.
+    fn toothed(&mut self, g: &GearPlan, drive: &Drive, (turned, carrier): (f64, f64)) {
+        let out = carrier * g.last_ratio();
+        self.output += out;
+        let engaged = g.ratio(drive.gear);
+        let first = g
+            .input
+            .map_or(1.0, |p| f64::from(p.high) / f64::from(p.low));
+        let input = match engaged {
+            Some(ratio) => out * ratio,
+            None if drive.clutch < 0.5 => turned,
+            None => 0.0,
         };
-        self.rock += (push * ROCK - self.rock) * settled;
-        let _ = rig;
+        // Embrayé, le vilebrequin et l'arbre d'entrée ne font qu'un.
+        let close = (input - turned).abs() < 0.2 * turned.abs() + 0.02;
+        if engaged.is_some() && drive.clutch < 0.05 && drive.running && close {
+            self.crank += input - turned;
+            self.step.crank = input;
+        }
+        self.input += input;
+        self.counter += input / first;
+        self.step = Step {
+            input,
+            counter: input / first,
+            output: out,
+            ..self.step
+        };
+        for (i, pair) in g.gears.iter().enumerate().take(8) {
+            self.gears[i] = pair.map_or(self.input, |p| {
+                self.counter * f64::from(p.low) / f64::from(p.high)
+            });
+        }
+        // Le renvoi change le sens.
+        self.gears[8] = -self.counter * f64::from(g.reverse.low) / f64::from(g.reverse.high);
+    }
+
+    /// Bloc sur ses silentblocs : un seul degré de liberté, calculé seulement quand on le voit.
+    fn lean(&mut self, drive: &Drive, rpm: f32, strength: f32, dt: f32) {
+        let push = if rpm > 0.0 { drive.gas } else { 0.0 } * (1.0 - drive.clutch) * strength;
+        let free = if strength == 0.0 || drive.clutch > 0.5 {
+            // Couple que demande son changement de régime.
+            let quick = (rpm - self.revs) / dt.abs().max(1e-3) / RPM * drive.inertia;
+            quick.clamp(-400.0, 400.0)
+        } else {
+            0.0
+        };
+        self.limp += (drive.dead.clamp(0.0, 1.0) - self.limp) * blend(dt, 4.0);
+        let dead = self.faults.mount;
+        // Mort, le caoutchouc ne tient plus que par l'autre support.
+        let (soft, damp) = if dead { (0.45, 0.45) } else { (1.0, 1.0) };
+        self.revs = rpm;
+        self.push += (free - self.push) * blend(dt, 25.0);
+        let rest = (push * ROCK + self.push * TILT) / soft;
+        if dt == 0.0 {
+            (self.rock, self.rocking) = (rest, 0.0);
+            return;
+        }
+        let w = MOUNT.0 * f32::sqrt(soft);
+        let left = dt.abs().min(0.25);
+        let steps = (left / 0.004).ceil().max(1.0);
+        let h = left / steps;
+        for _ in 0..steps as u32 {
+            // Butée : le caoutchouc durcit quand il s'écrase.
+            let stretch = self.rock / 0.06;
+            let pull = w * w * (rest - self.rock * (1.0 + 0.4 * stretch * stretch));
+            self.rocking += (pull - 2.0 * MOUNT.1 * damp * w * self.rocking) * h;
+            self.rock += self.rocking * h;
+        }
+    }
+
+    /// Tremblement du bloc à cet instant : les combustions le poussent tour à tour, et son inertie
+    /// les efface à haut régime.
+    fn shake(&self, rig: &Rig) -> f32 {
+        if self.revs < 30.0 {
+            return 0.0;
+        }
+        let n = rig.cylinders().max(1) as f64;
+        // Un bicylindre à plat ou un six en ligne tremble moins qu'un monocylindre.
+        let rough = (4.0 / n as f32).clamp(0.45, 3.0);
+        let order = n * 0.5;
+        let soft: f32 = if self.faults.mount { 0.45 } else { 1.0 };
+        let own = MOUNT.0 * MOUNT.0 * soft;
+        let answer = |order: f64| {
+            let w = self.revs / 60.0 * std::f32::consts::TAU * order as f32;
+            let idle = 850.0 / 60.0 * std::f32::consts::TAU * 2.0;
+            let gap = ((w * w - own).powi(2) + (2.0 * MOUNT.1 * MOUNT.0 * w).powi(2)).sqrt();
+            (idle * idle - MOUNT.0 * MOUNT.0) / gap.max(1.0)
+        };
+        // Entraîné par le démarreur, il n'y a que la compression.
+        let strong = if self.revs < 500.0 { 0.35 } else { 1.0 };
+        let even = (self.crank * order).sin() as f32 * answer(order).min(9.0) * rough * strong;
+        // Un cylindre mort laisse un trou tous les deux tours.
+        let hole = (self.crank * 0.5).sin() as f32 * answer(0.5).min(6.0) * 5.0 * self.limp;
+        let loose = if self.faults.mount { 2.2 } else { 1.0 };
+        SHAKE * (even + hole) * loose
+    }
+
+    /// Bascule du bloc à cet instant (rad).
+    #[must_use]
+    pub fn tilt(&self, rig: &Rig) -> f32 {
+        self.rock + self.shake(rig)
+    }
+
+    /// Tour d'une pièce depuis l'image d'avant (rad), et nombre de dents, de rayons ou de temps
+    /// qui se répètent sur un tour.
+    fn swing(&self, rig: &Rig, item: &Item) -> (f64, f64) {
+        let s = &self.step;
+        let toothed = |pick: &dyn Fn(&GearPlan) -> u32, usual: f64| {
+            rig.gears.as_ref().map_or(usual, |g| f64::from(pick(g)))
+        };
+        match item.part {
+            Part::Crank if item.name.contains("flywheel") => (s.crank, 18.0),
+            Part::Crank if item.name.contains("sprocket") => (s.crank, 21.0),
+            Part::Crank => (s.crank, 1.0),
+            Part::CrankPulley => (s.crank, 5.0),
+            Part::Pulley => {
+                let own = item.radius.max(0.005);
+                let main = rig.find(Part::CrankPulley).map_or(own, |c| c.radius);
+                let turned = if self.faults.belt { 0.0 } else { s.crank };
+                (turned * f64::from(main / own), 5.0)
+            }
+            Part::Camshaft(_) => (s.crank * 0.5, 2.0),
+            Part::Piston(_) | Part::Rod(_) => (s.crank, 1.0),
+            Part::Turbo => (s.turbo, 11.0),
+            Part::Fan => (s.fan, 7.0),
+            Part::ShaftIn => (s.input, 4.0),
+            Part::ShaftCounter => (s.counter, 20.0),
+            Part::ShaftOut | Part::Dog(_) => (s.output, 12.0),
+            Part::Gear(n) => {
+                let teeth = toothed(
+                    &|g| {
+                        g.gears
+                            .get(usize::from(n))
+                            .copied()
+                            .flatten()
+                            .map_or(30, |p| p.high)
+                    },
+                    30.0,
+                );
+                (s.input / 1.5, teeth)
+            }
+            Part::Idler => (s.counter, 17.0),
+            Part::Propshaft => (s.output, 2.0),
+            Part::Differential => (s.wheel, toothed(&|g| g.last.high, 40.0)),
+            Part::SideGear(_) => (s.wheel, f64::from(SIDE_TEETH)),
+            Part::Driveshaft(_) | Part::InnerRace(_) => (s.wheel, 1.0),
+            Part::Cage(_) | Part::Ball(..) => (s.wheel * cage_ratio(), BALLS as f64),
+            Part::Chain(chain, _) => {
+                let pitch = rig.chains.get(usize::from(chain)).map_or(1.0, |c| {
+                    f64::from(c.radius) * TAU / f64::from(c.length.max(1e-3))
+                });
+                (s.crank, pitch * LINKS as f64)
+            }
+            _ => (0.0, 1.0),
+        }
+    }
+
+    /// Aspect de la pièce `index` à cette vitesse.
+    #[must_use]
+    pub fn blur(&self, rig: &Rig, index: usize) -> Blur {
+        let Some(item) = rig.items.get(index) else {
+            return Blur::Sharp;
+        };
+        let (turn, same) = self.swing(rig, item);
+        if turn.abs() * same < BLURRED * TAU {
+            Blur::Sharp
+        } else if matches!(item.part, Part::Piston(_) | Part::Rod(_)) {
+            Blur::Ghost
+        } else {
+            Blur::Swept
+        }
+    }
+
+    /// La pièce se confond avec ses voisines, toutes pareilles : maillon ou bille lancés.
+    fn is_lost(&self, rig: &Rig, item: &Item) -> bool {
+        let (turn, same) = self.swing(rig, item);
+        matches!(item.part, Part::Chain(..) | Part::Ball(..)) && turn.abs() * same >= BLURRED * TAU
+    }
+
+    /// Maillon ou bille lancés : de sa place à mi-chemin de la suivante. Dessiné aux deux, le train
+    /// paraît continu.
+    #[must_use]
+    pub fn half_step(rig: &Rig, index: usize) -> Option<Mat4> {
+        let item = rig.items.get(index)?;
+        match item.part {
+            Part::Chain(chain, link) => {
+                let chain = rig.chains.get(usize::from(chain))?;
+                let at = |link: f64| {
+                    chain.link(f64::from(chain.length) * link / LINKS as f64, item.pivot)
+                };
+                Some(at(f64::from(link)).inverse() * at(f64::from(link) + 0.5))
+            }
+            Part::Ball(wheel, _) => {
+                let center = rig.find(Part::Cage(wheel))?.pivot;
+                Some(spin(center, Vec3::X, std::f32::consts::PI / BALLS as f32))
+            }
+            _ => None,
+        }
+    }
+
+    /// La même mécanique, `share` d'image plus tôt : les positions fondues d'une pièce qui va et
+    /// vient.
+    #[must_use]
+    pub fn earlier(&self, share: f64) -> Self {
+        Self {
+            crank: self.crank - self.step.crank * share,
+            presses: Vec::new(),
+            ..self.clone()
+        }
     }
 
     fn cabin(&mut self, rig: &Rig, gear: &VehicleEquipment, drive: &Drive, dt: f32) {
@@ -433,9 +769,23 @@ impl Mechanism {
         let Some(crank) = rig.find(Part::Crank) else {
             return Mat4::IDENTITY;
         };
-        let firings = rig.cylinders().max(2) as f64 / 2.0;
-        let shake = SHAKE * ((self.crank * firings).sin() as f32);
-        spin(crank.pivot, Vec3::X, self.rock + shake)
+        let tilt = self.tilt(rig);
+        if rig.engine.is_some() || rig.gears.is_some() {
+            // Le vilebrequin d'un moteur en long bascule la caisse de l'autre côté.
+            return spin(crank.pivot, -crank.axis, -tilt);
+        }
+        spin(crank.pivot, Vec3::X, tilt)
+    }
+
+    /// Ligne d'échappement : tenue au moteur à un bout, à la caisse par des élastiques.
+    fn hung(&self, rig: &Rig) -> Mat4 {
+        let Some(crank) = rig.find(Part::Crank) else {
+            return Mat4::IDENTITY;
+        };
+        let to = self
+            .rocked(rig)
+            .transform_point3(crank.pivot - Vec3::Y * 0.12);
+        Mat4::from_translation((to - (crank.pivot - Vec3::Y * 0.12)) * 0.6)
     }
 
     /// Décalage de la crémaillère (m vers la droite) qui garde la longueur des biellettes.
@@ -476,7 +826,7 @@ impl Mechanism {
             return Mat4::IDENTITY;
         };
         let inner = self.inner(rig, index, item, around);
-        if item.part.on_engine() {
+        if item.rocks {
             self.rocked(rig) * inner
         } else {
             inner
@@ -486,13 +836,20 @@ impl Mechanism {
     fn inner(&self, rig: &Rig, index: usize, item: &Item, around: &Around) -> Mat4 {
         let (at, axis) = (item.pivot, item.axis);
         // Angle autour de l'axe de la pièce, pour un tour vers l'avant.
-        let ahead = |angle: f64| spin(at, axis, wrapped(-angle * f64::from(axis.x.signum())));
+        let way = way_of(axis);
+        let ahead = |angle: f64| spin(at, axis, wrapped(-angle * way));
+        // Sortie d'une boîte à trois arbres : dans le sens du moteur ; à deux arbres : l'inverse.
+        let out = if rig.gears.as_ref().is_some_and(|g| g.input.is_some()) {
+            1.0
+        } else {
+            -1.0
+        };
         match item.part {
             Part::Crank | Part::CrankPulley => ahead(self.crank),
             Part::Pulley => {
                 let own = item.radius.max(0.005);
                 let main = rig.find(Part::CrankPulley).map_or(own, |c| c.radius);
-                ahead(self.crank * f64::from(main / own))
+                ahead((self.crank - self.slack) * f64::from(main / own))
             }
             Part::Rod(n) => self.crank_slider(rig, n).map_or(Mat4::IDENTITY, |s| {
                 let turn = Quat::from_rotation_arc(s.rest, (s.wrist - s.pin).normalize_or(s.rest));
@@ -506,11 +863,60 @@ impl Mechanism {
             Part::Turbo => ahead(self.turbo),
             Part::Fan => spin(at, axis, wrapped(self.fan.0)),
             Part::ShaftIn => ahead(self.input),
-            Part::ShaftOut => ahead(-self.output),
-            Part::Gear(n) => ahead(-self.gears[usize::from(n) % 8]),
+            Part::ShaftOut => ahead(out * self.output),
+            Part::Gear(n) => ahead(out * self.gears[usize::from(n) % 9]),
             Part::Dog(low) => {
-                Mat4::from_translation(self.slide(rig, item, low)) * ahead(-self.output)
+                Mat4::from_translation(self.slide(rig, item, low)) * ahead(out * self.output)
             }
+            Part::ShaftCounter => ahead(-self.counter),
+            Part::Idler => {
+                let teeth = |pick: fn(&GearPlan) -> u32| {
+                    rig.gears.as_ref().map_or(17.0, |g| f64::from(pick(g)))
+                };
+                ahead(out * self.counter * teeth(|g| g.reverse.low) / teeth(|g| g.idler))
+            }
+            Part::Propshaft => ahead(self.output),
+            Part::Satellite(_) => {
+                let first = rig.axle.min(2);
+                let apart = (self.wheels[first + 1] - self.wheels[first]) * 0.5;
+                let own = apart * f64::from(SIDE_TEETH) / f64::from(SATELLITE_TEETH);
+                let carrier = rig.find(Part::Differential).map_or(at, |d| d.pivot);
+                spin(carrier, Vec3::X, wrapped(-self.diff)) * spin(at, axis, wrapped(own))
+            }
+            Part::SideGear(wheel) => {
+                spin(at, Vec3::X, wrapped(-self.wheels[usize::from(wheel) % 4]))
+            }
+            Part::OuterRace(wheel) => around.hubs[usize::from(wheel) % 4],
+            Part::InnerRace(wheel) => {
+                let w = usize::from(wheel) % 4;
+                around.hubs[w] * spin(at, Vec3::X, wrapped(-self.wheels[w]))
+            }
+            Part::Cage(wheel) => {
+                let w = usize::from(wheel) % 4;
+                around.hubs[w] * spin(at, Vec3::X, wrapped(-self.wheels[w] * cage_ratio()))
+            }
+            Part::Ball(wheel, _) => {
+                let w = usize::from(wheel) % 4;
+                if self.is_lost(rig, item) {
+                    return around.hubs[w];
+                }
+                let center = rig.find(Part::Cage(wheel)).map_or(at, |c| c.pivot);
+                around.hubs[w]
+                    * spin(center, Vec3::X, wrapped(-self.wheels[w] * cage_ratio()))
+                    * spin(at, Vec3::X, wrapped(self.wheels[w] * ball_ratio()))
+            }
+            Part::Chain(chain, link) => {
+                rig.chains
+                    .get(usize::from(chain))
+                    .map_or(Mat4::IDENTITY, |c| {
+                        let lost = self.is_lost(rig, item);
+                        let crank = if lost { 0.0 } else { self.crank };
+                        let along = crank * f64::from(c.radius)
+                            + f64::from(c.length) * f64::from(link) / LINKS as f64;
+                        c.link(along, at)
+                    })
+            }
+            Part::Exhaust => self.hung(rig),
             Part::Fork(low) => {
                 let dog = rig.find(Part::Dog(low)).unwrap_or(item);
                 Mat4::from_translation(self.slide(rig, dog, low))
@@ -569,7 +975,7 @@ impl Mechanism {
             Part::Wiper => Self::swept(item, self.wiper.0, SWEEP.0),
             Part::RearWiper => Self::swept(item, self.rear_wiper.0, SWEEP.1),
             Part::GasTube(trunk) | Part::GasRod(trunk) => Self::strut(rig, item, trunk, around),
-            Part::Casing | Part::Block | Part::Frame | Part::Screen => Mat4::IDENTITY,
+            Part::Casing | Part::Block | Part::Frame | Part::Screen | Part::Belt => Mat4::IDENTITY,
         }
     }
 
@@ -583,7 +989,7 @@ impl Mechanism {
         let axis = crank.axis;
         // Centre du vilebrequin au droit de ce cylindre.
         let center = crank.pivot + axis * (rod.pivot - crank.pivot).dot(axis);
-        let turn = wrapped(-self.crank * f64::from(axis.x.signum()));
+        let turn = wrapped(-self.crank * way_of(axis));
         let pin = center + Quat::from_axis_angle(axis, turn) * (rod.pivot - center);
         let up = {
             let to = piston.pivot - center;
@@ -603,6 +1009,13 @@ impl Mechanism {
 
     /// Levée des soupapes du cylindre `n` (m).
     fn lift(&self, rig: &Rig, cams: Cams, n: u8) -> f32 {
+        if let Some(e) = &rig.engine {
+            let fire = e.cylinders.get(usize::from(n)).map_or(0.0, |c| c.fire);
+            return e.lift(
+                cams == Cams::Exhaust,
+                self.crank.to_degrees() - f64::from(fire),
+            );
+        }
         let count = rig.cylinders().max(1);
         let place = firing(count).get(usize::from(n)).copied().unwrap_or(0);
         let own = self.crank - f64::from(place) * 2.0 * TAU / count as f64;
@@ -718,6 +1131,7 @@ mod tests {
 
     fn item(name: &str, pivot: Vec3, axis: Vec3, reach: (f32, f32)) -> Item {
         Item {
+            rocks: false,
             name: name.to_owned(),
             part: super::super::part(name).unwrap(),
             holder: crate::damage::Role::Body,
@@ -761,7 +1175,10 @@ mod tests {
             }
         }
         items.sort_by(|a, b| a.name.cmp(&b.name));
-        Rig { items }
+        Rig {
+            items,
+            ..Rig::default()
+        }
     }
 
     fn at_angle(degrees: f64) -> Mechanism {
@@ -876,7 +1293,10 @@ mod tests {
             make("chassis.tie_rod_r", tie.0, tie.1),
         ];
         items.sort_by(|a, b| a.name.cmp(&b.name));
-        let rig = Rig { items };
+        let rig = Rig {
+            items,
+            ..Rig::default()
+        };
         let (pin, axis) = rig.kingpin(1).unwrap();
         let m = Mechanism::default();
         let mut hubs = [Mat4::IDENTITY; 4];

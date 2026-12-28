@@ -121,6 +121,17 @@ Mettre un serveur en ligne avec Docker prend 13 s quand l'image est déjà const
 
 **Dans une fenêtre de jeu,** la variable d'environnement `SE_FPS_OVERLAY=1` affiche les images par seconde.
 
+## Régler les graphismes tout seul
+
+Demande à ton IA « fais tourner mon jeu à 60 images par seconde » (`auto_tune`), ou ouvre le menu de la qualité de l'image dans l'éditeur et choisis 30, 60 ou 120 images par seconde. Chez le joueur, le bouton **Régler pour mon PC** est dans les options graphiques, pour la limite d'images choisie.
+
+SimpleEngine essaie chaque réglage sur la scène, mesure son temps et ce qu'il change à l'image, puis garde la plus belle image qui tient la cadence. Il faut une minute et demie par scène. L'explication dit ce qui coûtait cher : « Pousser les ombres du soleil au plus fin coûterait 1,2 ms de plus pour un écart invisible. »
+
+- **Ce que tu as réglé toi-même ne change pas.** Un effet fixé dans le projet reste tel quel.
+- **Le projet ne change pas non plus.** Le résultat ne vaut que pour cette machine. Il est dans `reglages_auto.toml`, dans le dossier du joueur.
+- **Mesure la vue la plus chargée.** `views` donne des points de vue précis à la place de la caméra de la scène.
+- **Si la cadence n'est pas tenue**, l'explication dit si c'est la carte graphique ou le processeur qui manque de temps.
+
 ## Donner un temps aux simulations
 
 Le moteur vise la cadence de ton écran et choisit seul la finesse de chaque simulation. Aujourd'hui, les [objets mous](Physique-et-matieres#objets-mous) s'en servent ; la chair, les liquides, les tissus et le feu suivront.
@@ -155,7 +166,8 @@ Tes résultats sont utiles, surtout avec une carte graphique absente de cette pa
 ## Ce qui n'est pas encore mesuré
 
 - 1 000 joueurs pendant 24 heures d'affilée.
-- Un jeu sur un vrai téléphone ou dans un vrai casque de réalité virtuelle.
+- Un jeu dans un vrai casque de réalité virtuelle.
+- Un téléphone autre que le Galaxy S22, et une partie de plus de 3 minutes sur téléphone.
 - Une partie avec 1 000 vraies personnes, sur de vraies connexions.
 
 Les relevés complets, avec leurs conditions, sont dans les [archives de la feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/roadmap-archive.md) et les [décisions techniques](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/decisions.md).

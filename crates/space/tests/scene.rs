@@ -14,7 +14,9 @@ use se_space::authoring::{
     FlyRequest, OrbitRequest, ShipRequest, SystemRequest, describe, fly_command, ship_command,
     system_command,
 };
-use se_space::{SpaceFlight, board, install_space, leave, ship_of};
+use se_space::system::SpaceRules;
+use se_space::view::follow_tracks;
+use se_space::{SpaceClock, SpaceFlight, SpaceTrack, board, install_space, leave, ship_of};
 
 fn engine() -> Engine {
     let mut engine = Engine::new(20.0).unwrap();
@@ -267,4 +269,39 @@ fn a_rocket_in_a_scene_docks_and_comes_back() {
     fly(&mut engine, &|f| f.state.landed);
     let state = describe(&mut engine.world, Some(id)).unwrap();
     println!("{state}");
+}
+
+#[test]
+fn a_path_received_early_waits_for_its_start() {
+    let mut engine = engine();
+    engine.world.insert_resource(SpaceRules {
+        share: Some(|_, _, _| {}),
+        ..SpaceRules::default()
+    });
+    let id = ship(&mut engine, "shuttle", None);
+    engine.run_ticks(20);
+    let entity = find_entity(&mut engine.world, id).unwrap();
+    let mut path = engine.world.get::<SpaceTrack>(entity).unwrap().clone();
+    let clock = *engine
+        .world
+        .query::<&SpaceClock>()
+        .single(&engine.world)
+        .unwrap();
+    follow_tracks(&mut engine.world, clock.tick);
+    let ground = at(&mut engine, id).position().y;
+
+    // Le décollage arrive quatre ticks avant l'instant montré, qui a toujours du retard.
+    path.time = clock.at(clock.tick + 4.0);
+    path.landed = false;
+    let up = path.motion.position.normalize();
+    path.push = up * 40.0;
+    engine.world.entity_mut(entity).insert(path);
+    for step in 0..4 {
+        follow_tracks(&mut engine.world, clock.tick + f64::from(step));
+        let height = at(&mut engine, id).position().y - ground;
+        assert!(height.abs() < 1e-3, "tick {step} : {height} m");
+    }
+    follow_tracks(&mut engine.world, clock.tick + 14.0);
+    let height = at(&mut engine, id).position().y - ground;
+    assert!((2.0..5.0).contains(&height), "{height} m");
 }

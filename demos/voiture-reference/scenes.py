@@ -1,4 +1,4 @@
-"""Écrit les cinq scènes d'essai et leur écran : `python3 scenes.py`, sans module en plus."""
+"""Écrit les huit scènes d'essai et leur écran : `python3 scenes.py`, sans module en plus."""
 
 import json
 import math
@@ -14,7 +14,12 @@ ESSAIS = {
     "braquage": ("Braquage à basse vitesse", "Géométrie d'Ackermann vue de dessus"),
     "virages": ("Virages enchaînés à 54 km/h", "Roulis, dérive des pneus, transfert de charge"),
     "dos_dane": ("Suspension sur dos-d'âne", "Ralenti ×2, caisse transparente"),
+    "mur": ("Mur à 50 km/h", "Ralenti ×20, comparé à de vrais essais de choc"),
+    "poteau": ("Poteau de face à 40 km/h", "Ralenti ×20, tube d'acier de 254 mm"),
+    "poteau_lateral": ("Poteau latéral à 32 km/h", "Ralenti ×20, contre la portière, à 75°"),
 }
+CHOCS = ("mur", "poteau", "poteau_lateral")
+POINTS = 60  # barres de la courbe : une tous les 2 ms
 LIGNES = {
     "acceleration": [("Vitesse", "vitesse", "km/h"), ("Régime", "regime", "tr/min"), ("Rapport", "rapport", ""), ("Accél.", "long", "g"), ("Tangage", "tangage", "°")],
     "freinage": [("Vitesse", "vitesse", "km/h"), ("Accél.", "long", "g"), ("Tangage", "tangage", "°")],
@@ -59,6 +64,17 @@ def scene(essai):
     ]
     if essai == "dos_dane":
         out += [bosse("Dos-d'âne", "dos_dane", -1.5, 1.5, -12), bosse("Bosse à droite", "bosse_droite", .25, 1.5, -30)]
+    if essai in CHOCS:
+        beton = {"base_color": [.62, .61, .58, 1], "roughness": .9}
+        acier = {"base_color": [.93, .55, .08, 1], "roughness": .45, "metallic": .3}
+        fixe_par = {"RigidBody3d": {"kind": "fixed"}}
+        if essai == "mur":
+            out.append({"Name": "Mur", "Transform3d": {"translation": [0, 1, -12], "scale": [5, 2, 1.2]}, "Model3d": {"model": "@cube"}, "Material3d": beton, **fixe_par,
+                        "Collider3d": {"layer": "building", "shape": {"box": {"half_extents": [.5, .5, .5]}}}})
+        else:
+            place = [0, 1.25, -12] if essai == "poteau" else [-1.7, 1.25, -.35]
+            out.append({"Name": "Poteau", "Transform3d": {"translation": place, "scale": [.254, 2.5, .254]}, "Model3d": {"model": "@cylindre"}, "Material3d": acier, **fixe_par,
+                        "Collider3d": {"layer": "building", "shape": {"cylinder": {"half_height": .5, "radius": .5}}}})
     if essai == "virages":
         for k in range(8):
             for s in (-1, 1):
@@ -82,7 +98,29 @@ def roue(i):
     return {"type": "panel", "gap": 4, "align": "center", "width": 78, "children": [*barres, texte("{}", 20, bind=f"Jeu.Data.charge_{i}")]}
 
 
+def ecran_choc(essai):
+    """La boîte noire : chiffres du choc et courbe de décélération qui se dessine."""
+    titre, sous = ESSAIS[essai]
+    carte = {"absolute": True, "background": CARTE, "radius": 6}
+    lignes = [rang(texte(nom, 20, GRIS, width=168), {"type": "panel", "direction": "row", "align": "center", "justify": "end", "gap": 5, "width": 150, "children": [
+                  texte("[b]{}[/b]", 28, rich=True, bind=f"Jeu.Data.{cle}"), *([texte(unite, 18, GRIS)] if unite else [])]})
+              for nom, cle, unite in (("Vitesse du choc", "choc_vitesse", "km/h"), ("Décélération", "choc_pic", "g"), ("atteinte après", "choc_instant", "ms"),
+                                      ("Durée du choc", "choc_duree", "ms"), ("Tôle enfoncée", "choc_creux", "cm"), ("Rebond", "choc_rebond", "%"))]
+    barres = [{"type": "bar", "bind": f"Jeu.Data.g_{i}", "max": 50, "width": 5, "height": 150, "color": "#d9430d"} for i in range(POINTS)]
+    return {"version": 1, "name": essai, "hud": True, "overlay": True, "root": {"type": "panel", "children": [
+        {"type": "panel", **carte, "left": 36, "top": 30, "padding": [10, 18, 12, 18], "gap": 4, "children": [texte(f"[b]{titre}[/b]", 36, rich=True), texte(sous, 21, GRIS)]},
+        {"type": "panel", **carte, "right": 36, "top": 30, "padding": [12, 14, 12, 16], "gap": 8, "children": lignes},
+        {"type": "panel", **carte, "right": 36, "bottom": 28, "padding": [10, 14, 12, 14], "gap": 8, "children": [
+            texte("Décélération : 50 g en haut, 120 ms de gauche à droite", 18, GRIS), {"type": "panel", "direction": "row", "gap": 1, "children": barres}]},
+        {"type": "panel", **carte, "left": 36, "bottom": 28, "padding": [10, 18, 10, 18], "children": [texte("{}", 23, bind="Jeu.Data.phrase")]},
+        {"type": "panel", **carte, "left": 36, "bottom": 84, "padding": [8, 18, 8, 18], "visible_if": "Jeu.Data.aide", "children": [
+            texte("1 à 8 : essais   R : recommencer   V : ralenti   Z Q S D : prendre le volant   Tab : cacher", 14, GRIS)]},
+    ]}}
+
+
 def ecran(essai):
+    if essai in CHOCS:
+        return ecran_choc(essai)
     titre, sous = ESSAIS[essai]
     lignes = [rang(texte(nom, 21, GRIS, width=122), {"type": "panel", "direction": "row", "align": "center", "justify": "end", "gap": 5, "width": 150, "children": [
                   texte("[b]{}[/b]", 30, rich=True, bind=f"Jeu.Data.{cle}"), *([texte(unite, 18, GRIS)] if unite else [])]})
@@ -97,7 +135,7 @@ def ecran(essai):
             rang({"type": "panel", "gap": 22, "children": [roue("fl"), roue("rl")]}, caisse, {"type": "panel", "gap": 22, "children": [roue("fr"), roue("rr")]}, gap=8)]},
         {"type": "panel", **carte, "left": 36, "bottom": 28, "padding": [10, 18, 10, 18], "children": [texte("{}", 23, bind="Jeu.Data.phrase")]},
         {"type": "panel", **carte, "left": 36, "bottom": 84, "padding": [8, 18, 8, 18], "visible_if": "Jeu.Data.aide", "children": [
-            texte("1 à 5 : essais   R : recommencer   V : ralenti   X : transparence   F4 : flèches   Z Q S D : prendre le volant   Tab : cacher", 14, GRIS)]},
+            texte("1 à 8 : essais   R : recommencer   V : ralenti   X : transparence   F4 : flèches   Z Q S D : prendre le volant   Tab : cacher", 14, GRIS)]},
     ]}}
 
 

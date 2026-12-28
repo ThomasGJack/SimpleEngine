@@ -15,6 +15,8 @@ pub mod cluster;
 mod dropped;
 pub mod endurance;
 pub mod helm;
+mod in_hand;
+pub mod keep;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
@@ -226,6 +228,7 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
+        se_grains::install_loose_ground(&mut engine);
         // Gaz, pression et vérins (phase 156).
         se_gas::install_gas(&mut engine);
         // Phase 179 : scènes des essais de référence.
@@ -252,6 +255,14 @@ impl GameServer {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 206 : rouille, poussière, boue et rayures, d'après ce que les objets vivent.
+        se_wear::install_wear(&mut engine);
+        // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+        se_creature::install_creatures(&mut engine, asset_root_of(config))?;
+        // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
+        se_machine::install_machines(&mut engine);
+        // Phase 201 : mains qui saisissent, juste avant le pas de physique.
+        se_hands::install_hands(&mut engine, se_hands::BuiltinShapes(se_mcp::builtin_shape))?;
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
@@ -365,7 +376,12 @@ impl GameServer {
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 115 : obstacles et terrain, pour que la prédiction des clients s'y heurte.
-        for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
+        for name in [
+            "Collider3d",
+            "Collider",
+            "Climbable",
+            se_terrain::TERRAIN_COMPONENT,
+        ] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 119 : objets cassables, brisés et mous ; leurs poses voyagent à part.
@@ -591,6 +607,8 @@ impl GameServer {
             self.net.apply_inputs(&mut self.engine.world, step);
             self.graph_feed.run(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
+            // Avant de placer les objets portés : celui qu'une main va chercher reste où il est.
+            in_hand::follow(&mut self.engine.world);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
                 match event {
@@ -609,12 +627,15 @@ impl GameServer {
                             eprintln!("VR : joueur {player} : {reason}");
                         }
                     }
-                    se_xr::XrEvent::Released { object, .. } => {
+                    se_xr::XrEvent::Released { object, .. }
+                        if !in_hand::holds(&self.engine.world, object) =>
+                    {
                         dropped::let_go(&mut self.engine.world, object);
                     }
                     _ => {}
                 }
             }
+            in_hand::follow(&mut self.engine.world);
             dropped::fall(&mut self.engine.world, step);
             equip_3d_avatars(&mut self.engine.world);
             // Aussi sans scripts : les zones, les PNJ et les pas reconnaissent les joueurs.
@@ -701,6 +722,8 @@ impl GameServer {
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
         // Phase 161 : lacs, cuves et eau qui coule.
         se_liquid::stream::send(&mut self.net, &mut self.engine.world);
+        // Phase 176 : ornières, trous et dunes.
+        se_grains::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.

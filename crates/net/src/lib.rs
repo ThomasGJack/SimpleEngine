@@ -101,10 +101,12 @@ pub use server::{
     spawn_point,
 };
 #[cfg(feature = "native")]
-pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
+pub use snapshot::{
+    WORLD_IDS_FILE, WORLD_SAVE_FILE, WORLD_TICK_FILE, load_world_snapshot, save_world_snapshot,
+};
 pub use walk::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, ClientWalker, Ride, RideView,
-    ServerWalker, WalkMove, WalkState,
+    ServerWalker, WalkClimb, WalkMove, WalkState,
 };
 #[cfg(feature = "native")]
 pub use world_ids::{WorldIds, give_back_id, remember_id};

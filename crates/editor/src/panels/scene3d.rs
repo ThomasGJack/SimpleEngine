@@ -4,10 +4,12 @@
 use egui::{PointerButton, Rect, Stroke, Ui};
 use glam::{DVec3, Vec2, Vec3};
 
+use se_render::Camera3d;
+
 use super::Viewer;
 use super::scene2d::{Hand, draw_grid, snapped_scale};
 use crate::moving::{Change, Place};
-use crate::orbit::on_plane;
+use crate::orbit::{Orbit, on_plane};
 use crate::palette::GizmoTool;
 use crate::placing::Around;
 use crate::theme::color;
@@ -17,77 +19,76 @@ const DRAWN_BOXES: usize = 300;
 
 impl Viewer<'_> {
     /// Caméra, sélection et outils de la vue 3D.
-    pub(super) fn viewport_3d_ui(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
+    pub(super) fn viewport_3d_ui(&mut self, ui: &mut Ui, response: &egui::Response, rect: Rect) {
         let playing = self.state.mode() == crate::state::PlayMode::Playing;
-        if !playing {
+        let was_looking = self.ui_state.travel.looking();
+        let travelling = self.begin_travel(ui, response, rect);
+        if !playing && !travelling {
             self.edit_3d(ui, response, rect);
         }
-        // Après les outils : un objet saisi à cette image ne fait pas tourner la vue.
-        self.camera_3d(ui, response, rect);
+        self.frame_requests_3d(ui);
         if playing {
+            self.view_controls(ui, rect);
             return;
         }
+        // Après les outils : un objet saisi à cette image ne fait pas tourner la vue.
+        self.travel_3d(ui, response, rect);
+        self.settle_look(rect, was_looking);
+        self.follow_glide(ui);
         let painter = ui.painter_at(rect);
         self.draw_selection_3d(&painter, rect);
+        self.draw_light_meter(&painter, rect);
+        self.view_controls(ui, rect);
     }
 
-    fn camera_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
+    /// Cadrages demandés par l'IA, le clavier ou un menu.
+    fn frame_requests_3d(&mut self, ui: &Ui) {
         if let Some(target) = self.state.focus_request.take() {
             let point = target.and_then(|id| self.state.point_of(id));
             self.viewport
                 .frame_3d(|id| target.is_none_or(|t| t == id), point);
         }
-        if std::mem::take(&mut self.ui_state.want_frame_selection) {
-            let point = self.state.selected.and_then(|id| self.state.point_of(id));
-            let state = &*self.state;
-            let all = state.selected.is_none();
-            self.viewport
-                .frame_3d(|id| all || state.is_selected(id), point);
+        if let Some(side) = self.state.side_request.take()
+            && let Some(orbit) = &mut self.viewport.orbit
+        {
+            orbit.face(side);
         }
-        // À l'ouverture d'une scène, la vue reprend sa caméra ; F cadre toute la scène.
+        if std::mem::take(&mut self.ui_state.want_frame_selection) {
+            self.glide(ui, |v| {
+                let point = v.state.selected.and_then(|id| v.state.point_of(id));
+                let state = &*v.state;
+                let all = state.selected.is_none();
+                v.viewport
+                    .frame_3d(|id| all || state.is_selected(id), point);
+            });
+        }
+        // À l'ouverture d'une scène, la vue reprend sa caméra ; Maj+F cadre toute la scène.
         if std::mem::take(&mut self.ui_state.want_scene_view) {
             self.viewport.orbit = None;
             self.ui_state.want_frame_all = false;
-        } else if self.ui_state.want_frame_all && !self.viewport.last_models.is_empty() {
-            self.viewport.frame_3d(|_| true, None);
+        } else if let Some((eye, target, fov_y)) =
+            self.state.team.bugs.take_look().and_then(|s| s.deep)
+        {
+            // Phase 225 : point de vue d'un bug.
+            let camera = Camera3d {
+                position: (eye - target).as_vec3(),
+                target: glam::Vec3::ZERO,
+                fov_y,
+                ..self.viewport.camera3d
+            };
+            self.viewport.orbit = Some(Orbit::from_camera(&camera, target));
             self.ui_state.want_frame_all = false;
-        }
-        let hovered = response.hovered();
-        let (scroll, delta, shift, secondary, middle) = ui.input(|i| {
-            (
-                i.smooth_scroll_delta.y,
-                i.pointer.delta(),
-                i.modifiers.shift,
-                i.pointer.button_down(PointerButton::Secondary),
-                i.pointer.button_down(PointerButton::Middle),
-            )
-        });
-        let Some(orbit) = &mut self.viewport.orbit else {
-            return;
-        };
-        if hovered && scroll != 0.0 {
-            orbit.zoom((-scroll * 0.002).exp());
-        }
-        // Glisser à côté de la sélection tourne aussi la vue : rien ne bouge par erreur.
-        let empty_drag = self.ui_state.drag.is_none()
-            && self.ui_state.band.is_none()
-            && response.dragged_by(PointerButton::Primary)
-            && self.state.mode() != crate::state::PlayMode::Playing;
-        let moving = secondary || middle || empty_drag;
-        if moving && (hovered || self.ui_state.panning) {
-            self.ui_state.panning = true;
-            let delta = Vec2::new(delta.x, delta.y);
-            if middle || (secondary && shift) {
-                orbit.pan(delta, rect.height());
-            } else {
-                orbit.rotate(delta);
-            }
-        } else {
-            self.ui_state.panning = false;
+        } else if self.ui_state.want_frame_all && !self.viewport.last_models.is_empty() {
+            self.glide(ui, |v| v.viewport.frame_3d(|_| true, None));
+            self.ui_state.want_frame_all = false;
         }
     }
 
     fn edit_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
+        if self.ui_state.light_meter.on() {
+            self.measure_click(response, rect);
+            return;
+        }
         let hand = Hand::read(ui);
         if response.clicked()
             && let Some(pos) = response.interact_pointer_pos()
@@ -95,6 +96,10 @@ impl Viewer<'_> {
             let ray = self.viewport.ray(rect, pos);
             let found = self.state.pick_solid(&self.viewport.last_models, ray);
             self.click_select(found.map(|(id, _)| id), hand);
+            // Deux clics sur un objet : la vue y va.
+            if response.double_clicked() && found.is_some() {
+                self.ui_state.want_frame_selection = true;
+            }
         }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(pointer) = hand.origin

@@ -42,7 +42,7 @@ fn lueur_trace(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i32) -> f32
     rayQueryProceed(&moving);
     let near = rayQueryGetCommittedIntersection(&moving);
     if near.kind != RAY_QUERY_INTERSECTION_NONE && near.t < reach {
-        hit_emission = hit_materials[near.instance_custom_data].emission;
+        hit_emission = hit_materials[near.instance_custom_data + near.geometry_index].emission;
         hit_front = near.front_face;
         return near.t;
     }
@@ -50,7 +50,7 @@ fn lueur_trace(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i32) -> f32
         hit_emission = vec3<f32>(0.0);
         return -1.0;
     }
-    hit_emission = hit_materials[hit.instance_custom_data].emission;
+    hit_emission = hit_materials[hit.instance_custom_data + hit.geometry_index].emission;
     hit_front = hit.front_face;
     return hit.t;
 }

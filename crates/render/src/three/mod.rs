@@ -28,6 +28,7 @@ mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
+mod caustics;
 mod clouds;
 mod cordage;
 mod cover;
@@ -36,8 +37,13 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod flocking;
+mod floors;
+mod frozen;
 mod furniture;
 mod gltf_material;
+pub mod grains;
+mod hair_model;
 mod hlod;
 mod ies;
 mod keyed;
@@ -47,7 +53,9 @@ mod lamp_lobe_table;
 mod light;
 mod lighting;
 mod lights_gpu;
+mod living;
 mod lueur;
+mod machinery;
 mod maille;
 mod maps;
 mod massive;
@@ -66,12 +74,15 @@ mod raytrace;
 mod reference;
 mod renderer;
 mod residency;
+pub mod rubble;
 mod shadow_cache;
 mod simplify;
+mod swarm;
 mod upscale;
 mod vault;
 mod vitrail;
 mod volume;
+mod wear;
 mod wildlife;
 mod wind_map;
 
@@ -79,7 +90,7 @@ pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
-pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
+pub use builtin::{BUILTIN_MODELS, MISSING_MODEL, builtin_shape};
 pub use camera::Camera3d;
 pub use clouds::{
     CloudFlash, CloudMap, CloudScene, GroundTile, GroundWater, MAX_FLASHES, StratusLayer,
@@ -101,18 +112,24 @@ pub use effects::{
     StyleMode, StyleSettings,
 };
 pub use furniture::FURNITURE;
+pub use hair_model::{HAIR_BONES, HairModel, skull};
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use ies::{IesError, LightProfile, PROFILE_ROWS, PROFILE_STEPS};
-pub use lamp::{CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES};
+pub use lamp::{
+    CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES,
+    REAL_DAYLIGHT,
+};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
     ProbeGrid, ReflectionProbe,
 };
+pub use living::{Folds, LivingLook, Nature};
 pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
 };
+pub use machinery::{PartView, has_fixed_side, machine_model};
 pub use maille::{
     CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
@@ -134,25 +151,29 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, Heavens, LiquidKinds,
-    LiquidLook, MAX_TANK_LAYERS, Meteor, MoonLook, NatureRenderer, OLD_SUN_RADIUS, PlanetBelow,
-    PlanetPoint, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail, WaterSurface,
-    fold_normal, sky_radiance_cpu, sun_transmittance,
+    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassMap, GrassPatch, Heavens,
+    LiquidKinds, LiquidLook, MAX_TANK_LAYERS, Meteor, MoonLook, NatureRenderer, OLD_SUN_RADIUS,
+    PlanetBelow, PlanetPoint, SeaView, Sky, TankLayer, TankSurface, WakeField, WakeTable,
+    WakeTrail, WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use pipelines::ShaderCount;
+#[cfg(not(target_arch = "wasm32"))]
+pub use pipelines::{limit_shader_threads, use_pipeline_cache};
 pub use post::{
-    AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
-    EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
-    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao,
-    Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    AntiAliasing, Bloom, Cadence, CameraReading, ColorGrading, ContactShadows, Culling,
+    DepthOfField, EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode,
+    MotionBlur, Myriade, PhysicalCamera, PostSettings, Quality, RayTracingSettings, Reflections,
+    Relief, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao, Ssr, Streaming, ThinLens, Tonemap,
+    Transparency, TransparencyMode, Vignette, blur_diameter, exact_aperture,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use rain::{MAX_WET_WHEELS, WetWheel};
 pub use raytrace::RayTracingStats;
-pub(crate) use reference::reference_post;
+pub use reference::meter::{LightProbe, ProbeLight};
 pub use reference::{PathTraceSettings, ReferenceStats, reference_key};
+pub(crate) use reference::{meter, reference_post};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, FleshCells, FleshLook, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance,
@@ -164,6 +185,7 @@ pub use residency::{
     StreamingStats, half_image, image_pyramid,
 };
 pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
+pub use swarm::{SwarmBody, SwarmKind};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;
 pub use volume::{
@@ -172,5 +194,6 @@ pub use volume::{
     VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fire_length, fireball,
     flame_height,
 };
+pub use wear::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 pub use wildlife::WILDLIFE;
 pub use wind_map::WindMap;

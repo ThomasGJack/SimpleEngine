@@ -312,6 +312,7 @@ impl Studio {
                 look: LiquidLook::painted(Vec3::new(0.02, 0.05, 0.06)),
                 wakes: None,
                 flowing: None,
+                sea: None,
             })
             .collect();
         let frame = Frame3d {

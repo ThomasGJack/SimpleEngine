@@ -1,0 +1,17 @@
+# Commandes sur téléphone : un manche sous le pouce gauche, un bouton pour repartir.
+version = 1
+
+[[control]]
+kind = "stick"
+zone = [0.0, 0.25, 0.5, 1.0]
+left = "Key:ArrowLeft"
+right = "Key:ArrowRight"
+up = "Key:ArrowUp"
+down = "Key:ArrowDown"
+
+[[control]]
+kind = "button"
+at = [0.9, 0.2]
+size = 0.17
+label = "Repartir"
+binding = "Key:KeyR"

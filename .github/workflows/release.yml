@@ -4,7 +4,12 @@
 #   - SimpleEngine-X.Y.Z-windows-x64.zip        la version portable (sert aussi aux mises à jour du hub)
 #   - SimpleEngine-X.Y.Z-linux-x64(.zip)         les mêmes pour Linux
 #   - SimpleEngine-X.Y.Z-sources.zip             le code source de la version
+#   - SimpleEngine-Equipe-X.Y.Z-linux-x64.tar.gz le serveur d'équipe
+#   - equipe.sh                                  son installation en une commande
 #   - SHA256SUMS.txt                             les empreintes, vérifiées par l'installeur
+# Le job Windows tourne sur le PC fixe (variable de dépôt `SE_RUNNER`, voir docs/ci.md) : seul un
+# tag posé par nous ou un lancement à la main démarre ce workflow, jamais une PR. PC éteint : annuler,
+# puis relancer à la main avec le tag et « runner_windows » = windows-latest.
 # Les notes viennent de `docs/versions/X.Y.Z.md` si ce fichier existe, sinon de la section
 # « [X.Y.Z] » de CHANGELOG.md (GitHub refuse des notes de plus de 125 000 caractères).
 name: Release
@@ -21,9 +26,14 @@ on:
         description: "Refaire seulement les fichiers Linux d'une release existante"
         type: boolean
         default: false
+      runner_windows:
+        description: "Machine du job Windows ; vide = PC fixe s'il est déclaré, windows-latest = GitHub"
+        type: string
+        default: ""
 
 permissions:
   contents: write
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -95,17 +105,47 @@ jobs:
           if-no-files-found: error
           path: target/android-runtime
 
-  windows:
-    needs: [meta, android]
-    if: ${{ !inputs.linux_seulement }}
-    runs-on: windows-latest
-    # 89 minutes sans cache pour la 0.2.0.
-    timeout-minutes: 150
+  # Phase 214 : le jeu pour une page web, le même pour tous. Livré dans les installeurs, il permet de
+  # publier sans rien compiler.
+  navigateur:
+    needs: meta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.meta.outputs.tag }}
+      - name: Rust, cible WASI et compilateur C++ pour navigateur
+        run: |
+          rustup show active-toolchain && rustup target add wasm32-wasip1
+          sudo apt-get update && sudo apt-get install -y clang-18 llvm-18 lld-18 wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32
+          version="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')"
+          cargo install --locked wasm-bindgen-cli --version "$version"
+      - name: Moteur pour navigateur
+        run: ./scripts/moteur-navigateur.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moteur-navigateur
+          if-no-files-found: error
+          path: target/moteur-navigateur
+
+  windows:
+    needs: [meta, android, navigateur]
+    if: ${{ !inputs.linux_seulement }}
+    runs-on: ${{ inputs.runner_windows || vars.SE_RUNNER || 'windows-latest' }}
+    # Chez GitHub, 96 minutes sans cache pour la 0.2.2.
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Sur le PC fixe, ce checkout vide aussi `target` et `dist` : compilation complète, sans reste
+      # d'un essai. `package-installer.ps1` refuse un exécutable qui garde un chemin personnel.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
       - uses: actions/cache@v4
+        if: runner.environment == 'github-hosted'
         with:
           path: |
             ~/.cargo/registry
@@ -116,9 +156,12 @@ jobs:
         with:
           name: android-runtime
           path: target/android-runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: moteur-navigateur
+          path: target/moteur-navigateur
       - name: Installeur Windows
-        shell: pwsh
-        run: ./scripts/package-installer.ps1 -Version "${{ needs.meta.outputs.version }}" -Out dist
+        run: scripts/ci-installeur-windows.sh "${{ needs.meta.outputs.version }}"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -126,9 +169,42 @@ jobs:
           path: |
             dist/SimpleEngine-Setup-*.exe
             dist/SimpleEngine-*-windows-x64.zip
+      - name: Rendre la place (PC fixe)
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        run: rm -rf target dist
+
+  # Sur une machine neuve de GitHub : installation, mise à jour depuis la dernière version publiée,
+  # double-clic, éditeur resté ouvert, désinstallation. Un échec arrête la publication.
+  essai-windows:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: neuf
+      - name: Version publiée
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --pattern 'SimpleEngine-Setup-*-windows-x64.exe' --dir ancien
+      - name: Essais
+        shell: pwsh
+        run: |
+          $neuf = (Get-ChildItem neuf -Filter *.exe).FullName
+          $ancien = (Get-ChildItem ancien -Filter *.exe).FullName
+          ./scripts/essai-installeur.ps1 -Setup $neuf -Ancien $ancien -Out essais
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essais-installeur
+          path: essais
+          retention-days: 7
 
   linux:
-    needs: [meta, android]
+    needs: [meta, android, navigateur]
     # Un programme Linux exige au moins la glibc de la machine qui l'a compilé : « latest » le rendait
     # impossible à lancer sur Ubuntu 24.04 et Debian 13.
     runs-on: ubuntu-22.04
@@ -150,8 +226,21 @@ jobs:
         with:
           name: android-runtime
           path: target/android-runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: moteur-navigateur
+          path: target/moteur-navigateur
       - name: Installeur Linux
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
+      - name: Serveur d'équipe
+        run: |
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl wasm32-unknown-unknown
+          # Même version que la bibliothèque : wasm-bindgen refuse les autres.
+          v="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')"
+          command -v wasm-bindgen >/dev/null && wasm-bindgen --version | grep -qF "$v" \
+            || cargo install wasm-bindgen-cli --version "$v" --locked
+          SE_SERVEUR_JEU=target/release/server ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
       - name: Se lance sur les Linux courants
         run: |
           for f in target/release/{editor,client,server,simpleengine-setup} target/dist/client; do
@@ -169,11 +258,13 @@ jobs:
           path: |
             dist/SimpleEngine-Setup-*-linux-x64
             dist/SimpleEngine-*-linux-x64.zip
+            dist/SimpleEngine-Equipe-*-linux-x64.tar.gz
+            dist/equipe.sh
 
   publish:
-    needs: [meta, sources, windows, linux]
+    needs: [meta, sources, windows, essai-windows, linux]
     # « Linux seulement » saute le job Windows : ses fichiers viennent alors de la release.
-    if: ${{ !cancelled() && needs.sources.result == 'success' && needs.linux.result == 'success' && (needs.windows.result == 'success' || inputs.linux_seulement) }}
+    if: ${{ !cancelled() && needs.sources.result == 'success' && needs.linux.result == 'success' && (needs.essai-windows.result == 'success' || inputs.linux_seulement) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -181,7 +272,7 @@ jobs:
           ref: ${{ needs.meta.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
-          # Pas « android-runtime », déjà dans les installeurs.
+          # Ni « android-runtime » ni « moteur-navigateur », déjà dans les installeurs.
           pattern: "{sources,windows,linux}"
           path: files
           merge-multiple: true

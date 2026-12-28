@@ -433,7 +433,7 @@ class Habitacle:
         top, step, minor, red = c["regime"]
         self._cadran(m @ Matrix.Translation((gap, 0, 0)), r, top, step, minor, 1000, red, f"interior.needle_rpm_{top}", "×1000", "temp")
         # Témoins et rapport engagé, entre les cadrans.
-        if name != "molosse":
+        if name != "molosse" and not c.get("afficheur"):
             a.ajouter("interior.dial", deplacer(texte("D" if c["pedales"] == 2 else "N", .013, 0, None, 1, 2), m @ Matrix.Translation((0, .034, .0008))), "accent",
                       orient=("vers", m.to_3x3().col[2]))
 

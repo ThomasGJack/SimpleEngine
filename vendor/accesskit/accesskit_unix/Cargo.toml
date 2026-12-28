@@ -1,0 +1,23 @@
+# Copie modifiée d'accesskit_unix 0.24.2 pour SimpleEngine : voir LISEZ-MOI.md.
+[package]
+name = "accesskit_unix"
+version = "0.24.2"
+edition = "2024"
+rust-version = "1.89"
+description = "AccessKit UI accessibility infrastructure: Linux adapter"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/AccessKit/accesskit"
+
+[features]
+default = ["async-io"]
+async-io = []
+
+[dependencies]
+accesskit = "0.25.2"
+accesskit_atspi_common = { version = "0.21.2", path = "../accesskit_atspi_common" }
+async-channel = "2.1.1"
+atspi = { package = "atspi-common", version = "0.13", path = "../atspi-common" }
+futures-util = "0.3.27"
+serde = "1.0"
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy", "service"] }
+

@@ -83,6 +83,9 @@ pub struct ProbeReport {
     pub latency_ms: f32,
     /// Latence aller-retour mesurée (ms), traitement compris.
     pub measured_rtt_ms: f32,
+    /// Plus longue image du joueur témoin (ms), une fois l'essai commencé. Bien plus qu'une image :
+    /// l'ordinateur s'est figé, et l'essai est à refaire.
+    pub longest_frame_ms: f32,
     /// Gestes, dans l'ordre.
     pub gestures: Vec<ProbeGesture>,
 }
@@ -168,6 +171,7 @@ struct Player {
     registry: ComponentRegistry,
     actions: ActionClient,
     last: Instant,
+    longest: Duration,
     end: Instant,
 }
 
@@ -179,6 +183,7 @@ impl Player {
         let now = Instant::now();
         let dt = now - self.last;
         self.last = now;
+        self.longest = self.longest.max(dt);
         self.net.update(dt, MoveInput::default());
         self.net.sync_world(&mut self.world, &self.registry);
         self.actions
@@ -334,6 +339,7 @@ fn run(
         registry,
         actions: ActionClient::new(),
         last: Instant::now(),
+        longest: Duration::ZERO,
         end: Instant::now() + TIMEOUT,
     };
     let me = loop {
@@ -363,6 +369,7 @@ fn run(
     }
     // Le temps que l'horloge du serveur et l'interpolation se calent.
     p.wait(Duration::from_millis(800))?;
+    p.longest = Duration::ZERO;
 
     let mut report = ProbeReport {
         latency_ms: settings.latency.as_secs_f32() * 1000.0,
@@ -378,6 +385,7 @@ fn run(
         report.gestures.push(gesture);
     }
     report.measured_rtt_ms = (p.net.rtt() * 1000.0) as f32;
+    report.longest_frame_ms = p.longest.as_secs_f32() * 1000.0;
     p.net.disconnect();
     Ok(report)
 }

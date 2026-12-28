@@ -9,7 +9,9 @@
 pub mod motion;
 pub mod names;
 pub mod rig;
+pub mod works;
 
 pub use motion::{Around, Drive, Mechanism};
 pub use names::{Part, part};
 pub use rig::{Item, Rig};
+pub use works::{Group, Works};

@@ -1,6 +1,7 @@
 //! Ce que l'appelant demande d'afficher : instances, poses et description de l'image.
 
 use super::*;
+use crate::{LightScale, REAL_DAYLIGHT};
 
 /// Identifiant d'un modèle chargé dans un [`Renderer3d`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -28,6 +29,9 @@ pub struct ModelInstance {
     pub morph_weights: Option<[u32; 2]>,
     /// Phase 181 : chair déformée. Demande [`Self::joints`] ; `None` = peau au repos.
     pub flesh: Option<FleshCells>,
+    /// Phase 193 : place de l'aspect de la peau, des yeux et des cheveux dans
+    /// [`Frame3d::living`] ; `None` = aspect par défaut. Sans effet sous [`Self::material`].
+    pub living: Option<u32>,
 }
 
 /// Phase 181 : chair d'un personnage, rangée dans [`Frame3d::flesh`] par
@@ -103,6 +107,7 @@ impl ModelInstance {
             material: None,
             morph_weights: None,
             flesh: None,
+            living: None,
         }
     }
 }
@@ -144,6 +149,9 @@ pub struct Frame3d<'a> {
     pub instances: &'a [ModelInstance],
     /// Couleur du fond (ciel), RGBA linéaire. Ignorée si `sky` est donné.
     pub clear_color: [f64; 4],
+    /// Phase 186 : lumière d'un blanc dessiné sans éclairage (aplats, étiquettes,
+    /// particules) : il reste lisible à toute heure. 1 à l'échelle d'origine.
+    pub drawn_light: f32,
     /// Réglages HDR et post-traitement (phase 19).
     pub post: PostSettings,
     /// Temps écoulé depuis l'image précédente, en secondes (exposition auto, flou).
@@ -159,8 +167,13 @@ pub struct Frame3d<'a> {
     /// Personnages de foule (phase 33) : animation sur GPU, LOD, imposteurs ; voir
     /// [`Renderer3d::load_crowd_model`].
     pub crowd: &'a [CrowdAgent],
+    /// Oiseaux et poissons des nuées et des bancs (phase 199), espèce par espèce. Dessinés en un
+    /// lot : ni ombre portée, ni reflet par rayons.
+    pub swarms: &'a [crate::three::swarm::SwarmBody],
     /// Poids de blend shapes désignés par [`ModelInstance::morph_weights`].
     pub morph_weights: &'a [f32],
+    /// Peaux, yeux et cheveux désignés par [`ModelInstance::living`] (phase 193).
+    pub living: &'a [LivingLook],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
     /// Nuages du ciel vivant (phase 159), avec un `sky` dont `living` est vrai.
@@ -216,10 +229,37 @@ impl<'a> Frame3d<'a> {
         Some((cells, f.look))
     }
 
+    /// Aspect vivant demandé par l'instance.
+    pub(super) fn living_look(&self, instance: &ModelInstance) -> Option<&'a LivingLook> {
+        self.living.get(instance.living? as usize)
+    }
+
     /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
     /// celle du milieu des yeux en stéréo, sinon la caméra.
     pub(in crate::three) fn shared_camera(&self) -> &Camera3d {
         self.stereo.as_ref().map_or(&self.camera, |s| &s.center)
+    }
+
+    /// Phase 186 : la même image à l'échelle de lumière de ses réglages. À la vraie échelle, le
+    /// soleil, le ciel et le fond sont ramenés à l'unité des lampes ; le reste ne change pas.
+    #[must_use]
+    pub fn in_light_scale(mut self) -> Self {
+        if self.post.light_scale == LightScale::Classic {
+            return self;
+        }
+        if let Some(sky) = &mut self.sky {
+            sky.daylight = REAL_DAYLIGHT;
+            self.light = sky.light();
+            self.drawn_light = sky.scale();
+        } else if self.light.intensity > 0.0 {
+            self.light.intensity *= REAL_DAYLIGHT;
+            self.light.ambient *= REAL_DAYLIGHT;
+            let [r, g, b, a] = self.clear_color;
+            let day = f64::from(REAL_DAYLIGHT);
+            self.clear_color = [r * day, g * day, b * day, a];
+            self.drawn_light = REAL_DAYLIGHT;
+        }
+        self
     }
 
     /// Image avec la lumière et le fond par défaut.
@@ -231,12 +271,15 @@ impl<'a> Frame3d<'a> {
             light: DirectionalLight::default(),
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],
+            drawn_light: 1.0,
             post: PostSettings::default(),
             dt: 1.0 / 60.0,
             continuous: false,
             joint_palette: &[],
             flesh: &[],
+            living: &[],
             crowd: &[],
+            swarms: &[],
             morph_weights: &[],
             sky: None,
             clouds: None,

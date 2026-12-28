@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "name": "caisse",
+      "components": {
+        "Transform3d": { "translation": [0.0, 0.5, 0.0] }
+      }
+    },
+    {
+      "name": "roue",
+      "components": {},
+      "parent": "caisse",
+      "local": { "translation": [-0.7, 0.0, 0.0] }
+    }
+  ]
+}

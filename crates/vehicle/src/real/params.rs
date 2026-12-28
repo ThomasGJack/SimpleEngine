@@ -100,6 +100,12 @@ params_struct!(
         tyre_peak_ratio: 0.1,
         /// Vitesse d'usure (1 = normale, 0 = aucune).
         tyre_wear_rate: 1.0,
+        /// 1 = pneu mesuré : chaleur en surface et au cœur, usure bande par bande, raideur et
+        /// adhérence de mesures publiées ; 0 = pneu d'origine. Le pneu mesuré ignore
+        /// `tyre_best_temp` et `tyre_temp_range`.
+        tyre_measured: 0.0,
+        /// Charge maximale d'un pneu mesuré (N) ; 0 = déduite du poids de la voiture.
+        tyre_max_load: 0.0,
         /// Résistance au roulement.
         rolling_resistance: 0.011,
         /// Freinage maximal à froid, en multiple de la gravité.
@@ -186,6 +192,9 @@ params_struct!(
         max_wade_depth: 0.5,
         /// Dégâts des chocs (1 = réalistes, 0 = aucun).
         damage_rate: 1.0,
+        /// Longueur de l'avant (m), du pare-chocs au tablier : ce qui s'écrase dans un choc.
+        /// 0 = déduite de la longueur.
+        front_length: 0.0,
         /// Conduite : 0 = réaliste, 1 = arcade, entre les deux = mélange des deux.
         arcade: 0.0,
     }
@@ -228,6 +237,12 @@ impl RealCarParams {
         }
     }
 
+    /// Pneus mesurés (phase 207) ?
+    #[must_use]
+    pub fn has_measured_tyres(&self) -> bool {
+        self.tyre_measured > 0.5
+    }
+
     /// Régime tenu au départ, pleins gaz, pendant que l'embrayage patine (tr/min).
     #[must_use]
     pub fn launch_rpm(&self) -> f32 {
@@ -254,6 +269,7 @@ impl RealCarParams {
             "berline" => base,
             "citadine" => Self {
                 mass: 1000.0,
+                front_length: 0.95,
                 fuel_capacity: 40.0,
                 length: 3.8,
                 width: 1.68,
@@ -580,6 +596,8 @@ impl RealCarParams {
             },
             "camion" => Self {
                 mass: 12000.0,
+                // Cabine avancée : presque rien devant les pieds du conducteur.
+                front_length: 0.7,
                 fuel_capacity: 250.0,
                 fuel_consumption: 200.0,
                 length: 8.5,
@@ -764,6 +782,7 @@ impl RealCarParams {
             ("arcade", self.arcade, 0.0, 1.0),
             ("tyre_winter", self.tyre_winter, 0.0, 1.0),
             ("tyre_softness", self.tyre_softness, 0.0, 1.0),
+            ("tyre_measured", self.tyre_measured, 0.0, 1.0),
             ("steer_help", self.steer_help, 0.0, 1.0),
             ("steer_reach", self.steer_reach, 0.1, 1.0),
             ("torque_idle", self.torque_idle, 0.0, 1.0),

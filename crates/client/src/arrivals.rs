@@ -11,12 +11,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::JoinHandle;
 
 use se_render::{ModelData, ModelPrep};
 
-/// Modèles prêts gardés en attente d'envoi : au-delà, les fils patientent (mémoire).
-const READY: usize = 8;
+use se_core::beside;
+
+/// Modèles prêts gardés en attente d'envoi : au-delà, les fils patientent (mémoire). Une page lit
+/// d'avance presque toute la scène pendant que le navigateur prépare ses programmes de dessin.
+const READY: usize = if cfg!(target_arch = "wasm32") { 64 } else { 8 };
 
 /// Modèle demandé : son nom dans la scène et son fichier.
 type Wanted = (String, PathBuf);
@@ -32,6 +34,13 @@ pub(crate) struct Arrival {
 struct Queue {
     wanted: Mutex<VecDeque<Wanted>>,
     stop: AtomicBool,
+}
+
+impl Queue {
+    fn next(&self) -> Option<Wanted> {
+        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        wanted.pop_front()
+    }
 }
 
 /// Les modèles prêts, à prendre d'un fil ou d'un autre.
@@ -54,7 +63,7 @@ pub(crate) struct Arrivals {
     queue: Arc<Queue>,
     sender: SyncSender<Arrival>,
     ready: Ready,
-    threads: Vec<JoinHandle<()>>,
+    threads: Vec<beside::Job<()>>,
     pending: HashSet<String>,
     /// Lecture échouée : le chargement ordinaire dira pourquoi.
     failed: HashSet<String>,
@@ -120,6 +129,15 @@ impl Arrivals {
     /// Lance les fils qui manquent : presque tous les cœurs derrière l'écran d'attente
     /// (`hurry`), un quart pendant le jeu.
     pub(crate) fn work(&mut self, hurry: bool) {
+        // Une page n'a qu'un fil : un modèle par image, pour qu'elle reste vivante.
+        if cfg!(target_arch = "wasm32") {
+            if self.can_read()
+                && let Some(wanted) = self.queue.next()
+            {
+                let _ = self.sender.try_send(read(wanted));
+            }
+            return;
+        }
         self.threads.retain(|t| !t.is_finished());
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         let most = if hurry { cores - 1 } else { (cores / 4).min(4) };
@@ -127,13 +145,16 @@ impl Arrivals {
         for _ in self.threads.len()..count {
             let (queue, sender) = (Arc::clone(&self.queue), self.sender.clone());
             // Sans fil disponible, un nouvel essai a lieu à l'image suivante.
-            if let Ok(thread) = std::thread::Builder::new()
-                .name("modèles".to_owned())
-                .spawn(move || prepare(&queue, &sender))
-            {
+            if let Ok(thread) = beside::spawn("modèles", move || prepare(&queue, &sender)) {
                 self.threads.push(thread);
             }
         }
+    }
+
+    /// Il reste un modèle à lire, et de la place pour le garder en attendant son envoi.
+    pub(crate) fn can_read(&self) -> bool {
+        let queued = self.lock().len();
+        queued > 0 && self.pending.len().saturating_sub(queued) < READY
     }
 
     /// Un modèle prêt, s'il y en a un.
@@ -177,24 +198,23 @@ impl Drop for Arrivals {
 
 fn prepare(queue: &Queue, sender: &SyncSender<Arrival>) {
     while !queue.stop.load(Ordering::Relaxed) {
-        let next = queue
-            .wanted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop_front();
-        let Some((name, file)) = next else { break };
-        // Un fichier abîmé ne doit pas laisser son objet attendu pour toujours.
-        let model = std::panic::catch_unwind(|| {
-            let model = crate::view3d::load_model_data(&file).ok()?;
-            let prep = ModelPrep::new(&model);
-            Some((model, prep))
-        })
-        .ok()
-        .flatten();
-        if sender.send(Arrival { name, file, model }).is_err() {
+        let Some(wanted) = queue.next() else { break };
+        if sender.send(read(wanted)).is_err() {
             break;
         }
     }
+}
+
+fn read((name, file): Wanted) -> Arrival {
+    // Un fichier abîmé ne doit pas laisser son objet attendu pour toujours.
+    let model = std::panic::catch_unwind(|| {
+        let model = crate::view3d::load_scene_model(&file).ok()?;
+        let prep = ModelPrep::new(&model);
+        Some((model, prep))
+    })
+    .ok()
+    .flatten();
+    Arrival { name, file, model }
 }
 
 #[cfg(test)]

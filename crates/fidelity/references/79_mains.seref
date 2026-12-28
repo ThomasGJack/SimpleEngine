@@ -1,0 +1,51 @@
+# Mains qui saisissent (phase 201). Les mêmes essais servent aux tests de `se_hands`
+# (crates/hands/src/trials.rs).
+version = 1
+id = "mains"
+title = "Mains qui saisissent"
+order = 79
+
+[[line]]
+id = "prises"
+title = "Trente objets, deux mains : prises attendues sur trente"
+unit = "objets"
+accept = [25.0, 30.0]
+probe = "hands"
+measure = "expected"
+source = "Familles de prises de Feix et al., « The GRASP Taxonomy of Human Grasp Types », 2016"
+
+[[line]]
+id = "peau"
+title = "Les mêmes : plus grande profondeur de peau dans un objet"
+unit = "mm"
+accept = [0.0, 2.0]
+probe = "hands"
+measure = "depth"
+source = "La pulpe d'un doigt s'écrase de 1 à 2 mm quand elle serre"
+
+[[line]]
+id = "ecart"
+title = "Les mêmes : plus grand espace entre un doigt utile et l'objet"
+unit = "mm"
+accept = [0.0, 3.0]
+probe = "hands"
+measure = "gap"
+source = "Au-delà, on voit le jour entre le doigt et l'objet"
+
+[[line]]
+id = "verre-sec"
+title = "Verre sec de 400 g : serrage sous lequel la main le lâche"
+unit = "N"
+tolerance = "10 %"
+probe = "hands"
+measure = "dry_glass"
+source = "Le même objet pressé contre une paroi dans le moteur physique"
+
+[[line]]
+id = "verre-mouille"
+title = "Le même, mouillé"
+unit = "N"
+tolerance = "10 %"
+probe = "hands"
+measure = "wet_glass"
+source = "Le même objet pressé contre une paroi dans le moteur physique"

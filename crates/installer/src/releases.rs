@@ -47,13 +47,67 @@ pub struct Release {
     pub assets: Vec<Asset>,
 }
 
+/// Première ligne de texte des notes, sans mise en forme Markdown. Saute les titres, les
+/// images et la ligne de choix de langue ; à défaut de texte, rend le premier titre.
+fn first_sentence(notes: &str) -> String {
+    let mut heading = String::new();
+    for line in notes.lines().map(str::trim) {
+        // Un lien vers une ancre de la page (`[English below](#english)`) est de la navigation.
+        if line.contains("](#") || line.starts_with(['<', '|']) || line.starts_with("```") {
+            continue;
+        }
+        let is_heading = line.starts_with('#');
+        let plain = plain_text(line.trim_start_matches(['#', '>', '-', '*', '+', ' ']));
+        if !plain.chars().any(char::is_alphanumeric) {
+            continue;
+        }
+        if !is_heading {
+            return plain;
+        }
+        if heading.is_empty() {
+            heading = plain;
+        }
+    }
+    heading
+}
+
+/// Retire le Markdown d'une ligne : gras, italique, code, liens (le texte reste) et images.
+fn plain_text(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        let image = rest.starts_with("![");
+        if image || c == '[' {
+            let start = if image { 2 } else { 1 };
+            if let Some((label, after)) = rest[start..].split_once("](")
+                && let Some((_, tail)) = after.split_once(')')
+            {
+                if !image {
+                    out.push_str(&plain_text(label));
+                }
+                rest = tail;
+                continue;
+            }
+        }
+        rest = &rest[c.len_utf8()..];
+        let word_before = out.ends_with(char::is_alphanumeric);
+        let word_after = rest.starts_with(char::is_alphanumeric);
+        // `_` au milieu d'un mot (`tech_guide`) n'est pas de l'italique.
+        if matches!(c, '*' | '`') || (c == '_' && !(word_before && word_after)) {
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
+}
+
 impl Release {
     /// Version sans le `v` du tag.
     pub fn version(&self) -> String {
         self.tag_name.trim_start_matches('v').to_string()
     }
 
-    /// Titre court (nom de la release sans le numéro, ou première ligne des notes).
+    /// Titre court (nom de la release sans le numéro, ou première phrase des notes).
     pub fn summary(&self) -> String {
         let name = self.name.clone().unwrap_or_default();
         let name = name
@@ -67,11 +121,7 @@ impl Release {
         if !name.is_empty() {
             return name;
         }
-        self.body
-            .as_deref()
-            .and_then(|b| b.lines().map(str::trim).find(|l| !l.is_empty()))
-            .map(|l| l.trim_start_matches(['#', ' ']).to_string())
-            .unwrap_or_default()
+        self.body.as_deref().map(first_sentence).unwrap_or_default()
     }
 
     /// Date `AAAA-MM-JJ` en français court (`20 déc. 2026`).
@@ -305,6 +355,62 @@ mod tests {
       {"tag_name":"v0.1.1","draft":true,"html_url":"https://x/d","assets":[]},
       {"tag_name":"nightly","html_url":"https://x/n","assets":[]}
     ]"#;
+
+    fn with_notes(body: &str) -> Release {
+        Release {
+            tag_name: "v0.2.3".into(),
+            name: Some("SimpleEngine 0.2.3".into()),
+            prerelease: false,
+            draft: false,
+            published_at: None,
+            body: Some(body.into()),
+            html_url: String::new(),
+            assets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_summary_never_shows_markdown() {
+        for (notes, expected) in [
+            (
+                "**Français** · [English below](#english)\r\n\r\nDes corrections. Tes projets s'ouvrent.\r\n",
+                "Des corrections. Tes projets s'ouvrent.",
+            ),
+            (
+                "## Nouveautés\n\n![capture](https://x/a.png)\n- **Des objets** prêts, voir le [guide `tech_guide`](https://x/g).",
+                "Des objets prêts, voir le guide tech_guide.",
+            ),
+            ("# Première version\n", "Première version"),
+            ("Prix [barré", "Prix [barré"),
+            ("", ""),
+        ] {
+            assert_eq!(with_notes(notes).summary(), expected, "notes : {notes}");
+        }
+    }
+
+    /// Les accueils jusqu'à la 0.2.3 affichent telle quelle la première ligne des notes :
+    /// à partir de la 0.2.3, elle doit donc être une phrase simple.
+    #[test]
+    fn published_notes_start_with_a_plain_sentence() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/versions");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if ["0.2.0.md", "0.2.1.md", "0.2.2.md"].contains(&name.as_str()) {
+                continue;
+            }
+            let notes = std::fs::read_to_string(&path).unwrap();
+            let first = notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+            assert_eq!(
+                first,
+                with_notes(&notes).summary(),
+                "{name} : la première ligne doit être une phrase simple, sans titre, lien ni gras"
+            );
+            seen += 1;
+        }
+        assert!(seen > 0, "aucune note dans {}", dir.display());
+    }
 
     #[test]
     fn parse_and_channels() {

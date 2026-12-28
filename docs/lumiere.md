@@ -7,6 +7,46 @@ SimpleEngine calcule chaque image de deux façons :
 
 La référence dit ce que la lumière doit donner. Un outil compare les deux et montre où le temps réel se trompe (phase 149). La phase 121 a corrigé les défauts trouvés ; ils sont listés plus bas avec ce qu'il en reste.
 
+## Une seule échelle de lumière (phase 186)
+
+À la vraie échelle, une unité du rendu vaut 100 cd/m² pour le soleil, le ciel, les lampes et les surfaces lumineuses. Le réglage est `light_scale` : `"real"` ou `"classic"`, dans `render.toml` pour tout le projet, ou dans les `RenderSettings` d'une scène, qui passent avant. Les projets neufs sont à la vraie échelle.
+
+Limite : la nuit, dehors, la lune et le ciel gardent une lumière de jeu, plus forte que la vraie.
+
+### Mesurer la lumière d'un point
+
+| Où | Comment |
+|---|---|
+| Éditeur | **Affichage > Luxmètre**, puis un clic dans la vue 3D |
+| MCP | `light_measure` avec `id` (dessus d'un objet) ou `at` et `normal` |
+| Luau | `light.measure(nom, position)`, puis `light.read(nom)` un peu plus tard |
+
+La réponse donne `lux`, `direct_lux`, `bounce_lux`, l'incertitude, la luminance vue de la caméra et un repère courant. Le calcul demande une carte avec ray tracing ; il ne coûte rien quand personne ne mesure.
+
+### La pièce de référence
+
+`piece_reference_jour`, `piece_reference_nuit` et `piece_reference_nuit_deux_lampes` reprennent une pièce calculée par un autre logiciel ([fiche](references-calculees/docs/11_lumiere.md)). Le banc : `cargo run --release -p client --example banc_piece`.
+
+Mesuré le 26 décembre 2026 (rendu logiciel du conteneur, mêmes calculs que sur une carte) :
+
+| Essai | Attendu | Mesuré |
+|---|---|---|
+| Lumière directe aux 37 points, jour | géométrie, 1 % | 0,5 % au pire |
+| Lumière directe aux 37 points, nuit | géométrie, 1 % (0,03 lux sous 1 lux) | 0,8 % au pire, 0,007 lux sous 1 lux |
+| Feuille sur la table, jour | 1 756 lux, 429 cd/m² | 1 775 lux, 433 cd/m² |
+| Feuille, nuit, une lampe puis deux | 189,7 puis 211,7 lux | 190,2 puis 212,2 lux |
+| Part reçue après 1, 2, 4 et 8 rebonds, jour | 38, 65, 87 et 98 % | 38,4, 64,5, 86,8 et 97,9 % |
+| Bords de la tache de soleil | 0,78 et −0,15 m (sur le tapis) | 0,775 et −0,150 m |
+| 576 zones en « ultra » 1080p, jour (RTX 5070 Ti) | 5 % en médiane, 10 % au pire | 0,9 et 3,3 % |
+| 576 zones en « ultra » 1080p, nuit (RTX 5070 Ti) | 5 % en médiane, 10 % au pire | 0,9 et 2,8 % |
+| Image entière en « ultra » 1080p, jour, face à la photo (RTX 5070 Ti) | FLIP de 0,05 | 0,049 |
+| Image entière en « ultra » 1080p, nuit, face à la photo (RTX 5070 Ti) | FLIP de 0,05 | 0,036 |
+| Une image en « haute » 1080p, caméra en mouvement (RTX 5070 Ti) | 16,7 ms | 9,5 ms de jour, 13,2 ms de nuit |
+
+Ces images sont prises après 240 images immobiles. L'écart de jour dépend de cette attente : en « haute », il vaut 0,058 après 60 images, 0,050 après 240 et 0,047 après 600. L'objectif n'est donc tenu qu'une fois la vue posée quelques secondes, avec une marge mince. De nuit, l'image s'assombrit un peu avec l'attente (de 0,2 à 1 % entre 60 et 600 images), sans que la cause soit trouvée. Le coût des tirages ajoutés à l'arrêt n'est pas mesuré.
+
+La lumière directe se juge avec 16 millions de tirages par point (`--most 1048576`) : à un million, un coin de ciel aperçu entre le dossier et l'assise d'une chaise donnait encore 4 % d'erreur.
+
 ## Comparer une scène
 
 Il faut un GPU avec ray tracing matériel (`get_render_capabilities` le dit).
@@ -55,11 +95,74 @@ Les formules de matériau sont **les mêmes** que celles du temps réel : un seu
 ### Limites de la référence
 
 - Personnages animés par un squelette ou des formes : absents (`skipped` les compte).
-- Eau, herbe, particules, brouillard et foule : absents.
+- Herbe, particules, brouillard et foule : absents. L'eau et les cuves y sont depuis la phase 212 ; leur trouble absorbe la lumière sans la diffuser.
 - Peau, tissu, cheveux, shader personnalisé, couches Alliage, styles Trait et aplats : rendus avec le matériau standard (`simplified` les compte).
-- Lumière du soleil et des lampes ponctuelles à travers le verre : en ligne droite. Exact pour une vitre ; une boule de verre ne concentre pas la lumière (pas de caustique).
+- Lumière concentrée par le verre, l'eau et le métal poli : voir la section suivante et ses limites. Une vitre plate garde le calcul en ligne droite, exact pour elle.
 - Reflet d'une lampe ou du soleil vu après un rebond mat : flouté (rugosité 0,35 au moins), sans perte d'énergie. Sans cela, l'image se couvre de points blancs.
 - Objets Maille : maillage simplifié utilisé pour les rayons, avec une couleur moyenne.
+
+## Verre, eau et métal poli (phase 212)
+
+Une piscine au soleil, un verre plein ou une bague concentrent la lumière sans aucun réglage, en « haute » et en « ultra ». Dans les réglages de rendu, `ray_tracing.caustics` les coupe et `ray_tracing.caustic_photons` règle leur finesse. `get_ray_tracing` dit s'ils servent à l'image en cours.
+
+**Le calcul.** Des photons partent du soleil et des lampes, seulement vers les surfaces qui concentrent et que l'on peut voir. Ils se plient selon Snell, se partagent selon Fresnel, s'affaiblissent dans l'eau et le verre teinté, et se posent sur les surfaces mates. Chacun a sa longueur d'onde : l'indice du verre change avec elle (loi de Cauchy, d'après l'indice et la dispersion des verres courants), ce qui donne l'arc-en-ciel du prisme. L'image de référence les range dans une grille du monde ; le temps réel les compte par pixel, en fait la moyenne d'une image à l'autre et les lisse. Pour l'eau, en temps réel, chaque photon part blanc et seul, et le lissage du fond couvre l'écart entre deux photons (environ un centimètre dans une piscine de 8 m) : le grain reste le même dans une grande image. Rien ne part si aucune de ces surfaces n'est visible.
+
+**Sous l'eau**, le ciel tient dans un cercle de 48,6° et le reste de la surface est un miroir. La luminance d'un rayon est divisée par n² en quittant l'eau : un objet éclairé sous l'eau paraît 1,8 fois plus sombre qu'à sec, sauf la part que le dessous de la surface lui rend (un objet blanc reste presque blanc). L'eau suit une seule absorption par couleur, à l'aller du soleil comme au retour vers l'œil.
+
+**Les rebonds dans un bassin**, en haute, suivent la couleur moyenne de ses parois et de son fond, sa forme et l'absorption de son eau.
+
+**Sans ray tracing**, l'eau dessine elle-même un réseau de lumière qui suit ses vagues, sans changer la lumière moyenne du fond. Verre et métal ne concentrent alors rien. Dans les deux cas, une eau trouble laisse voir des rayons.
+
+Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité, dans l'image de référence (rendu logiciel, 27 décembre 2026) :
+
+| Essai | Attendu | Mesuré |
+|---|---|---|
+| Cercle de ciel sous l'eau, demi-angle | 48,61° | 48,60° |
+| Loupe, distance focale, écran avant puis après le foyer | 0,9681 m | 0,9682 et 0,9654 m |
+| Prisme, distance du rouge au bleu sur un mur à 2 m | 3,893 cm | 3,905 cm |
+| Fond d'une eau trouble, soleil à 40° | 0,5306 | 0,5355 |
+| Fond sous un ciel uniforme, part de la lumière qui arrive | 0,934 | 0,934 |
+| Fond d'une piscine calme, vu de dessus | 0,0891 | 0,0889 |
+| Fond d'une piscine agitée, vu de dessus | 0,0891 | 0,0887 |
+
+Écart du temps réel à la référence, en 320 × 180, caméra immobile :
+
+| Scène | Haute | Ultra |
+|---|---|---|
+| Piscine grise vue du fond | 0,071 | 0,053 |
+| Verre plein | 0,018 | 0,021 |
+| Bague | 0,025 | 0,013 |
+| Prisme | 0,022 | 0,014 |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit 6504dddc8) :
+
+| Écart à la référence (4 096 tirages) | Haute, immobile | Haute, en mouvement | Ultra, immobile | Ultra, en mouvement |
+|---|---|---|---|---|
+| Piscine carrelée vue du fond (`piscine`) | 0,089 | 0,092 | 0,057 | 0,064 |
+| Verres et métal poli au soleil (`verres_soleil`) | 0,030 | 0,029 | 0,018 | 0,035 |
+
+| Coût | Résultat | But |
+|---|---|---|
+| Une piscine et dix verres, en haute | 0,64 à 0,65 ms par image | moins de 1 ms |
+| Les mêmes, dos tourné | 0 ms | rien |
+| Éclairage ultra d'une rue sans eau, sans puis avec la phase (ce4c059e5) | 6,41 et 6,41 ms | pas de perte |
+
+**Limites.**
+
+- En qualités basse et moyenne, sans photons, le fond d'une cuve est trop clair : 0,94 du sol sec dans le bleu sous 15 cm d'eau en basse, pour 0,77 en référence.
+- Vu de sous l'eau, une bande claire suit la ligne d'eau sur les murs, plus large en haute ; la référence n'y montre qu'un trait fin.
+- En mouvement, du grain reste sur les murs, surtout au bord de l'image qui vient d'y entrer. Les lignes de lumière du fond sont un peu plus floues que dans la référence.
+- La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.
+- Concentrent : l'eau, les cuves, le verre et le métal poli de moins de 1,5 m de rayon, sur des modèles immobiles ou déplacés d'un bloc. Pas les personnages, les objets déformés, ni les parois trop fines pour dévier la lumière.
+- Lampes : 8 au plus en référence et en ultra, 2 en haute. Au-delà, aucune ne concentre.
+- Un verre posé dans l'eau, ou un liquide dans un verre, n'emboîte pas les deux indices ; dans une cuve, seul le liquide du dessus plie la lumière.
+- Les vagues sont une hauteur : une vague qui se brise ne concentre pas comme la vraie.
+- Une mer réelle (phase 196) n'envoie pas de photons : la lumière qui danse sur son fond est dessinée, comme sans ray tracing.
+- Une étendue d'eau hors de l'image n'envoie rien : le soleil qu'elle renvoie sur un mur disparaît quand on lui tourne le dos.
+- Lumière du ciel sous l'eau, en haute : calculée pour l'étendue la plus proche, rivières exclues.
+- Reflet sous la surface, en haute : ce qu'il montre hors de l'image n'a que l'éclairage des sondes ; le reste reprend celui de l'image précédente.
+- L'absorption est une seule valeur par couleur : dans plus de 5 m d'une eau pure, le rouge restant est un peu trop fort. Le voile bleu de l'eau n'est pas dans l'image de référence.
+- Repli sans ray tracing : le dessin apparaît aussi à l'ombre.
 
 ## Lampes et unités
 
@@ -82,7 +185,7 @@ Mesuré par `crates/render/tests/lampes.rs` : projecteur à 1,9 % de la référe
 
 ## Scènes d'essai
 
-Neuf scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type), `piece_fenetre` (une pièce que seul le soleil entré par la fenêtre éclaire). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière.
+Onze scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type), `piece_fenetre` (une pièce que seul le soleil entré par la fenêtre éclaire). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière. `piscine` (vue du fond, au soleil) et `verres_soleil` (boule et cylindre de verre, métal poli) jugent la lumière concentrée.
 
 ### Route éclairée par ses propres phares
 
@@ -407,7 +510,84 @@ RTX 5070 Ti, 1920 × 1080, scène de la branche `feat/demo-maison-electrique`.
 
 Une lampe placée dans une boule opaque éclaire maintenant la pièce en ultra et dans l'image de référence, comme elle le faisait déjà en haute qualité. Salon, 480 × 270, nouvelle référence de 256 rayons : lumière moyenne 0,128 en ultra pour 0,127, contre 0,025 avant.
 
-`get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`).
+`get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`), et s'il utilise déjà le programme taillé pour la scène (`path_fitted`, phase 173).
+
+### Fin des phases 121 et 151 (25 décembre 2026)
+
+RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --samples 4096 --bounces 32`, commit `50c73d293`. « Fin de la 121 » est le programme `b4695e869` : la lumière de la fin de la phase 121 avec le banc d'aujourd'hui, mesuré le même soir. Écart moyen à l'image de référence, 0 : identique.
+
+**L'image de référence a changé entre les deux dates.** Depuis la fin de la phase 121, une surface mate renvoie la lumière rasante vers sa source, comme dans la réalité : dehors, le sol passe de 178 à 148 niveaux de vert sur 255, les murs montent, le ciel reste le même (136, 173 et 193 dans les deux images). D'autres corrections (ampoule qui éteignait sa lampe, vitres fines) ont changé les autres scènes. L'ancien programme est donc donné deux fois : face à la référence de son époque, et face à celle d'aujourd'hui.
+
+| Scène | Lumière, fin de la 121 | Lumière, aujourd'hui | Gain | Arrêt : 121, sa référence | Arrêt : 121, référence actuelle | Arrêt : aujourd'hui | Mouvement : 121, sa référence | Mouvement : 121, référence actuelle | Mouvement : aujourd'hui |
+|---|---|---|---|---|---|---|---|---|---|
+| Salle des lampes | 37,5 ms | 7,9 ms | ÷4,8 | 0,113 | 0,136 | 0,045 | 0,077 | 0,110 | 0,048 |
+| Pièce fermée | 28,3 ms | 6,2 ms | ÷4,6 | 0,064 | 0,087 | 0,030 | 0,060 | 0,081 | 0,041 |
+| Pièce noire | 11,6 ms | 3,5 ms | ÷3,4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Métal rugueux | 11,2 ms | 3,9 ms | ÷2,9 | 0,035 | 0,067 | 0,032 | 0,056 | 0,086 | 0,044 |
+| Miroir | 11,0 ms | 4,3 ms | ÷2,6 | 0,029 | 0,045 | 0,019 | 0,035 | 0,057 | 0,023 |
+| Pièce avec fenêtre | 13,0 ms | 5,3 ms | ÷2,5 | 0,177 | 0,198 | 0,045 | 0,167 | 0,187 | 0,057 |
+| Extérieur | 6,7 ms | 2,9 ms | ÷2,3 | 0,030 | 0,171 | 0,033 | 0,040 | 0,174 | 0,044 |
+| Rue mouillée de nuit | 22,0 ms | 10,3 ms | ÷2,1 | 0,069 | 0,096 | 0,038 | 0,110 | 0,139 | 0,063 |
+| Verre | 15,4 ms | 7,6 ms | ÷2,0 | 0,029 | 0,075 | 0,027 | 0,058 | 0,104 | 0,037 |
+
+- **Écart à l'arrêt :** les neuf scènes sont sous 0,05.
+- **Temps :** divisé par 2 au moins partout. Le verre y est de peu (2,03).
+- **Écart depuis la fin de la 121 :** face à la même référence, il baisse dans toutes les scènes éclairées. Face à la référence de chaque époque, il baisse aussi, sauf dehors : 0,003 de plus à l'arrêt et 0,004 en mouvement.
+- **Ville de nuit** en « moyen », 1080p : 82 images par seconde en moyenne, la plus lente en 17,4 ms. Les phares, les néons et la lampe torche y font de l'ombre (images avec et sans).
+- Une mesure isolée du miroir donnait 7,2 ms ; le second passage redonne 4,3, retenu ici.
+
+**Bord des objets reflétés** (26 décembre 2026) : en mouvement, il était en marches d'escalier. Il est maintenant adouci, sans coût mesurable. Même carte, 1080p, seize rayons pour la référence (temps seulement) :
+
+| Scène | Avant (`50c73d293`) | Après (`7d7004c4a`) |
+|---|---|---|
+| Verre | 7,48 et 7,49 ms | 7,51 et 7,54 ms |
+| Miroir | 4,12 et 4,12 ms | 4,11 et 4,14 ms |
+| Rue mouillée de nuit | 10,24 ms | 10,22 ms |
+
+Le premier lancement d'un nouveau programme met environ 60 s à préparer les shaders de l'ultra, avant comme après. Sur ce PC, le cache de shaders du pilote est plein (1 Gio) et l'attente revient parfois aux lancements suivants. Un jeu ne l'attend pas : il s'affiche en « haut » jusque-là.
+
+### Lumière ultra moins chère (phase 173, 27 décembre 2026)
+
+RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --bounces 32 --samples 4096`. « Avant » est la fin de la phase 151. Chaque scène est mesurée dans un programme lancé à neuf : dans un programme qui en rejoue plusieurs, la même rue a donné de 6,7 à 9,9 ms. Les images de référence des deux versions sont identiques au pixel près dans la rue et dans la salle des lampes.
+
+| Scène | Lumière, avant | Lumière, après | Gain | Arrêt : avant, après | Mouvement : avant, après |
+|---|---|---|---|---|---|
+| Rue mouillée de nuit | 10,24 ms | 6,47 ms | ÷1,58 | 0,0404, 0,0393 | 0,0648, 0,0649 |
+| Verre | 7,59 ms | 4,38 ms | ÷1,73 | 0,027, 0,023 | 0,036, 0,030 |
+| Extérieur | 2,87 ms | 1,70 ms | ÷1,69 | 0,033, 0,029 | 0,044, 0,040 |
+| Salle des lampes | 7,84 ms | 5,18 ms | ÷1,51 | 0,0454, 0,0392 | 0,0484, 0,0474 |
+| Pièce fermée | 6,06 ms | 4,08 ms | ÷1,48 | 0,0295, 0,0271 | 0,0407, 0,0401 |
+| Pièce avec fenêtre | | 2,81 ms | | 0,045, 0,038 | 0,057, 0,050 |
+| Métal rugueux | | 2,52 ms | | 0,032, 0,023 | 0,044, 0,033 |
+| Miroir | | 2,42 ms | | 0,019, 0,016 | 0,023, 0,021 |
+
+- **Rue en mouvement :** 0,06485 contre 0,06482, une égalité : deux lancements de la même version diffèrent jusqu'à 0,00003.
+- **Programme taillé pour la scène :** le plus gros du gain de temps.
+- **Lumière plus juste :** arrondi juste d'une vue immobile, lumière directe d'un métal mat comptée une seule fois, mémoire des rebonds par direction (phase 186).
+- **Cadence des tirages :** à l'arrêt, éclairer à chaque image les pixels qui ont encore du grain assombrissait de 1 % les murs de la salle des lampes ; la règle est retirée. En mouvement, un pixel ne passe à une image sur huit que si son grain est deux fois plus faible qu'avant.
+- **Piège du 1080p :** ces écarts n'apparaissaient pas à 320 × 180, en rendu logiciel. Un écart de moins de 5 % se juge sur la carte graphique, à la taille du jeu.
+
+**Défaut connu de la référence : pas d'étoiles.** L'image de référence de `rue_mouillee_nuit` ne dessine pas les étoiles que le jeu montre. L'écart du ciel de nuit y est donc surestimé, de la même façon pour toutes les versions. À corriger dans `reference/sky.wgsl`.
+
+### Corps animés au soleil (27 décembre 2026)
+
+Les rayons de l'éclairage « ultra » ne contiennent ni les squelettes, ni les formes, ni les foules. Au moment de poser la lumière sur l'image (`fs_compose` de `raytrace/light.wgsl`), la part du soleil est retirée là où la carte d'ombre des seuls objets animés le cache. Ce retrait se fait après le débruitage : l'ombre n'a ni grain, ni retard.
+
+Test `ultra_animated_bodies_cast_their_shadow` : l'ombre d'un corps animé vaut celle du même corps sans squelette, que les rayons voient (1,01 fois à l'arrêt, 1,00 pour une foule).
+
+Une vue ne passe pour immobile que si rien ne change non plus dans ce que les rayons ignorent (`settled_whole`) : poses, foules, fumée, particules, eau, panneaux, plantes au vent. Sinon la moyenne des images laissait des silhouettes fantômes.
+
+Près du sol, la distance seule ne distingue pas un sabot de l'herbe : à 15 m, l'écart accepté entre le rayon et l'image dessinée est de 32 cm, nécessaire aux niveaux de détail. L'image dessinée dit donc, pixel par pixel, si les rayons connaissent la surface (dernier bit de la part de reflet, `seen_by_rays` de `pbr.wgsl`). Sinon, le pixel reste tel quel. Test `ultra_keeps_animated_bodies_close_to_the_ground`.
+
+Coût, RTX 5070 Ti, 1080p, « ultra », 100 cerfs proches (`banc_animaux_image`, deux passages alternés de 300 images) : 7,45 ms de carte avant, 7,52 après, soit +0,08 ms. La même prairie vide ne change pas (4,83 et 4,84 ms). Côté processeur, l'écart (+0,11 ms) est plus petit que celui de deux passages de la même version.
+
+Le marquage des surfaces ajoute 0,05 ms à la même scène (7,52 puis 7,57 ms, deux passages alternés) et 0,03 ms à la prairie vide. Sur les images des cerfs, les sabots et les museaux sont revenus, près comme loin.
+
+Au contour d'un corps, la gigue de l'anticrénelage montre le sol une image sur deux. La part de soleil du sol était oubliée dans l'autre, et son ombre n'était presque plus retirée : un liseré clair d'un pixel. Elle est maintenant gardée (`kept_state` de `raytrace/light.wgsl`). Test `ultra_animated_shadow_touches_the_feet` : 51 pixels clairs avant, 1 après.
+
+Sur la RTX 5070 Ti (1080p, 100 cerfs), le liseré a disparu des cerfs proches regardés, et les ombres au loin ne sont plus hachées : même cause, sur des ombres de quelques pixels. Temps d'une image : 7,56 ms, contre 7,54 avant. Images fixes seulement. Il reste, comme avant, de petites taches claires sous le ventre de certains cerfs lointains et des bois fins en pointillés au loin.
+
+Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 

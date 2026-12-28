@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "Habiller un personnage et l'essayer en courant.",
+  "project": "collecte-3d",
+  "empty_scene": true,
+  "steps": [
+    {"tool": {"name": "character_create", "args": {"name": "Léa", "seed": 4}}},
+    {"click": "Léa"},
+    {"expect": {"selected": "Léa"}},
+    {"click": "Replier Personnage"},
+    {"wait": 30},
+    {"click": "Mettre un vêtement"},
+    {"click": "T-shirt"},
+    {"expect": {"entity": "Léa", "component": "Clothes", "path": "/pieces/0/garment", "value": "tshirt"}},
+    {"click": "Mettre un vêtement"},
+    {"click": "Short"},
+    {"expect": {"entity": "Léa", "component": "Clothes", "path": "/pieces/1/garment", "value": "short"}},
+    {"click": "Replier Position et taille"},
+    {"click": "Courir"},
+    {"wait": 30},
+    {"expect": {"entity": "Léa", "component": "Animator", "path": "/speed", "above": 1.5, "mode": "lecture"}},
+    {"click": "Replier Animation"},
+    {"wait": 30},
+    {"expect": {"widget": "Marcher", "no_widget": "Tenue refusée"}},
+    {"click": "Arrêter"},
+    {"expect": {"entity": "Léa", "component": "Clothes", "mode": "edition"}},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entity": "Léa", "no_widget": "Essayer"}}
+  ]
+}

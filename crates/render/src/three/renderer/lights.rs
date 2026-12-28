@@ -1,6 +1,8 @@
 //! Lumières d'une image : cascades, ombres réutilisées, sondes et Myriade.
 
 use super::*;
+use crate::three::floors::Above;
+use crate::three::lights_gpu::POOL_ALBEDO;
 use crate::three::pipelines::RenderPipeline;
 use glam::Vec3Swizzles;
 
@@ -249,18 +251,45 @@ pub(super) struct LightingPlan {
 
 /// Distance (m) laissée entre la sonde de réflexion et la boîte d'un objet.
 const PROBE_MARGIN: f32 = 0.3;
+/// Hauteur (m) de la sonde de réflexion posée d'office au-dessus du sol.
+const PROBE_HEIGHT: f32 = 1.5;
+
+/// Ce qui entoure un point de la scène.
+#[derive(Default)]
+struct Around {
+    /// Objets dont la boîte le contient.
+    boxes: u32,
+    /// Première surface d'un sol ou d'un plafond au-dessus de lui.
+    above: Option<Above>,
+}
+
+/// `p`, ou le milieu de l'étendue d'eau qui le recouvre, juste au-dessus : sous l'eau, une sonde
+/// ne verrait que le fond ; du milieu, elle voit toutes les rives.
+fn above_water(p: Vec3, water: &[WaterSurface]) -> Vec3 {
+    water
+        .iter()
+        .filter(|w| w.flowing.is_none())
+        .find(|w| {
+            let d = (p.xz() - w.center.xz()).abs() * 2.0;
+            d.x < w.size.x && d.y < w.size.y && p.y < w.center.y + 2.0
+        })
+        .map_or(p, |w| w.center + Vec3::Y * 2.0)
+}
 
 impl Renderer3d {
-    /// Nombre d'objets dont la boîte contient `p`.
-    fn boxes_around(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
+    /// Ce qui entoure `p` : objets dont la boîte le contient, première surface au-dessus.
+    fn around(&self, instances: &[ModelInstance], p: Vec3) -> Around {
         // Les grandes villes ont des dizaines de milliers d'objets : un bloc par fil.
-        par_chunks(instances, |part, _| self.boxes_in(part, p))
+        par_chunks(instances, |part, _| self.around_in(part, p))
             .into_iter()
-            .sum()
+            .fold(Around::default(), |sum, part| Around {
+                boxes: sum.boxes + part.boxes,
+                above: Above::lowest(sum.above, part.above),
+            })
     }
 
-    fn boxes_in(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
-        let mut count = 0;
+    fn around_in(&self, instances: &[ModelInstance], p: Vec3) -> Around {
+        let mut around = Around::default();
         for i in instances {
             let Some(model) = self.models.get(i.model.0 as usize) else {
                 continue;
@@ -274,6 +303,14 @@ impl Renderer3d {
             let (lo, hi) = model.bounds;
             let middle = i.transform.transform_point3((lo + hi) * 0.5);
             let far = model.radius * largest * 1.001 + PROBE_MARGIN;
+            // Un sol peut passer bien au-dessus du point : seul l'écart à plat compte.
+            if (middle - p).xz().length_squared() > far * far {
+                continue;
+            }
+            if let Some(floors) = &model.floors {
+                let above = floors.above_in_world(i.transform, p);
+                around.above = Above::lowest(around.above, above);
+            }
             if middle.distance_squared(p) > far * far {
                 continue;
             }
@@ -284,32 +321,47 @@ impl Renderer3d {
             let local = i.transform.inverse().transform_point3(p);
             let margin = Vec3::splat(PROBE_MARGIN) / scale.abs().max(Vec3::splat(1e-4));
             if local.cmpge(lo - margin).all() && local.cmple(hi + margin).all() {
-                count += 1;
+                around.boxes += 1;
             }
         }
-        count
+        around
     }
 
-    /// Point libre le plus proche de `wanted` : celui que le moins de boîtes d'objets contiennent
-    /// (une pièce d'un seul maillage contient tous les points, elle ne change rien au choix).
+    /// Remonte `p` au-dessus des sols qui le recouvrent, et compte les boîtes autour de lui.
+    fn unburied(&self, instances: &[ModelInstance], mut p: Vec3) -> (Vec3, u32) {
+        let mut around = self.around(instances, p);
+        // Un terrain peut en cacher un autre ; quelques étages suffisent.
+        for _ in 0..4 {
+            let Some(Above::Ground(ground)) = around.above else {
+                break;
+            };
+            p.y = ground + PROBE_HEIGHT;
+            around = self.around(instances, p);
+        }
+        (p, around.boxes)
+    }
+
+    /// Point libre le plus proche de `wanted` : jamais sous un sol, et celui que le moins de
+    /// boîtes d'objets contiennent (une pièce d'un seul maillage contient tous les points, elle
+    /// ne change rien au choix).
     fn free_point(&self, instances: &[ModelInstance], wanted: Vec3) -> (Vec3, u32) {
-        let mut best = (wanted, self.boxes_around(instances, wanted));
+        let mut best = self.unburied(instances, wanted);
+        let start = best.0;
         for ring in [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0] {
             if best.1 == 0 {
                 break;
             }
             for k in 0..8 {
                 let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-                let p = wanted + Vec3::new(cos * ring, 0.0, sin * ring);
-                let boxes = self.boxes_around(instances, p);
-                if boxes < best.1 {
-                    best = (p, boxes);
+                let side = start + Vec3::new(cos * ring, 0.0, sin * ring);
+                let tried = self.unburied(instances, side);
+                if tried.1 < best.1 {
+                    best = tried;
                 }
             }
-            let up = wanted + Vec3::Y * ring;
-            let boxes = self.boxes_around(instances, up);
-            if boxes < best.1 {
-                best = (up, boxes);
+            let tried = self.unburied(instances, start + Vec3::Y * ring);
+            if tried.1 < best.1 {
+                best = tried;
             }
         }
         best
@@ -399,6 +451,32 @@ impl Renderer3d {
         };
     }
 
+    /// Distance, devant la caméra, de la tête la plus proche qu'elle voit (phase 193).
+    fn nearest_face(&self, frame: &Frame3d<'_>) -> Option<f32> {
+        if !self.living_used {
+            return None;
+        }
+        let camera = frame.shared_camera();
+        let forward = (camera.target - camera.position).normalize_or(Vec3::NEG_Z);
+        let cone = (camera.fov_y * 0.5).cos() * 0.7;
+        (frame.instances.iter())
+            .filter_map(|i| {
+                let model = self.models.get(i.model.0 as usize)?;
+                // Une tête ou des yeux, pas un corps entier.
+                let size = i.transform.x_axis.truncate().length() * model.radius;
+                if !model.living || size > 0.5 {
+                    return None;
+                }
+                let to = i
+                    .transform
+                    .transform_point3((model.bounds.0 + model.bounds.1) * 0.5)
+                    - camera.position;
+                let ahead = to.dot(forward);
+                (ahead > 0.0 && ahead + size > to.length() * cone).then_some(ahead)
+            })
+            .min_by(f32::total_cmp)
+    }
+
     /// Prépare l'éclairage de l'image : cascades, lumières ponctuelles, textures d'ombre,
     /// sondes à mettre à jour, uniforme des lumières.
     pub(super) fn plan_lighting(
@@ -435,6 +513,7 @@ impl Renderer3d {
             self.cascade_anchors = CascadeAnchors::default();
         }
         self.cascade_anchors.origin = self.origin;
+        self.cascade_anchors.face = self.nearest_face(frame);
         let cascades = if sun_on {
             lighting::cascades_anchored(
                 frame.shared_camera(),
@@ -634,17 +713,24 @@ impl Renderer3d {
                 self.env = Some(EnvCube::new(device, size));
                 self.groups_dirty = true;
             }
-            let wanted = frame
-                .reflection_probe
-                .map_or(Vec3::new(center.x, min.y + 1.5, center.z), |p| p.position);
-            // Phase 121 : une sonde placée d'office sort des objets ; elle ne bouge que si la
-            // scène change de place ou si un objet vient sur elle.
+            let wanted = frame.reflection_probe.map_or_else(
+                || {
+                    let low = Vec3::new(center.x, min.y + PROBE_HEIGHT, center.z);
+                    above_water(low, frame.water)
+                },
+                |p| p.position,
+            );
+            // Phase 121 : une sonde placée d'office sort des objets et du sol ; elle ne bouge que
+            // si la scène change de place ou si un objet ou le terrain vient sur elle.
             let kept = self
                 .env_position
                 .filter(|_| self.env_wanted.distance(wanted) <= 0.25)
                 .filter(|p| {
-                    frame.reflection_probe.is_some()
-                        || self.boxes_around(frame.instances, *p) <= self.env_boxes
+                    frame.reflection_probe.is_some() || {
+                        let around = self.around(frame.instances, *p);
+                        let buried = matches!(around.above, Some(Above::Ground(_)));
+                        around.boxes <= self.env_boxes && !buried
+                    }
                 });
             let moved = kept.is_none();
             if moved {
@@ -694,10 +780,19 @@ impl Renderer3d {
             ],
             |s| s.fog_color().to_array(),
         );
+        let to_camera = |w: &WaterSurface| {
+            let away = (shared.position - w.center).abs();
+            glam::Vec2::new(away.x - w.size.x * 0.5, away.z - w.size.y * 0.5)
+                .max(glam::Vec2::ZERO)
+                .length()
+        };
+        let pool = (frame.water.iter())
+            .filter(|w| !w.river)
+            .min_by(|a, b| to_camera(a).total_cmp(&to_camera(b)));
         let uniform = LightsUniform {
             sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
             sun_color: (light.color * light.intensity.max(0.0))
-                .extend(1.0)
+                .extend(settings.relief.for_shader())
                 .to_array(),
             ambient: light
                 .ambient
@@ -747,6 +842,13 @@ impl Renderer3d {
                 .extend(self.env.as_ref().map_or(0.0, |e| (e.mips - 1) as f32))
                 .to_array(),
             brdf_table: crate::three::brdf::table_rows(),
+            pool_center: pool.map_or([0.0; 4], |w| w.center.extend(1.0 + POOL_ALBEDO).to_array()),
+            pool_size: pool.map_or([0.0; 4], |w| [w.size.x, w.depth, w.size.y, POOL_ALBEDO]),
+            pool_sigma: pool.map_or([0.0; 4], |w| {
+                Vec3::from(w.look.absorption(w.depth))
+                    .extend(POOL_ALBEDO)
+                    .to_array()
+            }),
         };
         LightingPlan {
             uniform,
@@ -787,18 +889,24 @@ impl Renderer3d {
             return HashMap::new();
         }
         let models = &self.models;
+        let rubble = (self.rubble.as_ref()).is_some_and(RubbleRenderer::casts_shadows);
+        let moving = crowd_shadows || rubble || self.maille.casts_shadows();
         // Phase 105 : une vue par fil. Avec 200 000 objets, les cascades en contiennent presque
         // autant chacune, et les parcourir l'une après l'autre coûtait plusieurs millisecondes.
         let work: usize = shadow_views.iter().map(|&v| lists[v].0.len()).sum();
         let signatures: Vec<Option<u64>> = par_jobs_if(work, shadow_views.len(), |k| {
             let v = shadow_views[k];
             let slot = views[v].slot;
-            if slot < plan.cascade_count && (crowd_shadows || self.maille.casts_shadows()) {
-                return None; // foule animée dans les cascades
+            if slot < plan.cascade_count && moving {
+                return None; // foule animée ou gravats dans les cascades
             }
             let mut sig = Signature::default();
             for &i in &lists[v].0 {
                 let instance = order[i as usize];
+                // Un voile ne fait pas d'ombre : elle se garde quand il bouge.
+                if (instance.material.as_ref()).is_some_and(MaterialOverride::is_veil) {
+                    continue;
+                }
                 let model = models.get(instance.model.0 as usize);
                 let animated =
                     instance.morph_weights.is_some() || model.is_some_and(|m| m.is_animated());

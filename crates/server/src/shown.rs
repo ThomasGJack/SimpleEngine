@@ -20,14 +20,22 @@ pub const SHOWN: &[&str] = &[
     "AdvancedRendering",
     "AimTarget",
     "Billboard",
+    "CreaturePose",
     "CrowdLook",
     "CrowdOutfit",
     "Decal3d",
     "DetailSettings",
+    "Flock",
     "GrassField",
     "LiquidTank",
+    "LooseDebris",
+    "LooseGround",
+    "MachineMotion",
+    "MachinePart",
+    "MachineTurn",
     "Maille",
     "ParticleEmitter",
+    "PhotoCamera",
     "PlayerCamera",
     "PointLight",
     "ReflectionProbe",
@@ -35,16 +43,26 @@ pub const SHOWN: &[&str] = &[
     "RenderStyle",
     "RopeLine",
     "ScatterField",
+    "Sea",
+    "SeaState",
     "SmokeFire",
+    "SoilBench",
     "TyreEffects",
     "Water",
+    "Wear",
+    "WearSettings",
     "WetFilm",
     // Personnages.
     "Character",
     "Cloth",
+    "Clothes",
+    "BeastGait",
     "FootIk",
     "Stride",
     "Figure",
+    // Ce qu'un personnage dit et ressent. Le visage filmé d'un joueur (`FaceCapture`) reste chez lui.
+    "Expression",
+    "LipSync",
     // Rendu 2D.
     "Light2d",
     "Lighting2d",
@@ -59,6 +77,7 @@ pub const SHOWN: &[&str] = &[
     "AudioEmitter",
     "AudioOccluder",
     "EngineSound",
+    "Horn",
     "MusicTrigger",
     "ReverbZone",
 ];
@@ -105,7 +124,8 @@ type Resized = (
             Changed<se_ecs::LiquidFlow>,
             Changed<Everywhere>,
             Changed<se_ecs::GrassField>,
-            Changed<se_ecs::ScatterField>,
+            Or<(Changed<se_ecs::LooseGround>, Changed<se_ecs::SoilBench>)>,
+            Or<(Changed<se_ecs::ScatterField>, Changed<se_ecs::Flock>)>,
             Changed<se_ecs::PointLight>,
             Changed<se_ecs::WindSource>,
             Changed<se_ecs::Tilemap>,
@@ -117,7 +137,7 @@ type Resized = (
             Changed<MusicTrigger>,
             Changed<ReverbZone>,
             Changed<se_ecs::RenderSettings>,
-            Changed<se_ecs::PlayerCamera>,
+            Or<(Changed<se_ecs::PlayerCamera>, Changed<se_ecs::PhotoCamera>)>,
             Changed<se_ecs::AdvancedRendering>,
             Changed<se_ecs::RenderStyle>,
             Changed<se_ecs::MapMarker>,
@@ -125,6 +145,7 @@ type Resized = (
             Changed<se_ecs::Bolt>,
             Changed<se_ecs::Cable>,
             Changed<se_ecs::RopeLine>,
+            Changed<se_ecs::MachinePart>,
         )>,
     )>,
 );
@@ -180,6 +201,9 @@ fn scale_of(entity: &EntityRef) -> f32 {
 
 /// Distance (m) à laquelle on voit un éclair tomber.
 const BOLT_REACH: f32 = 10_000.0;
+/// Distance (m) à laquelle on suit des yeux une nuée, et un animal d'un troupeau.
+const FLOCK_REACH: f32 = 1_500.0;
+const HERD_REACH: f32 = 120.0;
 
 /// Distance (m) entre le centre de l'entité et le point le plus éloigné qu'elle montre, touche,
 /// éclaire ou fait entendre. Infinie pour ce qui règle toute la scène.
@@ -187,6 +211,7 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
     if entity.contains::<se_ecs::DirectionalLight>()
         || entity.contains::<se_ecs::RenderSettings>()
         || entity.contains::<se_ecs::PlayerCamera>()
+        || entity.contains::<se_ecs::PhotoCamera>()
         || entity.contains::<se_ecs::AdvancedRendering>()
         || entity.contains::<se_ecs::RenderStyle>()
         || entity.contains::<se_ecs::Lighting2d>()
@@ -195,6 +220,7 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
         || entity.contains::<se_ecs::Planting>()
         || entity.contains::<se_ecs::Water>()
         || entity.contains::<se_ecs::LiquidFlow>()
+        || entity.contains::<se_ecs::LooseGround>()
         // Voies ferrées (phase 167).
         || entity.contains::<Everywhere>()
         || entity.contains::<se_ecs::ParallaxLayer>()
@@ -248,6 +274,12 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
     if let Some(p) = entity.get::<se_ecs::WorldPanel>() {
         add(p.range);
     }
+    if let Some(f) = entity.get::<se_ecs::Flock>() {
+        add(f.radius + FLOCK_REACH);
+    }
+    if entity.contains::<se_ecs::HerdMember>() {
+        add(HERD_REACH);
+    }
     if entity.contains::<se_ecs::Bolt>() {
         add(BOLT_REACH);
     }
@@ -264,6 +296,9 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
     if let Some(line) = entity.get::<se_ecs::RopeLine>() {
         let far = |m: f32, p: &glam::Vec3| m.max(p.length());
         add(line.points().iter().flatten().fold(0.0, far));
+    }
+    if let Some(p) = entity.get::<se_ecs::MachinePart>() {
+        add(p.part.reach() * scale);
     }
     if let Some(w) = entity.get::<se_ecs::WindSource>() {
         add(w.radius.max(w.height));

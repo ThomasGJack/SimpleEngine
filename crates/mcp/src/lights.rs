@@ -4,6 +4,7 @@
 //! - `light_add` : ajoute une lumière à une position (`point`, `spot`, `panel`, `tube`, `sun` ou
 //!   `2d`), en lumens, en lux, avec un profil IES au besoin (phase 121) ;
 //! - `light_set` : modifie seulement les champs donnés de la lumière d'une entité ;
+//! - `light_measure` : luxmètre et luminancemètre (phase 186, [`crate::light_meter`]) ;
 //! - `material_set` : modifie seulement les champs donnés du `Material3d` d'une entité
 //!   (complément de `material_from_text`).
 //!
@@ -23,7 +24,13 @@ use crate::tools::object;
 use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module (groupe « lumières » du catalogue).
-pub(crate) const TOOLS: &[&str] = &["light_list", "light_add", "light_set", "material_set"];
+pub(crate) const TOOLS: &[&str] = &[
+    "light_list",
+    "light_add",
+    "light_set",
+    "light_measure",
+    "material_set",
+];
 
 /// Composants de lumière, avec le nom court accepté par `light_add`.
 const LIGHTS: &[(&str, &str)] = &[
@@ -74,12 +81,19 @@ fn rotation_toward(d: Vec3, tube: bool) -> [f32; 3] {
     }
 }
 
-/// Composants `PointLight` et `Transform3d` d'une lampe décrite par `args`.
+/// Lumière d'une ampoule LED pour un watt (lm).
+const LED_LUMENS_PER_WATT: f64 = 100.0;
+/// Ampoule de salon : ce que donne une lampe sans puissance dans une scène à la vraie échelle.
+const ROOM_BULB_LUMENS: f64 = 800.0;
+
+/// Composants `PointLight` et `Transform3d` d'une lampe décrite par `args`. `real` : la scène
+/// suit la vraie échelle de lumière.
 pub(crate) fn lamp_components(
     assets: &Path,
     kind: &str,
     position: [f64; 3],
     args: &Map<String, Value>,
+    real: bool,
 ) -> Result<(Value, Value), String> {
     let mut lamp = Map::new();
     if kind != "point" {
@@ -89,6 +103,21 @@ pub(crate) fn lamp_components(
         if let Some(v) = args.get(*key).filter(|v| !v.is_null()) {
             lamp.insert((*key).to_owned(), v.clone());
         }
+    }
+    let powered = ["intensity", "lumens", "ies"]
+        .iter()
+        .any(|k| lamp.contains_key(*k));
+    if let Some(v) = args.get("watts").filter(|v| !v.is_null()) {
+        let watts = v
+            .as_f64()
+            .filter(|w| w.is_finite() && *w >= 0.0)
+            .ok_or_else(|| format!("« watts » : nombre positif attendu, reçu {v}"))?;
+        if powered {
+            return Err("« watts » : à donner seul, sans lumens, intensity ni ies".to_owned());
+        }
+        lamp.insert("lumens".into(), json!(watts * LED_LUMENS_PER_WATT));
+    } else if real && !powered {
+        lamp.insert("lumens".into(), json!(ROOM_BULB_LUMENS));
     }
     let light: se_ecs::PointLight = serde_json::from_value(Value::Object(lamp.clone()))
         .map_err(|e| format!("{e} ; champs valides : {}", fields_of("PointLight")))?;
@@ -160,6 +189,7 @@ fn fields_of(component: &str) -> &'static str {
 pub(crate) fn defs() -> Vec<ToolDef> {
     let kinds: Vec<&str> = LIGHTS.iter().map(|(k, _)| *k).collect();
     vec![
+        crate::light_meter::def(),
         ToolDef {
             name: "light_list",
             description: "Liste les lumières de la scène : soleil (DirectionalLight), lampes 3D (PointLight : ampoules, projecteurs, panneaux, tubes) et lumières 2D (Light2d). Pour chacune : id, nom, type, position et réglages.",
@@ -169,7 +199,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "light_add",
-            description: "Ajoute une lumière. `kind` : point (ampoule, torche ; Transform3d à `position` [x, y, z]), spot (projecteur, phare, lampe torche : `angle` du cône en degrés, `blend` 0 à 1 pour un bord doux), panel (dalle lumineuse : `size` [largeur, hauteur] en m), tube (néon : `size` [longueur, diamètre] en m), sun (soleil ; pour modifier le soleil existant, utiliser plutôt light_set) ou 2d (Transform à `position` [x, y]). Réglages facultatifs : `color` [r, g, b] linéaire, `lumens` (flux réel d'une lampe : ampoule de salon 800, dalle de bureau 3600, phare 1500, lampadaire 10000 ; la portée est alors calculée) ou `intensity`, `lux` (sun : plein soleil 100000, ciel couvert 10000, pleine lune 0.25), `range` (lampe) ou `radius` (2d), `shadows`, `ies` (fichier .ies d'un vrai luminaire dans les assets, kind point), `visible` (panel, tube : montrer la surface lumineuse), `direction` ([x, y, z] ; vers le bas par défaut pour spot, panel et ies ; axe du tube ; degrés pour 2d). Renvoie l'id. Annulable.",
+            description: "Ajoute une lumière. `kind` : point (ampoule, torche ; Transform3d à `position` [x, y, z]), spot (projecteur, phare, lampe torche : `angle` du cône en degrés, `blend` 0 à 1 pour un bord doux), panel (dalle lumineuse : `size` [largeur, hauteur] en m), tube (néon : `size` [longueur, diamètre] en m), sun (soleil ; pour modifier le soleil existant, utiliser plutôt light_set) ou 2d (Transform à `position` [x, y]). Réglages facultatifs : `color` [r, g, b] linéaire, `lumens` (flux réel d'une lampe : ampoule de salon 800, dalle de bureau 3600, phare 1500, lampadaire 10000 ; la portée est alors calculée), `watts` (ampoule LED : 10 W donnent 1000 lumens) ou `intensity`, `lux` (sun : plein soleil 100000, ciel couvert 10000, pleine lune 0.25), `range` (lampe) ou `radius` (2d), `shadows`, `ies` (fichier .ies d'un vrai luminaire dans les assets, kind point), `visible` (panel, tube : montrer la surface lumineuse), `direction` ([x, y, z] ; vers le bas par défaut pour spot, panel et ies ; axe du tube ; degrés pour 2d). Renvoie l'id. Annulable.",
             schema: object(
                 json!({
                     "kind": { "type": "string", "enum": kinds },
@@ -178,6 +208,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "color": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
                     "intensity": { "type": "number", "minimum": 0 },
                     "lumens": { "type": "number", "minimum": 0 },
+                    "watts": { "type": "number", "minimum": 0 },
                     "lux": { "type": "number", "minimum": 0 },
                     "angle": { "type": "number", "minimum": 0.5, "maximum": 179 },
                     "blend": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -250,6 +281,14 @@ impl ToolContext<'_> {
         Ok(all.into_iter().collect())
     }
 
+    /// La scène ouverte suit-elle la vraie échelle de lumière ?
+    pub(crate) fn real_light(&mut self) -> bool {
+        let world = &mut self.engine.world;
+        let path = se_core::asset_path(self.assets_root, se_ecs::RENDER_FILE);
+        se_ecs::ProjectRender::load(world, &path);
+        se_ecs::real_light(world)
+    }
+
     fn light_list(&mut self) -> Out {
         let mut rows = Vec::new();
         for id in existing_ids(&mut self.engine.world) {
@@ -299,12 +338,14 @@ impl ToolContext<'_> {
                 .filter(|p| p.len() == dims)
                 .ok_or_else(|| format!("« position » : {dims} nombres attendus, reçu {v}"))?,
         };
+        let real = self.real_light();
         let (value, transform) = if *component == "PointLight" {
             lamp_components(
                 self.assets_root,
                 kind,
                 [position[0], position[1], position[2]],
                 args,
+                real,
             )?
         } else {
             let mut settings = Map::new();
@@ -468,6 +509,7 @@ impl ToolContext<'_> {
             "light_list" => self.light_list(),
             "light_add" => self.light_add(client, args),
             "light_set" => self.light_set(client, args),
+            "light_measure" => self.light_measure(args),
             "material_set" => self.material_set(client, args),
             _ => return None,
         })

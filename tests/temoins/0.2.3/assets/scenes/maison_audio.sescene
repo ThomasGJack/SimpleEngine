@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "camera",
+        "Transform3d": {
+          "translation": [0.0, 14.0, 12.0]
+        },
+        "Camera3d": {
+          "fov": 50.0,
+          "target": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [-0.45, -1.0, -0.35],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "joueur",
+        "Transform3d": {
+          "translation": [-2.0, 1.7, 1.0]
+        },
+        "AudioListener": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "salon",
+        "Transform3d": {
+          "translation": [-2.0, 1.5, 0.0]
+        },
+        "ReverbZone": {
+          "size": [6.0, 3.0, 8.0],
+          "preset": "room"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "salle_de_bain",
+        "Transform3d": {
+          "translation": [3.0, 1.5, 0.0]
+        },
+        "ReverbZone": {
+          "size": [4.0, 3.0, 8.0],
+          "preset": "bathroom"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur_nord",
+        "Transform3d": {
+          "translation": [0.0, 1.5, -4.0]
+        },
+        "AudioOccluder": {
+          "size": [10.2, 3.0, 0.2],
+          "material": "brick"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur_ouest",
+        "Transform3d": {
+          "translation": [-5.0, 1.5, 0.0]
+        },
+        "AudioOccluder": {
+          "size": [0.2, 3.0, 8.0],
+          "material": "brick"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur_est",
+        "Transform3d": {
+          "translation": [5.0, 1.5, 0.0]
+        },
+        "AudioOccluder": {
+          "size": [0.2, 3.0, 8.0],
+          "material": "brick"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur_sud_gauche",
+        "Transform3d": {
+          "translation": [-4.0, 1.5, 4.0]
+        },
+        "AudioOccluder": {
+          "size": [2.2, 3.0, 0.2],
+          "material": "brick"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur_sud_droite",
+        "Transform3d": {
+          "translation": [1.7, 1.5, 4.0]
+        },
+        "AudioOccluder": {
+          "size": [6.6, 3.0, 0.2],
+          "material": "brick"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cloison_nord",
+        "Transform3d": {
+          "translation": [1.0, 1.5, -1.5]
+        },
+        "AudioOccluder": {
+          "size": [0.2, 3.0, 5.0],
+          "material": "wood"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "porte_sdb",
+        "Transform3d": {
+          "translation": [1.0, 1.5, 1.5]
+        },
+        "AudioOccluder": {
+          "size": [0.2, 3.0, 1.0],
+          "material": "door"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cloison_sud",
+        "Transform3d": {
+          "translation": [1.0, 1.5, 3.0]
+        },
+        "AudioOccluder": {
+          "size": [0.2, 3.0, 2.0],
+          "material": "wood"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "radio",
+        "Transform3d": {
+          "translation": [-3.5, 1.0, -2.5]
+        },
+        "AudioEmitter": {
+          "sound": "audio/radio.ogg",
+          "caption": "Radio : musique",
+          "volume": 0.9,
+          "min_distance": 1.0,
+          "max_distance": 25.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "loup",
+        "Transform3d": {
+          "translation": [18.0, 0.0, 14.0]
+        },
+        "MusicTrigger": {
+          "state": "combat",
+          "radius": 12.0
+        }
+      }
+    }
+  ]
+}

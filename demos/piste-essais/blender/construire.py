@@ -13,6 +13,7 @@ from pathlib import Path
 ICI = Path(__file__).resolve().parent
 sys.path[:0] = [str(ICI), str(ICI.parents[1] / "dernier-virage" / "blender")]
 
+import alleger  # noqa: E402
 import bpy  # noqa: E402
 import cartes  # noqa: E402
 import dedans_break  # noqa: E402
@@ -21,8 +22,8 @@ import matieres  # noqa: E402
 import mecanique  # noqa: E402
 import reglages  # noqa: E402
 import roues  # noqa: E402
-from forme import T_BUMPER  # noqa: E402
-from forme_break import NOM, Break  # noqa: E402
+import roues_break  # noqa: E402
+from forme_break import NOM, T_BOUCLIER, T_HAYON, Break  # noqa: E402
 from maille import Atelier, texte  # noqa: E402
 from tole_break import ToleBreak  # noqa: E402
 
@@ -34,7 +35,7 @@ car = Break()
 S = car.s
 materials = matieres.creer(
     NOM, S["paint"],
-    cartes.image("pneu_relief", cartes.pneu(texte("CÉVENNE SPORT", .095), "sport")),
+    cartes.image("pneu_relief", roues_break.carte_pneu()),
     cartes.image("plaque", cartes.plaque(NOM, texte), True),
     cartes.image("ecran", reglages.ecran_eteint(), True))
 reglages.matieres(materials)
@@ -43,8 +44,8 @@ a.poser("body", (0, 0, S["ride"]))
 a.poser("interior", (0, 0, S["ride"]))
 a.poser("hood", (0, *car.surface(car.hood[1], 8)[1:]))
 a.poser("trunk", (0, car.y_de(car.f_de(-1.985)), car.cabin(car.f_de(-1.985), 5)[2] - .01))
-a.poser("bumper_front", (0, *car.surface(1, T_BUMPER)[1:]))
-a.poser("bumper_rear", (0, *car.surface(2, T_BUMPER)[1:]))
+a.poser("bumper_front", (0, *car.surface(1, T_BOUCLIER)[1:]))
+a.poser("bumper_rear", (0, *car.surface(2, T_HAYON)[1:]))
 for key, (u0, _) in zip(("f", "r"), car.doors):
     a.poser(f"door_{key}r", car.surface(u0 + .004, 3.6))
 tole = ToleBreak(car, a)
@@ -65,5 +66,6 @@ sheet = a.fabriquer(exports)
 print("TRIANGLES", sum(sheet.values()), sorted(sheet.items(), key=lambda k: -k[1])[:14])
 bpy.context.view_layer.update()
 bpy.ops.export_scene.gltf(filepath=str(out / f"{NOM}.glb"), export_format="GLB", export_yup=True, export_apply=True, export_animations=False)
+alleger.alleger(out / f"{NOM}.glb")
 if "blend" in args:
     bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{NOM}.blend"))

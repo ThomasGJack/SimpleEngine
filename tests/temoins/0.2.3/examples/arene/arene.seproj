@@ -1,0 +1,9 @@
+# Exemple SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+name = "Arène"
+description = "Une arène 3D jusqu'à quatre joueurs sur le même écran : clavier et souris ou une manette chacun, visée, touches modifiables."
+game_version = "0.1.0"
+executable = "Arene"
+assets = "assets"
+start_scene = "scenes/arene.sescene"
+filter = "linear"

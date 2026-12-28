@@ -363,22 +363,25 @@ fn the_race_is_the_same_a_hundred_kilometres_away() {
         (track, finish)
     };
     let ((near, end), (away, far_end)) = (run(glam::DVec3::ZERO), run(far));
-    let gaps: Vec<f64> = near
-        .iter()
-        .zip(&away)
-        .map(|(a, b)| {
-            let gap =
-                |(a, b): (&(u32, glam::DVec3, f32), &(u32, glam::DVec3, f32))| a.1.distance(b.1);
-            a.iter().zip(b).map(gap).fold(0.0, f64::max)
-        })
-        .collect();
+    type Track = Vec<Vec<(u32, glam::DVec3, f32)>>;
+    let between = |a: &Track, b: &Track| -> Vec<f64> {
+        let gap = |(a, b): (&(u32, glam::DVec3, f32), &(u32, glam::DVec3, f32))| a.1.distance(b.1);
+        (a.iter().zip(b))
+            .map(|(a, b)| a.iter().zip(b).map(gap).fold(0.0, f64::max))
+            .collect()
+    };
+    let gaps = between(&near, &away);
     println!("écart par seconde (m) : {gaps:.4?}");
     println!("arrivées (s) : {end:?} / {far_end:?}");
     assert!(near[29].iter().all(|c| c.2 > 200.0), "{:?}", near[29]);
     // L'IA tourne à la touche, tout ou rien : passé dix secondes, un arrondi de 0,1 mm décale
     // une touche d'un tick, au centre du monde comme ailleurs.
     assert!(gaps[..10].iter().all(|g| *g < 0.001), "{gaps:.4?}");
-    assert!(gaps.iter().all(|g| *g < 2.0), "{gaps:.4?}");
+    // Deux voitures qui se touchent amplifient cet écart. Mesure de cette sensibilité : la même
+    // course au centre, décalée d'un centième de millimètre.
+    let (nudged, _) = run(glam::DVec3::new(1e-5, 0.0, 0.0));
+    let own = between(&near, &nudged).into_iter().fold(2.0, f64::max);
+    assert!(gaps.iter().all(|g| *g < own), "{own} m : {gaps:.4?}");
     for (a, b) in end.iter().zip(&far_end) {
         assert!((a.1 - b.1).abs() < 1.0, "{end:?} / {far_end:?}");
     }

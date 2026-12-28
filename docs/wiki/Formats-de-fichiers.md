@@ -8,6 +8,7 @@ Les fichiers propres au moteur ont une extension qui commence par **`.se`**. Pre
 
 ```
 mon_jeu.seproj          le projet : ouvre ce fichier dans l'éditeur
+publication.toml        la page du jeu publié : titre, présentation, âge, commandes, image
 assets/
   scenes/               les niveaux et les menus (.sescene)
   scripts/              les scripts (.luau)
@@ -26,7 +27,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 |---|---|---|
 | `.seproj` | Le projet : nom, scène de départ, filtre 2D, ressources, réglages en ligne et mobiles | TOML |
 | `.sescene` | Une scène : ses entités et leurs composants | JSON |
-| `.seprefab` | Un modèle d'entité à réutiliser, avec ses variantes | JSON |
+| `.seprefab` | Un [objet prêt à poser](Objets-prets-a-poser) : modèle 3D, scripts, sons, collisions et réglages réunis | JSON |
 | `.seui` | Un écran d'interface : menu, score, pause | JSON |
 | `.semeta` | La fiche d'une image, d'un son ou d'un modèle : identifiant et réglages d'import | TOML |
 | `.sepak` | L'archive d'un jeu terminé | Zip |
@@ -51,6 +52,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 | `.seworld` | Un grand monde découpé en tuiles | JSON |
 | `.seproc` | Un graphe de génération : forêt, donjon, labyrinthe | JSON |
 | `.sepatine` | Patine : matière par graphe de nœuds et ses réglages simples (+ dossier `.patine` : ses images PNG) | JSON |
+| `.setree` | Arbre : espèce, âge, saison, santé, neige, vent, graine | JSON |
 | `.sevehicle` | Un type de véhicule | TOML |
 | `.seref` | Des valeurs de référence à comparer au moteur ([explications](Fidelite-du-moteur)) | TOML |
 | `.semat` | Des matériaux réels ajoutés par ton jeu | TOML |
@@ -160,6 +162,7 @@ application_id = "com.monstudio.monjeu"  # à choisir avant de publier, ne chang
 orientation = "landscape"                # landscape, portrait ou auto
 icon = "icone.png"                       # PNG, dans assets/
 version_code = 3                         # facultatif, calculé depuis game_version
+show_fps = true                          # compteur d'images par seconde, le temps d'un essai
 ```
 
 Les commandes à l'écran sont dans `assets/touch.toml`. Positions de 0 à 1 depuis le coin en haut à gauche, tailles en part de la hauteur :

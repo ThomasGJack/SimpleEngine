@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "quests": [
+    { "id": "premiers_pas", "name": "Premiers pas", "description": "Rapporter du bois à l'ancien.", "turn_in": true,
+      "objectives": [{ "id": "bois", "kind": "collect", "target": "bois", "count": 5, "consume": true, "description": "Ramasser 5 bûches" }],
+      "rewards": { "coins": 15, "xp": [{ "skill": "recolte", "xp": 100 }] } },
+    { "id": "outils", "name": "Des outils pour le village", "requires": ["premiers_pas"],
+      "objectives": [{ "id": "planches", "kind": "craft", "target": "planches", "count": 3, "description": "Fabriquer des planches" }],
+      "rewards": { "coins": 20, "xp": [{ "skill": "artisanat", "xp": 200 }] } },
+    { "id": "chasseurs", "name": "Rejoindre les chasseurs", "requires": ["outils"], "excludes": ["marchands"],
+      "objectives": [{ "id": "loups", "kind": "kill", "target": "loup", "count": 3, "description": "Chasser 3 loups" }],
+      "rewards": { "items": [{ "item": "cuir", "count": 2 }], "xp": [{ "skill": "chasse", "xp": 250 }] } },
+    { "id": "marchands", "name": "Rejoindre la guilde marchande", "requires": ["outils"], "excludes": ["chasseurs"],
+      "objectives": [{ "id": "pain", "kind": "collect", "target": "pain", "count": 4, "consume": true, "description": "Livrer 4 pains" }],
+      "rewards": { "coins": 60, "xp": [{ "skill": "commerce", "xp": 400 }] } }
+  ],
+  "dialogues": [
+    { "id": "ancien", "start": "accueil", "nodes": [
+      { "id": "accueil", "speaker": "Ancien", "text": "Bienvenue au village, voyageur.", "choices": [
+        { "text": "Puis-je aider ?", "next": "aide", "conditions": [{ "quest_available": "premiers_pas" }], "actions": [{ "start_quest": "premiers_pas" }] },
+        { "text": "Voici le bois.", "next": "merci", "conditions": [{ "quest_active": "premiers_pas" }, { "has_item": { "item": "bois", "count": 5 } }], "actions": [{ "turn_in": "premiers_pas" }] },
+        { "text": "Quelle voie choisir ?", "next": "voies", "conditions": [{ "quest_done": "outils" }, { "quest_available": "chasseurs" }] },
+        { "text": "Au revoir." }
+      ] },
+      { "id": "aide", "speaker": "Ancien", "text": "Rapporte-moi 5 bûches.", "choices": [{ "text": "J'y vais." }] },
+      { "id": "merci", "speaker": "Ancien", "text": "Merci ! L'atelier a besoin de planches.", "actions": [{ "start_quest": "outils" }], "choices": [{ "text": "Je m'en occupe." }] },
+      { "id": "voies", "speaker": "Ancien", "text": "Les chasseurs et les marchands recrutent. Une seule guilde t'acceptera.", "choices": [
+        { "text": "Les chasseurs.", "actions": [{ "start_quest": "chasseurs" }] },
+        { "text": "Les marchands.", "actions": [{ "start_quest": "marchands" }] }
+      ] }
+    ] }
+  ]
+}

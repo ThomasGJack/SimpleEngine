@@ -11,6 +11,7 @@ use se_anim::clip_store::GlbFile;
 
 use super::animation::{Skeleton, read_skeleton};
 use super::gltf_material::{read_material, take_common_place};
+use super::living::Nature;
 use super::maps::{DetailVertex, ExtraAttributes, MaterialMaps};
 use crate::{ImageData, RenderError};
 
@@ -119,6 +120,8 @@ pub struct ModelData {
     pub skeleton: Skeleton,
     /// Ce que le fichier contient et que le moteur ne montre pas, une phrase par point.
     pub notes: Vec<String>,
+    /// Niveaux de détail livrés avec le modèle (arbres, phase 178) ; vide : le moteur les calcule.
+    pub lods: Vec<super::simplify::LodLevel>,
 }
 
 impl ModelData {
@@ -213,6 +216,23 @@ impl ModelData {
             read.maps.ground = json
                 .as_ref()
                 .map_or(0.0, |j| ground_strength(j, index, &read.name));
+            read.maps.nature = json
+                .as_ref()
+                .and_then(|j| j.pointer(&format!("/materials/{index}/extras/se_nature")))
+                .and_then(serde_json::Value::as_str)
+                .map_or(Nature::None, Nature::from_name);
+            read.maps.leaf = json.as_ref().map_or(0.0, |j| {
+                let cut = matches!(read.maps.alpha, super::maps::AlphaMode::Cut(_));
+                leaf_strength(j, index, &read.name, cut && material.double_sided())
+            });
+            read.maps.relief = json.as_ref().map_or(0.0, |j| relief_depth(j, index));
+            if read.maps.relief > 0.0 && read.maps.hollow() == 0.0 {
+                notes.push(format!(
+                    "matière « {} » : « se_relief » ignoré, il demande une image de rugosité (la \
+                     hauteur dans son alpha) et une matière opaque",
+                    read.name
+                ));
+            }
             materials.push(read);
         }
         // Image, dans l'ordre du fichier, posée de la même façon partout : le maillage la suit.
@@ -392,6 +412,7 @@ impl ModelData {
             images,
             skeleton,
             notes,
+            lods: Vec::new(),
         })
     }
 
@@ -503,6 +524,7 @@ impl ModelData {
             images: Vec::new(),
             skeleton: Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         }
     }
 
@@ -510,6 +532,40 @@ impl ModelData {
     #[must_use]
     pub fn is_skinned(&self) -> bool {
         self.meshes.iter().any(|m| !m.skin.is_empty())
+    }
+
+    /// Réunit les maillages immobiles de même matière d'un petit objet : un seul dessin chacun, pour
+    /// la même image. Les noms des objets réunis sont perdus. Un grand modèle ou un modèle
+    /// détaillé reste tel quel : ses maillages hors champ ne sont pas dessinés.
+    #[must_use]
+    pub fn joined(mut self) -> Self {
+        const VERTICES: usize = 8_000;
+        const SIZE: f32 = 12.0;
+        let vertices: usize = self.meshes.iter().map(|m| m.vertices.len()).sum();
+        let small = |(low, high): (Vec3, Vec3)| (high - low).max_element() <= SIZE;
+        if vertices > VERTICES || !self.bounds().is_some_and(small) {
+            return self;
+        }
+        let mut kept: Vec<MeshData> = Vec::with_capacity(self.meshes.len());
+        for mesh in std::mem::take(&mut self.meshes) {
+            let still = |m: &MeshData| m.skin.is_empty() && m.morph_targets.is_empty();
+            let same = |m: &&mut MeshData| {
+                m.material == mesh.material
+                    && still(m)
+                    && still(&mesh)
+                    && m.detail.is_empty() == mesh.detail.is_empty()
+            };
+            let Some(into) = kept.iter_mut().find(same) else {
+                kept.push(mesh);
+                continue;
+            };
+            let first = into.vertices.len() as u32;
+            into.vertices.extend(mesh.vertices);
+            into.detail.extend(mesh.detail);
+            into.indices.extend(mesh.indices.iter().map(|i| i + first));
+        }
+        self.meshes = kept;
+        self
     }
 
     /// Boîte englobante (min, max) en mètres ; `None` si le modèle n'a aucun sommet.
@@ -666,6 +722,29 @@ fn ground_strength(json: &serde_json::Value, index: usize, name: &str) -> f32 {
     }
 }
 
+/// Lumière qui traverse une feuille : `extras.se_leaf` de la matière, sinon 1 pour une image
+/// découpée à deux faces dont le nom est celui d'un feuillage. Un grillage reste opaque.
+fn leaf_strength(json: &serde_json::Value, index: usize, name: &str, thin: bool) -> f32 {
+    const PLANTS: [&str; 7] = [
+        "feuil", "leaf", "leaves", "foliage", "aiguille", "herbe", "grass",
+    ];
+    let asked = json
+        .pointer(&format!("/materials/{index}/extras/se_leaf"))
+        .and_then(serde_json::Value::as_f64);
+    if let Some(asked) = asked {
+        return asked.clamp(0.0, 1.0) as f32;
+    }
+    let name = name.to_lowercase();
+    f32::from(u8::from(thin && PLANTS.iter().any(|p| name.contains(p))))
+}
+
+/// Creux d'une matière : `extras.se_relief`, en part du côté de l'image.
+fn relief_depth(json: &serde_json::Value, index: usize) -> f32 {
+    json.pointer(&format!("/materials/{index}/extras/se_relief"))
+        .and_then(serde_json::Value::as_f64)
+        .map_or(0.0, |v| (v as f32).clamp(0.0, MaterialMaps::DEEPEST))
+}
+
 /// Noms des blend shapes par maillage (`meshes[i].extras.targetNames`).
 fn morph_target_names(value: &serde_json::Value) -> std::collections::HashMap<usize, Vec<String>> {
     let mut out = std::collections::HashMap::new();
@@ -709,6 +788,21 @@ mod tests {
         assert_eq!(ground_strength(&json("Blender", none), 0, "sol"), 0.0);
         let asked = json("Blender", serde_json::json!({ "se_ground": 0.6 }));
         assert_eq!(ground_strength(&asked, 0, "pelouse"), 0.6);
+    }
+
+    /// Une feuille se reconnaît à son nom et à son image découpée ; `se_leaf` décide sinon.
+    #[test]
+    fn only_leaves_let_light_through() {
+        let json =
+            |extras: serde_json::Value| serde_json::json!({ "materials": [{ "extras": extras }] });
+        let none = json(serde_json::Value::Null);
+        assert_eq!(leaf_strength(&none, 0, "Feuillage_clair", true), 1.0);
+        assert_eq!(leaf_strength(&none, 0, "feuillage", false), 0.0);
+        assert_eq!(leaf_strength(&none, 0, "grillage", true), 0.0);
+        let asked = json(serde_json::json!({ "se_leaf": 0.4 }));
+        assert_eq!(leaf_strength(&asked, 0, "rideau", false), 0.4);
+        let off = json(serde_json::json!({ "se_leaf": 0 }));
+        assert_eq!(leaf_strength(&off, 0, "feuillage", true), 0.0);
     }
 
     #[test]
@@ -757,5 +851,25 @@ mod tests {
     fn missing_file_names_the_path() {
         let err = ModelData::from_glb_file("introuvable/arbre.glb").unwrap_err();
         assert!(err.to_string().contains("introuvable/arbre.glb"), "{err}");
+    }
+
+    #[test]
+    fn small_meshes_of_one_material_are_joined() {
+        let mut model = ModelData::builtin("@cube").unwrap_or_else(|| panic!("cube"));
+        let one = model.meshes[0].clone();
+        let mut other = one.clone();
+        other.material = 1;
+        model.meshes.extend([other, one.clone()]);
+        let joined = model.clone().joined();
+        assert_eq!(joined.meshes.len(), 2);
+        assert_eq!(joined.meshes[0].vertices.len(), 2 * one.vertices.len());
+        let shift = one.vertices.len() as u32;
+        assert_eq!(
+            joined.meshes[0].indices[one.indices.len()],
+            one.indices[0] + shift
+        );
+        // Un grand modèle garde ses maillages, écartés un par un hors du champ.
+        model.meshes[2].vertices[0].position[0] = 50.0;
+        assert_eq!(model.joined().meshes.len(), 3);
     }
 }

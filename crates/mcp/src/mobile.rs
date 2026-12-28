@@ -30,21 +30,22 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_mobile_settings",
-            description: "Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope ; `touch.online` : commandes des parties en ligne, « moteur » si le jeu n'a pas de touch_online.toml. Construire avec build_game, platform = android.",
+            description: "Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, compteur d'images (`show_fps`), et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope ; `touch.online` : commandes des parties en ligne, « moteur » si le jeu n'a pas de touch_online.toml. Construire avec build_game, platform = android.",
             schema: object(json!({ "project": project }), &[]),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_mobile_settings",
-            description: "Règle la section [mobile] du .seproj ; seuls les champs donnés changent. `application_id` : identifiant unique (com.monstudio.monjeu), à choisir avant de publier car il ne peut plus changer ensuite. `orientation` : landscape (couché), portrait ou auto. `icon` : PNG relatif aux assets. `version_code` : numéro à augmenter à chaque publication (calculé depuis game_version sinon). Annulable.",
+            description: "Règle la section [mobile] du .seproj ; seuls les champs donnés changent. `application_id` : identifiant unique (com.monstudio.monjeu), à choisir avant de publier car il ne peut plus changer ensuite. `orientation` : landscape (couché), portrait ou auto. `icon` : PNG relatif aux assets. `version_code` : numéro à augmenter à chaque publication (calculé depuis game_version sinon). `show_fps` : compteur d'images par seconde à l'écran du téléphone, avec le modèle et la puce, pour un essai. Annulable.",
             schema: object(
                 json!({
                     "project": project,
                     "application_id": { "type": "string" },
                     "orientation": { "type": "string", "enum": ["landscape", "portrait", "auto"] },
                     "icon": { "type": "string" },
-                    "version_code": { "type": "integer", "minimum": 1 }
+                    "version_code": { "type": "integer", "minimum": 1 },
+                    "show_fps": { "type": "boolean" }
                 }),
                 &[],
             ),
@@ -101,6 +102,7 @@ fn settings_json(project: &ProjectFile) -> Value {
         "orientation": project.mobile.orientation,
         "icon": project.mobile.icon,
         "version_code": project.version_code(),
+        "show_fps": project.mobile.show_fps,
     })
 }
 
@@ -108,7 +110,13 @@ fn settings_json(project: &ProjectFile) -> Value {
 fn merged(current: &MobileSettings, args: &Map<String, Value>) -> Result<MobileSettings, String> {
     let mut fields = serde_json::to_value(current).map_err(|e| e.to_string())?;
     let mut changed = false;
-    for key in ["application_id", "orientation", "icon", "version_code"] {
+    for key in [
+        "application_id",
+        "orientation",
+        "icon",
+        "version_code",
+        "show_fps",
+    ] {
         if let Some(value) = args.get(key) {
             fields[key] = value.clone();
             changed = true;
@@ -116,7 +124,7 @@ fn merged(current: &MobileSettings, args: &Map<String, Value>) -> Result<MobileS
     }
     if !changed {
         return Err(
-            "aucun réglage donné ; réglages : application_id, orientation, icon, version_code"
+            "aucun réglage donné ; réglages : application_id, orientation, icon, version_code, show_fps"
                 .to_owned(),
         );
     }

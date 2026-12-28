@@ -24,7 +24,11 @@ fn an_ai_measures_a_bad_connection() {
         assert_eq!(report["connection"]["loss_percent"], 5.0);
         assert_eq!(report["connection"]["jitter_ms"], 50.0);
         assert_eq!(report["seen"]["jumps"], 0);
-        assert!(report["without_smoothing"]["jumps"].as_u64().unwrap() > 0);
+        // Sans lissage, les paquets perdus figent l'image, puis la font sauter si l'arrêt a duré :
+        // le tirage des pertes décide lequel des deux se voit.
+        let rough = &report["without_smoothing"];
+        let seen = ["jumps", "freezes"].map(|k| rough[k].as_u64().unwrap());
+        assert!(seen.iter().sum::<u64>() > 0, "{report:#}");
         assert_eq!(result["content"][1]["type"], "image");
         assert_eq!(result["content"][1]["mimeType"], "image/png");
     });

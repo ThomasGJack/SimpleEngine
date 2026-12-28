@@ -20,7 +20,7 @@ const CHUNK_JSON: u32 = 0x4E4F_534A;
 const CHUNK_BIN: u32 = 0x004E_4942;
 
 /// JSON et données binaires d'un `.glb`, ou `None` s'il ne suit pas la forme habituelle.
-fn split(bytes: &[u8]) -> Option<(Value, &[u8])> {
+pub(crate) fn split(bytes: &[u8]) -> Option<(Value, &[u8])> {
     let word = |at: usize| -> Option<u32> {
         let b: [u8; 4] = bytes.get(at..at.checked_add(4)?)?.try_into().ok()?;
         Some(u32::from_le_bytes(b))
@@ -38,7 +38,7 @@ fn split(bytes: &[u8]) -> Option<(Value, &[u8])> {
     Some((json, bytes.get(start..end)?))
 }
 
-fn join(json: &Value, bin: &[u8]) -> Result<Vec<u8>, PipeError> {
+pub(crate) fn join(json: &Value, bin: &[u8]) -> Result<Vec<u8>, PipeError> {
     let too_big = |_| PipeError::Invalid {
         what: ".glb".to_owned(),
         reason: "fichier de plus de 4 Go".to_owned(),
@@ -63,7 +63,7 @@ fn join(json: &Value, bin: &[u8]) -> Result<Vec<u8>, PipeError> {
     Ok(out)
 }
 
-fn index(value: Option<&Value>) -> Option<usize> {
+pub(crate) fn index(value: Option<&Value>) -> Option<usize> {
     usize::try_from(value?.as_u64()?).ok()
 }
 

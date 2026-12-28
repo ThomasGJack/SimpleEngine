@@ -7,7 +7,7 @@ use se_ecs::ComponentRegistry;
 use se_ecs::world::World;
 use se_script::api;
 use se_vehicle::damage::tools::{
-    CrashWish, crash_command, repair_command, report, shell_command, tell,
+    CrashWish, black_box, crash_command, repair_command, report, shell_command, tell,
 };
 use se_vehicle::equipment::tools;
 use se_vehicle::naval::{Damage, damage_command};
@@ -89,11 +89,11 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ("vehicle", "EntityId"),
                 (
                     "controls",
-                    "{throttle: number?, steer: number?, buttons: {string}?}",
+                    "{throttle: number?, steer: number?, buttons: {string}?, horn: boolean?}",
                 ),
             ],
             "",
-            "Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.",
+            "Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine ; horn = true klaxonne.",
             "local helico = vehicle.create({ example = \"helicoptere\", position = { 0, 60, 0 } })\nvehicle.drive(helico, { throttle = 1, buttons = { \"throttle_up\" } })",
         ),
         drive,
@@ -190,14 +190,25 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ("vehicle", "EntityId"),
                 (
                     "args",
-                    "{side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?",
+                    "{side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?, trial: string?}?",
                 ),
             ],
-            "{speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}}",
-            "Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».",
+            "{speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}, black_box: {[string]: any}?, trial: {trial: string, about: string, ok: boolean, rows: {{name: string, unit: string, value: number, expected: number, range: {number}, ok: boolean}}}?}",
+            "Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. trial, seul, sur une voiture neuve : essai normalisé (wall_50, wall_56, pole_front_40, pole_side_32) comparé à de vrais essais. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».",
             "function on_start(self: EntityId)\n    message.on(\"vehicle_damage\", \"choc\")\n    local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\n    vehicle.crash(auto, { side = \"front\", speed_kmh = 60, width = 0.3 })\nend\nfunction choc(self: EntityId, info: any, auto: EntityId?)\n    log.info(\"véhicule\", auto, \"moteur\", info.engine, \"pièces tombées\", #info.fallen)\nend",
         ),
         crash,
+    ),
+    (
+        api(
+            "vehicle",
+            "black_box",
+            &[("vehicle", "EntityId")],
+            "{{tick: number, push: {number}, fixed: boolean, speed_kmh: number, change_kmh: number, peak_g: number, peak_ms: number, pulse_ms: number, stop_ms: number, rebound: number, force_kn: number, depth_cm: {number}, lost_kj: number, sheet_kj: number, rub_kj: number, parts_kj: number, decel_g: {number}, crush_cm: {number}}}",
+            "Boîte noire d'un véhicule : ses quatre derniers chocs, du plus ancien au plus récent, le plus violent toujours gardé. Pic de décélération (g) et son moment, durée, rebond, force, enfoncement le plus grand puis restant, énergies ; decel_g et crush_cm sont les courbes, un point tous les 2 ms depuis le contact. Une réparation complète la vide.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.crash(auto, { speed_kmh = 50 })\nfor _, choc in vehicle.black_box(auto) do\n    log.info(choc.speed_kmh, \"km/h\", choc.peak_g, \"g à\", choc.peak_ms, \"ms\")\nend",
+        ),
+        recorded,
     ),
     (
         api(
@@ -263,11 +274,11 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ("vehicle", "EntityId"),
                 (
                     "settings",
-                    "{doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}",
+                    "{doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, horn: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}",
                 ),
             ],
             "",
-            "Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : auto (au capteur de pluie, par défaut), off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.",
+            "Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : auto (au capteur de pluie, par défaut), off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. horn = true klaxonne jusqu'à horn = false. press enfonce un bouton du modèle et fait ce qu'il commande.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.equip(auto, { windows = { fl = 1 }, trunk = 1 })\nvehicle.equip(auto, { gearbox = \"manual\", gear = 1 })",
         ),
         equip,
@@ -277,11 +288,67 @@ pub(crate) const FUNCTIONS: Functions = &[
             "vehicle",
             "equipment",
             &[("vehicle", "EntityId")],
-            "{doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}",
+            "{doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, horn: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}",
             "Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlog.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, \"boutons\")",
         ),
         equipment,
+    ),
+    (
+        api(
+            "vehicle",
+            "show_mechanics",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "settings",
+                    "{view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?}",
+                ),
+            ],
+            "",
+            "Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 16) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit \"all\" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.show_mechanics(auto, { view = \"exploded\", gear = 3, slow_motion = 0.02 })\nvehicle.show_mechanics(auto, { faults = { dead_cylinders = { 3 } } })",
+        ),
+        show_mechanics,
+    ),
+    (
+        api(
+            "vehicle",
+            "mechanics",
+            &[("vehicle", "EntityId"), ("parts", "string?")],
+            "{engine: any, gearbox: any, rpm: {crankshaft: number, camshaft: number, input: number, countershaft: number, output: number, wheels: {number}}, health: {running: boolean, torque_percent: number, power_steering: boolean, driveline: boolean, mounts: boolean}, view: any, faults: any, removed: {string}, replaced: {[string]: string}, part_names: {[string]: {string}}?, parts: {{name: string, group: string, state: string, rpm: number?}}?}",
+            "État de la mécanique d'une voiture : cylindrée et ordre d'allumage, dents et démultiplications, vitesse de chaque arbre (tr/min), pannes et noms des pièces. parts : engine, gearbox, differential, exhaust, bearings ou all, donne l'état de chaque pièce (ok, removed, replaced, dead, broken) et sa vitesse.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlocal etat = vehicle.mechanics(auto, \"engine\")\nlog.info(etat.rpm.crankshaft, \"tr/min\")\nfor _, piece in etat.parts or {} do\n    if piece.state ~= \"ok\" then\n        log.info(piece.name, piece.state)\n    end\nend",
+        ),
+        mechanics,
+    ),
+    (
+        api(
+            "vehicle",
+            "set_engine",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "settings",
+                    "{describe: string?, block: string?, change: any?, power_kw: number?, celsius: number?}",
+                ),
+            ],
+            "",
+            "Pose un moteur complet dans une voiture, un camion ou une moto : pièce 3D, puissance, poids et bruit. describe : une phrase, ex. « un V8 6,2 L avec double sortie sport » ; block : un moteur tout prêt (v8-sport, six-a-plat, moto-v2, camion-six…) ; change : pièce par pièce (cylinders, bank_angle, firing_order, supercharger, wear, exhaust = { muffler_l, outlets… }), la puissance est recalculée ; power_kw l'impose ; celsius : température, il chauffe en tournant.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.set_engine(auto, { describe = \"un V8 6,2 L avec double sortie sport\" })\nvehicle.set_engine(auto, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })",
+        ),
+        set_engine,
+    ),
+    (
+        api(
+            "vehicle",
+            "engine",
+            &[("vehicle", "EntityId")],
+            "{engine: string, power_kw: number, power_ch: number, power_rpm: number, torque_nm: number, torque_rpm: number, engine_mass: number, firing_order: {number}?, bank_angle: number?, celsius: number, settings: any, sound: {{rpm: number, firing_hz: number, heard_hz: number, level_db: number}}, note: string?}",
+            "Moteur d'un véhicule : nom, puissance, couple, poids, ordre d'allumage, température, réglages et pièces de l'échappement. Mesure aussi son bruit, ce qui prend quelques dizaines de millisecondes : à appeler une fois, pas à chaque tick.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlocal moteur = vehicle.engine(auto)\nlog.info(moteur.engine, moteur.power_ch, \"ch\")",
+        ),
+        engine,
     ),
     (
         api(
@@ -330,6 +397,40 @@ fn equip(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resul
 
 fn equipment(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     tools::report(world, a.id("vehicle")?)
+}
+
+fn show_mechanics(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let command = se_vehicle::mechanics::tools::mechanics_command(
+        world,
+        a.id("vehicle")?,
+        &table(a, "settings"),
+    )?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
+}
+
+fn mechanics(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let parts = a.value("parts").and_then(Value::as_str);
+    se_vehicle::mechanics::tools::mechanics_report(world, a.id("vehicle")?, parts)
+}
+
+fn set_engine(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let command =
+        se_vehicle::block::engine_command(world, a.id("vehicle")?, &table(a, "settings"))?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
+}
+
+fn engine(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    se_vehicle::block::engine_report(world, a.id("vehicle")?)
 }
 
 fn wheels(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
@@ -486,6 +587,10 @@ fn damage(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Valu
     json(report(world, a.id("vehicle")?)?)
 }
 
+fn recorded(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    json(black_box(world, a.id("vehicle")?)?)
+}
+
 /// Table d'arguments, sans les champs à `nil`.
 fn table(a: &Args<'_>, name: &str) -> Map<String, Value> {
     let mut table = a
@@ -616,6 +721,7 @@ fn drive(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resul
         throttle: axis("throttle")?,
         steer: axis("steer")?,
         buttons,
+        horn: wanted.get("horn").and_then(Value::as_bool) == Some(true),
     };
     let mut commands = vec![Command::SetComponent {
         id,

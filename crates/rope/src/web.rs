@@ -33,6 +33,10 @@ const SUDDEN: f64 = 2000.0;
 
 /// Coupures en deux au plus d'un pas qui n'arrive pas à l'équilibre.
 const RETRIES: u32 = 2;
+/// Même chose quand un brin est passé dans un solide que rien n'annonçait.
+const STRAYS: u32 = 5;
+/// Enfoncement (m) d'un brin, en plus de son rayon, au-delà duquel un pas est refait.
+const DEEP: f64 = 0.002;
 /// Retours en arrière au plus à chaque passage.
 const HALVINGS: usize = 4;
 /// Part du travail de départ au-delà de laquelle un pas est jugé trop long.
@@ -286,6 +290,8 @@ pub struct Chain {
     pub line: bool,
     /// Retard de la traction pendant ce pas (s).
     delay: f64,
+    /// Propriétaires des solides ignorés près de chaque bout, si ses contacts ont été relevés.
+    pub(crate) watched: Option<[Option<u64>; 2]>,
 }
 
 /// Où s'applique une force.
@@ -443,6 +449,10 @@ pub struct Web {
     carried: Vec<Carried>,
     /// Par brin : direction, raideur, et effort prévu par la dernière correction.
     pulls: Vec<(DVec3, f64, f64)>,
+    /// Part du pas demandé que fait le pas en cours : moins de un quand il est refait en morceaux.
+    part: f64,
+    /// Les croisements entre cordes sont relevés avant chaque pas.
+    pub(crate) knotted: bool,
     forces: Vec<DVec3>,
     moves: Vec<DVec3>,
 }
@@ -575,6 +585,7 @@ impl Web {
         self.pins.clear();
         self.links.clear();
         self.crossings.clear();
+        self.knotted = false;
         self.reeves.clear();
     }
 
@@ -601,6 +612,11 @@ impl Web {
 
     fn body_row(&self, b: usize) -> usize {
         self.next.len() + 2 * b
+    }
+
+    /// Part du pas demandé que fait le pas en cours.
+    pub(crate) fn part(&self) -> f64 {
+        self.part
     }
 
     /// Rotation d'un corps au passage en cours.
@@ -712,12 +728,14 @@ impl Web {
     /// Avance d'un pas de `h` secondes. `passed` : temps déjà écoulé depuis le relevé des solides.
     pub fn step(&mut self, h: f64, solids: &[Solid], passed: f64) -> Effort {
         let mut effort = Effort::default();
-        self.advance(h, solids, passed, RETRIES, &mut effort);
+        self.part = 1.0;
+        self.advance(h, solids, passed, 0, &mut effort);
         effort
     }
 
-    /// Un pas ; s'il n'arrive pas à l'équilibre, deux demi-pas de premier ordre, plus amortis.
-    fn advance(&mut self, h: f64, solids: &[Solid], passed: f64, left: u32, effort: &mut Effort) {
+    /// Un pas ; s'il n'arrive pas à l'équilibre ou passe dans un solide, deux demi-pas de premier
+    /// ordre, plus amortis. `depth` : combien de fois le pas demandé a déjà été coupé.
+    fn advance(&mut self, h: f64, solids: &[Solid], passed: f64, depth: u32, effort: &mut Effort) {
         self.lay_out(solids);
         self.starts.clear();
         let segments = self.chains.iter().map(|c| c.segments.len()).sum();
@@ -813,9 +831,15 @@ impl Web {
                 self.assemble(h, solids, passed + h, pass);
             }
         }
-        if last > ROUGH && left > 0 {
+        let rough = last > ROUGH;
+        let again = rough && depth < RETRIES;
+        if again || (depth < STRAYS && self.strays(h, solids, passed + h, rough)) {
             for touch in self.touches() {
                 (touch.point, touch.normal) = touch.born;
+                touch.push = touch.load;
+            }
+            for crossing in &mut self.crossings {
+                crossing.push = crossing.load;
             }
             for node in self.chains.iter_mut().flat_map(|c| &mut c.nodes) {
                 node.fresh = true;
@@ -823,17 +847,138 @@ impl Web {
             for body in &mut self.bodies {
                 body.fresh = true;
             }
-            self.advance(0.5 * h, solids, passed, left - 1, effort);
-            self.advance(0.5 * h, solids, passed + 0.5 * h, left - 1, effort);
+            let (h, part) = (0.5 * h, self.part);
+            for start in [passed, passed + h] {
+                self.look_again(h, solids, start);
+                self.part = 0.5 * part;
+                self.advance(h, solids, start, depth + 1, effort);
+            }
+            self.part = part;
             return;
         }
         // Efforts à la place trouvée.
         self.assemble(h, solids, passed + h, LAST);
-        if last > ROUGH {
+        if rough {
             self.rein_in(h);
             effort.rough += 1;
         }
         self.finish(h);
+    }
+
+    /// Relève à nouveau contacts et croisements : la corde a bougé depuis, ou son pas est plus court.
+    fn look_again(&mut self, h: f64, solids: &[Solid], passed: f64) {
+        if solids.is_empty() || self.chains.iter().all(|c| c.watched.is_none()) {
+            return;
+        }
+        let last = |chains: &[Chain], c: u32| chains[c as usize].nodes.len() as u32 - 1;
+        let ends: Vec<bool> = (self.pins.iter().flat_map(|p| p.ends))
+            .map(|e| matches!(e, Hold::Node(c, n) if n > 0 && n == last(&self.chains, c)))
+            .collect();
+        let old = if self.knotted {
+            self.knots()
+        } else {
+            Vec::new()
+        };
+        for chain in &mut self.chains {
+            if let Some(skip) = chain.watched {
+                chain.watch(solids, &self.bodies, (h, passed), skip);
+            }
+        }
+        if self.knotted {
+            self.find_crossings(h, &old);
+        }
+        // Des points ont pu s'ajouter : le dernier a changé de rang.
+        for (end, moved) in self.pins.iter_mut().flat_map(|p| &mut p.ends).zip(ends) {
+            if let (Hold::Node(c, n), true) = (end, moved) {
+                *n = last(&self.chains, *c);
+            }
+        }
+    }
+
+    /// Un brin a-t-il fini dans un solide, ou un point l'a-t-il traversé, loin de ce que le relevé
+    /// des contacts prévoyait ? `now` : temps écoulé à la fin du pas ; `rough` : le pas est resté
+    /// loin de l'équilibre.
+    fn strays(&mut self, h: f64, solids: &[Solid], now: f64, rough: bool) -> bool {
+        if solids.is_empty() {
+            return false;
+        }
+        let kept = rough.then(|| (self.next.clone(), self.starts.clone()));
+        if rough {
+            self.rein_in(h);
+        }
+        let found = self.finds_stray(h, solids, now);
+        if let Some(kept) = kept {
+            (self.next, self.starts) = kept;
+        }
+        found
+    }
+
+    fn finds_stray(&self, h: f64, solids: &[Solid], now: f64) -> bool {
+        // Pose de chaque solide au début et à la fin du pas, si un brin en a besoin.
+        let poses = |solid: &Solid| match solid.body {
+            Some(b) => {
+                let (body, b) = (&self.bodies[b as usize], b as usize);
+                [
+                    solid.carried(body.at, body.turn),
+                    solid.carried(body.at + self.turned[b][0], self.turn_of(b)),
+                ]
+            }
+            None => [solid.pose(now - h), solid.pose(now)],
+        };
+        for (chain, base) in self.chains.iter().zip(&self.offsets) {
+            let Some(skip) = chain.watched else { continue };
+            for s in chain.segments.iter().filter(|s| !s.cut()) {
+                let ends = s.ends.map(|e| &chain.nodes[e as usize]);
+                let there = s.ends.map(|e| self.next[base + e as usize]);
+                let radius = chain.laws[usize::from(s.law)].radius;
+                let deep = radius + DEEP;
+                // Le relevé des contacts a déjà regardé le mouvement prévu.
+                let gone = |k: usize| there[k].distance(ends[k].at + ends[k].velocity * h);
+                if gone(0).max(gone(1)) < 0.5 * deep {
+                    continue;
+                }
+                let low = (ends[0].at.min(ends[1].at)).min(there[0].min(there[1]));
+                let high = (ends[0].at.max(ends[1].at)).max(there[0].max(there[1]));
+                for solid in solids {
+                    if skip.contains(&Some(solid.owner)) {
+                        continue;
+                    }
+                    let [before, after] = poses(solid);
+                    let bounds = solid.shape.compute_aabb(&after);
+                    if crate::solid::d(bounds.mins).cmpgt(high).any()
+                        || crate::solid::d(bounds.maxs).cmplt(low).any()
+                    {
+                        continue;
+                    }
+                    if let Some((_, near)) = solid.closest_on(&after, (there[0], there[1]), -deep)
+                        && near.distance < -deep
+                    {
+                        // Déjà enfoncé d'autant : un pas plus court n'y changerait rien.
+                        let old = solid.closest_on(&before, (ends[0].at, ends[1].at), f64::MAX);
+                        if old.is_none_or(|(_, old)| near.distance < old.distance - 0.5 * deep) {
+                            return true;
+                        }
+                    }
+                    // Traversé d'un coup : ni le départ ni l'arrivée ne le montrent.
+                    let inverse = before.inverse();
+                    let through = |t: f64| {
+                        let from = crate::solid::r(ends[0].at.lerp(ends[1].at, t));
+                        let from = crate::solid::d(after * (inverse * from));
+                        let to = there[0].lerp(there[1], t);
+                        let outside = solid
+                            .nearest(&after, to, DVec3::ZERO)
+                            .is_some_and(|near| near.distance > 0.0);
+                        outside
+                            && from.distance(to) > deep
+                            && solid.crossing(&after, from, to).is_some()
+                    };
+                    if [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().any(through) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// L'équilibre n'a pas été trouvé : aucun point ne sort du pas plus vite que ce qui l'entoure
@@ -1220,8 +1365,8 @@ impl Web {
                     {
                         let r = arm(self.bodies[b as usize].at + self.turned[b as usize][0]);
                         let felt = &mut self.bodies[b as usize].felt;
-                        felt[0] -= force;
-                        felt[1] -= r.cross(force);
+                        felt[0] -= force * self.part;
+                        felt[1] -= r.cross(force) * self.part;
                     }
                 }
             }
@@ -1300,8 +1445,8 @@ impl Web {
                 if let Hold::Body(b, local) = hold {
                     let b = b as usize;
                     let arm = self.turn_of(b) * local;
-                    self.bodies[b].felt[0] += force;
-                    self.bodies[b].felt[1] += arm.cross(force);
+                    self.bodies[b].felt[0] += force * self.part;
+                    self.bodies[b].felt[1] += arm.cross(force) * self.part;
                 }
             }
         }
@@ -1431,6 +1576,7 @@ impl Chain {
             bends: Vec::new(),
             laws: vec![law],
             delay: 0.0,
+            watched: None,
             line: true,
         };
         chain.renew();

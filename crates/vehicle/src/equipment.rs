@@ -94,6 +94,8 @@ pub struct VehicleEquipment {
     pub gear: i8,
     /// Moteur en marche. Coupé, la voiture roule sur son élan.
     pub engine: bool,
+    /// L'avertisseur sonne.
+    pub horn: bool,
     /// Boutons enfoncés, par leur nom dans le modèle (`interior.button_sport` : « sport »).
     pub switches: Vec<String>,
     /// Boutons qui tournent (`interior.knob_volume` : « volume »), de 0 à 1.
@@ -118,6 +120,7 @@ impl Default for VehicleEquipment {
             gearbox: Gearbox::Automatic,
             gear: 0,
             engine: true,
+            horn: false,
             switches: Vec::new(),
             knobs: BTreeMap::new(),
             cutaway: false,

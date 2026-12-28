@@ -108,6 +108,10 @@ impl Viewer<'_> {
         {
             let found = self.viewport.pick(self.viewport.screen_to_world(rect, pos));
             self.click_select(found, hand);
+            // Deux clics sur un objet : la vue y va.
+            if response.double_clicked() && found.is_some() {
+                self.ui_state.want_frame_selection = true;
+            }
         }
     }
 
@@ -185,7 +189,11 @@ impl Viewer<'_> {
             GizmoTool::Rotate => "tourner",
             GizmoTool::Scale => "redimensionner",
         };
+        let ids = drag.grip.ids();
         self.state.release(drag.grip, label);
+        if let ([id], true) = (&ids[..], moved) {
+            self.state.snap_machine(*id);
+        }
     }
 
     pub(super) fn start_band(&mut self, from: Pos2, hand: Hand) {

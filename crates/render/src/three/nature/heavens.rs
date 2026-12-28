@@ -10,8 +10,8 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use se_astro::stars;
 
 /// Cases par côté d'une face du cube, et étoiles gardées par case (les plus brillantes).
-const CELLS: usize = 48;
-const PER_CELL: usize = 12;
+const CELLS: usize = 64;
+const PER_CELL: usize = 9;
 /// Marge d'une case : une étoile y est rangée aussi si sa tache peut y déborder.
 const MARGIN: f32 = 0.006;
 /// Côté d'une des six faces de la voie lactée, sur le même cube que les étoiles.
@@ -139,12 +139,17 @@ fn through_air(up: f32) -> f32 {
 }
 
 impl Heavens {
-    pub(super) fn night(&self) -> Night {
-        let unit = FULL_MOON_LIGHT / FULL_MOON;
+    /// `scale` : voir [`super::Sky::scale`].
+    pub(super) fn night(&self, scale: f32) -> Night {
+        let unit = FULL_MOON_LIGHT / FULL_MOON * scale;
         if !self.measured {
             return Night {
-                moon: Some((Vec3::new(-0.3, 1.0, -0.2), Vec3::new(0.6, 0.7, 1.0), 0.08)),
-                air: MOONLIT_AIR,
+                moon: Some((
+                    Vec3::new(-0.3, 1.0, -0.2),
+                    Vec3::new(0.6, 0.7, 1.0),
+                    0.08 * scale,
+                )),
+                air: MOONLIT_AIR * scale,
                 town: Vec3::ZERO,
                 gain: unit * 3.0,
             };
@@ -174,7 +179,7 @@ impl Heavens {
         let lamps = Vec3::new(1.15, 0.97, 0.8) * (town / std::f32::consts::PI * unit);
         Night {
             moon: best.map(|(d, c, lux)| (d, c, lux * unit * open)),
-            air: (MOONLIT_AIR * (ground / FULL_MOON) + dark + lamps * 0.6) * open,
+            air: (MOONLIT_AIR * (ground / FULL_MOON * scale) + dark + lamps * 0.6) * open,
             town: lamps * 2.5 * open,
             gain: unit * open,
         }
@@ -216,8 +221,8 @@ pub(super) fn star_light(sky: &super::Sky) -> f32 {
     if dusk <= 0.0 {
         return 0.0;
     }
-    let night = sky.heavens.unwrap_or_default().night().gain;
-    PER_LUX_BY_DAY * (night / PER_LUX_BY_DAY).powf(dusk.powf(0.7))
+    let by_day = PER_LUX_BY_DAY * sky.scale();
+    by_day * (sky.night_light().gain / by_day).powf(dusk.powf(0.7))
 }
 
 #[repr(C)]
@@ -237,6 +242,7 @@ pub(super) struct HeavensUniform {
     town: [f32; 4],
     planets: [[f32; 4]; 5],
     planet_colors: [[f32; 4]; 2],
+    planet_rows: [[f32; 4]; 3],
     moons: [MoonUniform; 2],
     meteor: [[f32; 4]; 2],
 }
@@ -259,11 +265,15 @@ impl HeavensUniform {
     /// `pixel` : angle d'un pixel (radians) ; `space` : 1 hors de l'air.
     pub(super) fn new(sky: &super::Sky, pixel: f32) -> Self {
         let look = sky.heavens.unwrap_or_default();
-        let night = look.night();
+        let night = sky.night_light();
+        let scale = sky.scale();
         let dusk = dusk(sky);
         let light = star_light(sky);
         // L'œil ouvert dans le noir profite surtout aux étoiles faibles.
-        let gain = light * POINTS / (night.gain / (FULL_MOON_LIGHT / FULL_MOON)).max(1.0).sqrt();
+        let gain = light * POINTS
+            / (night.gain / (FULL_MOON_LIGHT / FULL_MOON * scale))
+                .max(1.0)
+                .sqrt();
         // Un ciel simple couvert cache ses étoiles : ses nuages ne sont pas tous dessinés.
         let clear = if sky.living {
             1.0
@@ -280,7 +290,7 @@ impl HeavensUniform {
                 .normalize_or(m.direction.any_orthonormal_vector());
             // De jour, la lune a sa vraie luminance (2500 cd/m²). De nuit, elle éblouirait : elle
             // garde juste assez d'éclat pour montrer ses mers.
-            let shine = 0.085 * (0.5_f32 / 0.085).powf(dusk);
+            let shine = scale * 0.085 * (0.5_f32 / 0.085).powf(dusk);
             let lit = 0.5 * (1.0 - m.direction.dot(m.to_sun));
             MoonUniform {
                 at: m.direction.extend(m.radius).to_array(),
@@ -312,10 +322,15 @@ impl HeavensUniform {
         });
         let level = sky.night() * dusk * (1.0 - sky.vacuum.clamp(0.0, 1.0));
         // En plein jour, sans lune ni éclipse, le shader ne regarde que le disque du soleil.
-        let busy = light > 0.0
-            || level > 0.0
-            || look.moons.iter().flatten().any(|m| m.radius > 0.0)
-            || look.sun_tint.max_element() < ECLIPSE;
+        let busy = if look.sun_tint.max_element() < ECLIPSE {
+            2.0
+        } else if light > 0.0 || level > 0.0 || look.moons.iter().flatten().any(|m| m.radius > 0.0)
+        {
+            1.0
+        } else {
+            0.0
+        };
+        let axis = |k: usize| [0, 1, 2, 3].map(|i: usize| look.planets[i].direction[k]);
         Self {
             turn: [
                 row(
@@ -330,8 +345,9 @@ impl HeavensUniform {
             planets: (look.planets).map(|p| p.direction.extend(p.lux * gain * clear).to_array()),
             planet_colors: [
                 [colors[0], colors[1], colors[2], colors[3]],
-                [colors[4], glow[0], glow[1], f32::from(u8::from(busy))],
+                [colors[4], glow[0], glow[1], busy],
             ],
+            planet_rows: [axis(0), axis(1), axis(2)],
             moons: [moon(&look.moons[0]), moon(&look.moons[1])],
             meteor,
         }

@@ -21,7 +21,9 @@ use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContext, ToolHints};
 
 /// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
-pub(crate) const EFFECTS: [&str; 28] = [
+pub(crate) const EFFECTS: [&str; 31] = [
+    "light_scale",
+    "display_effects",
     "render_scale",
     "anti_aliasing",
     "msaa",
@@ -49,16 +51,122 @@ pub(crate) const EFFECTS: [&str; 28] = [
     "cadence",
     "myriade",
     "sky",
+    "relief",
     "ray_tracing",
 ];
 
-macro_rules! effect_help {
-    () => {
-        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, shadows / midtones / highlights ([r, g, b] ajoutés à chaque zone de luminosité, -1..1), vibrance -1..1 (sature les couleurs ternes), hue (degrés, -180..180), lut (PNG bande N tuiles N×N relative aux assets), lut_strength} (ambiances toutes prêtes : apply_color_look), vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity (part de l'image où l'obturateur est ouvert), samples} (caméra et objets en mouvement), ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px), cache (ombres inchangées non redessinées), far_cascade_interval 1-8 (cascades lointaines redessinées une image sur N), point_faces_per_frame 0-24 (budget de faces ponctuelles, 0 = sans limite)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), myriade {enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade), ray_tracing {enabled, shadows, shadow_softness (degrés, 0 = net), shadow_samples 1-8, reflections, reflection_roughness 0-1, ao, ao_radius (m), ao_samples 1-8, bounce_light (lumière des rebonds calculée pour chaque pixel au lieu d'être lue dans les sondes de Lueur : ni taches, ni objets sans ombre douce), half_resolution, denoise, path_lighting (éclairage de chaque pixel calculé comme l'image de référence puis débruité, préréglage ultra), path_skip_covered (éclairage ordinaire coupé quand les rayons couvrent toute la scène), path_stratified (tirages de lumière répartis entre images et pixels voisins : moins de grain au même coût), path_adaptive (n'éclaire à chaque image que les pixels mal connus et une part des autres à tour de rôle), path_cache (garde la lumière des rebonds dans le monde : chemins plus courts), path_reuse (un pixel bruité réemploie les tirages de ses voisins et des images précédentes), path_guided (tire en priorité les lampes qui éclairent le plus l'endroit regardé, utile avec des milliers de lampes), path_tracing, path_bounces 0-8, path_max_samples} (ray tracing matériel, préréglages high/ultra ; ignoré sans GPU RT, repli carte d'ombre/SSAO/SSR ; état par get_ray_tracing), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais), occlusion (Hi-Z sur le GPU : objets cachés derrière les gros objets non dessinés), depth_first (profondeur dessinée d'abord : ni lumière ni rayon d'ombre pour les pixels cachés)} (Tamis : objets hors champ, trop petits ou cachés non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile), streaming {enabled, budget_mb (mémoire vidéo des modèles), upload_mb (Mo envoyés par image), keep_seconds, prefetch_m} (modèles non vus déchargés sous budget puis renvoyés à l'approche, textures plus fines selon la taille à l'écran), budget {enabled, target_ms, min_render_scale 0.25-1, far_update_m (0 = coupé)} (qualité baissée automatiquement si l'image dépasse target_ms ; animations et particules lointaines mises à jour moins souvent), cadence {early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing), transparency {mode \"exact\"|\"weighted\", max_layers 4-32, fragments_per_pixel 1-16} (Vitrail : transparence sans tri ; exact = listes de fragments par pixel triées, weighted = une passe approchée, préréglage bas), sky {enabled, resolution 1-4 (finesse des nuages : 1 = un point par pixel, 2 = un pour quatre), refresh 1|4|16 (images pour refaire tous les nuages)} (Voûte : ciel et nuages repris d'une image à l'autre ; coupé, tout est recalculé à chaque image, comme dans une capture ; coût par get_render_profile)"
-    };
+/// Champs de chaque effet. Trop long pour une description d'outil ([`crate::TEXT_LIMIT`]) :
+/// `get_render_settings` les donne, comme les erreurs de `set_render_effect`.
+const EFFECT_FIELDS: [(&str, &str); EFFECTS.len()] = [
+    (
+        "light_scale",
+        "\"real\"|\"classic\" (real : soleil, ciel, lampes et écrans à la même échelle, en lux et cd/m², réglage des scènes neuves ; classic : ancienne échelle, où une lampe paraît 294 fois trop forte à côté du soleil)",
+    ),
+    (
+        "display_effects",
+        "true|false (false coupe d'un coup lueur, vignettage, grain, étalonnage et netteté, pour comparer à une photo)",
+    ),
+    (
+        "exposure",
+        "{auto, compensation (EV), min_ev, max_ev, speed}",
+    ),
+    (
+        "bloom",
+        "{enabled, intensity, threshold, radius, levels 2-7}",
+    ),
+    (
+        "color_grading",
+        "{enabled, contrast, saturation, temperature -1..1, tint -1..1, shadows / midtones / highlights ([r, g, b] ajoutés à chaque zone de luminosité, -1..1), vibrance -1..1 (sature les couleurs ternes), hue (degrés, -180..180), lut (PNG bande N tuiles N×N relative aux assets), lut_strength} (ambiances toutes prêtes : apply_color_look)",
+    ),
+    ("vignette", "{enabled, intensity, smoothness}"),
+    ("grain", "{enabled, intensity}"),
+    ("chromatic_aberration", "{enabled, intensity}"),
+    (
+        "depth_of_field",
+        "{enabled, focus_distance (m), focus_range (m), max_blur (px)}",
+    ),
+    (
+        "motion_blur",
+        "{enabled, intensity (part de l'image où l'obturateur est ouvert), samples} (caméra et objets en mouvement)",
+    ),
+    ("ssao", "{enabled, radius (m), intensity, samples}"),
+    ("ssr", "{enabled, intensity, max_distance (m), steps}"),
+    ("anti_aliasing", "\"none\"|\"fxaa\"|\"smaa\"|\"taa\""),
+    ("msaa", "1|2|4"),
+    ("render_scale", "0.25-2"),
+    ("sharpen", "0-1"),
+    ("tonemap", "\"none\"|\"reinhard\"|\"aces\"|\"agx\""),
+    (
+        "shadows",
+        "{enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px), cache (ombres inchangées non redessinées), far_cascade_interval 1-8 (cascades lointaines redessinées une image sur N), point_faces_per_frame 0-24 (budget de faces ponctuelles, 0 = sans limite)}",
+    ),
+    ("contact_shadows", "{enabled, length (m), intensity 0-1}"),
+    (
+        "gi",
+        "{enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}",
+    ),
+    ("reflections", "{enabled, intensity, resolution (px)}"),
+    (
+        "lueur",
+        "{enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur)",
+    ),
+    (
+        "myriade",
+        "{enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade)",
+    ),
+    (
+        "ray_tracing",
+        "{enabled, shadows, shadow_softness (degrés, 0 = net), shadow_samples 1-8, reflections, reflection_roughness 0-1, ao, ao_radius (m), ao_samples 1-8, bounce_light (lumière des rebonds calculée pour chaque pixel au lieu d'être lue dans les sondes de Lueur : ni taches, ni objets sans ombre douce), half_resolution, denoise, path_lighting (éclairage de chaque pixel calculé comme l'image de référence puis débruité, préréglage ultra), path_skip_covered (éclairage ordinaire coupé quand les rayons couvrent toute la scène), path_stratified (tirages de lumière répartis entre images et pixels voisins : moins de grain au même coût), path_adaptive (n'éclaire à chaque image que les pixels mal connus et une part des autres à tour de rôle), path_cache (garde la lumière des rebonds dans le monde : chemins plus courts), path_reuse (un pixel bruité réemploie les tirages de ses voisins et des images précédentes), path_guided (tire en priorité les lampes qui éclairent le plus l'endroit regardé, utile avec des milliers de lampes), path_aimed (tire une partie des rebonds vers la fenêtre ou la tache de soleil déjà trouvées : moins de grain dans une pièce éclairée de loin, rayons plus chers ailleurs), path_fitted (compile à côté du jeu un programme qui ne contient que ce que montre la scène : même image, rayons moins chers ; get_ray_tracing dit s'il sert déjà), caustics (lumière concentrée par le verre courbe, l'eau et le métal poli : fond de piscine, tache derrière un verre, arc-en-ciel d'un prisme ; ne coûte rien si aucun n'est visible), caustic_photons 16384-4194304 (photons par image ; plus = taches plus nettes), path_tracing, path_bounces 0-8, path_max_samples} (ray tracing matériel, préréglages high/ultra ; ignoré sans GPU RT, repli carte d'ombre/SSAO/SSR ; état par get_ray_tracing)",
+    ),
+    (
+        "culling",
+        "{enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais), occlusion (Hi-Z sur le GPU : objets cachés derrière les gros objets non dessinés), depth_first (profondeur dessinée d'abord : ni lumière ni rayon d'ombre pour les pixels cachés)} (Tamis : objets hors champ, trop petits ou cachés non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile)",
+    ),
+    (
+        "streaming",
+        "{enabled, budget_mb (mémoire vidéo des modèles), upload_mb (Mo envoyés par image), keep_seconds, prefetch_m} (modèles non vus déchargés sous budget puis renvoyés à l'approche, textures plus fines selon la taille à l'écran)",
+    ),
+    (
+        "budget",
+        "{enabled, target_ms, min_render_scale 0.25-1, far_update_m (0 = coupé)} (qualité baissée automatiquement si l'image dépasse target_ms ; animations et particules lointaines mises à jour moins souvent)",
+    ),
+    (
+        "cadence",
+        "{early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing)",
+    ),
+    (
+        "transparency",
+        "{mode \"exact\"|\"weighted\", max_layers 4-32, fragments_per_pixel 1-16} (Vitrail : transparence sans tri ; exact = listes de fragments par pixel triées, weighted = une passe approchée, préréglage bas)",
+    ),
+    (
+        "sky",
+        "{enabled, resolution 1-4 (finesse des nuages : 1 = un point par pixel, 2 = un pour quatre), refresh 1|4|16 (images pour refaire tous les nuages)} (Voûte : ciel et nuages repris d'une image à l'autre ; coupé, tout est recalculé à chaque image, comme dans une capture ; coût par get_render_profile)",
+    ),
+    (
+        "relief",
+        "{enabled, steps 4-128 (pas de recherche au plus par pixel), shadows (ombre du soleil dans le creux)} (relief creusé des matières qui ont une carte de hauteur : on voit dans les joints ; ne travaille que de près ; coupé en préréglage bas)",
+    ),
+];
+
+/// Argument `effect`, s'il existe.
+fn known_effect(args: &Map<String, Value>) -> Result<&str, String> {
+    let effect = arg_str(args, "effect")?;
+    if EFFECTS.contains(&effect) {
+        return Ok(effect);
+    }
+    Err(format!(
+        "effet « {effect} » inconnu ; effets : {}",
+        EFFECTS.join(", ")
+    ))
 }
 
-const EFFECT_HELP: &str = effect_help!();
+/// Champs d'un effet, en texte.
+fn effect_fields(effect: &str) -> &'static str {
+    EFFECT_FIELDS
+        .iter()
+        .find(|(name, _)| *name == effect)
+        .map_or("", |(_, fields)| fields)
+}
 
 /// Définitions des outils de rendu.
 #[must_use]
@@ -67,49 +175,52 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_render_settings",
-            description: "Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé. Faire une capture (screenshot) d'abord si « effective » est absent.",
-            schema: object(json!({}), &[]),
+            description: "Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé. `editor_quality` présent : « effective » décrit la vue de l'éditeur, à la qualité choisie par set_view_quality, pas le jeu. Faire une capture (screenshot) d'abord si « effective » est absent. `effect` : seulement cet effet, avec ses champs, leurs bornes et leur rôle, à lire avant set_render_effect.",
+            schema: object(
+                json!({ "effect": { "type": "string", "enum": EFFECTS } }),
+                &[],
+            ),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_lueur",
-            description: "État de Lueur (éclairage global dynamique, phase 70) après la dernière image : actif ou non, rayons « matériel » (RT, TLAS) ou « logiciel » (champ de distance) et pourquoi, volumes (origine, taille d'un voxel), sondes, rayons par image, reconstructions du champ, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"lueur\", ...}.",
+            description: "État de Lueur (éclairage global dynamique) après la dernière image : actif ou non, rayons « matériel » (RT, TLAS) ou « logiciel » (champ de distance) et pourquoi, volumes (origine, taille d'un voxel), sondes, rayons par image, reconstructions du champ, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"lueur\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_render_profile",
-            description: "Profil de la dernière image 3D (phase 91, Tamis) : temps CPU de préparation, temps GPU par passe (ombres, sondes, Lueur, pré-passe et occlusion Hi-Z, scène, transparents, post-traitement ; si le GPU fournit des horodatages), objets reçus, dessinés par la caméra, écartés hors champ, trop petits ou cachés derrière d'autres objets (occlusion Hi-Z, phase 93), dessinés avec un niveau de détail simplifié, dessinés et écartés dans les ombres et les sondes, appels de dessin et triangles, mémoire vidéo des modèles (budget, occupation, déchargés, en attente), palier de qualité automatique et la cadence à l'écran (phase 97 : FPS, médiane, 95ᵉ et 99ᵉ centiles, saccades, mode de présentation ; fenêtre seulement). Faire une capture (screenshot) d'abord. Pour savoir ce qui coûte dans une scène lente ; régler le tri avec set_render_effect {\"effect\": \"culling\", ...}.",
+            description: "Profil de la dernière image 3D (Tamis) : temps CPU de préparation, temps GPU par passe (ombres, sondes, Lueur, pré-passe et occlusion Hi-Z, scène, transparents, post-traitement ; si le GPU fournit des horodatages), objets reçus, dessinés par la caméra, écartés hors champ, trop petits ou cachés derrière d'autres objets (occlusion Hi-Z), dessinés avec un niveau de détail simplifié, dessinés et écartés dans les ombres et les sondes, appels de dessin et triangles, mémoire vidéo des modèles (budget, occupation, déchargés, en attente), palier de qualité automatique et la cadence à l'écran (FPS, médiane, 95ᵉ et 99ᵉ centiles, saccades, mode de présentation ; fenêtre seulement). Faire une capture (screenshot) d'abord. Pour savoir ce qui coûte dans une scène lente ; régler le tri avec set_render_effect {\"effect\": \"culling\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "test_gpu_loss",
-            description: "Essai de solidité (phase 120) : provoque une vraie perte du GPU, comme un pilote qui redémarre, à la prochaine image du jeu (ou à la prochaine capture sans fenêtre). Le rendu est recréé et la partie continue. Attendre une seconde ou faire une capture (screenshot), puis lire get_gpu_recovery.",
+            description: "Essai de solidité : provoque une vraie perte du GPU, comme un pilote qui redémarre, à la prochaine image du jeu (ou à la prochaine capture sans fenêtre). Le rendu est recréé et la partie continue. Attendre une seconde ou faire une capture (screenshot), puis lire get_gpu_recovery.",
             schema: object(json!({}), &[]),
             permission: Permission::Run,
             hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "get_gpu_recovery",
-            description: "Reprises du rendu après une perte du GPU (phase 120) : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente.",
+            description: "Reprises du rendu après une perte du GPU : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente.",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_myriade",
-            description: "État de Myriade (milliers de lumières ombrées, phase 71) après la dernière image : lumières reçues, rangées en grappes, visibles, ombrées par cubemap (4 au plus) ou par lancer de rayons, rayons par pixel, tirage au sort (avec TAA), grappes utilisées et pleines, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"myriade\", ...} ; ajouter des lumières avec lights_add.",
+            description: "État de Myriade (milliers de lumières ombrées) après la dernière image : lumières reçues, rangées en grappes, visibles, ombrées par cubemap (4 au plus) ou par lancer de rayons, rayons par pixel, tirage au sort (avec TAA), grappes utilisées et pleines, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"myriade\", ...} ; ajouter des lumières avec lights_add.",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "lights_add",
-            description: "Ajoute des lampes en une commande annulable (jusqu'à 4096) : une entité par lumière avec Transform3d + PointLight. `lights` : [{\"position\": [x, y, z], \"color\": [r, g, b] (défaut blanc chaud), \"intensity\" (défaut 8), \"range\" (m, défaut 8), \"shadows\" (défaut true), \"name\", et comme light_add : \"kind\" (point, spot, panel, tube), \"lumens\", \"angle\", \"blend\", \"size\", \"ies\", \"visible\", \"direction\"}]. Myriade (phase 71) les affiche toutes : les 4 plus importantes ombrées par cubemap, les autres par rayons. Vérifier avec screenshot puis get_myriade.",
+            description: "Ajoute des lampes en une commande annulable (jusqu'à 4096) : une entité par lumière avec Transform3d + PointLight. `lights` : [{\"position\": [x, y, z], \"color\": [r, g, b] (défaut blanc chaud), \"intensity\" (défaut 8), \"range\" (m, défaut 8), \"shadows\" (défaut true), \"name\", et comme light_add : \"kind\" (point, spot, panel, tube), \"lumens\", \"angle\", \"blend\", \"size\", \"ies\", \"visible\", \"direction\"}]. Myriade les affiche toutes : les 4 plus importantes ombrées par cubemap, les autres par rayons. Vérifier avec screenshot puis get_myriade.",
             schema: object(
                 json!({
                     "lights": {
@@ -143,7 +254,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_ray_tracing",
-            description: "État du ray tracing matériel (phase 104) après la dernière image : GPU compatible ou non et pourquoi, effets réellement tracés (ombres, reflets, occlusion, path tracing), débruitage, taille tracée, instances de la TLAS, échantillons du path tracing, replis utilisés (carte d'ombre, SSAO, SSR), réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_raytracing (mode) ou set_render_effect {\"effect\": \"ray_tracing\", ...}.",
+            description: "État du ray tracing matériel après la dernière image : GPU compatible ou non et pourquoi, effets réellement tracés (ombres, reflets, occlusion, path tracing), débruitage, taille tracée, instances de la TLAS, échantillons du path tracing, replis utilisés (carte d'ombre, SSAO, SSR), réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_raytracing (mode) ou set_render_effect {\"effect\": \"ray_tracing\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,
@@ -163,15 +274,11 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_render_effect",
-            description: concat!(
-                "Règle un effet de rendu par-dessus le préréglage. `effect` : nom de l'effet ; `settings` : objet des seuls champs à changer (fusionné avec la surcharge existante ; un champ à null revient au préréglage), ou valeur simple pour anti_aliasing / msaa / render_scale / sharpen / tonemap, ou null pour revenir au préréglage. Effets : ",
-                effect_help!(),
-                ". Ex. {\"effect\": \"bloom\", \"settings\": {\"enabled\": true, \"intensity\": 0.3}}. Annulable. Vérifier avec screenshot."
-            ),
+            description: "Règle un effet de rendu par-dessus le préréglage : lumière et exposition (light_scale, exposure, tonemap), ombres (shadows, contact_shadows, ssao), lumière indirecte (lueur, gi, myriade), reflets (ssr, reflections, ray_tracing), couleurs (color_grading ; ambiances toutes prêtes : apply_color_look), effets d'objectif (bloom, vignette, grain, depth_of_field, motion_blur…), netteté (anti_aliasing, msaa, render_scale, sharpen), vitesse (culling, streaming, budget, cadence), ciel, transparence, relief. `settings` : objet des seuls champs à changer (les autres restent ; un champ à null revient au préréglage), une valeur simple pour light_scale, display_effects, anti_aliasing, msaa, render_scale, sharpen et tonemap, ou null pour tout remettre au préréglage. Les champs d'un effet, leurs bornes et leur rôle : get_render_settings {\"effect\": \"shadows\"}. Ex. {\"effect\": \"bloom\", \"settings\": {\"enabled\": true, \"intensity\": 0.3}}. Annulable. Vérifier avec screenshot.",
             schema: object(
                 json!({
                     "effect": { "type": "string", "enum": EFFECTS },
-                    "settings": { "description": "Objet partiel, valeur simple, ou null" }
+                    "settings": { "description": "Objet partiel, valeur simple, ou null. Champs : get_render_settings {effect}" }
                 }),
                 &["effect", "settings"],
             ),
@@ -180,7 +287,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "apply_color_look",
-            description: "Donne une ambiance de couleurs à toute l'image 3D en un appel (phase 124) : neutral (retire l'étalonnage), cinema (ombres bleutées, hautes lumières chaudes), warm (fin de journée), cold (hiver), vivid (couleurs franches), noir (noir et blanc contrasté), night (nuit américaine), vintage (film ancien), horror (terne et verdâtre). `strength` 0-1 dose l'effet (défaut 1). Remplace les valeurs d'étalonnage et garde la LUT ; ajuster ensuite chaque valeur par set_render_effect {\"effect\": \"color_grading\", ...}. Annulable. Vérifier avec screenshot.",
+            description: "Donne une ambiance de couleurs à toute l'image 3D en un appel : neutral (retire l'étalonnage), cinema (ombres bleutées, hautes lumières chaudes), warm (fin de journée), cold (hiver), vivid (couleurs franches), noir (noir et blanc contrasté), night (nuit américaine), vintage (film ancien), horror (terne et verdâtre). `strength` 0-1 dose l'effet (défaut 1). Remplace les valeurs d'étalonnage et garde la LUT ; ajuster ensuite chaque valeur par set_render_effect {\"effect\": \"color_grading\", ...}. Annulable. Vérifier avec screenshot.",
             schema: object(
                 json!({
                     "look": { "type": "string", "enum": LOOKS.iter().map(|l| l.name).collect::<Vec<_>>() },
@@ -356,15 +463,30 @@ impl ToolContext<'_> {
         Ok(out)
     }
 
-    fn get_render_settings(&mut self) -> Out {
+    fn get_render_settings(&mut self, args: &Map<String, Value>) -> Out {
         let current = self.render_settings_entity();
         let info = self.engine.world.get_resource::<RenderInfo>().cloned();
+        if args.contains_key("effect") {
+            let effect = known_effect(args)?;
+            let scene = current
+                .as_ref()
+                .and_then(|(_, s)| serde_json::to_value(s).ok())
+                .and_then(|s| s.get(effect).cloned());
+            let value = json!({
+                "effect": effect,
+                "fields": effect_fields(effect),
+                "scene_settings": scene,
+                "effective": info.as_ref().and_then(|i| i.effective.get(effect)),
+            });
+            return Ok((vec![json_text(&value)], format!("effet {effect}")));
+        }
         let value = json!({
             "entity": current.as_ref().map(|(id, _)| id.0),
             "scene_settings": current.as_ref().map(|(_, s)| serde_json::to_value(s).unwrap_or_default()),
             "effective": info.as_ref().map(|i| i.effective.clone()),
             "gpu": info.as_ref().map(|i| i.gpu.clone()),
             "detected_quality": info.as_ref().map(|i| i.detected_quality.clone()),
+            "editor_quality": info.as_ref().and_then(|i| i.editor_quality.clone()),
             "error": info.as_ref().and_then(|i| i.error.clone()),
             "effects": EFFECTS,
         });
@@ -613,6 +735,7 @@ impl ToolContext<'_> {
             let x = [a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?];
             x.iter().all(|c| c.is_finite()).then_some(x)
         };
+        let real = self.real_light();
         let mut commands = Vec::with_capacity(list.len());
         for (i, light) in list.iter().enumerate() {
             let position = vec3(light.get("position")).ok_or_else(|| {
@@ -640,7 +763,7 @@ impl ToolContext<'_> {
                 ));
             }
             let (lamp, transform) =
-                crate::lights::lamp_components(self.assets_root, kind, position, &fields)
+                crate::lights::lamp_components(self.assets_root, kind, position, &fields, real)
                     .map_err(|e| format!("lumière {i} : {e}"))?;
             let mut c = SerializedComponents::new();
             let name = light
@@ -694,6 +817,7 @@ impl ToolContext<'_> {
             ("shadows", "ombres"),
             ("reflections", "reflets"),
             ("ao", "occlusion"),
+            ("caustics", "lumière à travers le verre et l'eau"),
             ("path_tracing", "path tracing"),
         ]
         .into_iter()
@@ -763,17 +887,13 @@ impl ToolContext<'_> {
     }
 
     fn set_render_effect(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let effect = arg_str(args, "effect")?;
-        if !EFFECTS.contains(&effect) {
-            return Err(format!(
-                "effet « {effect} » inconnu ; effets : {}",
-                EFFECTS.join(", ")
-            ));
-        }
-        let patch = args
-            .get("settings")
-            .cloned()
-            .ok_or("argument « settings » manquant (objet partiel, valeur simple ou null)")?;
+        let effect = known_effect(args)?;
+        let fields = effect_fields(effect);
+        let patch = args.get("settings").cloned().ok_or_else(|| {
+            format!(
+                "argument « settings » manquant (objet partiel, valeur simple ou null). {effect} : {fields}"
+            )
+        })?;
         let current = self
             .render_settings_entity()
             .map(|(_, s)| s)
@@ -799,9 +919,8 @@ impl ToolContext<'_> {
                 map.insert(effect.to_owned(), patch);
             }
         }
-        let settings: RenderSettings = serde_json::from_value(value).map_err(|e| {
-            format!("réglage « {effect} » refusé : {e}. Champs possibles : {EFFECT_HELP}")
-        })?;
+        let settings: RenderSettings = serde_json::from_value(value)
+            .map_err(|e| format!("réglage « {effect} » refusé : {e}. {effect} : {fields}"))?;
         let now = serde_json::to_value(&settings)
             .ok()
             .and_then(|v| v.get(effect).cloned())
@@ -821,7 +940,7 @@ impl ToolContext<'_> {
         args: &Map<String, Value>,
     ) -> Option<Out> {
         Some(match tool {
-            "get_render_settings" => self.get_render_settings(),
+            "get_render_settings" => self.get_render_settings(args),
             "get_lueur" => self.get_lueur(),
             "get_ray_tracing" => self.get_ray_tracing(),
             "get_render_profile" => self.get_render_profile(),

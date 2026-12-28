@@ -288,3 +288,67 @@ fn a_workshop_car_bends_too() {
     let hurt = s.shot("11_atelier_casse", view.0, view.1);
     assert!(change(&whole, &hurt) > 0.01, "{}", change(&whole, &hurt));
 }
+
+/// Le choc se joue entre deux pas du jeu : à chaque image la tôle est un peu plus enfoncée, et
+/// le nez reste contre le mur. Au ralenti c'est la même chose, plus lentement.
+#[test]
+fn the_sheet_bends_little_by_little_between_two_ticks() {
+    let Some(mut s) = Session::new("ralenti") else {
+        return;
+    };
+    let model = "berline.glb";
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../demos/voiture-reference/assets/models")
+        .join(model);
+    std::fs::copy(demo, s.root.join(model)).unwrap();
+    let car = s.json(
+        "vehicle_spawn",
+        json!({ "preset": "propulsion", "position": [0, 0, 0] }),
+    );
+    let id = car["id"].clone();
+    s.json(
+        "set_component",
+        json!({ "id": id, "component": "Model3d", "value": { "model": model } }),
+    );
+    s.json(
+        "create_entity",
+        json!({ "components": {
+            "Name": "mur",
+            "Transform3d": { "translation": [0, 1, -5.6], "scale": [5, 2, 1.2] },
+            "Model3d": { "model": "@cube" },
+            "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } },
+            "RigidBody3d": { "kind": "fixed" }
+        } }),
+    );
+    s.step(20);
+    let view = ([-5.4, 1.5, -4.2], [0.0, 0.6, -3.0]);
+    s.shot("20_arret", view.0, view.1);
+    let mut state = s.json("get_component", json!({ "id": id, "name": "VehicleState" }));
+    let speed = 50.0 / 3.6;
+    state["velocity"] = json!([0, 0, -speed]);
+    state["speed"] = json!(speed);
+    s.json(
+        "set_component",
+        json!({ "id": id, "component": "VehicleState", "value": state }),
+    );
+    let step = std::time::Duration::from_millis(10);
+    let mut shots = Vec::new();
+    let mut hit = None;
+    for i in 0..60 {
+        s.engine.advance(step);
+        let read = s.json("vehicle_black_box", json!({ "id": id }));
+        if hit.is_none() && read["shocks"][0].is_object() {
+            hit = Some(i);
+            println!("{read}");
+        }
+        if hit.is_none_or(|h| i < h + 25) {
+            shots.push(s.shot(&format!("21_choc_{i:02}"), view.0, view.1));
+        }
+    }
+    let hit = hit.expect("un choc");
+    // Pendant l'écrasement, dix images de suite montrent dix tôles différentes.
+    let moving = (hit + 1..hit + 6)
+        .filter(|i| change(&shots[*i], &shots[i + 1]) > 0.001)
+        .count();
+    assert!(moving >= 4, "{moving} images sur 5 ont changé");
+}

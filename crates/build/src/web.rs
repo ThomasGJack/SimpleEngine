@@ -33,6 +33,15 @@ const INDEX_HTML: &str = include_str!("web_index.html");
 /// Script de démarrage de la page (`main.js`), à part pour les CSP strictes.
 pub const MAIN_JS: &str = include_str!("web_main.js");
 
+/// Parties entre amis par un code, dans la page (phase 215).
+#[derive(Debug, Clone, Default)]
+pub struct PageFriends {
+    /// Nom du programme du jeu : un code n'ouvre que le même jeu.
+    pub app: String,
+    /// Relais, vide sans parties entre amis dans le navigateur.
+    pub relay: String,
+}
+
 /// Paramètres d'un build navigateur.
 #[derive(Debug, Clone)]
 pub struct WebBuildOptions {
@@ -143,7 +152,20 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         }
         (None, None) => (None, None),
     };
-    std::fs::write(&index, index_html(&title, server.as_deref()))
+    let friends = project
+        .as_ref()
+        .map_or_else(PageFriends::default, |(_, file)| {
+            let multiplayer = file.multiplayer.as_ref();
+            PageFriends {
+                app: file.executable_name(),
+                relay: multiplayer
+                    .and_then(|m| m.relay.clone())
+                    .unwrap_or_default(),
+            }
+        });
+    // La page sait rejoindre un ami : elle n'attend pas de serveur.
+    let advice = advice.filter(|_| friends.relay.is_empty());
+    std::fs::write(&index, index_html(&title, server.as_deref(), &friends))
         .map_err(|e| BuildError::io(&index, &e))?;
     let licences = match &project {
         Some((path, _)) => path.parent().unwrap_or(Path::new(".")),
@@ -161,7 +183,15 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
             write_ui_files(&src, &dst)?;
             count
         }
-        None => 0,
+        // Client seul (serveur d'équipe, qui le sert avec les fichiers de chaque démo) : les
+        // polices du moteur, qu'un projet n'a pas forcément.
+        None => {
+            let dst = options.out.join("assets");
+            for (file, content) in se_ui::engine_fonts() {
+                write_file(&dst.join(file), content)?;
+            }
+            0
+        }
     };
     let wasm_out = options.out.join("se_web_bg.wasm");
     let wasm_bytes = std::fs::metadata(&wasm_out)
@@ -186,18 +216,14 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
     Ok(report)
 }
 
-/// Extensions téléchargées par le navigateur : images, modèles 3D, terrains, sons, écrans et
-/// polices.
-pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
-    "png",
-    "glb",
-    "seterrain",
-    "serelief",
-    "ogg",
-    "wav",
-    "seui",
-    "ttf",
-];
+pub use se_core::WEB_ASSET_EXTENSIONS;
+
+fn write_file(path: &Path, content: &[u8]) -> Result<(), BuildError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
+    }
+    std::fs::write(path, content).map_err(|e| BuildError::io(path, &e))
+}
 
 /// Ce que l'interface demande en plus : la liste des écrans (une page ne lit pas un dossier), le
 /// thème, l'accessibilité et les polices du moteur que le projet n'a pas. Le navigateur ne
@@ -207,20 +233,14 @@ pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
 /// Écriture impossible.
 fn write_ui_files(src: &Path, dst: &Path) -> Result<(), BuildError> {
     let list = se_ui::ScreenList::of(src);
-    let write = |file: &str, content: &[u8]| {
-        let path = dst.join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
-        }
-        std::fs::write(&path, content).map_err(|e| BuildError::io(&path, &e))
-    };
+    let write = |file: &str, content: &[u8]| write_file(&dst.join(file), content);
     for file in list.theme.iter().chain(&list.accessibility) {
         let from = src.join(file);
         let content = std::fs::read(&from).map_err(|e| BuildError::io(&from, &e))?;
         write(file, &content)?;
     }
     // Écran de chargement : ses réglages, et les traductions de ses textes.
-    let mut texts = vec!["loading.toml".to_owned()];
+    let mut texts = vec!["loading.toml".to_owned(), "render.toml".to_owned()];
     let locales = std::fs::read_dir(src.join("i18n")).into_iter().flatten();
     texts.extend(
         (locales
@@ -334,7 +354,7 @@ pub fn copy_web_assets(src: &Path, dst: &Path) -> Result<usize, BuildError> {
 
 /// Page `index.html` : titre échappé, serveur par défaut facultatif.
 #[must_use]
-pub fn index_html(title: &str, default_server: Option<&str>) -> String {
+pub fn index_html(title: &str, default_server: Option<&str>, friends: &PageFriends) -> String {
     let escape = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -344,6 +364,8 @@ pub fn index_html(title: &str, default_server: Option<&str>) -> String {
     };
     INDEX_HTML
         .replace("{{TITLE}}", &escape(title))
+        .replace("{{RELAY}}", &escape(&friends.relay))
+        .replace("{{APP}}", &escape(&friends.app))
         .replace("{{DEFAULT_SERVER}}", &escape(default_server.unwrap_or("")))
 }
 
@@ -479,7 +501,15 @@ mod tests {
 
     #[test]
     fn page_title_is_escaped() {
-        let page = index_html("<Mon jeu>", Some("ws=ws://127.0.0.1:5001&ws_socket=1"));
+        let page = index_html(
+            "<Mon jeu>",
+            Some("ws=ws://127.0.0.1:5001&ws_socket=1"),
+            &PageFriends {
+                relay: "serelais://relais:4700/AB?web=wss://relais/&x=1".into(),
+                app: "MonJeu".into(),
+            },
+        );
+        assert!(page.contains("web=wss://relais/&amp;x=1") && page.contains("MonJeu"));
         assert!(page.contains("&lt;Mon jeu&gt;"));
         assert!(page.contains("ws=ws://127.0.0.1:5001&amp;ws_socket=1"));
         assert!(page.contains("main.js"));

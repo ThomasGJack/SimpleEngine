@@ -1,0 +1,199 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 36.0
+        },
+        "Name": "Caméra",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.85,
+            1.75
+          ],
+          "rotation": [
+            -24.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [
+            -0.55,
+            -0.75,
+            -0.45
+          ],
+          "color": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "intensity": 2.6,
+          "ambient": [
+            0.22,
+            0.24,
+            0.28
+          ],
+          "shadows": true
+        },
+        "Name": "Soleil"
+      }
+    },
+    {
+      "components": {
+        "Name": "Table",
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.3,
+            0.25,
+            0.2,
+            1.0
+          ]
+        },
+        "Transform3d": {
+          "translation": [
+            0.0,
+            -0.25,
+            0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            12.0,
+            0.5,
+            12.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Table solide",
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                6.0,
+                0.25,
+                6.0
+              ]
+            }
+          }
+        },
+        "Transform3d": {
+          "translation": [
+            0.0,
+            -0.25,
+            0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Sable",
+        "SoilBench": {
+          "trial": "step",
+          "soil": "sand",
+          "speed": 0.25
+        },
+        "Transform3d": {
+          "translation": [
+            -0.62,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Neige",
+        "SoilBench": {
+          "trial": "step",
+          "soil": "snow",
+          "speed": 0.25
+        },
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Boue",
+        "SoilBench": {
+          "trial": "step",
+          "soil": "mud",
+          "speed": 0.25
+        },
+        "Transform3d": {
+          "translation": [
+            0.62,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    }
+  ]
+}

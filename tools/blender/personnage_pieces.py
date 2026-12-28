@@ -41,7 +41,14 @@ HEAD_CENTER = Vector((0.0, 0.0, 1.65))
 HEAD_RADII = Vector((0.11, 0.12, 0.13))
 
 # Étiquettes de sommets (morphs ciblés).
-T_BODY, T_HEAD, T_NOSE, T_MOUTH, T_RIGID = 0, 1, 2, 3, 4
+T_BODY, T_HEAD, T_NOSE, T_MOUTH, T_RIGID, T_TRUNK, T_PELVIS, T_LEG = 0, 1, 2, 3, 4, 5, 6, 7
+
+# Os qu'un morceau peut suivre : les flancs du torse ne partent pas avec les bras.
+FOLLOWS = {
+    T_TRUNK: ("bassin", "torse"),
+    T_PELVIS: ("bassin",),
+    T_LEG: ("cuisse.G", "cuisse.D", "tibia.G", "tibia.D"),
+}
 
 
 def reset():
@@ -209,8 +216,9 @@ def tags_of(obj):
 def bind(obj, rig, allowed=None, force=None):
     """Chaque sommet suit à 100 % l'os le plus proche (ou `force`)."""
     groups = {}
+    tags = tags_of(obj)
     for v in obj.data.vertices:
-        bone = force or nearest_bone(v.co, allowed)
+        bone = force or nearest_bone(v.co, allowed or FOLLOWS.get(tags[v.index]))
         groups.setdefault(bone, []).append(v.index)
     for bone, ids in groups.items():
         obj.vertex_groups.new(name=bone).add(ids, 1.0, "REPLACE")
@@ -273,11 +281,11 @@ def body_part(b, s, cloth=False, mat=None, regions=("torse", "bras", "jambes"), 
     mat = mat or skin_mat()
     g = lambda r: r * s + pad  # noqa: E731
     if "torse" in regions:
-        b.tube((0, 0, 1.08), (0, 0, 1.47 + pad * 0.5), g(0.155), g(0.19), T_BODY, mat,
+        b.tube((0, 0, 1.08), (0, 0, 1.47 + pad * 0.5), g(0.155), g(0.19), T_TRUNK, mat,
                depth_ratio=0.66)
-        b.sphere((0.0, 0.0, 1.43), (g(0.19), g(0.12), 0.07 + pad), T_BODY, mat, 16, 8)
+        b.sphere((0.0, 0.0, 1.43), (g(0.19), g(0.12), 0.07 + pad), T_TRUNK, mat, 16, 8)
     if "bassin" in regions or "torse" in regions and not cloth:
-        b.tube((0, 0, 0.92), (0, 0, 1.12), g(0.15), g(0.155), T_BODY, mat, depth_ratio=0.7)
+        b.tube((0, 0, 0.92), (0, 0, 1.12), g(0.15), g(0.155), T_PELVIS, mat, depth_ratio=0.7)
     if not cloth:
         b.tube((0, 0, 1.44), (0, 0, 1.56), 0.048, 0.045, T_BODY, mat, segments=12)
     if "bras" in regions:
@@ -293,13 +301,13 @@ def body_part(b, s, cloth=False, mat=None, regions=("torse", "bras", "jambes"), 
             x = 0.1 * side
             knee_bottom = 0.5 - 0.42 * max(0.0, (leg - 0.5) * 2)
             thigh_bottom = 0.95 - 0.45 * min(1.0, leg * 2)
-            b.tube((x, 0, thigh_bottom), (x, 0, 0.96), g(0.06), g(0.08), T_BODY, mat,
+            b.tube((x, 0, thigh_bottom), (x, 0, 0.96), g(0.06), g(0.08), T_LEG, mat,
                    segments=14)
             if leg > 0.5:
-                b.tube((x, 0, knee_bottom), (x, 0, 0.5), g(0.045), g(0.058), T_BODY, mat,
+                b.tube((x, 0, knee_bottom), (x, 0, 0.5), g(0.045), g(0.058), T_LEG, mat,
                        segments=14)
             if not cloth:
-                b.box((x, -0.035, 0.035), (0.085, 0.19, 0.07), T_BODY, mat)
+                b.box((x, -0.035, 0.035), (0.085, 0.19, 0.07), T_LEG, mat)
 
 
 def make_body(rig, name, s):

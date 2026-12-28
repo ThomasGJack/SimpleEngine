@@ -23,6 +23,10 @@ pub enum ShadingModel {
     Glass,
     /// Sans éclairage.
     Unlit,
+    /// Voile presque transparent, pour voir à travers un objet : éclairé d'un coup par le ciel et
+    /// le soleil, sans ombre, ni lampe, ni lumière rebondie, qui coûteraient cher à chaque couche
+    /// pour une part invisible de l'image. Il ne fait pas d'ombre et n'arrête aucun rayon.
+    Veil,
 }
 
 /// Motif procédural.
@@ -88,6 +92,8 @@ pub enum SurfaceLayerMask {
     Edges,
     /// Au-dessus de la part `scale` (0 à 1) de la hauteur de l'objet.
     Above,
+    /// Éclaboussures sur les faces du dehors, jusqu'à `scale` mètres au-dessus de l'origine.
+    Splash,
 }
 
 /// Une couche d'un matériau en couches (phase 74).
@@ -101,7 +107,8 @@ pub struct SurfaceLayer {
     pub amount: f32,
     /// Masque.
     pub mask: SurfaceLayerMask,
-    /// Part de la hauteur (`Bottom`, `Above`, 0 à 1) ou fréquence (par m) du masque.
+    /// Part de la hauteur (`Bottom`, `Above`, 0 à 1), hauteur en mètres (`Splash`) ou fréquence
+    /// (par m) du masque.
     pub scale: f32,
     /// Douceur du bord (0 à 1).
     pub softness: f32,
@@ -179,6 +186,8 @@ pub struct MaterialOverride {
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
     /// Objet chaud ou brûlé (phase 154).
     pub heat: Option<HeatLook>,
+    /// Phase 206 : place de la carte d'usure de l'objet ([`super::Renderer3d::set_wear`]).
+    pub wear: Option<u32>,
     /// Phase 121 : surface d'une lampe (panneau, tube) dont une [`crate::PointLight`] calcule déjà
     /// la lumière ; elle n'éclaire que du côté de ses normales.
     pub lamp: bool,
@@ -256,6 +265,7 @@ impl Default for MaterialOverride {
             glow: 1.0,
             layers: [None; MAX_SURFACE_LAYERS],
             heat: None,
+            wear: None,
             lamp: false,
         }
     }
@@ -265,7 +275,8 @@ impl MaterialOverride {
     /// Dessiné dans la passe transparente.
     #[must_use]
     pub fn is_transparent(&self) -> bool {
-        self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
+        matches!(self.shading, ShadingModel::Glass | ShadingModel::Veil)
+            || self.base_color[3] < 0.999
     }
 
     /// Verre qui ne laisse pas passer toutes les couleurs également.
@@ -289,6 +300,11 @@ impl MaterialOverride {
         Some([r, g, b].map(|c| kept * c.sqrt()))
     }
 
+    /// Voile à dessiner sans rien calculer d'autre que sa couleur.
+    pub(crate) fn is_veil(&self) -> bool {
+        self.shading == ShadingModel::Veil && self.shader.is_none() && !self.has_layers_or_style()
+    }
+
     /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.
     pub(crate) fn emitted(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
         if self.keep_model_color {
@@ -305,7 +321,11 @@ impl MaterialOverride {
     #[must_use]
     pub fn matches_reference(&self) -> bool {
         self.shader.is_none()
-            && !self.has_layers_or_style()
+            && self.npr == NprStyle::None
+            && self.heat.is_none()
+            && self.layers.iter().all(Option::is_none)
+            // Garder l'aspect du modèle est exact tant que sa lumière n'est pas changée.
+            && (!self.keep_model_color || self.glow == 1.0)
             && !self.toon
             && matches!(
                 self.shading,
@@ -320,6 +340,7 @@ impl MaterialOverride {
         self.keep_model_color
             || self.npr != NprStyle::None
             || self.heat.is_some()
+            || self.wear.is_some()
             || self.layers.iter().any(Option::is_some)
     }
 }
@@ -353,6 +374,7 @@ impl From<&MaterialOverride> for OverrideGpu {
             ShadingModel::Hair => 3.0,
             ShadingModel::Glass => 4.0,
             ShadingModel::Unlit => 5.0,
+            ShadingModel::Veil => 6.0,
         };
         let pattern = match m.pattern {
             SurfacePattern::None => 0.0,
@@ -417,10 +439,17 @@ fn layer_mask_code(mask: SurfaceLayerMask) -> f32 {
         SurfaceLayerMask::Noise => 3.0,
         SurfaceLayerMask::Edges => 4.0,
         SurfaceLayerMask::Above => 5.0,
+        SurfaceLayerMask::Splash => 6.0,
     }
 }
 
 impl OverrideGpu {
+    /// Pour les rayons : place de la carte d'usure plus un, là où l'image tramée range ses
+    /// compléments.
+    pub(crate) fn set_wear(&mut self, slot: Option<u32>) {
+        self.outline[3] = slot.map_or(0.0, |s| (s + 1) as f32);
+    }
+
     /// Ajoute le matériau `m` à `out`, suivi de ses couches et de son style s'il en a.
     /// `extent` : bas et haut du modèle (masques « bas » et « haut » des couches), demandé
     /// seulement s'il y a des couches ou un style.
@@ -448,7 +477,8 @@ impl OverrideGpu {
             count += 1;
         }
         let (min, max) = extent();
-        rows[8] = [min.y, max.y.max(min.y + 1e-3), 0.0, 0.0];
+        let reach = min.abs().max(max.abs());
+        rows[8] = [min.y, max.y.max(min.y + 1e-3), reach.x, reach.z];
         let [r, g, b] = m.npr_color;
         rows[9] = [r, g, b, m.npr_scale.clamp(0.1, 10.0)];
         rows[10] = [
@@ -471,8 +501,11 @@ impl OverrideGpu {
             rows[12].copy_from_slice(low);
             rows[13].copy_from_slice(high);
         }
+        // Un `f32` garde exactement les entiers jusqu'à 2²⁴ : 500 000 objets usés.
+        let worn = m.wear.map_or(0, |slot| 32 * (slot as usize + 1));
         base.outline[3] =
-            (1 + count + if styled { 8 } else { 0 } + if m.heat.is_some() { 16 } else { 0 }) as f32;
+            (1 + count + if styled { 8 } else { 0 } + if m.heat.is_some() { 16 } else { 0 } + worn)
+                as f32;
         out.push(base);
         out.extend_from_slice(bytemuck::cast_slice(&rows));
     }
@@ -480,6 +513,14 @@ impl OverrideGpu {
     /// Entrée 0 : « aucun matériau d'instance ».
     pub(crate) fn none() -> Self {
         bytemuck::Zeroable::zeroed()
+    }
+
+    /// Entrée qui annonce un aspect vivant (`living.rs`) : le matériau du modèle reste.
+    pub(crate) fn living() -> Self {
+        Self {
+            outline: [0.0, 0.0, 0.0, 32.0],
+            ..Self::none()
+        }
     }
 
     /// Émission RGB.
@@ -495,6 +536,16 @@ impl OverrideGpu {
     /// Matériau sans éclairage (`ShadingModel::Unlit`).
     pub(crate) fn is_unlit(&self) -> bool {
         self.emissive[3] > 4.5
+    }
+
+    /// Verre (`ShadingModel::Glass`).
+    pub(crate) fn is_glass(&self) -> bool {
+        (3.5..4.5).contains(&self.emissive[3])
+    }
+
+    /// Porte un motif procédural (`pattern.wgsl`).
+    pub(crate) fn has_pattern(&self) -> bool {
+        self.info[0] >= 0.5
     }
 }
 

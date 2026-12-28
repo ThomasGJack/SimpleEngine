@@ -1,0 +1,101 @@
+# Un objet photographié sous vingt angles redevient un objet du jeu (phase 216). Les photos sont
+# prises dans un studio simulé (lampes, ombres, bruit, défaut d'objectif, feuille A4) : l'objet
+# vrai est donc connu exactement. Les vrais objets se pèsent et se mesurent à la règle.
+version = 1
+id = "photo-objet"
+title = "Une photo devient un objet"
+order = 98
+
+[[line]]
+id = "boite-longueur"
+title = "Boîte imprimée, 20 photos et une feuille A4 : longueur"
+unit = "m"
+probe = "photo-objet"
+measure = "boite/longueur"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "boite-largeur"
+title = "Boîte imprimée, 20 photos et une feuille A4 : largeur"
+unit = "m"
+probe = "photo-objet"
+measure = "boite/largeur"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "boite-hauteur"
+title = "Boîte imprimée, 20 photos et une feuille A4 : hauteur"
+unit = "m"
+probe = "photo-objet"
+measure = "boite/hauteur"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "boite-volume"
+title = "Boîte imprimée, 20 photos et une feuille A4 : volume"
+unit = "m³"
+probe = "photo-objet"
+measure = "boite/volume"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "boite-image"
+title = "Boîte imprimée : écart de couleur avec deux photos mises de côté (0 : pareil, 1 : opposé)"
+unit = ""
+expected = 0.0
+tolerance = "0.06"
+probe = "photo-objet"
+measure = "boite/image"
+source = "les photos qui n'ont pas servi à faire l'objet"
+full = true
+
+[[line]]
+id = "quille-longueur"
+title = "Quille imprimée, 20 photos et une feuille A4 : longueur"
+unit = "m"
+probe = "photo-objet"
+measure = "quille/longueur"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "quille-largeur"
+title = "Quille imprimée, 20 photos et une feuille A4 : largeur"
+unit = "m"
+probe = "photo-objet"
+measure = "quille/largeur"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "quille-hauteur"
+title = "Quille imprimée, 20 photos et une feuille A4 : hauteur"
+unit = "m"
+probe = "photo-objet"
+measure = "quille/hauteur"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "quille-volume"
+title = "Quille imprimée, 20 photos et une feuille A4 : volume"
+unit = "m³"
+probe = "photo-objet"
+measure = "quille/volume"
+source = "l'objet photographié, connu exactement"
+full = true
+
+[[line]]
+id = "quille-image"
+title = "Quille imprimée : écart de couleur avec deux photos mises de côté (0 : pareil, 1 : opposé)"
+unit = ""
+expected = 0.0
+tolerance = "0.06"
+probe = "photo-objet"
+measure = "quille/image"
+source = "les photos qui n'ont pas servi à faire l'objet"
+full = true

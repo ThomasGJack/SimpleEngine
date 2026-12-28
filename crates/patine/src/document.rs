@@ -13,6 +13,8 @@ use crate::values::{color, color_value};
 
 /// Version du fichier.
 pub const VERSION: u32 = 1;
+/// Creux le plus profond, en part de la taille réelle.
+pub const DEEPEST: f32 = 0.2;
 /// À augmenter quand le calcul d'une même matière change : les images sont alors refaites.
 const BAKE_VERSION: u32 = 1;
 /// Extension des fichiers de matière.
@@ -57,6 +59,10 @@ pub struct Control {
 fn one() -> f32 {
     1.0
 }
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
 fn default_meters() -> f32 {
     2.0
 }
@@ -76,6 +82,10 @@ pub struct Document {
     /// Côté réel de l'image, en mètres, avant qu'elle se répète.
     #[serde(default = "default_meters")]
     pub meters: f32,
+    /// Vrai creux entre le point le plus haut et le plus bas, en mètres (0 : aucun). La hauteur
+    /// vient de l'entrée « depth » du nœud Material.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub depth: f32,
     /// Côté des images calculées, en pixels.
     #[serde(default = "default_resolution")]
     pub resolution: u32,
@@ -126,6 +136,7 @@ impl Document {
             version: VERSION,
             description: String::new(),
             meters: default_meters(),
+            depth: 0.0,
             resolution: default_resolution(),
             controls: imported_controls(&graph),
             graph,
@@ -174,6 +185,13 @@ impl Document {
             return Err(file_error(format!(
                 "« meters » vaut {} : entre 0.01 et 1000 mètres",
                 self.meters
+            )));
+        }
+        let deepest = self.meters * DEEPEST;
+        if !(0.0..=deepest * 1.0001).contains(&self.depth) {
+            return Err(file_error(format!(
+                "« depth » vaut {} : entre 0 (aucun creux) et {deepest} mètre(s), un cinquième de la taille réelle",
+                self.depth
             )));
         }
         if !self.resolution.is_power_of_two() || !(64..=4096).contains(&self.resolution) {
@@ -264,14 +282,20 @@ impl Document {
     pub fn fingerprint(&self, values: &BTreeMap<String, f32>) -> String {
         let mut graph = self.graph.clone();
         forget_layout(&mut graph);
-        let text = json!([
+        let mut parts = json!([
             BAKE_VERSION,
             self.resolution,
             self.controls,
             graph,
             self.live_values(values)
-        ])
-        .to_string();
+        ]);
+        // La hauteur entre dans les images ; sa profondeur en mètres, non.
+        if self.depth > 0.0
+            && let Some(parts) = parts.as_array_mut()
+        {
+            parts.push(json!("creux"));
+        }
+        let text = parts.to_string();
         Sha256::digest(text.as_bytes())
             .iter()
             .take(10)

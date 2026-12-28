@@ -7,4 +7,6 @@ move_right = ["Key:ArrowRight", "Key:KeyD", "Pad:DPadRight", "PadAxis:LeftStickX
 move_up = ["Key:ArrowUp", "Key:KeyW", "Pad:DPadUp", "PadAxis:LeftStickY+"]
 move_down = ["Key:ArrowDown", "Key:KeyS", "Pad:DPadDown", "PadAxis:LeftStickY-"]
 jump = ["Key:Space", "Pad:South"]
+dive = ["Key:KeyC", "Key:ControlLeft", "Pad:East"]
+carry = ["Key:KeyE", "Pad:West"]
 restart = ["Key:KeyR", "Pad:Start"]

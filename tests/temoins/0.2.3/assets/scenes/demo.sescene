@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "sprite_0000",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [1.0, 0.6, 0.5, 1.0]
+        },
+        "Transform": {
+          "translation": [-1.0, 0.5],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0001",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.88, 0.6, 0.63, 1.0]
+        },
+        "Transform": {
+          "translation": [-0.5, 0.5],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0002",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.75, 0.6, 0.75, 1.0]
+        },
+        "Transform": {
+          "translation": [0.0, 0.5],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0003",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.63, 0.6, 0.88, 1.0]
+        },
+        "Transform": {
+          "translation": [0.5, 0.5],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0004",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.5, 0.6, 1.0, 1.0]
+        },
+        "Transform": {
+          "translation": [1.0, 0.5],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0005",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [1.0, 0.8, 0.5, 1.0]
+        },
+        "Transform": {
+          "translation": [-1.0, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0006",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.88, 0.8, 0.63, 1.0]
+        },
+        "Transform": {
+          "translation": [-0.5, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0007",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.75, 0.8, 0.75, 1.0]
+        },
+        "Transform": {
+          "translation": [0.0, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0008",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.63, 0.8, 0.88, 1.0]
+        },
+        "Transform": {
+          "translation": [0.5, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0009",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.5, 0.8, 1.0, 1.0]
+        },
+        "Transform": {
+          "translation": [1.0, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0010",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [1.0, 1.0, 0.5, 1.0]
+        },
+        "Transform": {
+          "translation": [-1.0, -0.5],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sprite_0011",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [0.4, 0.4],
+          "color": [0.88, 1.0, 0.63, 1.0]
+        },
+        "Transform": {
+          "translation": [-0.5, -0.5],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    }
+  ]
+}

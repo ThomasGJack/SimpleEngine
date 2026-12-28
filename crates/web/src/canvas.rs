@@ -14,6 +14,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use glam::{DVec3, Vec2, Vec3};
 use se_core::blades::{BladeSpin, Blades};
@@ -31,6 +32,8 @@ use crate::session::{DrawEntity, WebScene};
 
 /// Hauteur visible en 2D (m), comme le client PC.
 const VIEW_HEIGHT: f32 = 14.0;
+/// Finesse d'un arbre dans la page : la silhouette du proche, quatre fois moins de triangles.
+const WEB_TREE: se_tree::Detail = se_tree::Detail::Step(1);
 /// Côté d'un repère (m).
 const MARKER_SIZE: f32 = 0.9;
 /// Caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus, comme le client PC.
@@ -139,7 +142,10 @@ impl Assets {
             Some(Slot::Ready(id)) => Some(*id),
             Some(_) => None,
             None => {
-                if let Some(data) = ModelData::builtin(path) {
+                // Un arbre `@pousse:` se fait ici ; un fichier `.setree` se télécharge d'abord.
+                let grown = se_tree::Shape::from_model(path)
+                    .and_then(|shape| se_look::tree_model(&shape.ok()?, WEB_TREE, path).ok());
+                if let Some(data) = grown.or_else(|| ModelData::builtin(path)) {
                     let slot = three
                         .load_model(gpu, &data)
                         .map_or(Slot::Failed, Slot::Ready);
@@ -296,7 +302,7 @@ pub struct Renderer {
     pub report: RenderReport,
     /// Capture demandée par la page (`window.__toile_want_capture = true`) : PNG publié
     /// dans `window.__toile_capture` (octets) une fois lu sur le GPU.
-    capture: Option<Rc<RefCell<Option<CaptureReadback>>>>,
+    capture: Option<Arc<Mutex<Option<CaptureReadback>>>>,
     /// Format de dessin (sRGB), vue de la surface.
     render_format: wgpu::TextureFormat,
     /// Qualité et effets de la 3D.
@@ -307,6 +313,22 @@ pub struct Renderer {
     pub max_density: f64,
     /// Écran de chargement, par-dessus la partie et ses écrans.
     pub cover: Option<se_loading::LoadingView>,
+    /// Point de vue de la dernière image.
+    pub view: Option<View>,
+}
+
+/// Point de vue de la dernière image, dans le monde : un bug signalé se retrouve au même endroit.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum View {
+    /// Vue de dessus ou de côté : centre et hauteur visible (m).
+    Flat { center: Vec2, height: f32 },
+    /// Vue 3D : œil, point regardé (m) et champ de vision vertical (radians).
+    Deep {
+        eye: DVec3,
+        target: DVec3,
+        fov_y: f32,
+    },
 }
 
 /// Images et modèles demandés par la partie.
@@ -437,7 +459,7 @@ impl Renderer {
             .map_err(|e| format!("périphérique GPU : {e}"))?;
         // Erreurs GPU et perte du périphérique : dans la console (et dans `__toile` par les
         // journaux), sinon WebGPU les tait.
-        device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| {
+        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| {
             crate::log(&format!("Toile : erreur GPU : {e}"));
             let first = e.to_string().lines().next().unwrap_or_default().to_owned();
             if let Ok(mut errors) = GPU_ERRORS.lock()
@@ -512,6 +534,7 @@ impl Renderer {
             view_2d: Vec2::new(0.0, VIEW_HEIGHT),
             max_density: f64::INFINITY,
             cover: None,
+            view: None,
         })
     }
 
@@ -582,7 +605,12 @@ impl Renderer {
                     let Some(Ok(three)) = self.three.as_mut() else {
                         continue;
                     };
-                    let loaded = ModelData::from_glb_bytes(&bytes, &path).and_then(|mut data| {
+                    let text = || String::from_utf8(bytes.clone()).map_err(std::io::Error::other);
+                    let read = match se_look::tree_shape(&path, text) {
+                        Some(shape) => shape.and_then(|s| se_look::tree_model(&s, WEB_TREE, &path)),
+                        None => ModelData::from_glb_bytes(&bytes, &path),
+                    };
+                    let loaded = read.and_then(|mut data| {
                         let mut turning = (Vec::new(), Vec::new());
                         for (blades, part) in se_look::take_blades(&bytes, &mut data) {
                             turning.1.push(three.load_model(&self.gpu, &part)?);
@@ -868,14 +896,15 @@ impl Renderer {
         }
         self.gpu.queue.present(frame);
         if let Some(readback) = readback {
-            let slot = Rc::new(RefCell::new(Some(readback)));
+            let slot = Arc::new(Mutex::new(Some(readback)));
             let done = slot.clone();
-            if let Some(r) = slot.borrow().as_ref() {
+            if let Some(r) = slot.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
                 r.buffer
                     .slice(..)
                     .map_async(wgpu::MapMode::Read, move |result| {
                         if result.is_ok()
-                            && let Some(r) = done.borrow_mut().take()
+                            && let Some(r) =
+                                done.lock().unwrap_or_else(PoisonError::into_inner).take()
                         {
                             finish_capture(&r);
                         }
@@ -888,7 +917,11 @@ impl Renderer {
             let _ = self.gpu.device.poll(wgpu::PollType::Poll);
         }
         // Capture lue : une autre peut être demandée.
-        if self.capture.as_ref().is_some_and(|c| c.borrow().is_none()) {
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|c| c.lock().is_ok_and(|read| read.is_none()))
+        {
             self.capture = None;
         }
     }
@@ -964,6 +997,7 @@ impl Renderer {
         let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
         let height = self.view_2d.y.max(self.view_2d.x / aspect);
         let camera = Camera2d::new(center, height);
+        self.view = Some(View::Flat { center, height });
         let mut sprites = Vec::with_capacity(scene.entities.len());
         let mut ordered: Vec<_> = scene.entities.iter().collect();
         ordered.sort_by_key(|e| e.look.sprite.as_ref().map_or(0, |s| s.layer));
@@ -1035,6 +1069,7 @@ impl Renderer {
         let (mut decals, mut grass, mut hearths) = (Vec::new(), Vec::new(), Vec::new());
         let mut style = se_render::StyleSettings::default();
         let mut map_camera = None;
+        let mut map_photo = None;
         let mut turning_seen = Vec::new();
         let piloted: Vec<u32> = (scene.entities.iter())
             .filter_map(|e| e.look.drives)
@@ -1051,6 +1086,7 @@ impl Renderer {
             let key = u64::from(e.net_id);
             if let (None, Some(camera)) = (map_camera, &look.camera) {
                 map_camera = Some(se_look::to_render_camera(t, camera, origin));
+                map_photo = look.photo.as_ref().filter(|p| p.enabled);
             }
             let start = look.start.map_or(0.0, |s| s.start).min(time);
             if let Some(fire) = &look.fire {
@@ -1075,11 +1111,15 @@ impl Renderer {
             if let Some(decal) = &look.decal {
                 decals.push(se_look::decal_instance(placed.matrix(), decal));
             }
-            if let Some(field) = &look.grass {
+            // Une carte du sol n'est pas lue dans le navigateur : à plat, l'herbe flotterait.
+            if let Some(field) = look.grass.as_ref().filter(|g| g.ground.is_none()) {
                 grass.push(se_look::grass_patch(placed.translation, field));
             }
             if let Some(light) = &look.light {
-                let lamp = se_look::lamp(light, &placed);
+                let mut lamp = se_look::lamp(light, &placed);
+                if self.post.light_scale == se_render::LightScale::Real {
+                    lamp.intensity *= se_look::flux_kept(light);
+                }
                 if lamp.modelled {
                     let (gpu, assets) = (&self.gpu, &mut self.assets);
                     let mut load = |path: &str| {
@@ -1179,6 +1219,7 @@ impl Renderer {
             (lights.len(), volumes.len(), particles.len());
         report.models = instances.len();
         let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        let mut post = self.post.clone();
         let camera = match eye {
             Some(t) => {
                 let p = t.position();
@@ -1191,13 +1232,25 @@ impl Renderer {
                 || three.scene_bounds(&instances).map(Err),
                 |camera| Some(Ok(camera)),
             ) {
-                Some(Ok(camera)) => camera,
+                Some(Ok(mut camera)) => {
+                    if let Some(photo) = map_photo {
+                        let fov = photo.fov_for(camera.fov_y.to_degrees(), aspect);
+                        camera.fov_y = fov.to_radians();
+                        post.camera = se_look::physical_camera(photo, aspect);
+                    }
+                    camera
+                }
                 Some(Err((min, max))) => {
                     Camera3d::framing(min, max, Vec3::new(0.0, 0.6, 1.0), aspect)
                 }
                 None => Camera3d::look_at(FOLLOW_OFFSET, Vec3::Y),
             },
         };
+        self.view = Some(View::Deep {
+            eye: origin + camera.position.as_dvec3(),
+            target: origin + camera.target.as_dvec3(),
+            fov_y: camera.fov_y,
+        });
         let mut sky = scene
             .environment
             .as_ref()
@@ -1220,7 +1273,7 @@ impl Renderer {
         };
         let frame = Frame3d {
             light,
-            post: self.post.clone(),
+            post,
             dt,
             time,
             sky,
@@ -1235,7 +1288,8 @@ impl Renderer {
             continuous: true,
             origin,
             ..Frame3d::new(camera, &instances)
-        };
+        }
+        .in_light_scale();
         let result = three
             .draw(&self.gpu, encoder, target, size, &frame)
             .map_err(|e| e.to_string());

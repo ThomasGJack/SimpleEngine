@@ -14,8 +14,8 @@ use se_net::{
     NetClient, NetPose, NetServer, Replicated, ReplicationRegistry, ServerConfig,
 };
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d, install_physics3d,
-    register_physics3d_components,
+    BodyKind, Burden, CharacterWater, Climbable, Collider3d, ColliderShape3d, Physics3d,
+    Physics3dConfig, RigidBody3d, install_physics3d, register_physics3d_components,
 };
 use se_walk::{ClientCharacters, ServerCharacters, WalkConfig};
 
@@ -38,6 +38,11 @@ impl Game {
     /// `z` : place de la plateforme sur l'axe qu'elle ne parcourt pas ; `origin` : où tout le
     /// monde est posé.
     fn new(z: f32, origin: DVec3) -> Self {
+        Self::late(z, origin, 100)
+    }
+
+    /// Idem, avec `latency` ms d'aller et retour.
+    fn late(z: f32, origin: DVec3, latency: u64) -> Self {
         let mut server = Engine::new(20.0).unwrap();
         install_physics3d(&mut server, Physics3dConfig::default()).unwrap();
         let solid = |size: Vec3| {
@@ -60,7 +65,7 @@ impl Game {
             ))
             .id();
         let mut replication = ReplicationRegistry::base();
-        for name in ["Collider3d", "RigidBody3d"] {
+        for name in ["Collider3d", "RigidBody3d", "Climbable"] {
             replication.add(name, &server.registry).unwrap();
         }
         let config = ServerConfig {
@@ -78,7 +83,7 @@ impl Game {
         register_physics3d_components(&mut client.registry).unwrap();
         let mut options = ClientOptions::new(net.local_addr().unwrap(), "Ada");
         options.lag = LagSettings {
-            latency: Duration::from_millis(100),
+            latency: Duration::from_millis(latency),
             ..LagSettings::default()
         };
         let mut player = NetClient::connect(options).unwrap();
@@ -378,5 +383,73 @@ fn la_course_se_predit_sans_correction() {
     assert!(winded, "jamais essoufflé après deux secondes de course");
     assert!(top > walk * 1.5, "le joueur ne court pas : {top} m/s");
     assert!(top < 2.75 * walk, "plus vite que la course : {top} m/s");
+    assert_eq!(stats.corrections, before, "{stats:?}");
+}
+
+/// Grimper, nager et porter à 150 ms : le client trouve les mêmes prises, la même eau et le même
+/// poids que le serveur. Personne ne voit le joueur revenir en arrière.
+#[test]
+fn grimper_nager_et_porter_sans_correction_a_150_ms() {
+    let mut game = Game::late(20.0, DVec3::ZERO, 150);
+    let section = serde_json::json!({ "motion": "realistic", "stamina": 20.0 });
+    let config = WalkConfig::from_section(Some(&section), true).unwrap();
+    // Un grillage haut de 2,4 m et épais d'un mètre à l'ouest, un bassin à l'est.
+    let fence = Collider3d::new(ColliderShape3d::Box {
+        half_extents: Vec3::new(0.5, 1.2, 4.0),
+    });
+    let at = Transform3d::from_xyz(-2.5, 1.2, 0.0);
+    (game.server.world).spawn((at, fence, Climbable::default(), Replicated));
+    let water: se_physics::WaterMap = std::sync::Arc::new(|p: Vec3| {
+        (p.x < -4.0 && p.y < 2.2).then_some(CharacterWater {
+            surface: 2.2,
+            velocity: Vec3::ZERO,
+            density: 1000.0,
+        })
+    });
+    for world in [&mut game.server.world, &mut game.client.world] {
+        world
+            .get_resource_or_init::<Physics3d>()
+            .set_waters(Some(water.clone()));
+    }
+    game.join();
+    game.net
+        .replace_walker(section, Box::new(ServerCharacters::new(config)));
+    let me = game.net.entity_of(game.player.player().unwrap()).unwrap();
+    game.server.world.entity_mut(me).insert(Burden {
+        mass: 12.0,
+        volume: 20.0,
+        ahead: -0.2,
+        ..Burden::default()
+    });
+    game.run(20, true, |_| MoveInput::default());
+    let before = game.player.stats().corrections;
+    let (mut climbed, mut top, mut swam) = (0, 0.0f32, 0);
+    let mut largest = 0.0f32;
+    for tick in 0..400 {
+        let was = game.shown();
+        game.run(1, true, |_| {
+            // Le saut se relâche une fois en haut : dans l'eau il ferait plonger ou bondir.
+            let jump = if (10..260).contains(&tick) {
+                BUTTON_WALK_JUMP
+            } else {
+                0
+            };
+            MoveInput::new(-1, 0).with_buttons(jump)
+        });
+        let now = game.shown();
+        let flat = now.transform.translation - was.transform.translation;
+        largest = largest.max(flat.length().hypot(now.height - was.height));
+        let state = game.player.walk_state();
+        climbed += u32::from(state.climb.is_some());
+        let feet = game.at_server();
+        top = top.max(feet.y);
+        swam += u32::from(feet.x < -4.2 && !state.grounded);
+    }
+    let stats = game.player.stats();
+    println!(
+        "grimpé {climbed} ticks, haut {top} m, nagé {swam} ticks, {largest} m par tick, {stats:?}"
+    );
+    assert!(climbed > 20 && top > 2.3, "{climbed} {top}");
+    assert!(swam > 20, "{swam}");
     assert_eq!(stats.corrections, before, "{stats:?}");
 }

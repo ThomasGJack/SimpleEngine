@@ -7,7 +7,7 @@
 //! Les valeurs concrètes des préréglages vivent dans `se_render` (`PostSettings::preset`) :
 //! ce crate reste sans dépendance graphique pour le serveur.
 
-use crate::prelude::{Component, Resource};
+use crate::prelude::{Component, Resource, World};
 use serde::{Deserialize, Serialize};
 
 /// Préréglage de qualité ; `auto` choisit selon le GPU détecté.
@@ -57,6 +57,81 @@ pub enum AntiAliasingMode {
     Smaa,
     /// TAA.
     Taa,
+}
+
+/// Phase 186 : rapport entre la lumière du jour et celle des lampes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LightScaleMode {
+    /// Échelle d'origine : une lampe se voit aussi bien en plein soleil que la nuit.
+    Classic,
+    /// Vraie échelle : lux et candelas justes entre eux, et l'œil s'habitue.
+    Real,
+}
+
+/// Réglages de rendu de tout un projet, dans ses assets (phase 186).
+pub const RENDER_FILE: &str = "render.toml";
+
+/// Contenu de [`RENDER_FILE`]. Une scène garde le dernier mot par ses [`RenderSettings`].
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRender {
+    /// Version du format.
+    #[serde(default)]
+    pub version: u32,
+    /// Échelle de lumière des scènes. Absente : celle d'origine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_scale: Option<LightScaleMode>,
+}
+
+impl ProjectRender {
+    /// Lit un [`RENDER_FILE`].
+    ///
+    /// # Errors
+    /// TOML invalide, champ ou valeur inconnus, version trop récente.
+    pub fn from_toml(text: &str) -> Result<Self, String> {
+        let read: Self = toml::from_str(text).map_err(|e| {
+            format!("{RENDER_FILE} : {e}. Exemple : light_scale = \"real\" (ou \"classic\")")
+        })?;
+        if read.version > 1 {
+            return Err(format!(
+                "{RENDER_FILE} : version {} non prise en charge (attendue : 1)",
+                read.version
+            ));
+        }
+        Ok(read)
+    }
+
+    /// Lit une seule fois le [`RENDER_FILE`] du projet, à `path`, et le garde dans le monde.
+    /// Absent ou illisible : l'échelle d'origine (l'erreur va dans la console).
+    pub fn load(world: &mut World, path: &std::path::Path) -> Self {
+        if let Some(known) = world.get_resource::<Self>() {
+            return *known;
+        }
+        let read = std::fs::read_to_string(path)
+            .map_or_else(|_| Ok(Self::default()), |text| Self::from_toml(&text));
+        let read = read.unwrap_or_else(|e| {
+            eprintln!("[rendu] {e}");
+            Self::default()
+        });
+        world.insert_resource(read);
+        read
+    }
+}
+
+/// La scène ouverte suit-elle la vraie échelle de lumière ? Son réglage passe avant celui du
+/// projet. Une lampe neuve se donne alors en lumens.
+#[must_use]
+pub fn real_light(world: &World) -> bool {
+    let scene = world
+        .iter_entities()
+        .find_map(|e| e.get::<RenderSettings>().map(|s| s.light_scale));
+    let project = || {
+        world
+            .get_resource::<ProjectRender>()
+            .and_then(|p| p.light_scale)
+    };
+    scene.flatten().or_else(project) == Some(LightScaleMode::Real)
 }
 
 /// Courbe de tone mapping.
@@ -404,6 +479,14 @@ overrides!(
         path_reuse: bool,
         /// Sources proches et puissantes tirées en priorité.
         path_guided: bool,
+        /// Rebonds tirés aussi vers la lumière déjà trouvée.
+        path_aimed: bool,
+        /// Programme de l'éclairage taillé pour ce que montre la scène.
+        path_fitted: bool,
+        /// Lumière concentrée par le verre courbe, l'eau et le métal poli.
+        caustics: bool,
+        /// Photons lancés à chaque image pour les caustiques.
+        caustic_photons: u32,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).
@@ -505,6 +588,18 @@ overrides!(
 );
 
 overrides!(
+    /// Relief creusé des matières à carte de hauteur.
+    ReliefOverride {
+        /// Actif (sinon le relief n'est que dans la lumière).
+        enabled: bool,
+        /// Au plus tant de pas par pixel (4 à 128).
+        steps: u32,
+        /// Ombre du soleil dans le creux.
+        shadows: bool,
+    }
+);
+
+overrides!(
     /// Tamis (phase 97) : travail du GPU réparti dans le temps.
     CadenceOverride {
         /// Lueur et la TLAS soumis au GPU avant le tri des vues (calcul asynchrone portable).
@@ -530,6 +625,11 @@ overrides!(
         sharpen: f32,
         /// Tone mapping.
         tonemap: TonemapMode,
+        /// Échelle de la lumière (absent = `classic`, pour ne rien changer aux jeux existants).
+        light_scale: LightScaleMode,
+        /// `false` coupe d'un coup tous les effets d'image (halo, vignettage, étalonnage, grain,
+        /// aberration, flous, netteté) : pour comparer une lumière.
+        display_effects: bool,
         /// Exposition.
         exposure: ExposureOverride,
         /// Bloom.
@@ -574,6 +674,8 @@ overrides!(
         cadence: CadenceOverride,
         /// Ciel et nuages repris d'une image à l'autre (phase 106).
         sky: SkyVaultOverride,
+        /// Relief creusé des matières à carte de hauteur.
+        relief: ReliefOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
         /// SSAO et SSR en demi-résolution (phase 96).
@@ -589,6 +691,9 @@ pub struct RenderInfo {
     pub gpu: String,
     /// Préréglage choisi par la détection automatique.
     pub detected_quality: String,
+    /// Préréglage imposé par l'éditeur à sa vue (outil MCP `set_view_quality`) : `effective`
+    /// décrit alors cette vue, pas le jeu.
+    pub editor_quality: Option<String>,
     /// Réglages effectifs complets (JSON de `se_render::PostSettings`).
     pub effective: serde_json::Value,
     /// Erreur de résolution des réglages (LUT introuvable…), s'il y en a une.

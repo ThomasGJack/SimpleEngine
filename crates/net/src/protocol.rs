@@ -81,8 +81,30 @@ pub struct AccountProof {
 /// composants `Fissures` et `TestBench` ;
 /// 28 = phase 194 : pluie et séchage des dernières heures dans le ciel (`LivingSky.falls`), essuie-
 /// glaces automatiques ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
-/// `RopeLine`).
-pub const PROTOCOL_VERSION: u32 = 29;
+/// `RopeLine`) ;
+/// 30 = phase 187 : boîte noire des voitures (composant `BlackBox`) ;
+/// 31 = phase 183 : mécanique visible (composants `VehicleMechanics` et
+/// `VehicleGears`), air dans l'admission et pannes dans l'état de la voiture conduite (huit
+/// octets), éléments changés d'une liste dans les correctifs (`"#"`, voir [`crate::patch`]) ;
+/// 32 = phase 189 : tenue d'un personnage (composant `Clothes`), étoffe d'un drapeau ;
+/// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176) ;
+/// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` ;
+/// 35 = phase 219 : blocs moteur (composant `EngineHeat`, échappement en pièces, angle du V, ordre
+/// d'allumage, compresseur et usure dans `EngineSound`) ;
+/// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
+/// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
+/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
+/// 38 = phase 206 : usure des objets (composants `Wear` et `WearSettings`) ;
+/// 39 = phase 200 : visages (composants `Expression` et `LipSync`) ;
+/// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`) ;
+/// 41 = phase 177 : pose des créatures qui marchent (composant `CreaturePose`) ;
+/// 42 = phase 199 : allures des animaux et nuées (composants `BeastGait` et `Flock`) ;
+/// 43 = phase 201 : mains qui saisissent (composant `Grasp`, prises dans `Reach`) ;
+/// 44 = phase 202 : grimper, nager, porter (composants `Gesture` et `Climbable` ; charge, élan et
+/// paroi tenue dans l'état de marche) ;
+/// 45 = phases 197 et 198 : crues (composant `LiquidSurge`) et grains dans l'eau envoyée ;
+/// 46 = phase 227 : avertisseurs (composant `Horn`, champ `horn` de l'équipement et bit des entrées).
+pub const PROTOCOL_VERSION: u32 = 46;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -592,7 +614,7 @@ pub struct InputFrame {
 
 impl InputFrame {
     /// Encode en binaire : `1, first_seq u32, n u8, n × (axes u8, regard i8, boutons
-    /// u8)`, avec `axes` = (x + 1) + 3 × (y + 1).
+    /// u8)`, avec `axes` = (x + 1) + 3 × (y + 1), plus 9 si l'avertisseur est tenu.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let count = self.inputs.len().min(255);
@@ -602,7 +624,7 @@ impl InputFrame {
         w.u8(count as u8);
         for input in &self.inputs[..count] {
             let axes = (input.x.signum() + 1) + 3 * (input.y.signum() + 1);
-            w.i8(axes);
+            w.i8(axes + 9 * i8::from(input.horn));
             w.i8(input.turn);
             w.u8(input.buttons);
         }
@@ -627,17 +649,19 @@ impl InputFrame {
         let mut inputs = Vec::with_capacity(usize::from(count));
         for _ in 0..count {
             let axes = r.i8()?;
-            if !(0..9).contains(&axes) {
+            if !(0..18).contains(&axes) {
                 return Err(NetError::Decode {
                     what: "entrées",
-                    reason: format!("axes {axes} reçus, 0 à 8 attendus"),
+                    reason: format!("axes {axes} reçus, 0 à 17 attendus"),
                 });
             }
             let turn = r.i8()?;
             let buttons = r.u8()?;
+            let (horn, axes) = (axes >= 9, axes % 9);
+            let input = MoveInput::new(axes % 3 - 1, axes / 3 - 1);
             inputs.push(MoveInput {
                 turn,
-                ..MoveInput::new(axes % 3 - 1, axes / 3 - 1).with_buttons(buttons)
+                ..input.with_buttons(buttons).with_horn(horn)
             });
         }
         Ok(Self { first_seq, inputs })

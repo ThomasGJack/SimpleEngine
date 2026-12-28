@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "réglages de rendu",
+        "RenderSettings": {
+          "quality": "high"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            0.3,
+            -0.9,
+            0.1
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fond",
+        "Transform3d": {
+          "translation": [
+            0,
+            -2.6,
+            0
+          ],
+          "scale": [
+            8.4,
+            0.2,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.74,
+            0.78,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "paroi est",
+        "Transform3d": {
+          "translation": [
+            4.1,
+            -1.2,
+            0
+          ],
+          "scale": [
+            0.2,
+            2.6,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.74,
+            0.78,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "paroi ouest",
+        "Transform3d": {
+          "translation": [
+            -4.1,
+            -1.2,
+            0
+          ],
+          "scale": [
+            0.2,
+            2.6,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.74,
+            0.78,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "paroi nord",
+        "Transform3d": {
+          "translation": [
+            0,
+            -1.2,
+            -4.1
+          ],
+          "scale": [
+            8,
+            2.6,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.74,
+            0.78,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "paroi sud",
+        "Transform3d": {
+          "translation": [
+            0,
+            -1.2,
+            4.1
+          ],
+          "scale": [
+            8,
+            2.6,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.74,
+            0.78,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "plot",
+        "Transform3d": {
+          "translation": [
+            -1.2,
+            -2.0,
+            -1.0
+          ],
+          "scale": [
+            0.7,
+            1.0,
+            0.7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.25,
+            0.1,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "eau",
+        "Transform3d": {
+          "translation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "Water": {
+          "kind": "ocean",
+          "size": [
+            8,
+            8
+          ],
+          "wave_height": 0.25,
+          "flow": [
+            0,
+            0
+          ],
+          "liquid": "water",
+          "depth": 2.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.7,
+            3.4
+          ]
+        },
+        "Camera3d": {
+          "fov": 60,
+          "target": [
+            0,
+            -1.7,
+            0
+          ]
+        }
+      }
+    }
+  ]
+}

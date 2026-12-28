@@ -20,13 +20,14 @@ Un personnage animé explore une île, pousse des caisses et ramasse des cristau
 
 | Souris | Effet |
 |---|---|
-| Glisser avec le clic droit | Tourner autour de la scène |
-| Glisser avec le clic milieu, ou Maj + clic droit | Déplacer la vue |
-| Molette | Zoomer |
+| Clic droit maintenu + Z, Q, S, D | Se promener dans la scène, comme dans un jeu |
+| Glisser dans le vide | Tourner autour de ce que montre la souris |
+| Glisser avec le clic milieu, ou Espace + glisser | Faire glisser la vue |
+| Molette | Zoomer vers la souris |
 | Clic sur un objet | Le sélectionner |
 | Glisser l'objet sélectionné | Le déplacer au sol, ou en hauteur avec Maj |
 
-Les outils **Tourner** et **Échelle**, en haut, changent l'effet du glissement. **F** montre toute la scène, **Maj+F** l'objet choisi.
+Les outils **Tourner** et **Échelle**, en haut, changent l'effet du glissement. **F** ou un double-clic va à l'objet choisi, **Maj+F** montre toute la scène.
 
 En 3D, chaque position a trois nombres : X va vers la droite, Y vers le haut, et Z vers toi.
 

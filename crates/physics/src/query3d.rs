@@ -67,9 +67,28 @@ pub struct QueryFilter3d {
     /// Phase 113 : point du monde d'où sont mesurées les positions de la question et de la
     /// réponse (voir [`se_ecs::local_origin`]). Le centre du monde par défaut.
     pub origin: DVec3,
+    /// Ignore le sable, la neige et la boue posés en morceaux [`SOFT_PART`] (phase 176) : on s'y
+    /// enfonce, on ne s'y cogne pas.
+    pub hard_only: bool,
+}
+
+/// Bits du haut de la clé d'un morceau de sol meuble, donnée à
+/// [`Physics3d::insert_static`](crate::Physics3d::insert_static).
+pub const SOFT_PART: u64 = 0x50f7 << 48;
+
+/// Vrai pour un morceau de sol meuble.
+fn is_soft(collider: &rp::Collider) -> bool {
+    ((collider.user_data >> 64) as u64) >> 48 == SOFT_PART >> 48
 }
 
 impl QueryFilter3d {
+    /// Le même filtre, sans les sols meubles.
+    #[must_use]
+    pub fn hard(mut self) -> Self {
+        self.hard_only = true;
+        self
+    }
+
     /// Décor immobile seulement.
     #[must_use]
     pub fn fixed() -> Self {
@@ -120,6 +139,7 @@ impl QueryFilter3d {
     pub(crate) fn accepts(&self, collider: &rp::Collider) -> bool {
         self.layers.contains(layer_of(collider))
             && self.exclude.is_none_or(|e| e != owner(collider))
+            && !(self.hard_only && is_soft(collider))
     }
 
     /// Exécute `run` avec le filtre `rapier3d` équivalent.

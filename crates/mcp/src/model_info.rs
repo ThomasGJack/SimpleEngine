@@ -36,6 +36,9 @@ fn material(m: &se_render::MaterialData) -> Value {
     let mut set = |key: &str, value: Value| {
         info[key] = value;
     };
+    if maps.hollow() > 0.0 {
+        set("hollow", json!(maps.hollow()));
+    }
     if maps.coat > 0.0 {
         set("clearcoat", json!(maps.coat));
         set("clearcoat_roughness", json!(maps.coat_roughness));

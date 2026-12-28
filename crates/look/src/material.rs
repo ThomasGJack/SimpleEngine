@@ -16,6 +16,7 @@ use se_render::{
 #[must_use]
 pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
     MaterialOverride {
+        wear: None,
         shading: match m.shading {
             Shading::Standard => ShadingModel::Standard,
             Shading::Subsurface => ShadingModel::Subsurface,
@@ -102,6 +103,7 @@ pub fn surface_layers(
                 LayerMask::Noise => SurfaceLayerMask::Noise,
                 LayerMask::Edges => SurfaceLayerMask::Edges,
                 LayerMask::Above => SurfaceLayerMask::Above,
+                LayerMask::Splash => SurfaceLayerMask::Splash,
             },
             scale: l.scale.clamp(1e-3, 1000.0),
             softness: l.softness.clamp(0.0, 1.0),

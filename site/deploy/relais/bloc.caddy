@@ -1,0 +1,10 @@
+	# Relais des parties entre amis (phase 215) : joueurs navigateur vers le service se-relais
+	# (site/deploy/relais). Les adresses IP ne sont pas notées. Recharger Caddy ne coupe pas les
+	# parties en cours.
+	handle /relais {
+		log_skip
+		reverse_proxy 127.0.0.1:4700 {
+			stream_close_delay 4h
+		}
+	}
+

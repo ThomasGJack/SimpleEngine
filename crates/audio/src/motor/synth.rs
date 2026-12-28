@@ -1,32 +1,43 @@
 //! Synthèse du moteur, échantillon par échantillon, sur le fil audio.
 //!
-//! Chaque cylindre lâche une bouffée de gaz à l'ouverture de sa soupape. Les bouffées d'une même
-//! rangée se suivent dans un tuyau ouvert, où elles rebondissent (résonances), se raidissent quand
-//! elles sont fortes (le son devient cuivré), puis traversent le silencieux. L'admission aspire à
-//! l'avant, la mécanique claque, le turbo siffle ; pneus et vent s'ajoutent. Rien n'est joué
-//! depuis un fichier, rien n'est alloué une fois le son lancé.
+//! Les gaz de chaque cylindre se calculent du piston au collecteur ([`super::gas`]), à une cadence
+//! deux fois plus basse que la carte son. Ils entrent dans la ligne d'échappement
+//! ([`super::exhaust`]), où ils rebondissent à chaque pièce et se raidissent quand ils sont forts (le
+//! son devient cuivré), et l'onde qui revient change ce qui sort des soupapes. L'admission aspire à
+//! l'avant, la mécanique claque, le turbo et le compresseur sifflent ; pneus et vent
+//! s'ajoutent. Rien n'est joué depuis un fichier, rien n'est alloué une fois le son lancé.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_1_SQRT_2, PI, TAU};
 
-use super::design::{EngineSound, MAX_CYLINDERS};
-use super::drive::TyreGround;
+use glam::Vec4;
+
+use super::design::EngineSound;
+use super::drive::{MotorFaults, TyreGround};
+use super::exhaust::{Duct, Exhaust};
+use super::gas::Gas;
 use super::tyres::{TYRES, TyreNoise, Tyres};
 
 /// Échantillons entre deux mises à jour des réglages.
-const STEP: usize = 32;
-/// Ligne à retard d'un échappement : 10 m aller et retour à 96 kHz.
-const PIPE: usize = 4096;
-/// Vitesse du son dans les gaz chauds (m/s).
-const HOT_SOUND: f32 = 480.0;
-/// Durée d'une bouffée d'échappement d'un cylindre d'un demi-litre (s).
-const PULSE_SECS: f32 = 0.0019;
-/// Points de la forme d'une bouffée, et sa longueur en durées de bouffée.
-const SHAPE: usize = 256;
-const SHAPE_LENGTH: f32 = 4.0;
-/// Angle pendant lequel une soupape d'échappement est ouverte (degrés).
-const OPEN: f32 = 245.0;
+const STEP: usize = 64;
+/// Retard de la seconde rangée quand les deux se rejoignent dans une seule ligne (s).
+pub(super) const JOIN: f32 = 0.0006;
+/// Part des variations du débit dans le son : elles dominent au-dessus de 200 Hz.
+const RADIATED: f32 = 1.0 / (2.0 * PI * 320.0);
+/// Débit à la sortie d'un tuyau d'admittance 1 pour une onde d'un pascal, en pression à un mètre une
+/// fois dérivé : ρ / 4π, divisé par ρ c et par [`RADIATED`].
+const FLOW: f32 = 1.2 / (4.0 * PI) / 7079.0 / RADIATED;
+/// Passage de la pression calculée (Pa, à un mètre) à l'échelle des autres bruits du véhicule.
+const PASCALS: f32 = 0.035;
+/// Part des écarts de force entre échappements qui est gommée.
+const EVEN: f32 = 0.3;
 /// Niveau efficace visé à pleine charge, aux trois quarts du régime maximal.
 const FULL_RMS: f32 = 0.2;
+/// Niveau efficace, avant réglage, d'un moteur ordinaire dans les mêmes conditions.
+const USUAL_RMS: f32 = 0.06;
+/// Coups par tour du vilebrequin d'un compresseur à quatre lobes : deux rotors, poulie de 2,3.
+const LOBES: f32 = 18.4;
+/// Régime du démarreur, en part du ralenti.
+const CRANKING: f32 = 0.2;
 
 /// Ce que l'oreille reçoit du véhicule à cet instant.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +64,10 @@ pub struct MotorState {
     pub inside: f32,
     /// Oreille devant (1) ou derrière (−1) le véhicule.
     pub front: f32,
+    /// Pannes de la mécanique.
+    pub faults: MotorFaults,
+    /// Température du moteur (0 : froid, 1 : chaud).
+    pub warmth: f32,
 }
 
 impl Default for MotorState {
@@ -69,6 +84,8 @@ impl Default for MotorState {
             contact: 1.0,
             inside: 0.0,
             front: 0.0,
+            faults: MotorFaults::default(),
+            warmth: 1.0,
         }
     }
 }
@@ -83,6 +100,14 @@ impl Noise {
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         (self.0 >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0
+    }
+
+    /// Quatre hasards d'un seul tirage, au 128e près : assez pour un souffle.
+    #[inline]
+    pub(super) fn four(&mut self) -> Vec4 {
+        self.next();
+        let bytes = self.0.to_le_bytes().map(f32::from);
+        Vec4::from_array(bytes) * (1.0 / 127.5) - 1.0
     }
 }
 
@@ -144,65 +169,17 @@ impl Ring {
         self.a2 = (1.0 - alpha) / a0;
     }
 
+    /// Force d'entrée et rappels du filtre.
+    pub(super) fn weights(&self) -> [f32; 3] {
+        [self.g, self.a1, self.a2]
+    }
+
     #[inline]
     pub(super) fn run(&mut self, x: f32) -> f32 {
         let y = self.g * (x - self.x[1]) - self.a1 * self.y[0] - self.a2 * self.y[1];
         self.x = [x, self.x[0]];
         self.y = [y, self.y[0]];
         y
-    }
-}
-
-/// Un cylindre.
-#[derive(Clone, Copy, Default)]
-struct Cylinder {
-    bank: usize,
-    /// Angle (degrés sur deux tours) depuis l'ouverture de sa soupape d'échappement.
-    angle: f32,
-    /// Écart fixe de ce cylindre, et force de son cycle en cours.
-    spread: f32,
-    strength: f32,
-}
-
-/// Un échappement.
-#[derive(Clone)]
-struct Pipe {
-    line: Box<[f32; PIPE]>,
-    write: usize,
-    /// Aller et retour dans la ligne entière et dans le collecteur (échantillons).
-    long: usize,
-    short: usize,
-    echo: Low,
-    echo_short: Low,
-    before: f32,
-}
-
-impl Pipe {
-    fn new() -> Self {
-        Self {
-            line: Box::new([0.0; PIPE]),
-            write: 0,
-            long: 100,
-            short: 30,
-            echo: Low::default(),
-            echo_short: Low::default(),
-            before: 0.0,
-        }
-    }
-
-    #[inline]
-    fn run(&mut self, x: f32, steep: f32) -> f32 {
-        let mask = PIPE - 1;
-        let back = |n: usize| self.line[self.write.wrapping_sub(n) & mask];
-        // Bout ouvert : l'onde revient à l'envers. Entrée du silencieux : un peu à l'endroit.
-        let y = x - 0.56 * self.echo.run(back(self.long))
-            + 0.22 * self.echo_short.run(back(self.short));
-        self.line[self.write & mask] = y;
-        self.write = self.write.wrapping_add(1);
-        // Une onde forte rattrape sa base : front raide, son cuivré.
-        let slope = (y - self.before) * (steep * y).clamp(-1.6, 1.6);
-        self.before = y;
-        y + slope
     }
 }
 
@@ -220,6 +197,9 @@ struct Live {
     contact: f32,
     inside: f32,
     front: f32,
+    warmth: f32,
+    /// Chaleur des gaz (1 : à pleine charge).
+    heat: f32,
 }
 
 /// Oscillateurs lents ou sifflants (phases en tours).
@@ -228,6 +208,9 @@ struct Phases {
     gear: f32,
     turbo: f32,
     flutter: f32,
+    chip: f32,
+    lobes: f32,
+    tappet: f32,
     electric: [f32; 4],
 }
 
@@ -237,20 +220,35 @@ pub struct Synth {
     design: EngineSound,
     rate: f32,
     gain: f32,
+    /// Force de l'échappement devant le reste.
+    scale: f32,
+    /// Dernier échantillon de l'échappement, et de l'avant.
+    heard: [f32; 2],
     target: MotorState,
     fresh: bool,
     live: Live,
     noise: Noise,
-    shape: Box<[f32; SHAPE + 2]>,
-    cylinders: [Cylinder; MAX_CYLINDERS],
-    count: usize,
-    pipes: [Pipe; 2],
+    gas: Box<Gas>,
+    /// Échantillons rendus par pas du calcul des gaz : au-delà de 20 kHz, un sur deux suffit.
+    every: usize,
+    waiting: usize,
+    /// Quatre derniers pas : échappement, avant, route, vent.
+    past: [[f32; 4]; 4],
+    /// Débit des gaz qui sortent.
+    flow: f32,
+    /// Lignes d'échappement : une, ou une par rangée.
+    pipes: Vec<Duct>,
+    parts: Exhaust,
+    /// Ce que les pièces retiennent (0 à 1).
+    quiet: f32,
+    /// Admittance du premier tuyau de chaque ligne, inverse de celle du raccord, et de la sortie.
+    joints: [[f32; 2]; 3],
     /// Force de chaque sortie : l'oreille est rarement à égale distance des deux.
     sides: [f32; 2],
-    muffler: [Low; 2],
-    chamber: Pipe,
     bass: Low,
-    body: Low,
+    /// Tourbillons de la sortie : un souffle sourd.
+    eddies: Low,
+    before: f32,
     intake: [Ring; 2],
     knock: f32,
     knock_decay: f32,
@@ -258,6 +256,8 @@ pub struct Synth {
     cabin: [Low; 2],
     dash: Low,
     boom: Ring,
+    /// Coup du moteur dans la caisse quand son support est mort.
+    thud: Ring,
     phases: Phases,
     spool: f32,
     release: f32,
@@ -279,14 +279,13 @@ pub struct Synth {
 /// Forces de chaque bruit jusqu'à la prochaine mise à jour.
 #[derive(Clone, Copy, Default)]
 struct Mix {
-    turn: f32,
-    inverse_pulse: f32,
-    push: f32,
     exhaust: f32,
     breath: f32,
+    jet: f32,
     intake: f32,
-    steep: f32,
     mechanical: f32,
+    /// Vibration calculée du bloc.
+    block: f32,
     chatter: f32,
     whine: f32,
     whistle: f32,
@@ -300,86 +299,114 @@ struct Mix {
     boom: f32,
     gear_step: f32,
     turbo_step: f32,
+    lobes_step: f32,
+    blower: f32,
+    /// Claquement d'un poussoir usé, une fois par cycle.
+    tappet_step: f32,
+    tappet: f32,
     electric_step: f32,
     flutter_step: f32,
+    /// Coups d'une dent cassée, et du moteur dans la caisse.
+    chip_step: f32,
+    thud: f32,
 }
 
 #[inline]
 fn advance(phase: &mut f32, step: f32) -> f32 {
     *phase += step;
-    *phase -= phase.floor();
+    // Toujours positive : la conversion coûte moins cher qu'un arrondi.
+    *phase -= *phase as i32 as f32;
     *phase
 }
 
+/// Sinus de `phase` tours, positive, au millième.
 #[inline]
 fn wave(phase: f32) -> f32 {
-    (phase * TAU).sin()
+    let x = 2.0 * (phase - phase as i32 as f32) - 1.0;
+    let y = 4.0 * x * (x.abs() - 1.0);
+    y * (0.775 + 0.225 * y.abs())
 }
 
 impl Synth {
-    /// Moteur de caractère `design`, réglé pour sonner aussi fort que les autres à pleine charge.
+    /// Moteur de caractère `design`. Les écarts de niveau entre moteurs sont réduits de moitié : un
+    /// silencieux retiré s'entend, sans qu'une voiture de course couvre tout le jeu.
     #[must_use]
     pub fn new(design: &EngineSound) -> Self {
         let mut trial = Self::raw(design, 48_000.0);
-        let (rpm, speed) = (trial.design.redline_rpm * 0.75, 0.0);
-        trial.set(MotorState {
-            rpm,
-            load: 1.0,
-            speed: if trial.design.electric() { 30.0 } else { speed },
-            ..MotorState::default()
-        });
-        let mut out = [0.0; 480];
-        let mut power = 0.0;
-        for i in 0..20 {
+        let mut out = [0.0; 1440];
+        let (mut power, mut count) = ([0.0; 2], 0);
+        // Plusieurs régimes : une résonance de la ligne ne décide pas seule du niveau.
+        const SHARES: [f32; 4] = [0.4, 0.55, 0.7, 0.85];
+        for share in SHARES {
+            trial.set(MotorState {
+                rpm: trial.design.redline_rpm * share,
+                load: 1.0,
+                speed: if trial.design.electric() { 30.0 } else { 0.0 },
+                ..MotorState::default()
+            });
+            trial.fresh = true;
             trial.render(&mut out);
-            if i >= 6 {
-                power += out.iter().map(|v| v * v).sum::<f32>();
+            for _ in 0..2400 / STEP {
+                trial.update();
+                for _ in 0..STEP {
+                    trial.sample(1.0);
+                    let [exhaust, front] = trial.heard;
+                    power[0] += exhaust * exhaust;
+                    power[1] += front * front;
+                }
+                count += STEP;
             }
         }
-        let rms = (power / (14.0 * 480.0)).sqrt();
+        let [exhaust, front] = power.map(|p| p / count.max(1) as f32);
+        // En vrai, un échappement libre couvre cent fois une berline : l'écart est réduit, pour que
+        // l'admission et la mécanique gardent leur place dans tous les moteurs.
+        let scale = (USUAL_RMS / exhaust.sqrt().max(1e-6)).powf(EVEN);
+        let rms = (scale * scale * exhaust + front).sqrt();
         // Un moteur électrique est bien plus discret.
         let quiet = if design.electric() { 0.3 } else { 1.0 };
         let mut made = Self::raw(design, 48_000.0);
-        made.gain = quiet * FULL_RMS / rms.max(1e-6);
+        let loud = (0.6 * rms / USUAL_RMS).clamp(0.45, 1.6);
+        made.scale = scale;
+        made.gain = quiet * FULL_RMS / rms.max(1e-6) * if design.electric() { 1.0 } else { loud };
         made
     }
 
     fn raw(design: &EngineSound, rate: f32) -> Self {
         let design = design.safe();
-        let sides = [1.0, if design.cross_plane { 0.5 } else { 0.8 }];
+        let parts = design.exhaust_parts();
+        let quiet = parts.quiet(design.displacement);
+        let rows = design.rows();
+        let lines = if rows == 2 && parts.outlets == 2 {
+            2
+        } else {
+            1
+        };
+        let sides = [1.0, if design.cross_plane { 1.0 } else { 0.9 }];
         let mut noise = Noise(0x9E37_79B9 ^ (design.cylinders * 7919));
-        let mut cylinders = [Cylinder::default(); MAX_CYLINDERS];
-        let fires = design.firing();
-        for (c, (at, bank)) in cylinders.iter_mut().zip(&fires) {
-            c.bank = *bank;
-            // Collecteurs de longueurs inégales : chaque bouffée arrive un peu décalée.
-            c.angle = (720.0 - at + noise.next() * 9.0 * design.roughness).rem_euclid(720.0);
-            c.spread = 1.0 + 0.32 * design.roughness * noise.next();
-            c.strength = c.spread;
-        }
-        let mut shape = Box::new([0.0; SHAPE + 2]);
-        for (i, v) in shape.iter_mut().take(SHAPE).enumerate() {
-            let x = i as f32 / SHAPE as f32 * SHAPE_LENGTH;
-            let end = 1.0 - (x / SHAPE_LENGTH).powi(3);
-            *v = (1.0 - (-13.0 * x).exp()).powi(2) * (-1.35 * x).exp() * end * 1.6;
-        }
+        let gas = Box::new(Gas::new(&design, &parts, rate, &mut noise));
         let mut synth = Self {
             design,
             rate,
             gain: 1.0,
+            scale: 1.0,
+            heard: [0.0; 2],
             target: MotorState::default(),
             fresh: true,
             live: Live::default(),
             noise,
-            shape,
-            cylinders,
-            count: fires.len(),
-            pipes: [Pipe::new(), Pipe::new()],
+            gas,
+            every: 1,
+            waiting: 0,
+            past: [[0.0; 4]; 4],
+            flow: 0.0,
+            pipes: vec![Duct::new(&[], rate); lines],
+            parts,
+            quiet,
+            joints: [[0.0; 2]; 3],
             sides,
-            muffler: [Low::default(); 2],
-            chamber: Pipe::new(),
             bass: Low::default(),
-            body: Low::default(),
+            eddies: Low::default(),
+            before: 0.0,
             intake: [Ring::default(); 2],
             knock: 0.0,
             knock_decay: 0.99,
@@ -387,6 +414,7 @@ impl Synth {
             cabin: [Low::default(); 2],
             dash: Low::default(),
             boom: Ring::default(),
+            thud: Ring::default(),
             phases: Phases::default(),
             spool: 0.0,
             release: 0.0,
@@ -410,42 +438,45 @@ impl Synth {
     pub fn set_rate(&mut self, rate: f32) {
         let rate = rate.clamp(8000.0, 192_000.0);
         self.rate = rate;
+        self.every = if rate >= 40_000.0 { 2 } else { 1 };
+        let gas_rate = rate / self.every as f32;
         let d = &self.design;
-        let trip = |metres: f32| ((2.0 * metres / HOT_SOUND * rate) as usize).clamp(4, PIPE - 1);
+        *self.gas = Gas::new(d, &self.parts, gas_rate, &mut self.noise);
+        (self.waiting, self.past) = (0, [[0.0; 4]; 4]);
         for (i, pipe) in self.pipes.iter_mut().enumerate() {
-            // Les deux lignes d'un V ne font jamais tout à fait la même longueur.
-            let uneven = 1.0 + 0.06 * i as f32;
-            pipe.long = trip(d.exhaust_length * uneven);
-            pipe.short = trip(0.55 * (0.7 + 0.15 * d.displacement.min(4.0)) * uneven);
-            pipe.echo = Low::at(1400.0, rate);
-            pipe.echo_short = Low::at(2600.0, rate);
+            // Les deux lignes d'un V ne font jamais tout à fait la même longueur ; un vilebrequin
+            // plat est accordé avec plus de soin.
+            let uneven = if d.cross_plane { 0.06 } else { 0.02 };
+            let sections = self.parts.after_header(1.0 + uneven * i as f32);
+            let ends =
+                [sections.first(), sections.last()].map(|s| s.map_or(1.0, |s| s.admittance()));
+            let all = ends[0] + self.gas.admittance(i);
+            (self.joints[0][i], self.joints[1][i], self.joints[2][i]) =
+                (ends[0], 1.0 / all, ends[0]);
+            *pipe = Duct::new(&sections, gas_rate).in_pascals();
+            pipe.choke(1.0 - 0.35 * d.turbo);
         }
-        self.chamber.long = trip(0.52);
-        self.chamber.short = trip(0.31);
-        self.chamber.echo = Low::at(900.0, rate);
-        self.chamber.echo_short = Low::at(1500.0, rate);
-        let open = 420.0 + 8500.0 * (1.0 - d.muffler).powi(2);
-        self.muffler = [Low::at(open, rate), Low::at(open * 1.6, rate)];
         let size = (2.0 / d.displacement).powf(0.3);
-        self.bass = Low::at(28.0, rate);
-        self.body = Low::at(420.0 * size.clamp(0.6, 1.5), rate);
+        self.bass = Low::at(62.0, gas_rate);
+        self.eddies = Low::at(700.0, gas_rate);
         self.intake = [
-            Ring::at(135.0 * size.clamp(0.5, 1.8), 1.6, rate),
-            Ring::at(480.0 * size.clamp(0.6, 1.6), 2.0, rate),
+            Ring::at(135.0 * size.clamp(0.5, 1.8), 1.6, gas_rate),
+            Ring::at(480.0 * size.clamp(0.6, 1.6), 2.0, gas_rate),
         ];
-        self.knock_decay = (-1.0 / (0.0016 * rate)).exp();
+        self.knock_decay = (-1.0 / (0.0016 * gas_rate)).exp();
         self.ticking = [
-            Ring::at(1500.0 * size.clamp(0.5, 1.4), 2.5, rate),
-            Ring::at(3400.0, 1.8, rate),
+            Ring::at(1500.0 * size.clamp(0.5, 1.4), 2.5, gas_rate),
+            Ring::at(3400.0, 1.8, gas_rate),
         ];
         self.boom = Ring::at(82.0, 1.4, rate);
+        self.thud = Ring::at(46.0, 2.2, rate);
         self.hiss = Ring::at(2300.0, 0.9, rate);
         self.turbo_low = Low::at(4500.0, rate);
-        self.roll = Ring::at(950.0, 0.7, rate);
-        self.rumble = Low::at(130.0, rate);
+        self.roll = Ring::at(950.0, 0.7, gas_rate);
+        self.rumble = Low::at(130.0, gas_rate);
         self.tyres.set_rate(rate);
-        self.wind = [Low::at(650.0, rate), Low::at(260.0, rate)];
-        self.gust = Low::at(1.2, rate);
+        self.wind = [Low::at(650.0, gas_rate), Low::at(260.0, gas_rate)];
+        self.gust = Low::at(1.2, gas_rate);
         self.lope = Low::at(2.5, rate);
         self.fresh = true;
     }
@@ -476,6 +507,11 @@ impl Synth {
             contact: within(state.contact, 0.0, 1.0),
             inside: within(state.inside, 0.0, 1.0),
             front: within(state.front, -1.0, 1.0),
+            warmth: within(state.warmth, 0.0, 1.0),
+            faults: MotorFaults {
+                chip_hz: within(state.faults.chip_hz, 0.0, 400.0),
+                ..state.faults
+            },
         };
     }
 
@@ -485,13 +521,20 @@ impl Synth {
         self.live.rpm
     }
 
+    /// Les ondes ne dépassent pas la pression d'une combustion (Pa) : elles ne s'emballent pas.
+    #[cfg(test)]
+    pub(super) fn calm(&self) -> bool {
+        self.gas.strongest() < 2e7
+    }
+
     fn update(&mut self) {
         let t = self.target;
         let loose = t.ground.looseness();
         let d = &self.design;
         let dt = STEP as f32 / self.rate;
         let rpm = if t.running {
-            t.rpm.max(d.idle_rpm)
+            // Plus lent que le ralenti : le démarreur l'entraîne.
+            t.rpm.max(d.idle_rpm * CRANKING)
         } else {
             0.0
         };
@@ -509,6 +552,8 @@ impl Synth {
                 contact: t.contact,
                 inside: t.inside,
                 front: t.front,
+                warmth: t.warmth,
+                heat: 0.8,
             };
         }
         // Le jeu avance par pas de 50 ms : le régime glisse d'un pas à l'autre.
@@ -525,14 +570,22 @@ impl Synth {
             (&mut l.contact, t.contact, 0.04),
             (&mut l.inside, t.inside, 0.12),
             (&mut l.front, t.front, 0.1),
+            (&mut l.warmth, t.warmth, 1.0),
         ] {
             *v += (wanted - *v) * glide(secs);
         }
 
         let revs = (l.rpm / d.redline_rpm).clamp(0.0, 1.1);
+        // Des gaz moins chauds, au ralenti ou moteur froid : l'onde va moins vite, la note descend.
+        let heat = (0.62 + 0.38 * (0.3 + 0.7 * l.load) * (0.4 + 0.6 * revs).min(1.0) / 0.88)
+            * (0.7 + 0.3 * l.warmth);
+        l.heat += (heat - l.heat) * glide(1.5);
+        let cold = 1.0 - l.warmth;
         // Au ralenti, un gros arbre à cames fait boiter le régime.
         let slow = (1.0 - (l.rpm - d.idle_rpm) / (1.5 * d.idle_rpm).max(1.0)).clamp(0.0, 1.0);
-        let hunt = self.lope.run(self.noise.next() * 14.0) * d.roughness * slow;
+        let hunt = self.lope.run(self.noise.next() * 14.0)
+            * (d.roughness + 0.5 * d.wear + 0.35 * cold).min(1.3)
+            * slow;
         let turning = l.rpm * (1.0 + 0.05 * hunt.clamp(-1.0, 1.0));
 
         // Pétarades : l'essence qui reste brûle dans l'échappement au lever de pied.
@@ -555,28 +608,44 @@ impl Synth {
         self.spool += (blow - self.spool) * (1.0 - (-dt / lag).exp());
         self.release *= (-dt / 0.16).exp();
 
-        let size = (d.displacement / d.cylinders as f32 / 0.5).powf(0.33);
-        let pulse = PULSE_SECS * size.clamp(0.5, 2.2);
         // À vide et au ralenti, un peu plus fort qu'en vrai : l'écart réel ne tient pas sous une
         // musique.
-        let gas = (0.19 + 0.81 * l.load.powf(0.8)) * (1.0 + 0.9 * slow * (1.0 - l.load));
-        let open = 1.0 - d.muffler;
+        let gas = (0.19 + 0.81 * l.load.powf(0.8)) * (1.0 + 0.65 * slow * (1.0 - l.load));
+        let open = 1.0 - self.quiet;
         let near = l.inside;
         let rolling = l.contact * (l.speed / 30.0).powf(1.5).min(3.0);
         self.tyres.update(&t.tyres, l.wet, dt);
         let out = 1.0 - near;
+        // Sans courroie, les accessoires ne tournent plus.
+        let quiet = if t.faults.belt { 0.45 } else { 1.0 };
+        // Dix centimètres carrés par litre : vers Mach 0,2 à pleine charge.
+        let mach = 0.03 + 0.17 * revs * (0.3 + 0.7 * l.load);
+        for pipe in &mut self.pipes {
+            pipe.tune(l.heat, mach);
+        }
+        self.gas.warm(l.heat);
+        self.gas
+            .ask(turning, l.load, d.idle_rpm, 0.6 * d.turbo * self.spool, dt);
         self.now = Mix {
-            turn: turning * 6.0 / self.rate,
-            inverse_pulse: SHAPE as f32 / SHAPE_LENGTH / (pulse * (turning * 6.0).max(1.0)),
-            push: 0.25 * revs,
-            exhaust: gas * (0.75 + 0.35 * revs),
-            breath: 0.10 * l.load * revs * (0.3 + open),
-            intake: 1.5 * d.intake * (0.06 + 0.94 * l.load) * (0.4 + 0.8 * revs),
-            steep: 1.7 * open * gas,
-            mechanical: d.mechanical * (0.25 + 0.6 * revs) + 1.6 * d.diesel * (0.55 + 0.6 * l.load),
-            chatter: 0.05 * d.mechanical * revs,
+            // Le calcul fait déjà taire un moteur au ralenti ou au lever de pied.
+            exhaust: PASCALS
+                * self.scale
+                * (0.55 + 0.45 * l.load.powf(0.6))
+                * (1.0 + 0.65 * slow * (1.0 - l.load))
+                * (0.4 + 0.8 * revs),
+            breath: 0.9 * l.load * revs * (0.3 + open) + 0.4 * d.wear,
+            jet: 0.002 * (l.load * revs).powf(1.5) + 0.01 * d.wear,
+            // Le papillon fermé retient aussi le bruit.
+            intake: (0.02 + 0.05 * open) * d.intake * (0.4 + 0.8 * revs) * (0.2 + 0.8 * l.load),
+            mechanical: d.mechanical
+                * quiet
+                * (0.2 + 1.2 * d.wear + 0.4 * cold)
+                * (0.25 + 0.6 * revs)
+                + 0.05 * d.diesel * (0.55 + 0.6 * l.load),
+            block: PASCALS * 0.8,
+            chatter: 0.05 * d.mechanical * quiet * revs,
             whine: 0.09 * d.gear_whine * (0.25 + l.load) * (l.speed / 15.0).min(1.0),
-            whistle: 0.10 * d.turbo * self.spool.powi(2),
+            whistle: 0.02 * d.turbo * self.spool.powi(2),
             electric: if d.electric() {
                 (0.15 + 0.85 * l.load) * (revs * 6.0).min(1.0)
             } else {
@@ -591,30 +660,23 @@ impl Synth {
             boom: 1.1 * near,
             gear_step: l.speed * 42.0 / self.rate,
             turbo_step: (1800.0 + 7000.0 * self.spool) / self.rate,
+            lobes_step: turning / 60.0 * LOBES / self.rate,
+            blower: 0.11 * d.supercharger * revs * (0.25 + 0.75 * l.load),
+            tappet_step: turning / 120.0 / self.rate,
+            tappet: 5.0 * (d.wear - 0.25).max(0.0) + 2.0 * cold * d.mechanical,
             electric_step: l.rpm / 60.0 / self.rate,
             flutter_step: 31.0 / self.rate,
+            chip_step: t.faults.chip_hz / self.rate,
+            thud: if t.faults.mount {
+                1.6 * gas * (0.35 + 0.65 * near)
+            } else {
+                0.0
+            },
         };
         let shut = |outside: f32, inside: f32| outside * (inside / outside).powf(near);
         self.cabin[0].tune(shut(19_000.0, 520.0), self.rate);
         self.cabin[1].tune(shut(21_000.0, 900.0), self.rate);
         self.dash.tune(shut(21_000.0, 1900.0), self.rate);
-    }
-
-    /// Explosion du cylindre `i` : force de son prochain cycle.
-    fn fire(&mut self, i: usize) {
-        let d = &self.design;
-        let revs = self.live.rpm / d.redline_rpm;
-        let steady = 0.03 + 0.30 * d.roughness * (1.0 - revs).max(0.0).powi(2);
-        let mut strength = self.cylinders[i].spread * (1.0 + steady * self.noise.next());
-        // Rupteur : au régime maximal, une explosion sur deux est coupée.
-        if revs > 0.992 && self.live.load > 0.5 && self.noise.next() > 0.0 {
-            strength *= 0.1;
-        }
-        if self.pops > 0.0 && self.noise.next().abs() < self.pops {
-            strength *= 5.0 + 5.0 * self.noise.next().abs();
-        }
-        self.cylinders[i].strength = strength;
-        self.knock += 0.6 + 0.4 * self.noise.next().abs();
     }
 
     /// Calcule la suite du son.
@@ -632,56 +694,46 @@ impl Synth {
     fn sample(&mut self, on: f32) -> f32 {
         let m = self.now;
         let hiss = self.noise.next();
-        let mut flow = [0.0_f32; 2];
-        let mut suck = 0.0;
-        for i in 0..self.count {
-            let c = &mut self.cylinders[i];
-            c.angle += m.turn;
-            if c.angle >= 720.0 {
-                c.angle -= 720.0;
-                self.fire(i);
-            }
-            let c = &self.cylinders[i];
-            if c.angle < OPEN {
-                let x = c.angle * m.inverse_pulse;
-                let mut q = m.push * (c.angle * (PI / OPEN)).sin();
-                if x < SHAPE as f32 {
-                    let k = x as usize;
-                    let (a, b) = (self.shape[k], self.shape[k + 1]);
-                    q += (a + (b - a) * (x - k as f32)) * (1.0 - c.angle / OPEN);
-                }
-                flow[c.bank] += q * c.strength;
-            } else if c.angle < 465.0 {
-                // Admission : la soupape s'ouvre quand l'autre se ferme.
-                let x = (c.angle - OPEN) * (1.0 / 220.0);
-                suck += 4.0 * x * (1.0 - x);
+        if self.waiting == 0 {
+            self.waiting = self.every;
+            self.burn(hiss);
+        }
+        self.waiting -= 1;
+        let p = &self.past;
+        // D'abord entre les deux pas du calcul des gaz (une courbe qui passe par ses voisins), puis
+        // sur le second.
+        let [gas, front, road, wind] = if self.every == 2 && self.waiting == 1 {
+            std::array::from_fn(|k| 0.5625 * (p[1][k] + p[2][k]) - 0.0625 * (p[0][k] + p[3][k]))
+        } else {
+            p[2]
+        };
+        let gas = gas + hiss * m.jet * (0.3 + self.flow.abs());
+
+        if m.chip_step > 0.0 {
+            let before = self.phases.chip;
+            if advance(&mut self.phases.chip, m.chip_step) < before {
+                self.knock += 60.0;
             }
         }
-
-        // Échappement.
-        let mut gas = 0.0;
-        for ((pipe, q), near) in self.pipes.iter_mut().zip(flow).zip(self.sides) {
-            let x = q * m.exhaust;
-            gas += near * pipe.run(x + hiss * x.abs() * m.breath, m.steep);
+        if m.tappet > 0.0 {
+            let before = self.phases.tappet;
+            if advance(&mut self.phases.tappet, m.tappet_step) < before {
+                self.knock += m.tappet;
+            }
         }
-        let muffled = self.chamber.run(gas, 0.0);
-        let share = self.design.muffler;
-        let gas = gas + (muffled * 0.8 - gas) * share;
-        let gas = Low::twice(&mut self.muffler, gas);
-        let gas = gas - self.bass.run(gas);
-        // Un bout de tuyau rayonne mieux l'aigu que le grave.
-        let gas = 0.42 * gas + 1.5 * (gas - self.body.run(gas));
-
         // À l'avant : admission, mécanique, pignons, turbo.
-        let air = suck * m.intake * (1.0 + 0.10 * hiss);
-        let air = self.intake[0].run(air) * 1.6 + self.intake[1].run(air) * 1.5;
-        self.knock *= self.knock_decay;
-        let hit = hiss * (self.knock * m.mechanical + m.chatter);
-        let metal = self.ticking[0].run(hit) * 1.3 + self.ticking[1].run(hit) * 0.8;
-        let mut front = air + metal;
+        let mut front = front;
+        if m.thud > 0.0 {
+            front += self.thud.run(self.flow) * m.thud;
+        }
         if m.whine > 1e-5 {
             let p = advance(&mut self.phases.gear, m.gear_step);
             front += m.whine * (wave(p) + 0.35 * wave(2.0 * p));
+        }
+        if m.blower > 1e-5 {
+            let p = advance(&mut self.phases.lobes, m.lobes_step);
+            front += m.blower
+                * (wave(p) + 0.45 * wave(2.0 * p) + 0.2 * wave(3.0 * p) + 0.5 * hiss * wave(p));
         }
         if self.design.turbo > 0.0 {
             let p = advance(&mut self.phases.turbo, m.turbo_step);
@@ -690,7 +742,7 @@ impl Synth {
             if self.release > 1e-3 {
                 let f = advance(&mut self.phases.flutter, m.flutter_step);
                 let flutter = 0.65 + 0.35 * wave(f);
-                front += self.hiss.run(hiss) * self.release * self.design.turbo * flutter * 1.6;
+                front += self.hiss.run(hiss) * self.release * self.design.turbo * flutter * 0.8;
             }
         }
         if m.electric > 0.0 {
@@ -705,12 +757,10 @@ impl Synth {
             }
         }
 
+        self.heard = [gas, front];
+
         // Pneus et vent : ils restent quand le moteur s'arrête.
-        let mut road = self.roll.run(hiss) * m.roll + self.rumble.run(hiss) * m.hum;
-        road += hiss * m.spray;
-        road += self.tyres.sample(&mut self.noise) * self.target.tyre_volume;
-        let gust = 1.0 + 9.0 * self.gust.run(hiss);
-        let air = Low::twice(&mut self.wind, hiss) * m.wind * gust * 6.0;
+        let road = road + self.tyres.sample(&mut self.noise) * self.target.tyre_volume;
 
         // L'habitacle garde le grave et étouffe le reste.
         let k = self.gain * self.design.volume * on;
@@ -720,8 +770,72 @@ impl Synth {
         if m.boom > 1e-3 {
             behind += self.boom.run(gas) * m.boom;
         }
-        let y = behind + self.dash.run(front * k * m.ahead) + air;
+        let y = behind + self.dash.run(front * k * m.ahead) + wind;
         // Crêtes arrondies plutôt que coupées.
-        y / (1.0 + y.abs() * 0.35)
+        y / (1.0 + 0.7 * y * y).sqrt()
+    }
+
+    /// Un pas du calcul des gaz : cylindres, lignes d'échappement, admission et bloc.
+    fn burn(&mut self, hiss: f32) {
+        self.past.rotate_left(1);
+        let m = self.now;
+        // Un bruit calculé une fois sur deux a deux fois plus d'énergie dans le grave.
+        let calm = if self.every == 2 { FRAC_1_SQRT_2 } else { 1.0 };
+        let rush = hiss * calm;
+        let mut road = self.roll.run(rush) * m.roll + self.rumble.run(rush) * m.hum;
+        road += hiss * m.spray;
+        let gust = 1.0 + 9.0 * self.gust.run(rush);
+        let wind = Low::twice(&mut self.wind, rush) * m.wind * gust * 6.0;
+        self.knock *= self.knock_decay;
+        let hit = rush * (self.knock * m.mechanical + m.chatter);
+        let metal = self.ticking[0].run(hit) * 0.34 + self.ticking[1].run(hit) * 0.18;
+        self.past[3] = [0.0, metal, road, wind];
+        if self.gas.count == 0 {
+            return;
+        }
+        let mut back = [0.0; 2];
+        for (b, pipe) in back.iter_mut().zip(&mut self.pipes) {
+            *b = pipe.arrive();
+        }
+        let revs = self.live.rpm / self.design.redline_rpm;
+        let limited = revs > 0.992 && self.live.load > 0.5;
+        let (dead, pops, knock) = (self.target.faults.dead, self.pops, &mut self.knock);
+        let share = |i: usize, noise: &mut Noise| {
+            // Un cylindre mort ne fait que pomper de l'air.
+            if dead >> i & 1 != 0 {
+                return 1e-3;
+            }
+            *knock += 0.6 + 0.4 * noise.next().abs();
+            // Rupteur : au régime maximal, une explosion sur deux est coupée.
+            f32::from(!(limited && noise.next() > 0.0))
+        };
+        let [line, all, _] = self.joints;
+        let (sent, block) = self.gas.step(back, line, all, &mut self.noise, share);
+        if pops > 0.0 {
+            // L'essence qui reste brûle dans l'échappement.
+            let each = self.gas.demand.turn / 720.0 * self.gas.count as f32;
+            if self.noise.next().abs() < pops * each {
+                let i = (self.noise.next().abs() * self.gas.count as f32) as usize;
+                let size = 26_000.0 * (0.35 + self.noise.next().abs());
+                self.gas.burst(i.min(self.gas.count - 1), size);
+            }
+        }
+        let mut gas = 0.0;
+        for (i, (pipe, near)) in self.pipes.iter_mut().zip(self.sides).enumerate() {
+            gas += near * pipe.send(sent[i]) * self.joints[2][i];
+        }
+        gas *= FLOW;
+        let gas = gas - self.bass.run(gas);
+        // Dehors, on entend les variations du débit : un bout de tuyau rayonne mieux l'aigu.
+        let rate = self.rate / self.every as f32;
+        let rise = (gas - self.before) * rate * RADIATED * m.exhaust;
+        self.before = gas;
+        self.flow = gas * m.exhaust;
+        // Tourbillons au bord de la sortie.
+        let rise = rise * (1.0 + m.breath * self.eddies.run(hiss));
+        let air = self.gas.drawn * m.intake * (1.0 + 0.10 * hiss);
+        let air = self.intake[0].run(air) * 1.6 + self.intake[1].run(air) * 1.5;
+        self.past[3][0] = rise;
+        self.past[3][1] += air + block * m.block;
     }
 }

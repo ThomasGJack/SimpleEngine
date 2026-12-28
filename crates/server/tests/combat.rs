@@ -126,7 +126,21 @@ fn fair_combat(frozen: Duration) -> Option<Duration> {
         longest: Duration::ZERO,
     };
 
-    // Le tireur s'éloigne de 10 m vers la gauche ; la cible reste au point d'apparition.
+    // Le tireur s'éloigne de 10 m vers la gauche ; la cible reste au point d'apparition. Il
+    // attend d'être connecté : une connexion lente lui mangerait sa marche, et un tireur resté sur
+    // la course de la cible la touche même en visant à côté.
+    let patience = Instant::now() + Duration::from_secs(30);
+    while arena.shooter.state() != &ClientState::Connected
+        || arena.target.state() != &ClientState::Connected
+    {
+        assert!(
+            Instant::now() < patience,
+            "connexion impossible en 30 s : tireur {:?}, cible {:?}",
+            arena.shooter.state(),
+            arena.target.state()
+        );
+        arena.run(0.1, still, |_, _| {});
+    }
     arena.run(
         2.5,
         |t| {
@@ -144,6 +158,18 @@ fn fair_combat(frozen: Duration) -> Option<Duration> {
     assert_eq!(arena.target.state(), &ClientState::Connected);
     let target_id = arena.target.player().unwrap();
     let shooter_id = arena.shooter.player().unwrap();
+    // Une connexion lente (machine occupée) laisse un aller-retour surestimé, donc un écran en
+    // retard, pendant quelques secondes. On mesure le combat une fois le lien établi.
+    let patience = Instant::now() + Duration::from_secs(15);
+    while arena.shooter.rtt() > 0.19 {
+        assert!(
+            Instant::now() < patience,
+            "aller-retour toujours à {:.0} ms après 15 s, pour 150 ms simulées",
+            arena.shooter.rtt() * 1000.0
+        );
+        arena.run(0.5, still, |_, _| {});
+    }
+    arena.run(1.0, still, |_, _| {});
     arena.longest = Duration::ZERO; // la connexion peut prendre son temps
     // Santé énorme : la cible ne meurt pas pendant la mesure.
     arena.set_target_health(target_id, 1.0e6);

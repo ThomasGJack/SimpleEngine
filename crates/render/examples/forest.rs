@@ -7,6 +7,7 @@
 //! - `--no-impostors` : imposteurs désactivés (comparaison) ;
 //! - `--no-thinning` : pas d'éclaircissement des imposteurs lointains (comparaison) ;
 //! - `--no-vsync` ;
+//! - `--arbres N` : quatre espèces qui ont poussé (phase 178), en N arbres différents chacune ;
 //! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 ; `--bilinear S` : agrandissement
 //!   bilinéaire (comparaison) ; `--dynamic FPS` : résolution dynamique (FSR 1) visant FPS ;
 //! - `--nature` : ciel physique, nuages volumétriques, brouillard et herbe dense (scène
@@ -37,6 +38,7 @@ struct Options {
     upscaling: Upscaling,
     dynamic: Option<f32>,
     nature: bool,
+    trees: u32,
     size: (u32, u32),
 }
 
@@ -51,6 +53,7 @@ fn options() -> Result<Options> {
         upscaling: Upscaling::default(),
         dynamic: None,
         nature: false,
+        trees: 0,
         size: (1280, 720),
     };
     let mut args = std::env::args().skip(1);
@@ -71,6 +74,7 @@ fn options() -> Result<Options> {
                 }
             }
             "--nature" => o.nature = true,
+            "--arbres" => o.trees = args.next().context("--arbres N")?.parse()?,
             "--size" => {
                 let v = args.next().context("--size LxH")?;
                 let (w, h) = v.split_once('x').context("--size LxH, ex. 1920x1080")?;
@@ -79,21 +83,73 @@ fn options() -> Result<Options> {
             "--dynamic" => o.dynamic = Some(args.next().context("--dynamic FPS")?.parse()?),
             other => anyhow::bail!(
                 "option inconnue « {other} » ; options : --count N, --seconds S, --png F, \
-                 --no-impostors, --no-thinning, --no-vsync, --fsr S, --bilinear S, --dynamic FPS, --nature, --size LxH"
+                 --no-impostors, --no-thinning, --no-vsync, --fsr S, --bilinear S, --dynamic FPS, --nature, --arbres N, --size LxH"
             ),
         }
     }
     Ok(o)
 }
 
+type Field = (ModelData, Vec<se_render::ScatterInstance>, FieldSettings);
+
+/// Quatre espèces, en `trees` arbres différents chacune, à la hauteur des arbres simples : autant
+/// de feuillage à l'écran que dans la forêt habituelle.
+fn grown(o: &Options, settings: FieldSettings) -> Result<Vec<Field>> {
+    let kinds = [
+        ("spruce", 0.4),
+        ("pine", 0.3),
+        ("oak", 0.15),
+        ("birch", 0.15),
+    ];
+    let mut out = Vec::new();
+    for (rank, (name, share)) in kinds.into_iter().enumerate() {
+        let recipe = se_tree::Recipe {
+            height: Some(7.5),
+            ..se_tree::Recipe::new(name, 1)?
+        };
+        let family = se_look::tree_family(&recipe.into(), o.trees, false)?;
+        let all = ScatterSettings {
+            count: (o.count as f32 * share) as usize,
+            center: Vec3::ZERO,
+            area: Vec2::splat(2000.0),
+            seed: rank as u64 + 1,
+            scale: (0.7, 1.4),
+        }
+        .generate();
+        let mut shares = vec![Vec::new(); family.len()];
+        for (i, tree) in all.into_iter().enumerate() {
+            shares[se_tree::pick(i as u64, family.len())].push(tree);
+        }
+        // Comme dans un jeu (`se_look::tree_distances`), pour les plus grands du champ.
+        let (simple, picture, thinner) = se_look::tree_distances(7.5 * 1.4);
+        let settings = FieldSettings {
+            lod1_distance: Some(simple),
+            impostor_distance: settings.impostor_distance.or(Some(picture)),
+            thin_distance: settings.thin_distance.or(Some(thinner)),
+            cell_size: settings.cell_size * (family.len() as f32).sqrt(),
+            ..settings
+        };
+        out.extend(
+            family
+                .into_iter()
+                .zip(shares)
+                .map(|(m, s)| (m, s, settings)),
+        );
+    }
+    Ok(out)
+}
+
 /// Les deux espèces : 70 % de sapins, 30 % de feuillus, sur 2 km × 2 km.
-fn fields(o: &Options) -> Vec<(ModelData, Vec<se_render::ScatterInstance>, FieldSettings)> {
+fn fields(o: &Options) -> Result<Vec<Field>> {
     let settings = FieldSettings {
         draw_distance: 2500.0,
         impostor_distance: if o.impostors { None } else { Some(1e9) },
         thin_distance: if o.thinning { None } else { Some(0.0) },
         ..FieldSettings::default()
     };
+    if o.trees > 0 {
+        return grown(o, settings);
+    }
     let pines = o.count * 7 / 10;
     [
         (ModelData::pine_tree(), pines, 1, (0.7, 1.4)),
@@ -109,7 +165,7 @@ fn fields(o: &Options) -> Vec<(ModelData, Vec<se_render::ScatterInstance>, Field
             scale,
         }
         .generate();
-        (model, instances, settings)
+        Ok((model, instances, settings))
     })
     .collect()
 }
@@ -135,6 +191,7 @@ fn nature_grass(camera: &Camera3d) -> GrassPatch {
         height: 0.5,
         radius: 60.0,
         color: Vec3::new(0.3, 0.5, 0.15),
+        ground: None,
     }
 }
 
@@ -184,7 +241,7 @@ impl ApplicationHandler for App {
             renderer.set_vsync(self.o.vsync);
             println!("GPU : {}", renderer.gpu().adapter_summary());
             let t = Instant::now();
-            for (model, instances, settings) in fields(&self.o) {
+            for (model, instances, settings) in fields(&self.o)? {
                 renderer.add_field(&model, instances, settings)?;
             }
             self.ground =
@@ -301,7 +358,7 @@ fn main() -> Result<()> {
     if let Some(png) = &o.png {
         let mut r = OffscreenRenderer::new(o.size.0, o.size.1)?;
         println!("GPU : {}", r.gpu().adapter_summary());
-        for (model, instances, settings) in fields(&o) {
+        for (model, instances, settings) in fields(&o)? {
             r.add_field(&model, instances, settings)?;
         }
         let ground = r.load_model(&ModelData::plane(4000.0, [0.35, 0.42, 0.22, 1.0]))?;

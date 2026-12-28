@@ -1,46 +1,139 @@
 """Forme du break Cévenne : lignes de caisse, arêtes, portières et hayon. Calculs purs, sans Blender.
 
 Même repère et même surface W(u, t) que l'atelier de Dernier Virage (`forme.py`), qui fait le reste.
-Les courbes de `SPEC` suivent la longueur f, de 0 (coin avant) à 1 (coin arrière).
+Le flanc se dessine comme sur une vraie tôle : des lignes de caractère (`LIGNES`) courent d'un bout à
+l'autre de la voiture, des panneaux tendus les relient, et chaque arête a son rayon.
 """
 
 import math
+from bisect import bisect_right
 from functools import lru_cache
 
-from forme import SPECS, T_BUMPER, T_GLASS, T_HOOD, T_SILL, Car, curve, spline, window
+import numpy as np
+from forme import SPECS, T_GLASS, T_HOOD, T_SILL, Car, curve, spline
 
 NOM = "cevenne"
 SPEC = {
     "length": 4.31, "recul": -.125, "width": 1.84, "height": 1.465, "wheelbase": 2.70, "track": 1.575,
     "wheel": .328, "tyre": .235, "ride": .50, "paint": (.43, .105, .022), "doors": 2,
-    "half": [(0, .835), (.04, .915), (.10, .965), (.158, .985), (.30, .968), (.5, .966), (.68, .982), (.784, 1), (.90, .982), (.965, .945), (1, .905)],
+    "half": [(0, .900), (.06, .945), (.158, .982), (.26, .984), (.42, .982), (.6, .985), (.70, .992), (.784, .998), (.90, .985), (1, .925)],
     "bottom": [(0, .19), (.06, .165), (.3, .150), (.7, .155), (.90, .20), (1, .30)],
-    "belt": [(0, .715), (.05, .785), (.13, .862), (.2575, .922), (.42, .948), (.65, .975), (.85, 1.0), (.95, 1.0), (1, .985)],
-    "deck": [(0, .790), (.03, .838), (.08, .885), (.16, .930), (.2575, .985), (.35, 1.0), (.65, 1.03), (.95, 1.055), (1, 1.045)],
+    "belt": [(0, .748), (.05, .805), (.13, .868), (.2575, .925), (.42, .950), (.65, .975), (.85, .998), (.95, 1.0), (1, .985)],
+    "deck": [(0, .786), (.014, .823), (.04, .866), (.09, .913), (.16, .957), (.2575, .996), (.35, 1.005), (.65, 1.03), (.95, 1.055), (1, 1.045)],
     "cabin": (.262, .435, .935, .9985), "bulge": (.215, .175), "spoiler": False, "spokes": 5,
     "flank": [], "deck_lines": [],
 }
 SPECS[NOM] = SPEC
 
-# Arêtes vives : (t, retrait dessous, retrait dessus, largeur dessous, largeur dessus, f0, f1), en mètres.
-ARETES = [(4.42, .044, .016, .50, .26, .09, .985), (2.55, .018, .034, .22, .55, .27, .69)]
-PLI_CAPOT = 6.35  # nervure du capot, du phare au pied de pare-brise
+# Lignes de caractère, de l'avant à l'arrière : place y le long de la voiture, puis valeur, en mètres.
+# `pli` est l'arête d'épaule, du phare au feu ; `bas` l'arête qui remonte au bas des portières.
+Y_LIGNES = (2.03, 1.75, 1.35, .90, .40, -.15, -.70, -1.10, -1.35, -1.80, -2.28)
+LIGNES = {
+    "pli_x": (.826, .872, .905, .905, .902, .904, .909, .915, .918, .908, .852),
+    "pli_z": (.668, .728, .780, .806, .818, .830, .844, .855, .862, .872, .876),
+    "epaule": (.038, .042, .042, .042, .043, .046, .052, .060, .064, .062, .050),  # retrait de la ceinture sur le pli
+    "creux": (.004, .010, .026, .054, .062, .063, .057, .044, .030, .015, .008),  # creux de la portière sous le pli
+    "bas_x": (.000, .003, .008, .010, .009, .008, .007, .006, .006, .005, .004),  # retrait de l'arête basse
+    "bas_z": (.425, .410, .385, .352, .372, .400, .436, .470, .492, .530, .560),
+    "seuil": (.012, .016, .024, .032, .035, .035, .034, .031, .026, .020, .014),
+}
+PLI, PLI_BAS, PLI_CAPOT, GOUTTE = 4.42, 2.90, 6.35, 5.92  # places des arêtes, en t
 Y_PORTES = (.862, -.150, -1.105)  # charnière avant, montant central, fin de la portière arrière (m)
 U_HAYON = 2.235  # bord du hayon sur la face arrière
-T_HAYON = 3.62  # bas du hayon
+T_HAYON = 3.62  # bas du hayon, et haut du bouclier arrière jusqu'à la roue
+T_BOUCLIER = 3.85  # haut du bouclier avant, du phare à la roue
 Y_TOIT = -1.985  # coupe entre le toit et le hayon
+PLI_JOUE = .080  # largeur du pli du bouclier avant, en u
+LEVRE = .024  # largeur du rebord plat des passages de roue
+
+
+class Courbe:
+    """Spline cubique naturelle : la courbure est continue, donc les reflets filent sans cassure."""
+
+    def __init__(self, xs, ys):
+        order = np.argsort(xs)
+        x, y = np.array(xs, float)[order], np.array(ys, float)[order]
+        n, h = len(x), np.diff(x)
+        m = np.eye(n)
+        r = np.zeros(n)
+        for i in range(1, n - 1):
+            m[i, i - 1:i + 2] = h[i - 1], 2 * (h[i - 1] + h[i]), h[i]
+            r[i] = 6 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1])
+        self.x, self.y, self.k = x.tolist(), y.tolist(), np.linalg.solve(m, r).tolist()
+
+    def __call__(self, v):
+        x, y, k = self.x, self.y, self.k
+        v = min(max(v, x[0]), x[-1])
+        i = min(max(bisect_right(x, v) - 1, 0), len(x) - 2)
+        h = x[i + 1] - x[i]
+        a, b = (x[i + 1] - v) / h, (v - x[i]) / h
+        return a * y[i] + b * y[i + 1] + ((a**3 - a) * k[i] + (b**3 - b) * k[i + 1]) * h * h / 6
+
+
+COURBES = {k: Courbe(Y_LIGNES, v) for k, v in LIGNES.items()}
+COURBES.update({k: Courbe([p[0] for p in SPEC[k]], [p[1] for p in SPEC[k]]) for k in ("bottom", "belt", "deck", "half")})
+
+
+def brisee(points, t):
+    """Ligne brisée aux angles arrondis. Points : (t, x, z, rayon), le rayon compté en t.
+
+    Un petit rayon fait une arête vive ; deux grands rayons voisins, un panneau bombé.
+    """
+    n = len(points)
+    i = 0
+    while i < n - 2 and t > points[i + 1][0]:
+        i += 1
+
+    def pente(j):
+        p, q = points[j], points[j + 1]
+        return (q[1] - p[1]) / (q[0] - p[0]), (q[2] - p[2]) / (q[0] - p[0])
+
+    (t0, x0, z0, r0), (t1, x1, z1, r1) = points[i], points[i + 1]
+    a = pente(i)
+    x, z = x0 + a[0] * (t - t0), z0 + a[1] * (t - t0)
+    for k, tk, r, side in ((i, t0, r0, 1), (i + 1, t1, r1, -1)):
+        if 0 < k < n - 1 and abs(t - tk) < r:
+            b = pente(k - 1 if side > 0 else k)
+            w = (r - abs(t - tk)) ** 2 / (4 * r)
+            x += (a[0] - b[0]) * w * side
+            z += (a[1] - b[1]) * w * side
+    return x, z
 
 
 @lru_cache(maxsize=None)
 def lignes(f):
     """Demi-largeur, bas, ceinture et capot à la part f : lus des milliers de fois."""
-    return curve(SPEC["half"], f) * SPEC["width"] / 2, *(curve(SPEC[k], f) for k in ("bottom", "belt", "deck"))
+    return COURBES["half"](f) * SPEC["width"] / 2, *(COURBES[k](f) for k in ("bottom", "belt", "deck"))
+
+
+@lru_cache(maxsize=None)
+def section(f):
+    """Demi-section de la caisse à la part f : du milieu du dessous (t = 0) au milieu du capot (t = 8)."""
+    y = (.5 - f) * SPEC["length"] + SPEC["recul"]
+    _, low, belt, deck = lignes(f)
+    c = {k: COURBES[k](y) for k in LIGNES}
+    x, z = c["pli_x"], c["pli_z"]
+    bx, bz = x - c["bas_x"], c["bas_z"]
+    sx, sz = bx - c["seuil"], low + (bz - low) * .46
+    cx = x - c["epaule"]
+    capot = _pas((y - .55) / .45)  # sous les vitres, la tôle finit au pied du pavillon
+    up = deck - belt
+    k5, k6 = .955 - .015 * capot, .905 - .050 * capot
+    return ((0, 0, low, 0), (1, .89 * sx, low, .10), (1.42, sx - .004, low + .040, .16), (T_SILL, sx, sz, .55),
+            (PLI_BAS, bx, bz, .16), (3.72, x - c["creux"], bz + (z - bz) * .60, .50), (PLI, x, z, .035),
+            (5.0, cx, belt, .42), (T_HOOD, cx * k5, belt + up * .30, .16), (GOUTTE, cx * k6, belt + up * (.44 - .06 * capot), .18),
+            (PLI_CAPOT, cx * .66, belt + up * .90, .07), (7.35, cx * .33, belt + up * 1.0, .60), (8, 0, deck, 0))
+
+
+# Profil des deux faces, vu de côté : avancée à la hauteur t, en part du galbe, et rayon de l'angle.
+NEZ = ((0, .70, 0), (1.0, .74, .2), (1.45, .93, .12), (2.6, .97, .5), (3.55, 1.0, .25), (4.10, .965, .12), (4.95, .845, .30), (5.35, .72, .22), (6.4, .50, .7), (8, .42, 0))
+DOS = ((0, .60, 0), (1.0, .72, .2), (1.6, .93, .3), (2.72, 1.0, .10), (3.40, 1.0, .06), (3.60, .82, .08), (4.22, .745, .05), (4.33, .80, .05), (4.86, .73, .10), (5.5, .52, .3), (6.6, .37, .8), (8, .32, 0))
 
 
 class Break(Car):
     def __init__(self):
         super().__init__(NOM)
-        self.arch = self.s["wheel"] + .047
+        self.arch = self.s["wheel"] + .036
         a, b, c, d = self.s["cabin"]
         y0, y1, y2 = Y_PORTES
         self.doors = [(self.along(y0), self.along(y1)), (self.along(y1), self.along(y2))]
@@ -48,7 +141,7 @@ class Break(Car):
         self.trunk = (1 + d - .0015, U_HAYON)
         self.deck_edge = 1 + d - .003
         base = self.s["wheelbase"] / 2
-        self.bumpers = (self.along(base + self.arch + .028), self.along(-base - self.arch - .035))
+        self.bumpers = (self.along(base + .12), self.along(-base - .10))
 
     # --- Portière arrière : son bord suit le passage de roue ---
     def bord_porte(self, z):
@@ -66,11 +159,11 @@ class Break(Car):
     def part_of(self, u, t):
         if t < 1:
             return "body"
-        if u < self.hood[0] or (u < self.bumpers[0] and t < T_BUMPER):
+        if u < self.hood[0] or (u < self.bumpers[0] and t < T_BOUCLIER):
             return "bumper_front"
         if u > U_HAYON and t > T_HAYON:
             return "trunk"
-        if (u > self.bumpers[1] and t < T_BUMPER) or (u > 2.0 and t < T_HAYON):
+        if u > self.bumpers[1] and t < T_HAYON:
             return "bumper_rear"
         if t > T_HOOD and u < self.hood[1]:
             return "hood"
@@ -88,49 +181,29 @@ class Break(Car):
     # --- Tôle ---
     def body(self, f, t):
         s = self.s
-        half, low, belt, deck = lignes(f)
-        tall = belt - low
-        section = [(0, low), (.80 * half, low), (.945 * half, low + .055 * tall), (.968 * half, low + .30 * tall),
-                   (half, low + .70 * tall), (.952 * half, belt), (.80 * half, belt + .62 * (deck - belt)),
-                   (.42 * half, belt + .95 * (deck - belt)), (0, deck)]
-        x, z = spline(section, t)
+        x, z = brisee(section(f), t)
         y = self.y_de(f)
-        for t0, below, above, w0, w1, f0, f1 in ARETES:
-            k = window(f, f0, f1, .10)
-            x -= below * k * (1 - math.exp(-max(t0 - t, 0) / w0)) * math.exp(-max(t0 - t, 0) / 1.1)
-            x -= above * k * (1 - math.exp(-max(t - t0, 0) / w1)) * math.exp(-max(t - t0, 0) / .8)
-        if t > 5.3:
-            k = window(f, -.02, .30, .10)
-            z += .012 * k * (math.exp(-max(PLI_CAPOT - t, 0) / .30) if t < PLI_CAPOT else math.exp(-((t - PLI_CAPOT) / 1.5) ** 2))
-        # Ailes : un méplat net au bord du passage de roue, puis la tôle se creuse.
+        # Ailes : un rebord plat autour de la roue, un angle net, puis la tôle rejoint le flanc.
         if 1.0 < t < 5.3:
             for axle in self.axles:
                 r = math.hypot(y - axle, z - s["wheel"]) - self.arch
-                k = 1 if r < .026 else math.exp(-((r - .026) / .036) ** 2)
-                x += .017 * k * (1 if t > 1.6 else (t - 1) / .6)
+                if r < LEVRE + .16:
+                    k = 1 if r < LEVRE else (1 - (r - LEVRE) / .16) ** 2.6
+                    x += .017 * k * _pas((t - 1) / .7) * (1 - _pas((t - 4.55) / .7))
         return (min(max(x, 0.0), s["width"] / 2 + .006), y, z)
 
     def surface(self, u, t):
         front, rear = self.s["bulge"]
         if u < 1:
             x, y, z = self.body(0, t)
-            return (x * u, y + front * (1 - max(u, 0) ** 2.7) ** .5 * self._nez(t), z)
+            # Joues : de part et d'autre de la calandre, la tôle avance d'un pli doux sous les phares.
+            joue = .008 * _pas((u - pli_joue(t)) / PLI_JOUE) * _pas((1 - u) / .16) * _pas((4.16 - t) / .5) * _pas((t - 1.15) / .4)
+            return (x * u, y + front * _rond(u, 2.5) * brisee1(NEZ, t) + joue, z)
         if u > 2:
             k = 3 - u
             x, y, z = self.body(1, t)
-            return (x * k, y - rear * (1 - max(k, 0) ** 3.0) ** .5 * self._dos(t), z)
+            return (x * k, y - rear * _rond(k, 3.0) * brisee1(DOS, t), z)
         return self.body(u - 1, t)
-
-    @staticmethod
-    def _nez(t):
-        """Museau presque droit, qui bascule vers le capot au-dessus des phares."""
-        return .48 + .52 * math.exp(-((t - 2.7) / 2.9) ** 2) if t > 2.7 else .78 + .22 * math.exp(-((t - 2.7) / 1.1) ** 2)
-
-    @staticmethod
-    def _dos(t):
-        """Pare-chocs en avancée ; le hayon s'incline vers la lunette."""
-        return (1 if 2.0 < t < 3.45 else .90 + .10 * math.exp(-((t - 2.0) / .8) ** 2) if t <= 2.0
-                else .34 + .52 * math.exp(-((t - 3.45) / 1.5) ** 2) + .14 * math.exp(-((t - 3.45) / .10) ** 2))
 
     # --- Pavillon ---
     def _roof(self):
@@ -165,6 +238,20 @@ class Break(Car):
 
     def pillars(self):
         return [self.f_de(Y_PORTES[1]), self.f_de(Y_PORTES[2] - .035)]
+
+
+def pli_joue(t):
+    """Place u du pli qui descend du phare vers le bas du bouclier."""
+    return .715 - .085 * _pas((t - 1.6) / 2.4)
+
+
+def brisee1(points, t):
+    return brisee([(a, b, 0.0, r) for a, b, r in points], t)[0]
+
+
+def _rond(k, power):
+    """Face vue de dessus, du coin (1) au milieu (0) : tangente au flanc, donc sans arête."""
+    return max(1 - max(k, 0.0) ** power, 0.0) ** .5
 
 
 def _pas(x):

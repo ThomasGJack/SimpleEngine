@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": 3,
+      "title": "Boutique ouverte",
+      "body": "Chapeaux, tenues et montures en pièces d'or",
+      "at": 1798070400,
+      "tags": ["boutique"]
+    },
+    {
+      "id": 2,
+      "title": "Événement de Noël",
+      "body": "Pack de Noël limité à un par joueur jusqu'au 1er janvier",
+      "at": 1797984000,
+      "tags": ["événement"]
+    },
+    {
+      "id": 1,
+      "title": "Bienvenue sur SimpleDemo",
+      "body": "Serveurs français et européens ouverts",
+      "at": 1797897600
+    }
+  ]
+}

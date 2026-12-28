@@ -150,7 +150,7 @@ pub fn menu_screen(game: &RaceGame) -> String {
     children.extend([
         json!({ "type": "panel", "height": 14 }),
         json!({ "type": "button", "id": "race.play", "text": "Jouer", "action": "race.start", "variant": "primary", "width": 380 }),
-        json!({ "type": "button", "id": "race.online", "text": "Jouer en ligne", "action": "online", "width": 380 }),
+        json!({ "type": "button", "id": "race.online", "text": "Jouer entre amis", "action": "open:entre_amis", "width": 380 }),
         json!({ "type": "button", "id": "race.quit", "text": "Quitter", "action": "quit", "width": 380 }),
         json!({ "type": "panel", "height": 10 }),
         json!({ "type": "text", "size": 13, "color": "text_muted", "text": "Flèches ou ZQSD : conduire · Espace : frein à main" }),
@@ -367,7 +367,16 @@ pub fn common_files(game: &RaceGame) -> Vec<BuiltFile> {
 /// Réglages hors limites ou aucun tracé possible.
 pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
     brief.game.validate()?;
-    let nodes = rounded(generate_nodes(&brief.track, &brief.game)?);
+    build_project_on(brief, generate_nodes(&brief.track, &brief.game)?)
+}
+
+/// Comme [`build_project`], sur une route dessinée à la main : `brief.track` ne sert pas.
+///
+/// # Errors
+/// Réglages hors limites, ou route trop serrée, trop raide ou qui se croise.
+pub fn build_project_on(brief: &Brief, nodes: Vec<Node>) -> Result<RaceProject, RaceError> {
+    brief.game.validate()?;
+    let nodes = rounded(nodes);
     let ground = ground_of(&brief.game, &nodes)?;
     let mut scene = Built::default();
     for value in base_entities(brief, &nodes) {

@@ -12,7 +12,7 @@
 //!    rapport des hauteurs de bassin (correction des proportions). Les longueurs d'os
 //!    restent celles de la cible.
 
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 use serde::Serialize;
 
 use crate::pose::LocalPose;
@@ -195,6 +195,13 @@ impl BoneMap {
     }
 }
 
+/// Repère d'un buste : `up` vers la tête, `right` d'une épaule à l'autre.
+fn basis(up: Vec3, right: Vec3) -> Option<Quat> {
+    let y = up.try_normalize()?;
+    let x = right.reject_from_normalized(y).try_normalize()?;
+    Some(Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y))))
+}
+
 fn rot(m: &Mat4) -> Quat {
     m.to_scale_rotation_translation().1.normalize()
 }
@@ -235,16 +242,31 @@ pub fn retarget_clip(
         }
         false
     };
+    // Un buste porte une tête et deux bras : sa direction est celle de la tête, et la ligne des
+    // épaules dit comment il tourne. Prendre un bras le coucherait sur le côté.
+    let sided = |t: usize, side: &str| {
+        let name = target.nodes[t].name.as_str();
+        standard_name(name).unwrap_or(name).ends_with(side)
+    };
     let mut child_pair: Vec<Option<(usize, usize)>> = vec![None; target.nodes.len()];
+    let mut flanks: Vec<Option<[(usize, usize); 2]>> = vec![None; target.nodes.len()];
     for (si, ti) in &map.pairs {
-        child_pair[*ti] = map
+        let children: Vec<(usize, usize)> = map
             .pairs
             .iter()
-            .find(|(sc, tc)| {
+            .filter(|(sc, tc)| {
                 target.nodes.get(*tc).and_then(|n| n.parent) == Some(*ti)
                     && is_descendant(source, *sc, *si)
             })
-            .copied();
+            .copied()
+            .collect();
+        let left = children.iter().find(|(_, t)| sided(*t, ".G"));
+        let right = children.iter().find(|(_, t)| sided(*t, ".D"));
+        let middle = (children.iter()).find(|(_, t)| !sided(*t, ".G") && !sided(*t, ".D"));
+        child_pair[*ti] = middle.or(children.first()).copied();
+        if let (Some(_), Some(l), Some(r)) = (middle, left, right) {
+            flanks[*ti] = Some([*l, *r]);
+        }
     }
     // Au-dessus du bassin, rien ne bouge : son mouvement dans le modèle contient déjà tout.
     if let Some((_, r)) = root {
@@ -275,8 +297,20 @@ pub fn retarget_clip(
                         let child = rest_t.nodes[tc].translation * rest_t.nodes[ti].scale;
                         let now = current * child;
                         let wanted = map.facing * (gs[sc].w_axis - gs[si].w_axis).truncate();
+                        let across = flanks[ti].map(|[(sl, tl), (sr, tr)]| {
+                            let flat = rest_t.nodes[tr].translation - rest_t.nodes[tl].translation;
+                            (
+                                current * (flat * rest_t.nodes[ti].scale),
+                                map.facing * (gs[sr].w_axis - gs[sl].w_axis).truncate(),
+                            )
+                        });
+                        let framed = across.and_then(|(from, to)| {
+                            Some(basis(wanted, to)? * basis(now, from)?.inverse() * current)
+                        });
                         match (now.try_normalize(), wanted.try_normalize()) {
-                            (Some(a), Some(b)) => Quat::from_rotation_arc(a, b) * current,
+                            (Some(a), Some(b)) => {
+                                framed.unwrap_or_else(|| Quat::from_rotation_arc(a, b) * current)
+                            }
                             _ => current,
                         }
                     }

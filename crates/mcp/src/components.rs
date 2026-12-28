@@ -37,6 +37,10 @@ const USUAL: &[(&str, &str)] = &[
     ),
     ("Material3d", "Couleur et matière d'un Model3d."),
     ("Camera3d", "Vue 3D ; target = point regardé."),
+    (
+        "PhotoCamera",
+        "Appareil photo réel d'une Camera3d : objectif, ouverture, pose, sensibilité, mise au point (plus simple : photo_camera).",
+    ),
     ("DirectionalLight", "Soleil."),
     ("PointLight", "Lampe."),
     ("Environment", "Ciel, brouillard et lumière d'ambiance."),
@@ -50,7 +54,15 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "CharacterController",
-        "Fait marcher et sauter un personnage.",
+        "Fait marcher, sauter, grimper et nager un personnage. Pour le mener quelque part : gesture_travel.",
+    ),
+    (
+        "Climbable",
+        "On grimpe partout sur cet objet (everywhere: true, grillage) ou nulle part (false, vitrine).",
+    ),
+    (
+        "Burden",
+        "Charge sur le dos : mass (kg), volume (litres), ahead (m, négatif dans le dos). Penche, ralentit et fatigue.",
     ),
     (
         "Script",
@@ -65,6 +77,14 @@ const USUAL: &[(&str, &str)] = &[
         "Volume invisible : on_enter et on_exit dans le script.",
     ),
     ("Health", "Points de vie."),
+    (
+        "Wear",
+        "Rouille, poussière, boue et rayures de l'objet ; pour le vieillir, le rayer ou le nettoyer : wear_age, wear_scratch, wear_clean.",
+    ),
+    (
+        "WearSettings",
+        "Usure de toute la scène : active ou non, vitesse, air du lieu, effets sur le jeu.",
+    ),
     ("UiLabel", "Texte affiché à l'écran."),
     (
         "CinePlayback",
@@ -75,6 +95,10 @@ const USUAL: &[(&str, &str)] = &[
         "Fait suivre un trajet .setrail à l'entité, aussi dans le jeu compilé ; par script : trail.play.",
     ),
     ("AudioEmitter", "Son joué depuis l'entité."),
+    (
+        "Horn",
+        "Avertisseur calculé (klaxon, trompe, sirène de navire) ; pour le fabriquer d'une phrase : horn_sound.",
+    ),
     (
         "Rope",
         "Corde, câble, chaîne, élastique ou tuyau entre deux points ; pour la poser : rope_create.",
@@ -91,7 +115,8 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 56] = [
+pub const ENGINE_COMPONENTS: [&str; 66] = [
+    "BlackBox",
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -103,9 +128,13 @@ pub const ENGINE_COMPONENTS: [&str; 56] = [
     "ElectricState",
     "Emote",
     "Fallen",
+    "FallingSnow",
     "Fissures",
     "FlowField",
     "GasPiston",
+    "Gesture",
+    "GroundBed",
+    "GrownTree",
     "Held",
     "Helm",
     "HelmKeys",
@@ -116,6 +145,9 @@ pub const ENGINE_COMPONENTS: [&str; 56] = [
     "JointLine",
     "LifeActivity",
     "LiquidDrops",
+    "MachineMotion",
+    "MachineState",
+    "MachineTurn",
     "Monster",
     "NavGroup",
     "NavQueueTicket",
@@ -125,6 +157,7 @@ pub const ENGINE_COMPONENTS: [&str; 56] = [
     "PlantLife",
     "PlantView",
     "Power",
+    "PrefabLink",
     "RopeLine",
     "RopeState",
     "Rubble",
@@ -141,6 +174,7 @@ pub const ENGINE_COMPONENTS: [&str; 56] = [
     "Terrain",
     "TerrainWear",
     "TrailRecorder",
+    "Trek",
     "VehicleDamage",
     "VehicleDebris",
     "VehicleHull",
@@ -179,12 +213,30 @@ pub fn starting_value(name: &str) -> Value {
         "Vehicle" => json!({"params": {"car": {}}}),
         "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
+        "LooseDebris" => json!(se_ecs::LooseDebris::default()),
+        "LooseGround" => json!({"soil": "sand", "size": [20, 20], "depth": 0.4}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
+        "MachinePart" => {
+            json!({"part": {"gear": {"teeth": 24, "module": 0.01, "width": 0.04}}})
+        }
         "LiquidSource" => json!({"rate": 0.01}),
+        "LiquidSurge" => json!({"peak": 20}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
         "Creature" => json!({"kind": "loup", "health": 50}),
+        "CreatureBody" => json!({"plan": {
+        "version": 1, "name": "chien", "mass": 28, "body": [0.24, 0.3, 0.75],
+        "legs": [
+            {"hip": [-0.1, -0.05, -0.28], "foot": [-0.1, -0.47, -0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03, "bend": "back"},
+            {"hip": [0.1, -0.05, -0.28], "foot": [0.1, -0.47, -0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03, "bend": "back"},
+            {"hip": [-0.1, -0.05, 0.28], "foot": [-0.1, -0.47, 0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03},
+            {"hip": [0.1, -0.05, 0.28], "foot": [0.1, -0.47, 0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03}
+        ]}}),
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Electric" => json!({"device": {"lamp": {"volts": 230, "watts": 10}}}),
@@ -199,6 +251,7 @@ pub fn starting_value(name: &str) -> Value {
         "Planting" => {
             json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
         }
+        "Flock" => json!({"species": "starling", "count": 1200, "radius": 90}),
         "Herd" => json!({"species": "deer", "ages": [2, 3, 3, 2, 1], "home": [0, 0]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),

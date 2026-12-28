@@ -7,15 +7,18 @@ use se_core::blades::{BladeSpin, Blades};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_render::ModelInstance;
+use se_vehicle::hull::settle;
 use se_vehicle::occupants::OpenDoors;
 use se_vehicle::real::engine::likely_rpm;
 use se_vehicle::state::{FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_GROUNDED};
 use se_vehicle::sway::Sway;
 use se_vehicle::{
-    Ground, RealCarParams, ShownDrive, VehicleKind, VehicleParams, VehicleState, WorldGround,
+    Ground, RealCarParams, ShownDrive, VehicleKind, VehicleParams, VehicleState, Wheels,
+    WorldGround,
 };
 
-use super::pieces::Wheel;
+use super::pieces::{CarModel, Wheel};
+use super::squash::Shape;
 use crate::view3d::Scene3d;
 
 /// Roues posées sur le sol réel jusqu'à cette distance (m).
@@ -70,6 +73,10 @@ pub(super) struct Motion {
     pub(super) rolled: [f32; 4],
     pub(super) steer: f32,
     pub(super) sink: [f32; 4],
+    /// Forme des pneus mesurés ; au repos pour les autres.
+    pub(super) tyres: [Shape; 4],
+    /// Hauteur (m) dont un méplat ou une hernie secoue la caisse, au passage de la roue.
+    pub(super) jolt: f32,
     /// Vitesse vers l'avant (m/s).
     pub(super) speed: f32,
     /// Vitesse (m/s) et régime (tr/min) montrés par les compteurs.
@@ -82,6 +89,7 @@ pub(super) struct Motion {
     /// Durée depuis l'image d'avant (s).
     pub(super) dt: f32,
     sway: Sway,
+    rest: f32,
 }
 
 /// Régime demandé, d'après l'état s'il est connu ici, sinon d'après ce qui se voit : un pilote à
@@ -125,7 +133,69 @@ fn wanted_regime(
 impl Motion {
     /// Inclinaison de la caisse sur ses ressorts, en plus de celle du véhicule.
     pub(super) fn lean(&self) -> Mat4 {
-        self.sway.matrix()
+        Mat4::from_translation(Vec3::Y * self.jolt) * self.sway.matrix()
+    }
+
+    /// Depuis combien de temps (s) la caisse et les roues sont à moins de `gap` (m) de leur place
+    /// dans le modèle.
+    pub(super) fn rested(&mut self, params: &VehicleParams, car: &CarModel, gap: f32) -> f32 {
+        let wheels = || car.wheels.iter().flatten();
+        let sunk = settle(params, wheels().map(|w| (w.center.y, w.radius)));
+        let lean = self.lean();
+        let leans = [car.low, car.high]
+            .iter()
+            .any(|p| lean.transform_point3(*p).distance(*p) + sunk.abs() > gap);
+        let turns = |w: &Wheel| self.steer.abs() * w.radius > gap;
+        let moved = leans || wheels().take(2).any(turns) || self.sink.iter().any(|s| s.abs() > gap);
+        self.rest = if moved {
+            0.0
+        } else {
+            self.rest + self.dt.abs()
+        };
+        self.rest
+    }
+
+    /// Forme des pneus mesurés de la voiture `entity`.
+    pub(super) fn press(
+        &mut self,
+        world: &World,
+        entity: Entity,
+        p: &RealCarParams,
+        rims: [f32; 4],
+    ) {
+        // En ligne, sa propre voiture est celle que ce programme prédit.
+        let driven = world.get_resource::<ShownDrive>().and_then(|d| d.0);
+        let state = driven
+            .filter(|(e, _)| *e == entity)
+            .map(|(_, state)| state)
+            .or_else(|| world.get::<VehicleState>(entity).copied());
+        let read = state.and_then(|s| Wheels::read_at(world, entity, &s));
+        let part = blend(self.dt, 30.0);
+        for (i, tyre) in self.tyres.iter_mut().enumerate() {
+            let wheel = read.as_ref().map(|r| &r.wheels[i]);
+            tyre.follow(Shape::of(p, state.as_ref(), wheel, (i, rims[i])), part);
+        }
+        let turns = self
+            .turn
+            .map(|t| t.rem_euclid(std::f64::consts::TAU) as f32);
+        // Chaque roue porte un quart de la caisse, et son ressort en avale une partie.
+        self.jolt = 0.15
+            * self
+                .tyres
+                .iter()
+                .zip(turns)
+                .map(|(t, a)| t.lift(a))
+                .sum::<f32>();
+    }
+
+    /// Voiture au banc : les roues suivent `rolled` (rad), au ralenti `pace` de la mécanique.
+    pub(super) fn bench(&mut self, rolled: [f32; 4], pace: f32) {
+        if rolled == self.rolled {
+            return;
+        }
+        for (turn, (new, old)) in self.turn.iter_mut().zip(rolled.iter().zip(self.rolled)) {
+            *turn -= f64::from(new * pace - old);
+        }
     }
 
     pub(super) fn advance(
@@ -224,7 +294,14 @@ impl Motion {
             None if moved.length() < JUMP && dt.abs() > 1e-4 => (moved.dot(ahead) / dt).abs(),
             None => self.dial,
         };
-        let own = state.as_ref().map_or(0.0, |s| s.car.rpm);
+        // Un autre joueur au point mort : ses coups de gaz arrivent du serveur.
+        let own = state.as_ref().map_or_else(
+            || {
+                let sent = world.get::<se_vehicle::VehicleGears>(entity);
+                sent.map_or(0.0, se_vehicle::VehicleGears::rpm)
+            },
+            |s| s.car.rpm,
+        );
         let rpm = match params.real_car() {
             Some(_) if own > 0.0 => own,
             Some(p) => likely_rpm(p, speed),
@@ -244,11 +321,11 @@ impl Motion {
             VehicleParams::RealCar(p) => p.suspension_travel.max(0.12),
             _ => 0.12,
         } + 0.05;
-        for (sink, wheel) in self.sink.iter_mut().zip(wheels) {
+        for ((sink, wheel), tyre) in self.sink.iter_mut().zip(wheels).zip(&self.tyres) {
             let Some(wheel) = wheel else { continue };
             let p = m.transform_point3(wheel.center) + shift;
             let floor = ground.height_from(p.x, p.z, p.y);
-            let wanted = (floor + wheel.radius - p.y).clamp(-travel, travel);
+            let wanted = (floor + wheel.radius - tyre.squash - p.y).clamp(-travel, travel);
             *sink += (wanted - *sink) * settled;
         }
     }

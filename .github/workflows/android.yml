@@ -67,6 +67,8 @@ jobs:
           # Vu de l'émulateur, 10.0.2.2 est la machine qui le fait tourner.
           sed -i 's/^address = .*/address = "10.0.2.2:5000"/' examples/loup/loup.seproj
           for jeu in pong circuit arene loup; do
+            # Vitesse, modèle et puce à l'écran : une capture rapporte un essai.
+            printf '\n[mobile]\nshow_fps = true\n' >> "examples/$jeu/$jeu.seproj"
             cargo run -p se_build --bin sebuild -- "examples/$jeu/$jeu.seproj" \
               --platform android --target ${{ matrix.target }} --out "dist/$jeu"
           done

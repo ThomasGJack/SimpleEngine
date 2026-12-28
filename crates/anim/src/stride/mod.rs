@@ -24,6 +24,8 @@ mod system;
 use std::f32::consts::PI;
 
 use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 
 pub(crate) use cycle::HUMAN;
@@ -68,6 +70,22 @@ impl Default for Stride {
             lean: 1.0,
         }
     }
+}
+
+/// Foulée à donner au personnage de `entity` pour qu'il marche au lieu de glisser : `None` s'il en
+/// a une, si une animation l'occupe déjà ou si son modèle n'a pas de jambes.
+#[must_use]
+pub fn stride_for(world: &World, entity: Entity) -> Option<Stride> {
+    let model = &world.get::<se_ecs::Model3d>(entity)?.model;
+    if world.get::<Stride>(entity).is_some()
+        || world.get::<se_ecs::Animator>(entity).is_some()
+        || world.get::<crate::AnimGraph>(entity).is_some()
+    {
+        return None;
+    }
+    let assets = world.get_resource::<crate::AnimAssets>()?;
+    let legs = world.get_resource::<GaitCache>()?.get(assets, model);
+    legs.is_ok().then(Stride::default)
 }
 
 fn smoothstep(x: f32) -> f32 {

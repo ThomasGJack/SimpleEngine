@@ -94,6 +94,9 @@ fn mean(image: &ImageData) -> [f32; 3] {
 }
 
 fn landscape(s: &mut Session) -> u64 {
+    // Sans les effets d'image : les coins assombris de la qualité haute, les mêmes par tous les
+    // temps, cachaient une partie de ce que le brouillard efface.
+    s.create(json!({"RenderSettings": {"display_effects": false}}));
     let env = s.create(json!({
         "Name": "environnement",
         "Environment": {"time_of_day": 11.0, "day_length": 0, "weather": "clear"}
@@ -192,7 +195,8 @@ fn ai_drives_weather_time_and_season_through_mcp() {
             .sum::<f32>()
             / (img.rgba().len() / 4) as f32
     };
-    assert!(spread(fog) < spread(&shots[0].1) * 0.7);
+    let (veiled, sharp) = (spread(fog), spread(&shots[0].1));
+    assert!(veiled < sharp * 0.7, "brouillard {veiled}, clair {sharp}");
     // Neige : image plus claire.
     let snow = mean(&shots[5].1);
     assert!(snow.iter().sum::<f32>() > mean(&shots[2].1).iter().sum::<f32>());

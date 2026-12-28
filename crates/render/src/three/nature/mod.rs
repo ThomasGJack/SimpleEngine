@@ -8,8 +8,10 @@
 mod atmosphere;
 mod heavens;
 mod liquid;
+mod sea;
 
 use crate::three::pipelines::RenderPipeline;
+use std::ops::Range;
 use std::sync::Arc;
 
 use glam::{DVec3, Vec2, Vec3};
@@ -23,6 +25,8 @@ pub use liquid::{
     WakeTrail,
 };
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
+pub(crate) use sea::SeaEye;
+pub use sea::SeaView;
 
 use heavens::HeavensUniform;
 
@@ -30,7 +34,7 @@ use crate::three::clouds::shade_source;
 use crate::three::cover;
 use crate::three::post::{SceneWrite, scene_targets};
 use crate::three::rain::RainRenderer;
-use crate::{Camera3d, DirectionalLight, GpuContext};
+use crate::{Camera3d, DirectionalLight, GpuContext, ImageData};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -75,6 +79,9 @@ pub struct Sky {
     pub glow: f32,
     /// Astres (phase 211) ; `None` : une belle nuit d'été sans lune, et le clair de lune constant.
     pub heavens: Option<Heavens>,
+    /// Phase 186 : lumière du jour rapportée à celle des lampes. 1 : échelle d'origine, où une
+    /// lampe éclaire [`crate::REAL_DAYLIGHT`] fois trop à côté du soleil. Voir [`Self::scale`].
+    pub daylight: f32,
 }
 
 impl Default for Sky {
@@ -98,11 +105,35 @@ impl Default for Sky {
             living: false,
             glow: 0.0,
             heavens: None,
+            daylight: 1.0,
         }
     }
 }
 
 impl Sky {
+    /// Ce qui multiplie toute la lumière du ciel. La nuit de SE montre déjà ce que voit un œil
+    /// habitué au noir : la vraie échelle du jour la rejoint au crépuscule, pendant que le soleil
+    /// passe de l'horizon à 6° dessous.
+    #[must_use]
+    pub fn scale(&self) -> f32 {
+        let set = ((self.to_sun().y + 0.105) / 0.105).clamp(0.0, 1.0);
+        (self.daylight.max(1e-3) * self.thick_clouds()).powf(set.max(self.vacuum.clamp(0.0, 1.0)))
+    }
+
+    /// Part de la lumière que laissent passer les nuages de pluie, bien plus épais que les
+    /// autres : 16 % du beau temps en tout (nimbostratus, Kasten et Czeplak, 1980), dont la
+    /// couverture seule n'ôte qu'une partie. À l'échelle d'origine, le temps garde son allure ; un
+    /// ciel vivant calcule l'épaisseur de ses nuages.
+    fn thick_clouds(&self) -> f32 {
+        if self.living || self.daylight <= 1.0 || self.precipitation <= 0.0 {
+            1.0
+        } else if self.lightning {
+            0.6
+        } else {
+            0.37
+        }
+    }
+
     /// Direction vers le soleil (unitaire).
     #[must_use]
     pub fn to_sun(&self) -> Vec3 {
@@ -136,7 +167,7 @@ impl Sky {
 
     /// Lumière de la nuit.
     fn night_light(&self) -> heavens::Night {
-        self.heavens.unwrap_or_default().night()
+        self.heavens.unwrap_or_default().night(self.scale())
     }
 
     /// Lueur du ciel de nuit, déjà fondue au crépuscule, avec celle des villes à l'horizon.
@@ -151,7 +182,7 @@ impl Sky {
             return glow;
         }
         // Les lampes et la lune ne comptent qu'une fois le jour parti.
-        glow * heavens::dusk(self) + heavens::blue_hour(self)
+        glow * heavens::dusk(self) + heavens::blue_hour(self) * self.scale()
     }
 
     /// Intensité de l'éclair à cet instant (0 à 1).
@@ -183,7 +214,7 @@ impl Sky {
         let sun = if self.eclipsed {
             0.0
         } else {
-            atmosphere::SUN_INTENSITY
+            atmosphere::SUN_INTENSITY * self.scale()
         };
         DirectionalLight {
             direction: if v > 0.5 {
@@ -193,7 +224,7 @@ impl Sky {
             },
             color: ground.color.lerp(hue(tint), v),
             intensity: ground.intensity + (sun * tint.max_element() - ground.intensity) * v,
-            ambient: ground.ambient.lerp(Vec3::splat(0.035), v),
+            ambient: ground.ambient.lerp(Vec3::splat(0.035 * self.scale()), v),
             shadows: ground.shadows || v > 0.5 && !self.eclipsed,
         }
     }
@@ -226,7 +257,7 @@ impl Sky {
         let ambient = self.diffuse_light();
         // Un éclair éclaire autant la nuit que le jour.
         let ambient = if self.living {
-            ambient + Vec3::new(0.72, 0.8, 1.0) * self.glow
+            ambient + Vec3::new(0.72, 0.8, 1.0) * (self.glow * self.scale())
         } else {
             ambient
         };
@@ -253,7 +284,12 @@ impl Sky {
         DirectionalLight {
             direction: self.sun_direction,
             color: hue(transmit),
-            intensity: atmosphere::SUN_INTENSITY * day * clouds * gloom * transmit.max_element(),
+            intensity: atmosphere::SUN_INTENSITY
+                * self.scale()
+                * day
+                * clouds
+                * gloom
+                * transmit.max_element(),
             ambient,
             shadows: (self.living || self.cloud_cover < 0.8) && day > 0.05,
         }
@@ -264,8 +300,10 @@ impl Sky {
     /// la lumière du soleil. Sert à l'ambiante et à l'éclairage indirect (Lueur).
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
-        self.ground_diffuse()
-            .lerp(Vec3::splat(0.01), self.vacuum.clamp(0.0, 1.0))
+        self.ground_diffuse().lerp(
+            Vec3::splat(0.01 * self.scale()),
+            self.vacuum.clamp(0.0, 1.0),
+        )
     }
 
     fn ground_diffuse(&self) -> Vec3 {
@@ -281,7 +319,7 @@ impl Sky {
                 sum += sky_radiance_cpu(dir, to_sun);
             }
         }
-        let sky = sum / 24.0 * self.sun_tint();
+        let sky = sum / 24.0 * self.sun_tint() * self.scale();
         let flash = if self.living { 0.0 } else { self.flash() };
         // Un ciel couvert éclaire presque autant, mais sans couleur.
         let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
@@ -297,7 +335,7 @@ impl Sky {
     pub fn fog_color(&self) -> Vec3 {
         let to_sun = self.to_sun();
         let horizon_dir = Vec3::new(-to_sun.x, 0.05, -to_sun.z).normalize_or(Vec3::X);
-        let horizon = sky_radiance_cpu(horizon_dir, to_sun) * self.sun_tint();
+        let horizon = sky_radiance_cpu(horizon_dir, to_sun) * self.sun_tint() * self.scale();
         let gray = Vec3::splat(horizon.dot(Vec3::new(0.3, 0.5, 0.2)));
         let base = horizon.lerp(
             gray,
@@ -336,6 +374,21 @@ pub struct WaterSurface {
     pub wakes: Option<WakeField>,
     /// Phase 161 : liquide qui coule, dessiné par ces maillages au lieu d'un rectangle.
     pub flowing: Option<FlowingSurface>,
+    /// Phase 196 : mer réelle, levée par le vent. Elle remplace `wave_height`.
+    pub sea: Option<SeaView>,
+}
+
+impl WaterSurface {
+    /// Mer réelle à dessiner : la glace l'étouffe, un liquide qui coule n'en a pas.
+    pub(crate) fn living_sea(&self) -> Option<&SeaView> {
+        (self.sea.as_ref()).filter(|_| self.flowing.is_none() && self.ice <= 0.0)
+    }
+
+    /// Hauteur que ses vagues ne dépassent presque jamais (m).
+    pub(crate) fn crest(&self) -> f32 {
+        let sea = self.living_sea().map(|s| 1.2 * s.now.height + 0.5);
+        sea.unwrap_or(self.wave_height * 2.0)
+    }
 }
 
 /// Surface d'un liquide qui coule.
@@ -389,10 +442,12 @@ pub struct FlowVertex {
     pub rise: f32,
     /// Part couverte d'écume (0 à 1).
     pub foam: f32,
+    /// Lumière que les grains en suspension arrêtent, par mètre d'eau (1/m).
+    pub murk: f32,
 }
 
 /// Une zone d'herbe dense.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GrassPatch {
     /// Centre (la hauteur est celle du sol).
     pub center: Vec3,
@@ -406,7 +461,79 @@ pub struct GrassPatch {
     pub radius: f32,
     /// Couleur d'été.
     pub color: Vec3,
+    /// Relief et forme de la zone ; `None` : plate et pleine.
+    pub ground: Option<Arc<GrassMap>>,
 }
+
+/// Pixels par côté d'un bloc de [`GrassMap`].
+const GRASS_BLOCK: u32 = 8;
+
+/// Carte du sol d'une zone d'herbe, étirée sur toute sa surface.
+#[derive(Debug, PartialEq)]
+pub struct GrassMap {
+    image: ImageData,
+    low: f32,
+    high: f32,
+    /// Hauteurs extrêmes là où l'herbe pousse, par bloc de pixels ; `None` : aucune herbe.
+    blocks: Vec<Option<[f32; 2]>>,
+}
+
+impl GrassMap {
+    /// `image` : rouge et vert, hauteur sur 16 bits entre `low` et `high` (m, depuis le centre de
+    /// la zone) ; bleu, herbe de 0 à 255.
+    #[must_use]
+    pub fn new(image: ImageData, low: f32, high: f32) -> Self {
+        let (w, h) = (image.width(), image.height());
+        let wide = w.div_ceil(GRASS_BLOCK);
+        let mut blocks = vec![None; (wide * h.div_ceil(GRASS_BLOCK)) as usize];
+        for (i, p) in image.rgba().as_chunks::<4>().0.iter().enumerate() {
+            if p[2] == 0 {
+                continue;
+            }
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let part = f32::from(u16::from_be_bytes([p[0], p[1]])) / 65_535.0;
+            let height = low + (high - low) * part;
+            let block: &mut Option<[f32; 2]> =
+                &mut blocks[(x / GRASS_BLOCK + wide * (y / GRASS_BLOCK)) as usize];
+            let [a, b] = block.unwrap_or([height; 2]);
+            *block = Some([a.min(height), b.max(height)]);
+        }
+        Self {
+            image,
+            low,
+            high,
+            blocks,
+        }
+    }
+
+    /// Hauteurs extrêmes de l'herbe entre deux coins, en parts de la zone (0 à 1).
+    fn between(&self, lo: Vec2, hi: Vec2) -> Option<[f32; 2]> {
+        let (w, h) = (self.image.width(), self.image.height());
+        let size = Vec2::new(w as f32, h as f32);
+        // Un pixel de marge : le shader mélange les quatre pixels voisins.
+        let cell = |p: Vec2, more: f32| {
+            (p * size + more).clamp(Vec2::ZERO, size - 1.0).as_uvec2() / GRASS_BLOCK
+        };
+        let (from, to) = (cell(lo, -1.5), cell(hi, 1.5));
+        let wide = w.div_ceil(GRASS_BLOCK);
+        (from.y..=to.y)
+            .flat_map(|y| (from.x..=to.x).map(move |x| (x + wide * y) as usize))
+            .filter_map(|i| self.blocks.get(i).copied().flatten())
+            .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
+    }
+}
+
+/// Brins par place de la grille (`BLADES` dans `grass.wgsl`).
+const BLADES: u32 = 3;
+/// Places par côté d'un carré de la grille (`TILE` dans `grass.wgsl`).
+const GRASS_TILE: u32 = 32;
+
+/// Lumières de l'image, cartes d'ombre du soleil et des lampes.
+pub(crate) type GrassLights<'a> = (
+    &'a wgpu::Buffer,
+    &'a wgpu::TextureView,
+    &'a wgpu::TextureView,
+);
 
 impl GrassPatch {
     /// (écart entre brins, brins par côté de la grille autour de la caméra).
@@ -418,6 +545,70 @@ impl GrassPatch {
         // Au plus ~1 million de brins par zone.
         let side = ((radius * 2.0 / spacing).ceil() as u32).clamp(2, 1024);
         (radius * 2.0 / side as f32, side)
+    }
+
+    /// Instances à dessiner : les carrés de la grille qui touchent la zone, le rayon d'affichage
+    /// et l'image. `rest` : reste de l'origine dans une place ([`GrassUniform`]). Une zone de 5 m
+    /// de large parcourait sinon le million de places autour de la caméra.
+    fn visible_tiles(&self, view_proj: glam::Mat4, eye: Vec3, rest: Vec2) -> Vec<Range<u32>> {
+        let (spacing, side) = self.grid();
+        let radius = self.radius.clamp(1.0, 200.0);
+        let tiles = side.div_ceil(GRASS_TILE);
+        let count = GRASS_TILE * GRASS_TILE;
+        let first = ((Vec2::new(eye.x, eye.z) + rest) / spacing).floor() - (side / 2) as f32;
+        // Un brin couché par le vent sort de sa place d'au plus sa longueur.
+        let reach = self.height * 1.4;
+        let margin = Vec2::splat(reach + spacing);
+        let middle = Vec2::new(self.center.x, self.center.z);
+        let edge = self.area * 0.5 + spacing;
+        let planes = {
+            let (x, y, z, w) = (
+                view_proj.row(0),
+                view_proj.row(1),
+                view_proj.row(2),
+                view_proj.row(3),
+            );
+            [w + x, w - x, w + y, w - y, z]
+        };
+        let mut found: Vec<Range<u32>> = Vec::new();
+        for tile in 0..tiles * tiles {
+            let at = Vec2::new((tile % tiles) as f32, (tile / tiles) as f32) * GRASS_TILE as f32;
+            let lo = (first + at) * spacing - rest;
+            let hi = lo + GRASS_TILE as f32 * spacing;
+            let apart = (lo - middle).max(middle - hi);
+            let near = Vec2::new(eye.x, eye.z).clamp(lo - spacing, hi + spacing);
+            if apart.x > edge.x
+                || apart.y > edge.y
+                || near.distance(Vec2::new(eye.x, eye.z)) > radius
+            {
+                continue;
+            }
+            let (mut floor, mut top) = (self.center.y, self.center.y);
+            if let Some(map) = &self.ground {
+                let part = |p: Vec2| (p - middle) / self.area.max(Vec2::splat(0.01)) + 0.5;
+                let Some([a, b]) = map.between(part(lo), part(hi)) else {
+                    continue;
+                };
+                (floor, top) = (floor + a, top + b);
+            }
+            let (lo, hi) = (lo - margin, hi + margin);
+            let low = Vec3::new(lo.x, floor - reach, lo.y);
+            let high = Vec3::new(hi.x, top + reach, hi.y);
+            // Le coin le plus avancé vers l'intérieur de chaque plan.
+            let hidden = planes.iter().any(|p| {
+                let n = p.truncate();
+                n.dot(Vec3::select(n.cmpge(Vec3::ZERO), high, low)) + p.w < 0.0
+            });
+            if hidden {
+                continue;
+            }
+            let range = tile * count..(tile + 1) * count;
+            match found.last_mut() {
+                Some(last) if last.end == range.start => last.end = range.end,
+                _ => found.push(range),
+            }
+        }
+        found
     }
 }
 
@@ -455,6 +646,7 @@ struct GrassUniform {
     size: [f32; 4],
     color: [f32; 4],
     origin: [f32; 4],
+    relief: [f32; 4],
 }
 
 /// Astre vu de l'espace, calculé pixel par pixel : océans, terres, nuages et air (phase 170).
@@ -765,6 +957,38 @@ fn nature_pipeline(
     )
 }
 
+/// Zone d'herbe prête à dessiner, avec la carte du sol qu'elle montre.
+struct GrassItem {
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    map: Option<Arc<GrassMap>>,
+}
+
+/// Envoie une image lue pixel par pixel dans le shader de l'herbe.
+fn grass_texture(gpu: &GpuContext, (width, height): (u32, u32), rgba: &[u8]) -> wgpu::TextureView {
+    gpu.device
+        .create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("se_render.grass_map"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            rgba,
+        )
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 /// Dessine le ciel, l'herbe et les effets d'après-rendu.
 pub struct NatureRenderer {
     /// Ciel et herbe (passe HDR de la scène) par nombre d'échantillons MSAA.
@@ -781,9 +1005,16 @@ pub struct NatureRenderer {
     layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
     item_layout: wgpu::BindGroupLayout,
+    /// Lampes et ombres reçues par l'herbe.
+    lit_layout: wgpu::BindGroupLayout,
+    shadow_sampler: wgpu::Sampler,
     depth_layout: wgpu::BindGroupLayout,
     cover_layout: wgpu::BindGroupLayout,
-    items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    items: Vec<GrassItem>,
+    /// Image d'un pixel des zones sans carte.
+    no_map: Option<wgpu::TextureView>,
+    /// Instances visibles de chaque zone d'herbe.
+    grass_tiles: Vec<Vec<Range<u32>>>,
     /// Empreinte du ciel (image de référence, phase 149).
     sky_key: u64,
     /// Phase 113 : origine de l'image.
@@ -819,11 +1050,22 @@ impl NatureRenderer {
         let sky = module("se_render.sky_shader", include_str!("sky.wgsl"));
         let grass = module(
             "se_render.grass_shader",
-            &[include_str!("grass.wgsl"), &shade_source(2)].concat(),
+            &[
+                &super::effects::lights_source(),
+                include_str!("grass.wgsl"),
+                super::brdf::LEAF_WGSL,
+                &shade_source(2),
+            ]
+            .concat(),
         );
         let post = module(
             "se_render.nature_post_shader",
-            &[include_str!("post.wgsl"), &cover::source(2, [0, 1])].concat(),
+            &[
+                include_str!("haze.wgsl"),
+                include_str!("post.wgsl"),
+                &cover::source(2, [0, 1]),
+            ]
+            .concat(),
         );
         let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
@@ -867,7 +1109,42 @@ impl NatureRenderer {
         });
         let item_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.nature_item_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let seen_by_blades = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty,
+            count: None,
+        };
+        let shadow_maps = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        };
+        let lit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.grass_lights_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                seen_by_blades(1, shadow_maps),
+                seen_by_blades(2, shadow_maps),
+                seen_by_blades(
+                    3,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                ),
+            ],
         });
         let depth_layout = depth_layout(device);
         let cover_layout = cover::layout(device);
@@ -878,7 +1155,12 @@ impl NatureRenderer {
         });
         let item_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_items"),
-            bind_group_layouts: &[Some(&layout), Some(&item_layout), Some(clouds)],
+            bind_group_layouts: &[
+                Some(&layout),
+                Some(&item_layout),
+                Some(clouds),
+                Some(&lit_layout),
+            ],
             immediate_size: 0,
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -956,9 +1238,13 @@ impl NatureRenderer {
             layout,
             group,
             item_layout,
+            lit_layout,
+            shadow_sampler: super::effects::medium_shadow_sampler(device),
             depth_layout,
             cover_layout,
             items: Vec::new(),
+            no_map: None,
+            grass_tiles: Vec::new(),
             sky_key: 0,
             origin: DVec3::ZERO,
         }
@@ -990,7 +1276,7 @@ impl NatureRenderer {
             sun_color: light.color.extend(light.intensity.max(0.0)).to_array(),
             params: [0.0; 4],
             wind: [0.0; 4],
-            tint: [1.0, 1.0, 1.0, 0.0],
+            tint: [1.0, 1.0, 1.0, 1.0],
             fog_color: background.extend(1.0).to_array(),
             ambient: light.ambient.extend(0.0).to_array(),
             origin: self.origin.as_vec3().extend(0.0).to_array(),
@@ -1068,7 +1354,7 @@ impl NatureRenderer {
                 // l'image : il est compté en négatif.
                 if sky.living { -sky.glow } else { sky.flash() },
             ],
-            tint: sky.foliage_tint.extend(0.0).to_array(),
+            tint: sky.foliage_tint.extend(sky.scale()).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
             origin: (self.origin.as_vec3())
@@ -1083,7 +1369,7 @@ impl NatureRenderer {
             night: (sky.night_dome())
                 .extend(heavens::squash(to_sun.y))
                 .to_array(),
-            sun_look: (sky.sun_tint())
+            sun_look: (sky.sun_tint() * sky.scale())
                 .extend(sky.heavens.map_or(OLD_SUN_RADIUS, |h| h.sun_radius))
                 .to_array(),
         };
@@ -1098,56 +1384,82 @@ impl NatureRenderer {
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         // Tout sauf les matrices : ce qui change le ciel vu dans une direction donnée.
         self.sky_key = super::reference::hash_words(1, &bytemuck::bytes_of(&uniform)[128..]);
-        let mut bytes: Vec<Vec<u8>> = Vec::new();
-        for g in grass {
+        self.grass_tiles.clear();
+        for (i, g) in grass.iter().enumerate() {
             let (spacing, side) = g.grid();
             // Brins numérotés depuis le centre du monde : les mêmes quelle que soit l'origine.
             let cells = (self.origin / f64::from(spacing)).floor();
             let rest = self.origin - cells * f64::from(spacing);
-            bytes.push(
-                bytemuck::bytes_of(&GrassUniform {
-                    center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
-                    size: [g.area.x, g.area.y, spacing, g.height],
-                    color: g.color.extend(side as f32).to_array(),
-                    origin: [cells.x as f32, cells.z as f32, rest.x as f32, rest.z as f32],
-                })
-                .to_vec(),
-            );
-        }
-        // Un petit tampon par objet (GrassUniform, 64 o) : recréé si la
-        // taille change.
-        for (i, data) in bytes.iter().enumerate() {
-            let fits = self
+            self.grass_tiles.push(g.visible_tiles(
+                glam::Mat4::from_cols_array_2d(&uniform.view_proj),
+                Vec3::from_slice(&uniform.camera[..3]),
+                Vec2::new(rest.x as f32, rest.z as f32),
+            ));
+            let data = GrassUniform {
+                center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
+                size: [g.area.x, g.area.y, spacing, g.height],
+                color: g.color.extend(side as f32).to_array(),
+                origin: [cells.x as f32, cells.z as f32, rest.x as f32, rest.z as f32],
+                relief: (g.ground.as_ref()).map_or([0.0; 4], |m| [m.low, m.high - m.low, 1.0, 0.0]),
+            };
+            let kept = self
                 .items
                 .get(i)
-                .is_some_and(|(b, _)| b.size() == data.len() as u64);
-            if fits {
-                if let Some((buffer, _)) = self.items.get(i) {
-                    gpu.queue.write_buffer(buffer, 0, data);
-                }
-            } else {
-                let buffer = gpu
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("se_render.nature_item"),
-                        contents: data,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    });
-                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("se_render.nature_item_group"),
-                    layout: &self.item_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buffer.as_entire_binding(),
-                    }],
+                .filter(|item| match (&item.map, &g.ground) {
+                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
                 });
-                if i < self.items.len() {
-                    self.items[i] = (buffer, group);
-                } else {
-                    self.items.push((buffer, group));
-                }
+            if let Some(item) = kept {
+                gpu.queue
+                    .write_buffer(&item.buffer, 0, bytemuck::bytes_of(&data));
+                continue;
+            }
+            let item = self.grass_item(gpu, &data, g.ground.clone());
+            if i < self.items.len() {
+                self.items[i] = item;
+            } else {
+                self.items.push(item);
             }
         }
+        // Une zone disparue ne garde pas sa carte en mémoire.
+        self.items.truncate(grass.len());
+    }
+
+    fn grass_item(
+        &mut self,
+        gpu: &GpuContext,
+        data: &GrassUniform,
+        map: Option<Arc<GrassMap>>,
+    ) -> GrassItem {
+        let own = map
+            .as_ref()
+            .map(|m| grass_texture(gpu, (m.image.width(), m.image.height()), m.image.rgba()));
+        let view = own.as_ref().unwrap_or_else(|| {
+            (self.no_map).get_or_insert_with(|| grass_texture(gpu, (1, 1), &[0; 4]))
+        });
+        let buffer = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("se_render.nature_item"),
+                contents: bytemuck::bytes_of(data),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.nature_item_group"),
+            layout: &self.item_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+            ],
+        });
+        GrassItem { buffer, group, map }
     }
 
     /// Prépare les pipelines pour une passe à `samples` échantillons MSAA.
@@ -1176,24 +1488,41 @@ impl NatureRenderer {
     }
 
     /// Herbe : à dessiner après les objets opaques. `clouds` : groupe des nuages.
-    pub fn draw_grass(
+    /// `lights` : lumières de l'image, puis cartes d'ombre du soleil et des lampes.
+    pub(crate) fn draw_grass(
         &self,
+        device: &wgpu::Device,
         pass: &mut wgpu::RenderPass<'_>,
-        clouds: &wgpu::BindGroup,
+        (clouds, lights): (&wgpu::BindGroup, GrassLights<'_>),
         grass: &[GrassPatch],
         samples: u32,
     ) {
         let Some(pipelines) = self.scene(samples) else {
             return;
         };
+        if grass.is_empty() {
+            return;
+        }
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let (uniform, sun_shadows, point_shadows) = lights;
+        let lit = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.grass_lights"),
+            layout: &self.lit_layout,
+            entries: &[
+                entry(0, uniform.as_entire_binding()),
+                entry(1, wgpu::BindingResource::TextureView(sun_shadows)),
+                entry(2, wgpu::BindingResource::TextureView(point_shadows)),
+                entry(3, wgpu::BindingResource::Sampler(&self.shadow_sampler)),
+            ],
+        });
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(2, clouds, &[]);
+        pass.set_bind_group(3, &lit, &[]);
         pass.set_pipeline(&pipelines.grass);
-        for (i, g) in grass.iter().enumerate() {
-            if let Some((_, group)) = self.items.get(i) {
-                let (_, side) = g.grid();
-                pass.set_bind_group(1, group, &[]);
-                pass.draw(0..15, 0..side * side);
+        for (item, tiles) in self.items.iter().zip(&self.grass_tiles) {
+            pass.set_bind_group(1, &item.group, &[]);
+            for range in tiles {
+                pass.draw(0..15 * BLADES, range.clone());
             }
         }
     }
@@ -1239,7 +1568,7 @@ mod tests {
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
         assert_eq!(std::mem::size_of::<NatureUniform>(), 352);
-        assert_eq!(std::mem::size_of::<GrassUniform>(), 64);
+        assert_eq!(std::mem::size_of::<GrassUniform>(), 80);
     }
 
     #[test]
@@ -1358,6 +1687,33 @@ mod tests {
     }
 
     #[test]
+    fn rain_clouds_let_through_what_was_measured() {
+        // Éclairement au sol, à π près.
+        let ground = |cloud_cover, precipitation, daylight| {
+            let sky = Sky {
+                cloud_cover,
+                precipitation,
+                daylight,
+                ..Sky::default()
+            };
+            let light = sky.light();
+            light.intensity * sky.to_sun().y / std::f32::consts::PI + light.ambient.y
+        };
+        // Nimbostratus : 16 % du beau temps (Kasten et Czeplak, 1980).
+        let part = ground(0.9, 0.6, crate::REAL_DAYLIGHT) / ground(0.0, 0.0, crate::REAL_DAYLIGHT);
+        assert!((0.12..0.21).contains(&part), "{part}");
+        // L'échelle d'origine garde son allure, et la nuit sa lumière.
+        assert!(ground(0.9, 0.6, 1.0) / ground(0.0, 0.0, 1.0) > 0.35);
+        let night = |precipitation| Sky {
+            precipitation,
+            daylight: crate::REAL_DAYLIGHT,
+            sun_direction: Vec3::Y,
+            ..Sky::default()
+        };
+        assert_eq!(night(0.6).scale(), night(0.0).scale());
+    }
+
+    #[test]
     fn a_sky_without_drawn_clouds_keeps_its_sun() {
         let sky = |cloud_cover, living| Sky {
             cloud_cover,
@@ -1389,8 +1745,87 @@ mod tests {
             height: 0.5,
             radius: 1000.0,
             color: Vec3::ONE,
+            ground: None,
         };
         let (_, side) = g.grid();
         assert!(side <= 1024);
+    }
+
+    /// Aucun brin visible n'est oublié, et une zone étroite ne parcourt plus toute la grille.
+    #[test]
+    fn grass_tiles_keep_every_visible_blade() {
+        let g = GrassPatch {
+            center: Vec3::new(3.0, 0.2, -6.0),
+            area: Vec2::new(12.0, 5.0),
+            density: 60.0,
+            height: 0.3,
+            radius: 20.0,
+            color: Vec3::ONE,
+            ground: None,
+        };
+        let eye = Vec3::new(-2.0, 1.6, 4.0);
+        let view_proj = Camera3d::look_at(eye, Vec3::new(4.0, 0.0, -7.0)).view_projection(1.6);
+        let rest = Vec2::new(0.03, 0.05);
+        let tiles = g.visible_tiles(view_proj, eye, rest);
+        let (spacing, side) = g.grid();
+        let first = ((Vec2::new(eye.x, eye.z) + rest) / spacing).floor() - (side / 2) as f32;
+        let mut seen = 0;
+        for z in 0..side {
+            for x in 0..side {
+                let base = (first + Vec2::new(x as f32 + 0.5, z as f32 + 0.5)) * spacing - rest;
+                let rel = (base - Vec2::new(3.0, -6.0)).abs();
+                let clip = view_proj * Vec3::new(base.x, 0.2, base.y).extend(1.0);
+                let ndc = clip.truncate() / clip.w;
+                if rel.x > 6.0 || rel.y > 2.5 || clip.w <= 0.0 || ndc.x.abs().max(ndc.y.abs()) > 1.0
+                {
+                    continue;
+                }
+                let tile = x / GRASS_TILE + side.div_ceil(GRASS_TILE) * (z / GRASS_TILE);
+                let instance = tile * GRASS_TILE * GRASS_TILE;
+                assert!(tiles.iter().any(|r| r.contains(&instance)), "{x} {z}");
+                seen += 1;
+            }
+        }
+        let drawn: u32 = tiles.iter().map(|r| r.end - r.start).sum();
+        assert!(
+            seen > 500 && drawn < side * side / 3,
+            "{seen} {drawn} {side}"
+        );
+    }
+
+    /// Avec une carte, les carrés sans herbe (la route) sont sautés, et le relief compte.
+    #[test]
+    fn grass_map_skips_bare_ground_and_follows_the_slope() {
+        // 64 x 64 pixels sur 64 m : rien à gauche, herbe à droite (24 m), sol à 30 m de haut.
+        let pixels: Vec<u8> = (0..64 * 64)
+            .flat_map(|i| [128, 0, if i % 64 < 40 { 0 } else { 255 }, 255])
+            .collect();
+        let map = GrassMap::new(ImageData::from_rgba(64, 64, pixels).unwrap(), 0.0, 60.0);
+        assert_eq!(map.between(Vec2::ZERO, Vec2::new(0.4, 1.0)), None);
+        let [low, high] = map.between(Vec2::new(0.7, 0.0), Vec2::ONE).unwrap();
+        assert!((low - 30.0).abs() < 0.01 && (high - 30.0).abs() < 0.01);
+        let mut g = GrassPatch {
+            center: Vec3::ZERO,
+            area: Vec2::splat(64.0),
+            density: 60.0,
+            height: 0.3,
+            radius: 30.0,
+            color: Vec3::ONE,
+            ground: Some(Arc::new(map)),
+        };
+        let eye = Vec3::new(0.0, 32.0, 25.0);
+        let view = Camera3d::look_at(eye, Vec3::new(0.0, 30.0, 0.0)).view_projection(1.6);
+        let drawn = |g: &GrassPatch| -> u32 {
+            let tiles = g.visible_tiles(view, eye, Vec2::ZERO);
+            tiles.iter().map(|r| r.end - r.start).sum()
+        };
+        let with_map = drawn(&g);
+        g.ground = None;
+        g.center.y = 30.0;
+        let everywhere = drawn(&g);
+        assert!(
+            with_map > 0 && with_map * 3 < everywhere * 2,
+            "{with_map} {everywhere}"
+        );
     }
 }

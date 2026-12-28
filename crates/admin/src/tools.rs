@@ -116,7 +116,7 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 json!({
                     "transport": { "type": "string", "enum": ["webtransport", "websocket", "udp"] },
                     "address": { "type": "string" },
-                    "client_id": { "type": "integer", "minimum": 1 }
+                    "client_id": { "type": "integer", "description": "Identifiant du joueur (défaut : tiré au hasard)", "minimum": 1 }
                 }),
                 &[],
             ),

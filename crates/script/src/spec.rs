@@ -185,6 +185,13 @@ pub const API_TYPES: &[ApiType] = &[
               de la surface.",
     },
     ApiType {
+        name: "LightReading",
+        definition: "{position: Vec3, normal: Vec3, lux: number, direct_lux: number, \
+                     bounce_lux: number, luminance: number, color: {number}, uncertainty: number}",
+        doc: "Relevé du luxmètre : lumière reçue (lux), part directe et part venue des rebonds, \
+              lumière renvoyée vers la caméra (cd/m²), couleur et incertitude (lux).",
+    },
+    ApiType {
         name: "SaveInfo",
         definition: "{slot: string, title: string, saved_at: number, played: number}",
         doc: "Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).",
@@ -595,6 +602,14 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "{EntityId}",
         "Entités attachées directement à celle-ci.",
         "for _, objet in entity.children(self) do\n    log.info(\"porte\", objet)\nend",
+    ),
+    api(
+        "entity",
+        "part",
+        &[ID, ("name", "string")],
+        "EntityId?",
+        "Partie d'un objet posé depuis un prefab, par son nom, ou nil. S'appelle depuis l'objet ou depuis n'importe laquelle de ses parties ; chaque objet posé trouve les siennes.",
+        "local lampe = entity.part(self, \"lampe\")\nif lampe ~= nil then entity.patch(lampe, \"PointLight\", { intensity = 5 }) end",
     ),
     api(
         "entity",
@@ -1254,6 +1269,8 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("message", "Messages entre scripts"),
     ("zone", "Qui est dans une zone"),
     ("physics", "Rayons, vitesses, poussées, articulations"),
+    ("clothes", "Vêtements taillés sur un personnage"),
+    ("hands", "Prendre, donner, lancer, pousser"),
     (
         "material",
         "Matériaux réels : poids, frottement, son, aspect",
@@ -1263,6 +1280,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
     ("body", "Corps humain : chair, muscles, chutes de référence"),
+    (
+        "creature",
+        "Créatures qui marchent : ordres, bousculades, état",
+    ),
     ("gas", "Gaz réels : pression, fuites, vérins, explosions"),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     (
@@ -1278,6 +1299,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),
     (
+        "soil",
+        "Sable, neige et boue : sols, dunes, traces, force du sol, essais",
+    ),
+    (
         "detail",
         "Budget de temps : limiter une simulation, voir ce qui est allégé",
     ),
@@ -1291,6 +1316,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("cine", "Cinématiques : objets, caméra et événements"),
     ("trail", "Trajets à suivre (Sillage)"),
     ("scene", "Niveau suivant, recommencer, retour au menu"),
+    ("light", "Luxmètre : mesurer la lumière d'un endroit"),
     ("loading", "Écran de chargement et étapes du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),
@@ -1338,7 +1364,16 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "plants",
         "Plantes vivantes : forêts, champs, arrosage, récolte, coupe",
     ),
+    (
+        "trees",
+        "Arbres : une phrase, coups de hache, chute, bûches, repousse",
+    ),
     ("animals", "Troupeaux et animaux sauvages"),
+    (
+        "wear",
+        "Usure des objets : rouille, poussière, boue et rayures",
+    ),
+    ("face", "Visages : émotions, paroles et muscles"),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

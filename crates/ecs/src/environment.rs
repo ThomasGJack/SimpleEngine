@@ -26,17 +26,20 @@ pub enum Weather {
     Fog,
     /// Neige (s'accumule au sol et sur la végétation).
     Snow,
+    /// Phase 186 : ciel sans un seul nuage ([`Self::Clear`] en garde quelques-uns).
+    Cloudless,
 }
 
 impl Weather {
     /// Toutes les météos, dans l'ordre.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Clear,
         Self::Cloudy,
         Self::Rain,
         Self::Storm,
         Self::Fog,
         Self::Snow,
+        Self::Cloudless,
     ];
 
     /// Nom dans les fichiers et les outils (`"clear"`, `"rain"`…).
@@ -49,6 +52,7 @@ impl Weather {
             Self::Storm => "storm",
             Self::Fog => "fog",
             Self::Snow => "snow",
+            Self::Cloudless => "cloudless",
         }
     }
 
@@ -72,6 +76,7 @@ impl Weather {
     #[must_use]
     pub fn cloud_cover(self) -> f32 {
         match self {
+            Self::Cloudless => 0.0,
             Self::Clear => 0.15,
             Self::Cloudy => 0.7,
             Self::Rain => 0.9,
@@ -85,7 +90,7 @@ impl Weather {
     #[must_use]
     pub fn fog_density(self) -> f32 {
         match self {
-            Self::Clear => 0.0004,
+            Self::Clear | Self::Cloudless => 0.0004,
             Self::Cloudy => 0.0008,
             Self::Rain => 0.003,
             Self::Storm => 0.005,
@@ -692,7 +697,7 @@ impl Water {
 }
 
 /// Herbe dense générée autour de la caméra sur une zone (aucune donnée par brin).
-#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrassField {
     /// Taille (X, Z) de la zone en mètres, centrée sur le `Transform3d`.
@@ -709,6 +714,22 @@ pub struct GrassField {
     /// Couleur RGB (linéaire) de l'herbe en été.
     #[serde(default = "GrassField::default_color")]
     pub color: [f32; 3],
+    /// Sol en pente ou zone de forme libre : sans lui, la zone est plate et pleine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<GrassGround>,
+}
+
+/// Carte du sol d'un [`GrassField`] : l'herbe suit le relief et s'arrête au bord d'une route.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrassGround {
+    /// Image PNG des assets, étirée sur toute la zone (colonnes : X, lignes : Z). Rouge et vert :
+    /// hauteur du sol sur 16 bits (rouge = poids fort) ; bleu : herbe, de 0 (rien) à 255 (pleine).
+    pub map: String,
+    /// Hauteur (m, depuis le `Transform3d`) où rouge et vert valent 0.
+    pub low: f32,
+    /// Hauteur (m, depuis le `Transform3d`) où rouge et vert valent 65 535.
+    pub high: f32,
 }
 
 impl GrassField {

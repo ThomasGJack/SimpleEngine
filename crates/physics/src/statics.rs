@@ -254,6 +254,27 @@ impl Physics3d {
         Ok(())
     }
 
+    /// Remplace un morceau dont le relief vient de changer un peu (ornière, empreinte) : le décor
+    /// reste le même, [`Physics3d::scenery_revision`] ne change pas et rien n'est relu ailleurs.
+    /// Un morceau nouveau est inséré comme d'habitude.
+    ///
+    /// # Errors
+    /// Voir [`Physics3d::insert_static`].
+    pub fn reshape_static(
+        &mut self,
+        owner: Entity,
+        key: u64,
+        collider: &StaticCollider3d,
+    ) -> Result<(), PhysicsError> {
+        let known = (self.statics.get(&owner)).is_some_and(|parts| parts.contains_key(&key));
+        let before = self.scenery_revision;
+        self.insert_static(owner, key, collider)?;
+        if known {
+            self.scenery_revision = before;
+        }
+        Ok(())
+    }
+
     /// Comme [`Physics3d::insert_static`], la forme, la place et la couche étant déjà prêtes.
     pub fn insert_built_static(&mut self, owner: Entity, key: u64, collider: rp::ColliderBuilder) {
         self.remove_static(owner, key);

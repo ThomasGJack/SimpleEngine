@@ -2543,7 +2543,7 @@ impl Ui {
                 text,
                 shown,
             } => {
-                let r = rect.h * 0.5;
+                let r = rect.h.min(rect.w) * 0.5;
                 if hc {
                     // Contour blanc : la longueur totale se voit même quand la barre est vide.
                     round(out, expand(rect, 1.5), t.border, r + 1.5);
@@ -2557,15 +2557,21 @@ impl Ui {
                     0.0
                 };
                 if frac > 0.0 {
-                    round(
-                        out,
+                    // Plus haute que large, elle se remplit de bas en haut.
+                    let filled = if rect.h > rect.w {
+                        let h = rect.h * frac;
+                        Rect {
+                            y: rect.y + rect.h - h,
+                            h,
+                            ..rect
+                        }
+                    } else {
                         Rect {
                             w: (rect.w * frac).max(rect.h.min(rect.w * frac * 4.0)),
                             ..rect
-                        },
-                        *color,
-                        r,
-                    );
+                        }
+                    };
+                    round(out, filled, *color, r);
                 }
                 if *text {
                     let label = format!("{}", value.round());

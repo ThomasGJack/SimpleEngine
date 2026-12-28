@@ -271,7 +271,8 @@ fn merge(
             let k = at(s, x, y);
             rgba.push(o.rgba()[at(o, x, y)]);
             rgba.extend_from_slice(&s.rgba()[k + 1..k + 3]);
-            rgba.push(255);
+            // L'alpha de la rugosité porte la hauteur du relief.
+            rgba.push(s.rgba()[k + 3]);
         }
     }
     ImageData::from_rgba(w as u32, h as u32, rgba).map(Some)

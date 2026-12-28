@@ -4,6 +4,7 @@
 //! - [`atlas`] : atlas de textures et réécriture des `Sprite` ;
 //! - [`textures`] : images → KTX2 au format de la machine visée (codec dans `se_render::ktx2`) ;
 //! - [`glb`] : la même chose pour les textures d'un modèle `.glb` (phase 134) ;
+//! - [`relief`] : vrai creux d'une matière de `.glb`, par carte de hauteur ;
 //! - [`ids`] : fiches `.semeta`, déplacements, réparation des liens, réimport (phase 133) ;
 //! - [`import`] : PSD, FBX (Blender), Aseprite ;
 //! - [`optimize`] : le tout appliqué à une copie des assets avant l'archive `.sepak`.
@@ -18,6 +19,7 @@ pub mod ids;
 pub mod import;
 pub mod optimize;
 pub mod refs;
+pub mod relief;
 pub mod textures;
 
 pub use error::PipeError;

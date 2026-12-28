@@ -1,0 +1,10 @@
+# Démo technique SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+engine = "0.2.2"
+name = "Lac de montagne"
+description = "Monde de référence du rendu : un village au bord d'un lac au coucher du soleil, filmé toujours de la même façon."
+game_version = "0.1.0"
+executable = "LacDeMontagne"
+assets = "assets"
+start_scene = "scenes/lac.sescene"
+filter = "linear"

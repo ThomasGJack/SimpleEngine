@@ -350,7 +350,7 @@ impl Web {
                 for (hold, along) in holds.iter().zip(&along) {
                     if let Hold::Body(b, local) = hold {
                         let arm = self.turn_of(*b as usize) * *local;
-                        let force = *along * pull;
+                        let force = *along * pull * self.part();
                         let felt = &mut self.bodies[*b as usize].felt;
                         felt[0] += force;
                         felt[1] += arm.cross(force);

@@ -79,6 +79,7 @@ type Visible = Or<(
         With<se_audio::ReverbZone>,
         With<se_audio::MusicTrigger>,
         With<se_ecs::ScatterField>,
+        With<se_ecs::Flock>,
         With<se_ecs::ReflectionProbe>,
         With<se_ecs::LiquidFlow>,
         With<se_ecs::RenderSettings>,
@@ -87,6 +88,7 @@ type Visible = Or<(
         With<se_ecs::PlayerCamera>,
         With<se_character::Character>,
         With<se_character::Figure>,
+        With<se_ecs::MachinePart>,
     )>,
     Or<(
         With<se_ecs::Sprite>,
@@ -194,8 +196,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
             schema: object(
                 json!({
                     "latency_ms": { "type": "number", "minimum": 0, "maximum": MAX_LATENCY_MS },
-                    "doors": { "type": "integer", "minimum": 0, "maximum": 6 },
-                    "shots": { "type": "integer", "minimum": 0, "maximum": 20 }
+                    "doors": { "type": "integer", "description": "Portes essayées (défaut : 2)", "minimum": 0, "maximum": 6 },
+                    "shots": { "type": "integer", "description": "Tirs essayés (défaut : 8)", "minimum": 0, "maximum": 20 }
                 }),
                 &[],
             ),
@@ -577,6 +579,7 @@ fn describe(report: &ProbeReport) -> (Vec<ToolContent>, String) {
         "passed": report.passed(),
         "latency_ms": report.latency_ms,
         "measured_rtt_ms": report.measured_rtt_ms.round(),
+        "longest_frame_ms": report.longest_frame_ms.round(),
         "worst_frames": report.worst_frames(),
         "agreed": report.agreed(),
         "gestures": report.gestures,

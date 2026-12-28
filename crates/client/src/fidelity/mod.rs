@@ -1,15 +1,19 @@
 //! Phase 192 : tableau de fidélité complet. Les sondes de `se_fidelity`, plus celles qui ont
 //! besoin du rendu : lumière, images gardées et vitesse.
 
+pub mod camera;
+pub mod caustics;
 pub mod images;
 pub mod keys;
 pub mod light;
 pub mod pour;
+pub mod room;
 pub mod speed;
 
 use std::path::{Path, PathBuf};
 
 use glam::Vec3;
+use se_character::{Figure, PortraitAsk};
 use se_debug::{PerfBaseline, PerfReport};
 use se_ecs::RenderQuality;
 use se_fidelity::{
@@ -18,6 +22,7 @@ use se_fidelity::{
 };
 use se_render::{FireTrialAsk, ImageData, OffscreenRenderer, Quality};
 
+use crate::portrait::PortraitStudio;
 use light::{LightMeasure, LightTrial};
 
 /// Ralentissement permis (%), celui de `scripts/perf-check`.
@@ -145,6 +150,137 @@ fn light_readings(scene: &str, m: &LightMeasure) -> Result<[Reading; 2], ProbeEr
         reading("still", m.still, &m.still_image)?,
         reading("moving", m.moving, &m.moving_image)?,
     ])
+}
+
+/// Visage du jeu face à l'image de référence (phase 193). Mesures : « teinte/lumière » (%).
+pub struct Faces {
+    assets: PathBuf,
+}
+
+/// Peaux du tableau : part de mélanine et de sang.
+const FACES: [(&str, f64, f64); 3] = [
+    ("claire", 0.03, 0.02),
+    ("mate", 0.11, 0.03),
+    ("noire", 0.36, 0.03),
+];
+/// Tirages par pixel de la référence : son grain compte alors pour moins d'un demi pour cent.
+const FACE_SAMPLES: u32 = 512;
+
+impl Probe for Faces {
+    fn name(&self) -> &'static str {
+        "portrait"
+    }
+
+    fn sources(&self) -> &'static [&'static str] {
+        &[
+            "crates/render",
+            "crates/living",
+            "crates/client/src/portrait.rs",
+        ]
+    }
+
+    fn measure(&mut self, ask: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
+        let renderer =
+            OffscreenRenderer::new(16, 16).map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        if renderer.gpu().is_software() {
+            return Err(ProbeError::Unavailable(
+                "douze portraits de référence demandent une vraie carte graphique".to_owned(),
+            ));
+        }
+        drop(renderer);
+        let catalog = se_character::Catalog::load(&self.assets).map_err(failed)?;
+        let (bare, _) = Figure::from_description("une femme chauve de 30 ans", 7, &catalog);
+        let mut studio = PortraitStudio::new(self.assets.clone());
+        let mut out = Vec::new();
+        for (name, melanin, blood) in FACES {
+            let skin = serde_json::json!({
+                "skin": { "melanine": melanin, "sang": blood, "rousseur": 0.0 },
+                "hair": { "style": "chauve", "barbe": "aucune" },
+            });
+            let figure = bare.patched(&skin, &catalog).map_err(failed)?;
+            let mut character = figure.to_character(&catalog);
+            character.parts.remove("chapeau");
+            for light in se_character::PORTRAIT_LIGHTS {
+                let measure = format!("{name}/{light}");
+                if !ask.wants(&measure) {
+                    continue;
+                }
+                let start = std::time::Instant::now();
+                let ask = PortraitAsk {
+                    light: light.to_owned(),
+                    turn: 25.0,
+                    size: (480, 600),
+                    samples: FACE_SAMPLES,
+                };
+                let shot = studio
+                    .take(&character, Some(&figure), &ask)
+                    .map_err(failed)?;
+                let Some(gap) = shot.gap else {
+                    return Err(ProbeError::Unavailable(shot.note.unwrap_or_default()));
+                };
+                let ms = start.elapsed().as_secs_f64() * 1000.0;
+                let mut r = Reading::new(measure, f64::from(gap) * 100.0).costing(ms, "essai");
+                r.pictures = vec![Picture {
+                    title: "moteur, puis référence".to_owned(),
+                    png: shot.png,
+                }];
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Lumière aux points de la pièce de référence, face à un autre logiciel (phase 186). Mesures :
+/// « scène/point/lux » et « scène/point/nits ».
+pub struct Room {
+    assets: PathBuf,
+}
+
+/// Erreur type visée, bien sous les tolérances, et tirages par point au plus.
+const ROOM_PRECISION: (f32, u32) = (0.003, 1 << 20);
+
+impl Probe for Room {
+    fn name(&self) -> &'static str {
+        "room"
+    }
+
+    fn sources(&self) -> &'static [&'static str] {
+        &["crates/render", "crates/client/src/view3d.rs"]
+    }
+
+    fn measure(&mut self, ask: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
+        let mut renderer =
+            OffscreenRenderer::new(320, 180).map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        let support = renderer.gpu().ray_tracing();
+        if !support.ray_query {
+            return Err(ProbeError::Unavailable(support.reason));
+        }
+        let mut out = Vec::new();
+        for scene in room::ROOMS {
+            let wanted: Vec<String> = room::points(scene)
+                .map_err(failed)?
+                .into_iter()
+                .map(|p| p.name)
+                .filter(|p| ask.wants(&format!("{scene}/{p}/")))
+                .collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let read =
+                room::measure_points(&mut renderer, &self.assets, scene, &wanted, ROOM_PRECISION)
+                    .map_err(failed)?;
+            for m in read {
+                let name = format!("{scene}/{}", m.point.name);
+                let lux = f64::from(m.lux[room::BOUNCES.len() - 1]);
+                out.push(Reading::new(format!("{name}/lux"), lux));
+                if let Some(nits) = m.luminance {
+                    out.push(Reading::new(format!("{name}/nits"), nits.into()));
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Images gardées avec les tests. Mesures : « scène/mean » et « scène/visible » (%).
@@ -444,6 +580,13 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
         ..trial
     };
     board.add_probe(Box::new(Light::new(assets.to_path_buf(), trial)));
+    board.add_probe(Box::new(Faces {
+        assets: assets.to_path_buf(),
+    }));
+    board.add_probe(Box::new(Room {
+        assets: assets.to_path_buf(),
+    }));
+    board.add_probe(Box::new(caustics::Caustics));
     board.add_probe(Box::new(Images {
         assets: assets.to_path_buf(),
     }));
@@ -457,6 +600,9 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
     }));
     board.add_probe(Box::new(Pour));
     board.add_probe(Box::new(Fire));
+    board.add_probe(Box::new(camera::Photo {
+        assets: assets.to_path_buf(),
+    }));
     board.add_folder(&project.join("fidelity"))?;
     keys::add(&mut board, project)?;
     Ok(board)

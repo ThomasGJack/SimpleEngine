@@ -75,6 +75,11 @@ fn layer_controls(ui: &mut Ui, i: usize, l: &mut MaterialLayer) -> bool {
         changed |= ui
             .add(egui::Slider::new(&mut l.scale, 0.01..=1.0).text("part de la hauteur"))
             .changed();
+    } else if l.mask == LayerMask::Splash {
+        l.scale = l.scale.min(20.0);
+        changed |= ui
+            .add(egui::Slider::new(&mut l.scale, 0.05..=20.0).text("hauteur (m)"))
+            .changed();
     } else {
         changed |= ui
             .add(

@@ -1,0 +1,6 @@
+version = 1
+name = "demo"
+description = "Démo phase 11 : satellites pilotés par une ressource rechargeable à chaud"
+resource_version = "1.0.0"
+server_scripts = ["server/couleurs.luau"]
+shared_scripts = ["shared/config.luau"]

@@ -164,6 +164,24 @@ impl BodySkin {
     }
 }
 
+/// Points de la peau dans la pose de repos (sommets et centres des triangles), avec l'os qui les
+/// porte le plus.
+pub(crate) fn rest_points(
+    gltf: &gltf::Gltf,
+    buffers: &[&[u8]],
+    skeleton: &Skeleton,
+) -> Vec<(Vec3, usize)> {
+    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+    triangles(gltf, buffers, skeleton, &rest)
+        .into_iter()
+        .flat_map(|t| {
+            let middle = (t[0].at + t[1].at + t[2].at) / 3.0;
+            let [a, b, c] = t.map(|p| (p.at, p.bone));
+            [a, b, c, (middle, a.1)]
+        })
+        .collect()
+}
+
 /// Triangles des maillages à peau, dans la pose de repos du modèle.
 fn triangles(
     gltf: &gltf::Gltf,

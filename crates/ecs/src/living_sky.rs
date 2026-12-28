@@ -155,6 +155,7 @@ impl CloudCover {
     #[must_use]
     pub fn of(weather: Weather) -> Self {
         let (cumulus, stratus, cirrus, rain) = match weather {
+            Weather::Cloudless => (0.0, 0.0, 0.0, 0.0),
             Weather::Clear => (0.12, 0.0, 0.15, 0.0),
             Weather::Cloudy => (0.45, 0.35, 0.3, 0.0),
             Weather::Rain => (0.1, 0.95, 0.3, 4.0),

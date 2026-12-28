@@ -55,6 +55,14 @@ pub trait Ground: Send + Sync {
     /// profonde de `niveau - height(x, z)` (rien si négatif).
     fn water_level(&self, x: f32, z: f32) -> Option<f32>;
 
+    /// Le même niveau sous plusieurs points (x, z) proches de `centre`, comme ceux d'une coque.
+    fn water_levels(&self, centre: Vec2, points: &[Vec2], out: &mut [Option<f32>]) {
+        let _ = centre;
+        for (p, out) in points.iter().zip(out) {
+            *out = self.water_level(p.x, p.y);
+        }
+    }
+
     /// Murs (phase 65) : centre corrigé d'un disque de `radius` m posé en `center` (x, z),
     /// repoussé hors des obstacles verticaux. Par défaut : aucun obstacle. Comme la hauteur,
     /// une fonction pure, rejouée par la prédiction du conducteur.
@@ -110,6 +118,13 @@ pub trait Ground: Send + Sync {
     /// Sol qu'un engin peut creuser au point `at`, posé sur le sol, et sa hauteur du moment.
     /// Par défaut : aucun.
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        let _ = at;
+        None
+    }
+
+    /// Sable, neige ou boue où une roue s'enfonce au point `at`, posé sur le sol (phase 176).
+    /// Par défaut : aucun.
+    fn soft(&self, at: Vec3) -> Option<se_grains::Footing> {
         let _ = at;
         None
     }
@@ -264,6 +279,10 @@ impl Ground for AtLevel<'_> {
 
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
         self.ground.earth(at)
+    }
+
+    fn soft(&self, at: Vec3) -> Option<se_grains::Footing> {
+        self.ground.soft(at)
     }
 
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {

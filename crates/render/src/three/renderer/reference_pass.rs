@@ -1,6 +1,7 @@
 //! Image de référence (phase 149) : scène transmise au traceur et accumulation.
 
 use super::*;
+use crate::three::caustics::CausticPlan;
 
 /// Échantillons par pixel d'un envoi au GPU : assez peu pour qu'il réponde en moins d'une
 /// seconde (au-delà de 2 s, Windows réinitialise le pilote).
@@ -17,7 +18,8 @@ impl Renderer3d {
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
         order: &[&ModelInstance],
-        sun_degrees: f32,
+        (sun_degrees, caustics): (f32, &CausticPlan),
+        world: bool,
     ) -> Result<(), String> {
         let Some(rt) = self.rt.as_mut() else {
             return Err("ray tracing matériel absent".to_owned());
@@ -44,6 +46,8 @@ impl Renderer3d {
                             metallic: 0.0,
                             roughness: 0.9,
                             emissive: [0.0; 3],
+                            nature: Nature::None,
+                            only_soils: false,
                             texture: None,
                         },
                         maps: None,
@@ -57,6 +61,9 @@ impl Renderer3d {
                     open: false,
                     cut: false,
                     coated: false,
+                    casts: 0,
+                    living: None,
+                    wear: None,
                     radius: 0.0,
                     center: Vec3::ZERO,
                 });
@@ -112,8 +119,12 @@ impl Renderer3d {
                     .filter(|m| !m.keep_model_color)
                     .map(OverrideGpu::from),
                 transparent: placed.through,
+                casts: caustics.flags(placed.source, placed.mesh),
                 lamp: placed.lamp,
                 open: mesh.open,
+                living: (mesh.living && instance.material.is_none())
+                    .then(|| frame.living_look(instance).copied().unwrap_or_default()),
+                wear: instance.material.as_ref().and_then(|m| m.wear),
                 cut: mesh.cut
                     && instance
                         .material
@@ -127,10 +138,10 @@ impl Renderer3d {
                         .material
                         .as_ref()
                         .is_none_or(|m| m.keep_model_color),
-                approximate: instance
-                    .material
-                    .as_ref()
-                    .is_some_and(|m| !m.matches_reference()),
+                // Peau, yeux et cheveux gardent leur rendu ordinaire en « ultra ».
+                approximate: instance.material.as_ref().map_or(mesh.living, |m| {
+                    !m.matches_reference() || (mesh.living && m.keep_model_color)
+                }),
                 radius: model.radius
                     * placed
                         .transform
@@ -167,16 +178,23 @@ impl Renderer3d {
             gpu,
             encoder,
             (&list, rt.tracer.revision()),
-            &SceneLight {
+            SceneLight {
+                caustics: Self::caustic_light(caustics, &rt.tracer.placed, world),
                 sun: frame.light,
                 sun_degrees,
                 points: frame.point_lights,
                 profiles: &self.light_profiles,
                 background,
+                drawn_light: frame.drawn_light,
                 snow: frame.sky.map_or(0.0, |s| s.snow_cover),
+                worn: (&self.overrides, self.wear.revision),
             },
             &mut rt.sky,
-        )
+        )?;
+        if world {
+            reference.fit_reference(gpu);
+        }
+        Ok(())
     }
 
     /// Phase 149 : prochaine image dessinée = image de référence, calculée en plusieurs envois
@@ -200,6 +218,47 @@ impl Renderer3d {
             return false;
         };
         rt.hybrid.accumulate(gpu, encoder, reference, tlas, samples)
+    }
+
+    /// Phase 186 : envoie des mesures de lumière au GPU, dans la scène de la dernière image de
+    /// référence (`probes` : voir `meter::probe_texture`). `false` : pas de scène.
+    pub(crate) fn measure_probes(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        probes: (&wgpu::TextureView, u32),
+        (done, samples, bounces): (u32, u32, u32),
+        out: &wgpu::TextureView,
+    ) -> bool {
+        let Some(rt) = self.rt.as_ref() else {
+            return false;
+        };
+        let (Some(reference), Some(tlas)) = (rt.reference.as_ref(), rt.tracer.tlas()) else {
+            return false;
+        };
+        let request = TraceRequest {
+            view_proj: Mat4::IDENTITY,
+            camera: Vec3::ZERO,
+            size: (0, 0),
+            done,
+            samples,
+            bounces,
+            clamp: 0.0,
+            stratified: false,
+            cached: false,
+            reuse: None,
+            guided: true,
+            aimed: false,
+            lens: None,
+        };
+        reference.dispatch_meter(gpu, encoder, tlas, &request, probes, out);
+        true
+    }
+
+    /// Phase 212 : la scène mesurée reçoit de la lumière en photons.
+    pub(crate) fn measures_photons(&self) -> bool {
+        let reference = self.rt.as_ref().and_then(|rt| rt.reference.as_ref());
+        reference.is_some_and(ReferenceTracer::has_photons)
     }
 
     /// Phase 149 : image de référence accumulée (HDR linéaire, RGBA32F).

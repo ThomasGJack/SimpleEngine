@@ -42,6 +42,8 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("AnimGraph", "blending"),
     ("AnimGraph", "state"),
     ("Emote", "time"),
+    // Phase 200 : chaque machine date la phrase à son arrivée.
+    ("LipSync", "time"),
     ("SpriteAnimation", "time"),
     // Pieds posés sur le sol : chaque machine les calcule pour l'image qu'elle montre.
     ("FootIk", "feet"),
@@ -74,11 +76,13 @@ pub fn is_snapshot_component(name: &str) -> bool {
 
 /// Composants qui citent une autre entité : leur JSON peut changer sans qu'ils soient écrits,
 /// quand l'entité citée reçoit ou perd son identifiant réseau.
-const LINKED: [&str; 5] = [
+const LINKED: [&str; 7] = [
     se_ecs::REACH,
     se_ecs::LOOK_AT,
     "LiquidTank",
     "Cable",
+    "MachinePart",
+    "MachineTurn",
     SEATED,
 ];
 
@@ -221,7 +225,7 @@ pub struct ReplicationRegistry {
 
 impl ReplicationRegistry {
     /// Composants de base : `Name`, `Sprite`, `Transform` et, en 3D, `Transform3d`,
-    /// `Model3d`, `Animator`, `Parent`, `BoneSocket`, `Reach`, `LookAt`, `DirectionalLight` (le
+    /// `Model3d`, `Animator`, `Parent`, `BoneSocket`, `Reach`, `LookAt`, `Grasp`, `DirectionalLight` (le
     /// soleil de la carte), `UiLabel` (scores, consignes ; phase 108), `MapMarker` et
     /// `WorldPanel` (repères de carte, écrans posés dans la scène ; phase 144). La caméra 3D reste
     /// locale : chaque client suit son joueur.
@@ -231,6 +235,8 @@ impl ReplicationRegistry {
             "Animator",
             "BoneSocket",
             "DirectionalLight",
+            se_ecs::GESTURE,
+            se_ecs::GRASP,
             se_ecs::LOOK_AT,
             "MapMarker",
             "Model3d",
@@ -405,6 +411,9 @@ impl ReplicationRegistry {
             }
             if let Ok(Some(mut value)) = registry.get(world, entity, name) {
                 Self::strip_local(name, &mut value);
+                if name == "Collider3d" && is_loose_piece(&value) {
+                    continue;
+                }
                 // Phase 127 : entité touchée ou regardée, citée par son identifiant réseau.
                 if LINKED.contains(&name.as_str())
                     && let Some(links) = registry.entity_links(name)
@@ -425,6 +434,14 @@ impl ReplicationRegistry {
         }
         out
     }
+}
+
+/// Forme d'une pièce tombée que ni joueur ni véhicule ne touche : le client n'en calcule aucun
+/// choc, elle ne part pas.
+fn is_loose_piece(collider: &serde_json::Value) -> bool {
+    collider["layer"] == "debris"
+        && (collider["collides_with"].as_array())
+            .is_some_and(|with| !with.iter().any(|l| l == "character" || l == "vehicle"))
 }
 
 impl Default for ReplicationRegistry {

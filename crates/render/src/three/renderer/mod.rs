@@ -1,6 +1,7 @@
 //! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
 
 mod bindings;
+mod caustics_pass;
 mod draw;
 mod feeds;
 mod flesh_cache;
@@ -18,7 +19,9 @@ mod rays;
 mod readiness;
 mod reference_pass;
 mod setup;
+mod skin_pass;
 mod sky_alone;
+mod strands_pass;
 mod streaming;
 mod velocity;
 mod views;
@@ -39,6 +42,9 @@ use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
 };
+use crate::three::grains::{
+    GrainFrame, GrainMatter, GrainPool, GrainRenderer, GrainRoom, GrainView,
+};
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
 use crate::three::ies::LightProfile;
 use crate::three::lamp::{LampTable, LightProfileId, MAX_PROFILES};
@@ -52,6 +58,7 @@ use crate::three::lights_gpu::{
     SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot,
     slot_buffer, write_slots,
 };
+use crate::three::living::{LivingLook, Nature};
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats, MeshField,
 };
@@ -59,7 +66,9 @@ use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
+use crate::three::rubble::{RubbleFrame, RubblePool, RubbleRenderer, RubbleRoom, RubbleView};
 use crate::three::simplify::{LodBuild, LodLevel, build_lods};
+use crate::three::swarm::SwarmRenderer;
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
@@ -68,8 +77,8 @@ use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
-    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, Sky,
-    TankSurface, WaterSurface,
+    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, SeaEye,
+    Sky, TankSurface, WaterSurface,
 };
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
@@ -89,7 +98,7 @@ use crate::three::raytrace::{
 };
 use crate::three::reference::{
     Background, MeshMaps, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight,
-    SceneMaps, SceneMesh, SkyTable, TracePrograms,
+    SceneMaps, SceneMesh, SkyTable, TracePrograms, TraceRequest,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
@@ -156,6 +165,12 @@ pub struct Renderer3d {
     cut_shadow: Option<[RenderPipeline; 2]>,
     /// Un modèle chargé a des cartes ou des couleurs de sommets.
     detail_used: bool,
+    /// Un modèle chargé a de la peau, des yeux ou des cheveux (phase 193).
+    living_used: bool,
+    /// Un modèle chargé a un relief creusé.
+    relief_used: bool,
+    /// Les réglages de l'image montrent ce relief.
+    relief_on: bool,
     map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
@@ -169,6 +184,8 @@ pub struct Renderer3d {
     custom: HashMap<ShaderId, CustomShader>,
     overrides: wgpu::Buffer,
     override_capacity: usize,
+    /// Cartes d'usure des objets (phase 206), au début de `overrides`.
+    wear: super::wear::WearArena,
     effects: EffectsRenderer,
     /// Phase 144 : créé au premier panneau d'interface placé dans la scène.
     panels: Option<crate::three::PanelRenderer>,
@@ -178,6 +195,8 @@ pub struct Renderer3d {
     upscaler: Upscaler,
     shadow_pipeline: RenderPipeline,
     skinned_shadow_pipeline: RenderPipeline,
+    /// Ombre d'un maillage à blend shapes : sans os, avec os.
+    morph_shadow_pipelines: [RenderPipeline; 2],
     pbr_morph_layout: wgpu::PipelineLayout,
     /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
     pbr_glass_layout: wgpu::PipelineLayout,
@@ -251,6 +270,12 @@ pub struct Renderer3d {
     models: Vec<GpuModel>,
     /// Chemin foule (phase 33), créé au premier modèle de foule.
     crowd: Option<CrowdRenderer>,
+    /// Nuées et bancs (phase 199).
+    swarm: Option<SwarmRenderer>,
+    /// Phase 176 : grains de sable, de neige et de boue près du joueur.
+    grains: Option<GrainRenderer>,
+    /// Phase 174 : gravats calculés par la carte graphique.
+    rubble: Option<RubbleRenderer>,
     /// Phase 24 : ray tracing matériel (GPU compatibles seulement).
     rt: Option<RtState>,
     /// Ombres RT dans la dernière image.
@@ -263,6 +288,9 @@ pub struct Renderer3d {
     reference_error: Option<String>,
     /// Phase 151 : la dernière image a été entièrement éclairée par rayons, sans objet inconnu.
     path_covers: bool,
+    /// Vue posée en « ultra » : empreinte de ce que les rayons ne voient pas, et images de suite
+    /// où elle n'a pas changé.
+    unseen: Option<(u64, u32)>,
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,
@@ -278,6 +306,13 @@ pub struct Renderer3d {
     /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
     /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
     pub(crate) patient: bool,
+    /// Phase 220 : plus grande échelle de rendu permise, pour borner la durée d'une image. Le
+    /// reste est agrandi jusqu'à la taille demandée.
+    pub scale_cap: Option<f32>,
+    /// Phase 173 : un rendu hors écran compile aussi l'éclairage ultra taillé pour la scène avant
+    /// de la dessiner (jusqu'à quelques minutes la première fois) ; sinon, il garde le programme
+    /// général, dont l'image est la même. Pour les bancs qui mesurent des temps.
+    pub fit_light_now: bool,
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
     hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
@@ -319,13 +354,15 @@ pub struct Renderer3d {
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, RenderPipeline)>,
     /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
-    depth_pipelines: Vec<(u32, RenderPipeline)>,
+    /// Dans l'ordre : objets pleins, feuillages découpés (`fs_cut`), peau et mèches sur leurs os, visages
+    /// à expressions, vêtements.
+    depth_pipelines: Vec<(u32, [RenderPipeline; 5])>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
     /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
-    prepared_kinds: (bool, usize),
+    prepared_kinds: (bool, bool, usize),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
@@ -341,7 +378,12 @@ pub struct Renderer3d {
     /// pas : la nuit, sans ombre du soleil ni d'une lampe, elles s'en passent.
     drawn_rays: bool,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
-    drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
+    drawn_source: Option<(
+        readiness::Source,
+        crate::RayTracingSettings,
+        crate::Relief,
+        u32,
+    )>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
     /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.
@@ -381,6 +423,10 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Étalement sous la peau (phase 193), créé au premier visage proche.
+    skin: Option<skin_pass::SkinPass>,
+    /// Cheveux éclairés une fois par pixel (phase 193), créés aux premières mèches.
+    strands: Option<strands_pass::StrandsPass>,
     /// Phase 113 : origine de la dernière image.
     origin: DVec3,
 }
@@ -400,6 +446,20 @@ impl Renderer3d {
         self.myriade.write_profile(&gpu.queue, id, &profile.table);
         self.light_profiles.push(profile);
         Some(id)
+    }
+
+    /// Numéro de ce moteur de rendu : celui qui le remplace après une panne de la carte graphique
+    /// n'a plus aucune carte d'usure.
+    #[must_use]
+    pub fn wear_id(&self) -> u64 {
+        self.wear.id
+    }
+
+    /// Écrit la carte d'usure de la place `slot` (phase 206), que
+    /// [`crate::MaterialOverride::wear`] désigne. Une place est gardée jusqu'à la prochaine
+    /// écriture ; les numéros se suivent depuis 0 et se réutilisent.
+    pub fn set_wear(&mut self, slot: u32, skin: &super::wear::WearSkin) {
+        self.wear.set(slot, skin);
     }
 
     /// Remplace un profil déjà chargé (fichier modifié).
@@ -509,6 +569,13 @@ impl Renderer3d {
             .update(gpu, renderer, id, size, content)
     }
 
+    /// Phase 210 : ouverture, pose, sensibilité et mise au point de la dernière image, si elle a
+    /// été prise par un appareil réel ([`PostSettings::camera`]). Attend la carte graphique.
+    #[must_use]
+    pub fn camera_reading(&self, gpu: &GpuContext) -> Option<crate::CameraReading> {
+        self.post.camera_reading(gpu)
+    }
+
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage
     /// et ajustement du MSAA aux capacités du GPU).
     #[must_use]
@@ -575,6 +642,121 @@ impl Renderer3d {
     fn crowd_or_new(&mut self, gpu: &GpuContext) -> &mut CrowdRenderer {
         self.crowd
             .get_or_insert_with(|| CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout))
+    }
+
+    /// Phase 176 : avance d'une image les grains de la zone `key` et les montre jusqu'à
+    /// [`Self::drop_grains`]. Faux si cette carte graphique ne peut pas les calculer, ou tant que
+    /// ses shaders se préparent : le sol reste alors un simple relief.
+    pub fn advance_grains(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        (matter, room): (GrainMatter, GrainRoom),
+        view: &GrainView,
+        frame: &GrainFrame<'_>,
+    ) -> bool {
+        let samples = self.prepared_msaa.unwrap_or(1);
+        let grains = self.grains.get_or_insert_with(|| {
+            GrainRenderer::new(&gpu.device, &self.scene_layout, &self.material_layout)
+        });
+        grains.ensure_samples(&gpu.device, samples);
+        let wait = self.patient || self.loading_frame;
+        if !wait {
+            let mut jobs = Vec::new();
+            grains.plan(&mut jobs);
+            self.spare.first(jobs);
+        }
+        grains.advance(gpu, (key, wait), (matter, room), view, frame)
+    }
+
+    /// Phase 188 : montre des grains déjà placés (un essai enregistré), de volume `volume` (m³),
+    /// jusqu'à [`Self::drop_grains`]. `places` part de `view.corner` ; `None` : rien n'a bougé.
+    pub fn place_grains(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        volume: f32,
+        view: &GrainView,
+        places: Option<&[Vec3]>,
+    ) {
+        let samples = self.prepared_msaa.unwrap_or(1);
+        let grains = self.grains.get_or_insert_with(|| {
+            GrainRenderer::new(&gpu.device, &self.scene_layout, &self.material_layout)
+        });
+        grains.ensure_samples(&gpu.device, samples);
+        grains.place(gpu, key, volume, view, places);
+    }
+
+    /// Phase 188 : garde l'état présent des grains de la zone `key`, une seule fois.
+    pub fn remember_grains(&mut self, gpu: &GpuContext, key: u64) {
+        if let Some(pool) = self.grains.as_mut().and_then(|g| g.pool_mut(key)) {
+            pool.remember(gpu);
+        }
+    }
+
+    /// Ramène les grains de la zone `key` à l'état gardé. Faux si aucun ne l'est.
+    pub fn rewind_grains(&mut self, gpu: &GpuContext, key: u64) -> bool {
+        let pool = self.grains.as_mut().and_then(|g| g.pool_mut(key));
+        pool.is_some_and(|pool| pool.rewind(gpu))
+    }
+
+    /// Oublie les grains de la zone `key`.
+    pub fn drop_grains(&mut self, key: u64) {
+        if let Some(grains) = &mut self.grains {
+            grains.drop_pool(key);
+        }
+    }
+
+    /// Grains de la zone `key`, pour les essais et les mesures.
+    #[must_use]
+    pub fn grains(&self, key: u64) -> Option<&GrainPool> {
+        self.grains.as_ref()?.pool(key)
+    }
+
+    /// Phase 174 : avance d'une image le tas de gravats `key` et le montre jusqu'à
+    /// [`Self::drop_rubble`]. Faux si cette carte graphique ne peut pas le calculer, ou tant que
+    /// ses shaders se préparent : les naissances de `frame` sont alors à redonner.
+    pub fn advance_rubble(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        room: RubbleRoom,
+        view: &RubbleView,
+        frame: &RubbleFrame<'_>,
+    ) -> bool {
+        let samples = self.prepared_msaa.unwrap_or(1);
+        let rubble = self.rubble.get_or_insert_with(|| {
+            RubbleRenderer::new(
+                &gpu.device,
+                [
+                    &self.scene_layout,
+                    &self.material_layout,
+                    &self.shadow_layout,
+                ],
+                setup::SHADOW_BIAS,
+            )
+        });
+        rubble.ensure_samples(&gpu.device, samples);
+        let wait = self.patient || self.loading_frame;
+        if !wait {
+            let mut jobs = Vec::new();
+            rubble.plan(&mut jobs);
+            self.spare.first(jobs);
+        }
+        rubble.advance(gpu, (key, wait), room, view, frame)
+    }
+
+    /// Oublie le tas de gravats `key`.
+    pub fn drop_rubble(&mut self, key: u64) {
+        if let Some(rubble) = &mut self.rubble {
+            rubble.drop_pool(key);
+        }
+    }
+
+    /// Tas de gravats `key`, pour les essais et les mesures.
+    #[must_use]
+    pub fn rubble(&self, key: u64) -> Option<&RubblePool> {
+        self.rubble.as_ref()?.pool(key)
     }
 
     /// Chemin foule (réglages, statistiques), s'il a été créé.

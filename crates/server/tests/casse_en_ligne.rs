@@ -22,8 +22,8 @@ use se_vehicle::damage::parts::usual_place;
 use se_vehicle::damage::step::body_box;
 use se_vehicle::damage::{Crash, Role, bent};
 use se_vehicle::{
-    Crashes, RealCarParams, Vehicle, VehicleDamage, VehicleDebris, VehicleKind, VehicleParams,
-    VehicleState, enter_vehicle,
+    BlackBox, Crashes, RealCarParams, Vehicle, VehicleDamage, VehicleDebris, VehicleKind,
+    VehicleParams, VehicleState, enter_vehicle,
 };
 use serde_json::json;
 use server::{GameServer, ServerSetup};
@@ -201,6 +201,12 @@ impl Table {
         let id = world.get::<NetId>(car).unwrap().0;
         let s = &self.screens[screen];
         let seen = s.net.mirror_entity(id).expect("voiture absente");
+        // La boîte noire donne à chacun le même déroulé du choc.
+        assert_eq!(
+            s.engine.world.get::<BlackBox>(seen),
+            world.get::<BlackBox>(car),
+            "écran {screen}"
+        );
         let seen = s.engine.world.get::<VehicleDamage>(seen);
         assert_eq!(seen, truth, "écran {screen}");
         let (Some(a), Some(b)) = (truth, seen) else {
@@ -376,7 +382,7 @@ fn a_battered_car_stays_under_the_limit() {
                 energy: 45_000.0,
                 jolt: 6.0,
                 reach: (-0.3, 0.3),
-                band: None,
+                ..Crash::default()
             };
             table
                 .game

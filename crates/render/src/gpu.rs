@@ -128,11 +128,33 @@ impl GpuContext {
             .limits()
             .max_storage_buffers_per_shader_stage
             .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
+        // Phase 189 : un groupe de calcul garde une pièce de tissu entière dans sa mémoire ;
+        // phase 176 : une fenêtre de grains en occupe 16 Ko.
+        base_limits.max_compute_workgroup_storage_size = adapter
+            .limits()
+            .max_compute_workgroup_storage_size
+            .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 16);
+        // Phase 193 : la peau proche écrit sa surface et sa lumière intérieure ensemble (six cibles).
+        base_limits.max_color_attachments = adapter
+            .limits()
+            .max_color_attachments
+            .clamp(base_limits.max_color_attachments, 8);
+        base_limits.max_color_attachment_bytes_per_sample = adapter
+            .limits()
+            .max_color_attachment_bytes_per_sample
+            .clamp(base_limits.max_color_attachment_bytes_per_sample, 64);
+        // Navigateur sans WebGPU : assez pour la 2D.
+        if cfg!(target_arch = "wasm32") && adapter.get_info().backend == wgpu::Backend::Gl {
+            base_limits =
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        }
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
             // Phase 63 : horodatages GPU (profileur) quand l'adaptateur les gère.
+            // Phase 147 : shaders gardés d'un lancement à l'autre sur téléphone.
             required_features: base_features
+                | (adapter.features() & wgpu::Features::PIPELINE_CACHE)
                 | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
             required_limits: base_limits,
             ..Default::default()
@@ -163,6 +185,12 @@ impl GpuContext {
     pub fn adapter_summary(&self) -> String {
         let info = self.adapter.get_info();
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+    }
+
+    /// Nom de la carte ou de la puce graphique.
+    #[must_use]
+    pub fn adapter_name(&self) -> String {
+        self.adapter.get_info().name
     }
 
     /// `true` si le processeur dessine à la place d'une carte graphique.

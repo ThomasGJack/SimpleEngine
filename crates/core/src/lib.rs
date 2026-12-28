@@ -5,6 +5,7 @@
 
 mod animation;
 mod asset_ids;
+pub mod beside;
 pub mod blades;
 mod cell_map;
 mod ecs_bench;
@@ -60,12 +61,13 @@ pub use migrate::{
 pub use missing::{MissingAssets, missing_asset_message, similar_assets};
 pub use ordering::{ParallelSystems, TickPlan};
 pub use par::{
-    chosen_worker_threads, par_fill, par_for_each_mut, par_join, par_map, set_worker_threads,
-    worker_threads,
+    chosen_worker_threads, par_aside, par_fill, par_for_each_mut, par_join, par_map,
+    set_worker_threads, worker_threads,
 };
 pub use prefab::{
-    PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, ResolvedEntity,
-    load_prefab, merge_patch, place, resolve_prefab, resolve_prefab_file,
+    PART_REF, PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, PrefabSetting,
+    ResolvedEntity, load_prefab, merge_patch, place, prefab_files, prefab_settings, resolve_prefab,
+    resolve_prefab_file, resolve_with,
 };
 pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, short_system_name};
 pub use scene::{
@@ -78,7 +80,7 @@ pub use scene::{
 pub use session::{
     DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,
     SESSION_EXTENSION, SESSION_VERSION, Session, SessionChange, SessionEntity, SessionHooks,
-    SessionReport, SessionTick, world_fingerprint,
+    SessionReport, SessionTick, StartPoint, world_fingerprint,
 };
 pub use sim_lod::{
     SimLod, SimLodCache, SimLodConfig, SimLodStats, SimViewer, sim_ticks, update_sim_lod,
@@ -90,6 +92,20 @@ pub const ENGINE_NAME: &str = "SimpleEngine";
 
 /// Version du moteur (celle du workspace Cargo).
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Fichiers d'un jeu qu'un navigateur peut télécharger : images, modèles 3D, terrains, sons,
+/// écrans et polices. Les scripts et les réglages du serveur n'en font pas partie.
+pub const WEB_ASSET_EXTENSIONS: [&str; 9] = [
+    "png",
+    "glb",
+    "setree",
+    "seterrain",
+    "serelief",
+    "ogg",
+    "wav",
+    "seui",
+    "ttf",
+];
 
 #[cfg(test)]
 mod tests {

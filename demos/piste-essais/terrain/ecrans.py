@@ -106,6 +106,9 @@ racine = cadre([
 ], width="100%", height="100%")
 ecran("ecran", racine)
 
+# Le rapport engagé, entre le compteur de vitesse et le compte-tours.
+ecran("rapport", cadre([lie("gear_text", 52, "#ff8a2b")], width="100%", height="100%", align="center", justify="center"))
+
 AIDE = [("Z Q S D", "Conduire"), ("Espace", "Frein à main"), ("E / A", "Rapport + / −"), ("G", "Boîte manuelle ou automatique"),
         ("C", "Changer de vue"), ("X", "Carrosserie transparente"), ("V", "Ralentir la mécanique"),
         ("1 à 4", "Portières"), ("5 à 8", "Vitres"), ("9 / 0", "Coffre / capot"), ("L / H / W", "Phares / détresse / essuie-glaces"),

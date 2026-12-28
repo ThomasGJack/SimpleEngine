@@ -312,6 +312,37 @@ fn playing_never_loses_the_work_of_the_others() {
 
 /// Trois éditeurs modifient, annulent, jouent et arrêtent au hasard en même temps : quand tout
 /// se calme, ils ont la même scène.
+/// Une sauvegarde automatique remplace toute la scène sans passer par les commandes : jamais
+/// pendant une session. Ouvrir une autre scène quitte la session et laisse la leur aux autres.
+#[test]
+fn a_shared_scene_is_never_swapped_behind_the_others() {
+    let editors = pair(0);
+    editors[1].run(|s| {
+        s.autosave_now();
+        tool(
+            s,
+            "create_entity",
+            json!({ "components": { "Name": "après" } }),
+        );
+        let before = snapshot(s);
+        let refused = s.run_tool("restore_autosave", json!({})).unwrap_err();
+        assert!(refused.contains("collab_leave"), "{refused}");
+        assert_eq!(snapshot(s), before);
+    });
+    assert_eq!(difference(&editors), Vec::<String>::new());
+    let shared = editors[0].run(snapshot);
+    editors[1].run(|s| {
+        assert!(s.collab_leave());
+        tool(s, "restore_autosave", json!({}));
+        assert!(!snapshot(s).contains("après"));
+    });
+    assert_eq!(editors[0].run(snapshot), shared);
+    editors[0].run(|s| {
+        s.new_scene();
+        assert!(!s.collab_leave(), "la session s'arrête avec la scène");
+    });
+}
+
 #[test]
 fn random_edits_of_three_editors_end_the_same() {
     for seed in hasard::seeds(8) {

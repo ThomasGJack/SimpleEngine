@@ -58,6 +58,9 @@ named_enum!(
         Edges = "edges",
         /// Sur le haut de l'objet : au-dessus de la part `scale` (0 à 1) de sa hauteur.
         Above = "above",
+        /// Éclaboussures : seulement les faces tournées vers le dehors, serrées près du sol puis de
+        /// plus en plus rares jusqu'à `scale` mètres au-dessus de l'origine de l'objet.
+        Splash = "splash",
     }
 );
 
@@ -105,7 +108,7 @@ pub struct MaterialLayer {
     /// Où la couche se pose.
     #[serde(default)]
     pub mask: LayerMask,
-    /// Part de la hauteur de l'objet (`bottom`, `above`, 0 à 1) ou taches par mètre
+    /// Part de la hauteur de l'objet (`bottom`, `above`, 0 à 1), hauteur en mètres (`splash`) ou taches par mètre
     /// (`noise`, et le grain des autres masques).
     #[serde(default = "MaterialLayer::default_scale")]
     pub scale: f32,
@@ -261,6 +264,8 @@ fn mask_word(words: &[String], i: usize) -> Option<LayerMask> {
         "bas" | "bottom" | "dessous" | "pied" | "pieds" | "lower" => LayerMask::Bottom,
         "haut" | "sommet" | "upper" => LayerMask::Above,
         "dessus" | "top" | "toit" => LayerMask::Top,
+        "eclaboussure" | "eclaboussures" | "eclabousse" | "eclaboussee" | "splash" | "splashed"
+        | "splashes" => LayerMask::Splash,
         "bord" | "bords" | "arete" | "aretes" | "angles" | "coins" | "edges" | "edge"
         | "corners" | "usee" | "worn" => LayerMask::Edges,
         "tache" | "taches" | "endroits" | "plaques" | "patches" | "patchy" | "spots" => {
@@ -397,6 +402,7 @@ pub fn layered_material_from_text(text: &str) -> Layered {
             match layer.mask {
                 LayerMask::Bottom => layer.scale = 0.35,
                 LayerMask::Above => layer.scale = 0.7,
+                LayerMask::Splash => layer.scale = 0.8,
                 _ => {}
             }
             if let Some(a) = amount {
@@ -491,6 +497,15 @@ mod tests {
         }];
         let e = m.validate().unwrap_err();
         assert!(e.contains("couche 0") && e.contains("amount"), "{e}");
+    }
+
+    #[test]
+    fn mud_splashes_have_a_height_in_metres() {
+        let m = layered_material_from_text("voiture rouge, éclaboussures de boue").value;
+        let l = m.layers.last().unwrap();
+        assert_eq!((l.kind, l.mask), (LayerKind::Dirt, LayerMask::Splash));
+        assert_eq!(l.scale, 0.8);
+        m.validate().unwrap();
     }
 
     #[test]

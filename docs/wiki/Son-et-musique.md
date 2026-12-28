@@ -12,6 +12,8 @@ audio.music("audio/theme.ogg")            -- en boucle
 audio.stop_music()
 ```
 
+Un son se tait quand on arrête la partie, et s'éteint en douceur quand le jeu passe à une autre scène (retour au menu, par exemple). Les sons du bus `ui` finissent, et la musique continue jusqu'à `audio.stop_music()` ou à une autre musique. Dans l'éditeur, « Pause » fige tous les sons, qui reprennent ensuite au même endroit.
+
 Le premier mot est le **bus**, un canal avec son propre volume. Il y en a six : `music`, `effects`, `ui`, `voice`, `ambience` et `radio`.
 
 Pas encore de sons ? L'IA fabrique des bruitages simples (`generate_sound` : pas, coup, pièce, porte, eau…) et des boucles d'ambiance (`generate_music`). Ils dépannent pour un prototype.
@@ -80,6 +82,26 @@ mass = 0.2
 Pour un pas : `kind = "step"`, `floor`, `sole`, `weight` et `speed`. Pour un moteur : `kind = "engine"`, `preset`, `cylinders`, `rpm` et `load`.
 
 Ouvre ensuite le panneau **Fidélité** et **Lequel est le vrai ?** : dix paires à écouter, et le résultat à la fin. Un enregistrement sert à juger ; le jeu joue toujours le son calculé.
+
+## Klaxons, trompes et sirènes
+
+Chaque véhicule à moteur a déjà son avertisseur : deux notes pour une voiture, un accord pour un train, une sirène grave pour un paquebot. En conduisant, appuie sur **H** ; les autres joueurs l'entendent. Aucun fichier : la bobine, la membrane et le pavillon sont simulés.
+
+Pour en changer, ouvre l'**Atelier**, section **Avertisseur**, ou demande à l'IA (`horn_sound`) :
+
+> Donne à ce camion un klaxon très grave, à trois notes.
+
+- « Une corne de brume sur le quai, qui sonne » : l'avertisseur se pose aussi sur un objet, avec le composant `Horn`.
+- « Batterie faible », « à 6 bars », « 220 Hz », « sans écho » : la phrase règle aussi les pièces.
+- `preview` écrit un essai en WAV dans `captures`, pour l'écouter avant de le poser.
+
+Dans un script :
+
+```lua
+vehicle.equip(camion, { horn = true })
+```
+
+`horn = false` l'arrête.
 
 ## Musique dynamique
 

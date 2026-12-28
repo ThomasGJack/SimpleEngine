@@ -26,7 +26,11 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::link::{self, Links};
+use crate::reach::compact;
 use crate::{ClientEntry, McpConfig, McpRequest, Permission, ToolContent, ToolDef, tool_defs};
+
+/// Dit dans l'erreur d'un outil qui n'a pas fini à temps.
+pub(crate) const UNFINISHED: &str = "peut encore aboutir";
 
 /// Le moteur doit répondre en moins de ce délai (il traite les requêtes entre deux images).
 const ENGINE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -54,6 +58,7 @@ fn engine_timeout(tool: &str) -> Duration {
         | "screenshot_path_traced"
         | "cine_preview"
         | "photo_capture"
+        | "photo_save"
         | "patine_preview"
         | "sprite_preview"
         | "view_from"
@@ -64,14 +69,39 @@ fn engine_timeout(tool: &str) -> Duration {
     }
 }
 
-pub(crate) const INSTRUCTIONS: &str = "SimpleEngine : moteur de jeu 2D et 3D. Pour un nouveau jeu : list_project_templates puis \
-create_project (dans l'éditeur), ou create_scene pour partir d'une scène vide. Il y a plus de 600 outils : \
-décris à find_tools ce que tu veux faire (« ajouter un ennemi », « musique ») pour trouver le bon. describe_component \
-donne les composants et leurs champs, script_api l'API des scripts Luau. Repère Y vers le haut, 1 unité = 1 mètre. \
-Les entités ont un ID stable ; les composants de base sont Name (texte), Transform \
-({translation: [x, y], rotation, scale: [sx, sy]}), Sprite ({image, size: [w, h], color: [r, g, b, a]}) \
-et Script ({path}) ; en 3D, Transform3d, Model3d et Camera3d. Pour essayer : run, press_action (joue comme un \
-joueur), get_logs, stop. Toutes les modifications sont annulables (undo). Vérifiez votre travail avec screenshot.";
+/// Le début tient en 512 caractères et se suffit : certains logiciels ne gardent que lui.
+macro_rules! instructions {
+    ($reach:literal) => {
+        concat!(
+            "SimpleEngine : moteur de jeu 2D et 3D ouvert sur cet ordinateur ; ces outils agissent sur le projet \
+affiché. ",
+            $reach,
+            " Avant de coder un effet ou un système, lis tech_guide : le moteur l'a \
+souvent déjà. Travaille en boucle : regarder (query_entities, screenshot), modifier, essayer (run, press_action, \
+get_logs, stop), vérifier avec screenshot. Tout s'annule (undo).\n\
+Nouveau jeu : list_project_templates puis create_project (dans l'éditeur), ou create_scene pour une scène vide. \
+tech_guide couvre le ciel, la pluie, l'eau, la lumière, les voitures, les foules, les personnages, la nature, le feu, \
+la destruction, les matières, le son… : recette, réglages réalistes et coût mesuré. N'écris un script ou un shader que \
+pour ce que le moteur ne fait pas. describe_component donne les composants et leurs champs, script_api l'API des \
+scripts Luau. Repère Y vers le haut, 1 unité = 1 mètre. Les entités ont un ID stable, et `id` accepte aussi leur nom ; \
+les composants de base sont Name (texte), Transform ({translation: [x, y], rotation, scale: [sx, sy]}), \
+Sprite ({image, size: [w, h], color: [r, g, b, a]}) et Script ({path}) ; en 3D, Transform3d, Model3d et Camera3d. \
+Une erreur dit ce qui manque et ce qui existe : la lire avant de réessayer. Réponds à la personne dans sa langue."
+        )
+    };
+}
+
+/// Mode d'emploi donné à la connexion.
+pub(crate) const INSTRUCTIONS: &str = instructions!(
+    "Il y a des centaines d'outils : décris à find_tools ce que tu veux faire (« ajouter un ennemi », \
+« river »), avant de conclure qu'une chose est impossible."
+);
+
+/// Le même, quand le logiciel ne reçoit que la liste réduite ([`crate::link`]).
+pub(crate) const SHORT_INSTRUCTIONS: &str = instructions!(
+    "Seuls les outils courants sont listés ; il y en a des centaines d'autres : décris à find_tools \
+ce que tu veux faire (« river »), puis appelle use_tool {name, args}."
+);
 
 #[derive(Clone)]
 struct EngineServer {
@@ -85,6 +115,18 @@ struct EngineServer {
     link_dir: Option<PathBuf>,
     /// Signes de vie des IA.
     links: Links,
+}
+
+/// Nom d'un outil tel que le moteur l'écrit : une IA reprend parfois le nom Luau (`crowd.join`)
+/// ou le préfixe que son logiciel ajoute (`mcp__simpleengine__run`).
+fn known_name(all: &[ToolDef], name: &str) -> String {
+    let short = name.rsplit("__").next().unwrap_or(name).replace('.', "_");
+    let known = |name: &str| all.iter().any(|d| d.name == name);
+    if !known(name) && known(&short) {
+        short
+    } else {
+        name.to_owned()
+    }
 }
 
 fn bearer(value: &str) -> Option<&str> {
@@ -146,6 +188,7 @@ impl EngineServer {
         args: serde_json::Map<String, Value>,
     ) -> Result<Vec<ToolContent>, String> {
         let all = self.all_tools();
+        let name = &known_name(&all, name);
         // Phase 157 : un outil dépassé est encore servi, avec la nouvelle écriture en réponse.
         let call = crate::replaced::modernize(
             se_compat::Replacements::shipped(),
@@ -184,7 +227,7 @@ impl EngineServer {
             Ok(Ok(Err(message))) => Err(message),
             Ok(Err(_)) => Err("le moteur a abandonné la requête".to_owned()),
             Err(_) => Err(format!(
-                "« {slow} » dure plus de {} s et peut encore aboutir : vérifier avec query_entities \
+                "« {slow} » dure plus de {} s et {UNFINISHED} : vérifier avec query_entities \
                  et get_logs avant de recommencer (sinon, fenêtre figée ou pause du débogueur)",
                 timeout.as_secs()
             )),
@@ -233,10 +276,8 @@ fn to_blocks(content: Vec<ToolContent>) -> Vec<ContentBlock> {
     content
         .into_iter()
         .map(|c| match c {
-            ToolContent::Text(t) => ContentBlock::text(t),
-            ToolContent::Json(v) => {
-                ContentBlock::text(serde_json::to_string_pretty(&v).unwrap_or_default())
-            }
+            ToolContent::Text(t) => ContentBlock::text(compact(t)),
+            ToolContent::Json(v) => ContentBlock::text(v.to_string()),
             ToolContent::Png(bytes) => ContentBlock::image(
                 base64::engine::general_purpose::STANDARD.encode(bytes),
                 "image/png",
@@ -545,6 +586,32 @@ pub fn client_config_snippet(kind: &str, url: &str, token: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn close_names_reach_the_tool() {
+        let all = tool_defs();
+        assert_eq!(known_name(&all, "crowd.join"), "crowd_join");
+        assert_eq!(known_name(&all, "mcp__simpleengine__run"), "run");
+        assert_eq!(known_name(&all, "inconnu.outil"), "inconnu.outil");
+    }
+
+    /// Codex ne garde que les 512 premiers caractères : ils disent comment trouver et vérifier.
+    #[test]
+    fn the_start_of_the_instructions_is_enough() {
+        for text in [INSTRUCTIONS, SHORT_INSTRUCTIONS] {
+            let start: String = text.chars().take(512).collect();
+            for word in ["find_tools", "tech_guide", "query_entities", "screenshot"] {
+                assert!(start.contains(word), "{word} : {start}");
+            }
+        }
+        assert!(
+            SHORT_INSTRUCTIONS
+                .chars()
+                .take(512)
+                .collect::<String>()
+                .contains("use_tool")
+        );
+    }
 
     #[test]
     fn hints_never_contain_the_token() {

@@ -161,6 +161,14 @@ incrémentale).
   mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
+- **Installeur Windows** : le job « windows » de `release.yml` tourne aussi sur le PC fixe quand
+  `SE_RUNNER` est rempli (96 min chez GitHub pour la 0.2.2). Seuls un tag ou un lancement à la main
+  démarrent ce workflow, donc jamais une PR ni un fork. La compilation part d'un dossier vide, avec
+  le même profil qu'avant, et `sebuild --check` refuse un exécutable qui garde un chemin de la
+  machine. L'installeur est ensuite essayé sur une machine Windows neuve de GitHub ; un échec arrête
+  la publication. PC éteint : annuler l'exécution, puis relancer `release.yml` à la main avec le tag et
+  « runner_windows » = `windows-latest`. Laisser le PC au calme n'est pas nécessaire, mais une mesure en
+  cours serait faussée.
 - **Vérification Vulkan coupée** (`WGPU_VALIDATION=0`, `WGPU_DEBUG=0` dans `ci.yml`) : le SDK Vulkan
   est installé sur le PC fixe, et wgpu charge sa couche de validation en version de
   développement. Aucun test ne lit ses messages, et elle porte à 7 s la première compilation des
@@ -191,6 +199,9 @@ fin de chaque suite, la CI retire ce qui vient de nos crates et garde les dépen
 encore 60 Go (`SE_TARGET_MAX_GB` dans `ci.yml`, suite interrompue par exemple), elle l'allège de
 nouveau, et le vide en entier si les dépendances pèsent à elles seules 30 Go. Prévoir 100 Go libres
 par runner pendant une suite.
+
+Sur une machine de GitHub, les programmes de test sont compilés sans leurs symboles (un tiers de
+moins) : une suite complète n'y tenait plus. L'étape « Place restante » dit ce qui reste.
 
 ### Ajouter un runner
 

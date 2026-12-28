@@ -1,0 +1,764 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "sol_-3_-2",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -10.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-3_-1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -10.0,
+            -2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-3_0",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -10.0,
+            2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-3_1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -10.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-2_-2",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -6.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-2_-1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -6.0,
+            -2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-2_0",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -6.0,
+            2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-2_1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -6.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-1_-2",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -2.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-1_-1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -2.0,
+            -2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-1_0",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -2.0,
+            2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_-1_1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -2.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_0_-2",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            2.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_0_-1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            2.0,
+            -2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_0_0",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            2.0,
+            2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_0_1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            2.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_1_-2",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            6.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_1_-1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            6.0,
+            -2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_1_0",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            6.0,
+            2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_1_1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            6.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_2_-2",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            10.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_2_-1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            10.0,
+            -2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_2_0",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            10.0,
+            2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol_2_1",
+        "Sprite": {
+          "image": "net/tile_16.png",
+          "size": [
+            4.0,
+            4.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            10.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_0",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -10.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_1",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -10.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_2",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            10.0,
+            6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_3",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            10.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_4",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -4.0,
+            4.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_5",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            5.0,
+            -3.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_6",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            0.0,
+            -6.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_7",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -7.0,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher_8",
+        "Sprite": {
+          "image": "net/rock_16.png",
+          "size": [
+            1.2,
+            1.2
+          ]
+        },
+        "Transform": {
+          "translation": [
+            8.0,
+            2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -627,7 +627,16 @@ impl NavMesh {
     pub fn refresh_ground(&mut self, min: Vec2, max: Vec2) -> BTreeSet<u32> {
         let mut dirty = BTreeSet::new();
         self.tiles_touching(min, max, &mut dirty);
-        for &t in &dirty {
+        self.read_ground(&dirty);
+        dirty
+    }
+
+    /// Relit le sol de ces tuiles et les reconstruit.
+    fn read_ground(&mut self, dirty: &BTreeSet<u32>) {
+        if dirty.is_empty() {
+            return;
+        }
+        for &t in dirty {
             let (x0, z0, x1, z1) = self.tile_bounds(t as usize);
             for z in z0..z1 {
                 for x in x0..x1 {
@@ -637,7 +646,22 @@ impl NavMesh {
                 }
             }
         }
-        self.rebuild_tiles(&dirty);
+        self.rebuild_tiles(dirty);
+    }
+
+    /// Un autre sol, différent de l'ancien seulement dans les rectangles `changed`. Renvoie les
+    /// tuiles reconstruites.
+    pub fn change_ground(
+        &mut self,
+        ground: Arc<dyn Ground>,
+        changed: &[(Vec2, Vec2)],
+    ) -> BTreeSet<u32> {
+        self.ground = ground;
+        let mut dirty = BTreeSet::new();
+        for (min, max) in changed {
+            self.tiles_touching(*min, *max, &mut dirty);
+        }
+        self.read_ground(&dirty);
         dirty
     }
 

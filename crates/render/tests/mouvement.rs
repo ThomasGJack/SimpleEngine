@@ -663,6 +663,235 @@ fn ultra_mirrors_and_glass_leave_no_trail() {
     assert_eq!(black, 0, "pixels noirs au bord de la vitre");
 }
 
+/// Phases 121 et 151 : en « ultra », un sol mat au soleil garde sa luminosité quand la caméra marche
+/// de côté, dans les deux sens. Il renvoie plus de soleil vers lui qu'à l'opposé, et la lumière
+/// gardée des images d'avant restait celle d'un autre point de vue. L'ombre, elle, reste sombre.
+#[test]
+fn ultra_sunlit_ground_keeps_its_brightness_when_walking() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let mut mat = ModelData::builtin("@cube").unwrap();
+    mat.materials[0].metallic = 0.0;
+    mat.materials[0].roughness = 1.0;
+    let mat = r.load_model(&mat).unwrap();
+    let grey = [0.5, 0.5, 0.5, 1.0];
+    let scene = [
+        block(
+            mat,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(80.0, 0.1, 80.0),
+            grey,
+        ),
+        block(cube, Vec3::new(1.5, 1.0, 0.0), Vec3::splat(2.0), grey),
+    ];
+    let mut post = settings(AntiAliasing::None);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    let mut run = |step: f32| {
+        let frames = 40;
+        let mut image = None;
+        for i in 0..frames {
+            let aside = Vec3::X * (i - frames + 1) as f32 * step;
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: i as f32 / 60.0,
+                    light: DirectionalLight {
+                        direction: Vec3::new(1.0, -0.5, 0.0),
+                        ..DirectionalLight::default()
+                    },
+                    camera: Camera3d::look_at(
+                        Vec3::new(0.0, 1.7, 6.0) + aside,
+                        Vec3::new(0.0, 0.5, 0.0) + aside,
+                    ),
+                    ..Frame3d::new(camera(), &scene)
+                })
+                .unwrap(),
+            );
+        }
+        image.unwrap()
+    };
+    let (still, right, left) = (run(0.0), run(0.05), run(-0.05));
+    if !r.renderer_3d().unwrap().ray_tracing_stats().supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    save("sol_arret", &still);
+    save("sol_droite", &right);
+    save("sol_gauche", &left);
+    let mean = |image: &ImageData, (x0, y0): (u32, u32), (x1, y1): (u32, u32)| {
+        let sum: u32 = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .map(|(x, y)| u32::from(image.rgba()[((y * SIZE.0 + x) * 4 + 1) as usize]))
+            .sum();
+        sum as f32 / ((x1 - x0) * (y1 - y0)) as f32
+    };
+    let ground = |image: &ImageData| mean(image, (40, 270), (280, 350));
+    let (at_rest, to_right, to_left) = (ground(&still), ground(&right), ground(&left));
+    println!(
+        "ultra : sol au soleil {at_rest:.2} à l'arrêt, {to_right:.2} et {to_left:.2} en marchant"
+    );
+    assert!(
+        (to_right - at_rest).abs() < 1.0,
+        "{to_right:.2} au lieu de {at_rest:.2}"
+    );
+    assert!(
+        (to_left - at_rest).abs() < 1.0,
+        "{to_left:.2} au lieu de {at_rest:.2}"
+    );
+}
+
+/// Phase 173 : une vue immobile en « ultra » garde sa luminosité. L'anticrénelage y fait la moyenne
+/// des images, et la carte graphique arrondissait chacune vers le bas : la pièce perdait 1,3 % de sa
+/// lumière en une seconde.
+#[test]
+fn ultra_still_view_does_not_darken() {
+    const SMALL: (u32, u32) = (160, 90);
+    if renderer().is_none() {
+        return;
+    }
+    let run = |aa: AntiAliasing| {
+        let mut r = OffscreenRenderer::new(SMALL.0, SMALL.1).unwrap();
+        let mut mat = ModelData::builtin("@cube").unwrap();
+        mat.materials[0].metallic = 0.0;
+        mat.materials[0].roughness = 1.0;
+        let mat = r.load_model(&mat).unwrap();
+        let scene = [block(
+            mat,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(80.0, 0.1, 80.0),
+            [0.5, 0.5, 0.5, 1.0],
+        )];
+        let mut post = settings(aa);
+        post.ray_tracing.enabled = true;
+        post.ray_tracing.path_lighting = true;
+        let mut image = None;
+        for i in 0..150 {
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: i as f32 / 60.0,
+                    camera: Camera3d::look_at(Vec3::new(0.0, 1.7, 6.0), Vec3::ZERO),
+                    ..Frame3d::new(camera(), &scene)
+                })
+                .unwrap(),
+            );
+        }
+        let supported = r.renderer_3d().unwrap().ray_tracing_stats().supported;
+        let image = image.unwrap();
+        // Moitié basse : le sol seul.
+        let ground = &image.rgba()[(SMALL.0 * SMALL.1 * 2) as usize..];
+        let sum: u32 = ground
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[..3].iter().map(|c| u32::from(*c)).sum::<u32>())
+            .sum();
+        (supported, sum as f32 / (ground.len() / 4 * 3) as f32)
+    };
+    let (supported, plain) = run(AntiAliasing::None);
+    if !supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    let (_, averaged) = run(AntiAliasing::Taa);
+    println!("ultra : sol {plain:.2} sans anticrénelage, {averaged:.2} avec");
+    assert!(
+        (averaged - plain).abs() < 0.1,
+        "{averaged:.2} au lieu de {plain:.2}"
+    );
+}
+
+/// Phase 173 : le sol qui entre dans l'image n'a pas de lumière d'avant. Le bord de l'image
+/// précédente, recopié à chaque pas, étirait vers l'intérieur la flaque d'une lampe.
+#[test]
+fn ultra_light_is_not_stretched_from_the_image_edge() {
+    const SMALL: (u32, u32) = (160, 90);
+    const STEPS: u16 = 40;
+    if renderer().is_none() {
+        return;
+    }
+    // Vue de dessus qui recule d'un demi-pixel par image, puis la même vue posée.
+    let run = |walks: bool| {
+        let mut r = OffscreenRenderer::new(SMALL.0, SMALL.1).unwrap();
+        let mut mat = ModelData::builtin("@cube").unwrap();
+        mat.materials[0].metallic = 0.0;
+        mat.materials[0].roughness = 1.0;
+        let mat = r.load_model(&mat).unwrap();
+        let scene = [block(
+            mat,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(80.0, 0.1, 80.0),
+            [0.5, 0.5, 0.5, 1.0],
+        )];
+        let lamp = [PointLight {
+            position: Vec3::new(0.0, 0.6, 2.0),
+            color: Vec3::ONE,
+            intensity: 3.0,
+            range: 6.0,
+            ..PointLight::default()
+        }];
+        let mut post = settings(AntiAliasing::None);
+        post.ray_tracing.enabled = true;
+        post.ray_tracing.path_lighting = true;
+        let mut image = None;
+        for i in 0..STEPS + 30 {
+            let step = if walks {
+                i.saturating_sub(30)
+            } else {
+                STEPS - 1
+            };
+            let z = f32::from(step) * 0.03;
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: f32::from(i) / 60.0,
+                    point_lights: &lamp,
+                    light: DirectionalLight {
+                        intensity: 0.0,
+                        ..DirectionalLight::default()
+                    },
+                    ..Frame3d::new(
+                        Camera3d::look_at(Vec3::new(0.0, 5.0, z + 0.05), Vec3::new(0.0, 0.0, z)),
+                        &scene,
+                    )
+                })
+                .unwrap(),
+            );
+        }
+        let supported = r.renderer_3d().unwrap().ray_tracing_stats().supported;
+        let image = image.unwrap();
+        save(if walks { "bord-marche" } else { "bord-pose" }, &image);
+        // Les douze dernières lignes, au milieu.
+        let mut sum = 0;
+        for y in SMALL.1 - 12..SMALL.1 {
+            for x in 60..100 {
+                let at = ((y * SMALL.0 + x) * 4) as usize;
+                sum += image.rgba()[at..at + 3]
+                    .iter()
+                    .map(|c| u32::from(*c))
+                    .sum::<u32>();
+            }
+        }
+        (supported, sum as f32 / (12 * 40 * 3) as f32)
+    };
+    let (supported, still) = run(false);
+    if !supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    let (_, walked) = run(true);
+    println!("ultra : bas de l'image {still:.1} posé, {walked:.1} en reculant");
+    assert!(
+        (walked - still).abs() < 0.04 * still,
+        "{walked:.1} au lieu de {still:.1}"
+    );
+}
+
 /// Phase 121 : en « ultra », au bord d'un objet, un rayon peut voir l'objet et la scène tramée ce
 /// qui est derrière. Le pixel gardait alors la lumière de la scène tramée : des points clairs le
 /// long des arêtes d'une pièce sombre.
@@ -754,4 +983,187 @@ fn ultra_edges_have_no_bright_dots() {
     }
     println!("ultra : {dots} points clairs isolés");
     assert!(dots < 3, "points clairs sur les arêtes : {dots}");
+}
+
+/// Phase 173 : le programme de l'éclairage ultra taillé pour une scène rend exactement l'image du
+/// programme général, avec chaque partie seule puis toutes ensemble.
+#[test]
+fn a_fitted_ultra_light_draws_the_same_image() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let mut post = settings(AntiAliasing::None);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    // Les cases du cache dépendent de l'ordre des fils : deux passages identiques diffèrent déjà.
+    post.ray_tracing.path_cache = false;
+    let ground = block(
+        cube,
+        Vec3::new(0.0, -0.05, 0.0),
+        Vec3::new(20.0, 0.1, 20.0),
+        [0.5, 0.45, 0.4, 1.0],
+    );
+    let dressed = |x: f32, material: MaterialOverride| ModelInstance {
+        material: Some(material),
+        ..block(cube, Vec3::new(x, 0.5, 0.0), Vec3::ONE, [1.0; 4])
+    };
+    let box_ = dressed(0.0, MaterialOverride::default());
+    let glow = dressed(
+        -2.0,
+        MaterialOverride {
+            emissive: [4.0, 2.0, 1.0],
+            ..MaterialOverride::default()
+        },
+    );
+    let glass = dressed(
+        2.0,
+        MaterialOverride {
+            shading: ShadingModel::Glass,
+            ..MaterialOverride::default()
+        },
+    );
+    let lamp = [PointLight {
+        position: Vec3::new(1.0, 3.0, 2.0),
+        ..PointLight::default()
+    }];
+    let night = DirectionalLight {
+        intensity: 0.0,
+        ..DirectionalLight::default()
+    };
+    let scenes = [
+        ("soleil", vec![ground, box_], &lamp[..0], false),
+        ("lampe, la nuit", vec![ground, box_], &lamp[..], true),
+        ("objet lumineux", vec![ground, box_, glow], &lamp[..0], true),
+        ("verre", vec![ground, box_, glass], &lamp[..0], false),
+        ("tout", vec![ground, box_, glow, glass], &lamp[..], false),
+    ];
+    for (name, scene, lamps, dark) in &scenes {
+        let mut draw = |fitted: bool| {
+            r.renderer_3d().unwrap().fit_light_now = fitted;
+            let mut image = None;
+            for i in 0..6 {
+                let light = if *dark {
+                    night
+                } else {
+                    DirectionalLight::default()
+                };
+                let frame = Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    light,
+                    point_lights: lamps,
+                    ..Frame3d::new(camera(), scene)
+                };
+                image = Some(r.render_3d(&frame).unwrap());
+            }
+            let stats = r.renderer_3d().unwrap().ray_tracing_stats();
+            (image.unwrap(), stats.supported, stats.path_fitted)
+        };
+        let (general, supported, _) = draw(false);
+        if !supported {
+            eprintln!("pas de ray tracing, test ignoré");
+            return;
+        }
+        let (fitted, _, used) = draw(true);
+        assert!(used, "{name} : programme général");
+        assert!(general.rgba() == fitted.rgba(), "{name} : l'image a changé");
+        let lit = general.rgba().chunks(4).filter(|p| p[0] > 20).count();
+        assert!(lit > 1000, "{name} : image noire");
+    }
+}
+
+/// Qualité élevée : ce qui entre dans l'image n'a ni occlusion, ni rebonds, ni reflet d'avant. Le
+/// bord de l'image précédente, recopié à chaque pas, étirait vers l'intérieur l'ombre au pied d'un
+/// muret (1 % trop sombre).
+#[test]
+fn high_light_is_not_stretched_from_the_image_edge() {
+    const SMALL: (u32, u32) = (160, 90);
+    const STEPS: u16 = 40;
+    if renderer().is_none() {
+        return;
+    }
+    // Vue de dessus qui recule d'un demi-pixel par image, puis la même vue posée.
+    let run = |walks: bool| {
+        let mut r = OffscreenRenderer::new(SMALL.0, SMALL.1).unwrap();
+        let mut mat = ModelData::builtin("@cube").unwrap();
+        mat.materials[0].metallic = 0.0;
+        mat.materials[0].roughness = 1.0;
+        let mat = r.load_model(&mat).unwrap();
+        let scene = [
+            block(
+                mat,
+                Vec3::new(0.0, -0.05, 0.0),
+                Vec3::new(80.0, 0.1, 80.0),
+                [0.5, 0.5, 0.5, 1.0],
+            ),
+            block(
+                mat,
+                Vec3::new(0.0, 0.2, 2.75),
+                Vec3::new(20.0, 0.4, 0.3),
+                [0.9, 0.05, 0.05, 1.0],
+            ),
+        ];
+        let mut post = PostSettings::preset(se_render::Quality::High);
+        post.anti_aliasing = AntiAliasing::None;
+        post.ray_tracing.enabled = true;
+        post.ray_tracing.ao = true;
+        post.ray_tracing.ao_radius = 3.0;
+        post.exposure.auto = false;
+        let lamp = [PointLight {
+            position: Vec3::new(0.0, 0.6, 2.0),
+            color: Vec3::ONE,
+            intensity: 3.0,
+            range: 6.0,
+            ..PointLight::default()
+        }];
+        let mut image = None;
+        for i in 0..STEPS + 30 {
+            let step = if walks {
+                i.saturating_sub(30)
+            } else {
+                STEPS - 1
+            };
+            let z = f32::from(step) * 0.03;
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: f32::from(i) / 60.0,
+                    point_lights: &lamp,
+                    light: DirectionalLight {
+                        intensity: 0.0,
+                        ..DirectionalLight::default()
+                    },
+                    ..Frame3d::new(
+                        Camera3d::look_at(Vec3::new(0.0, 5.0, z + 0.05), Vec3::new(0.0, 0.0, z)),
+                        &scene,
+                    )
+                })
+                .unwrap(),
+            );
+        }
+        let supported = r.renderer_3d().unwrap().ray_tracing_stats().supported;
+        let image = image.unwrap();
+        // Les sept dernières lignes, au milieu : le sol tout juste entré.
+        let mut sum = 0;
+        for y in SMALL.1 - 7..SMALL.1 {
+            for x in 60..100 {
+                let at = ((y * SMALL.0 + x) * 4) as usize;
+                let pixel = &image.rgba()[at..at + 3];
+                sum += pixel.iter().map(|c| u32::from(*c)).sum::<u32>();
+            }
+        }
+        (supported, sum as f32 / (7 * 40 * 3) as f32)
+    };
+    let (supported, still) = run(false);
+    if !supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    let (_, walked) = run(true);
+    println!("élevée : bas de l'image {still:.2} posé, {walked:.2} en reculant");
+    assert!(
+        (walked - still).abs() < 0.6,
+        "{walked:.2} au lieu de {still:.2}"
+    );
 }

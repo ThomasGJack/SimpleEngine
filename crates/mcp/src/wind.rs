@@ -59,7 +59,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "wind_cloth",
-            description: "Crée un drapeau, un rideau ou une voile qui bouge dans le vent (sans `id`), ou modifie celui de l'entité `id`. `position` : coin haut attaché ; `yaw` : angle en degrés ; `size` : largeur et hauteur en mètres ; `pins` : `side` (drapeau, attaché au mât), `top` (rideau, linge) ou `corners` (voile) ; `density` : masse du tissu en kg/m² (0,1 soie, 0,2 drapeau, 0,5 toile) ; `colors` : couleurs RGB (0 à 1) en bandes verticales depuis le mât. Le mât n'est pas créé. Annulable.",
+            description: "Crée un drapeau, un rideau ou une voile qui bouge dans le vent (sans `id`), ou modifie celui de l'entité `id`. `position` : coin haut attaché ; `yaw` : angle en degrés ; `size` : largeur et hauteur en mètres ; `pins` : `side` (drapeau, attaché au mât), `top` (rideau, linge) ou `corners` (voile) ; `fabric` : étoffe (polyester par défaut, jersey, toile, laine, cuir, soie), dont viennent la masse et les raideurs ; `density` : autre masse en kg/m² ; `stretch` et `bend` : part de la raideur de l'étoffe, 1 par défaut ; `colors` : couleurs RGB (0 à 1) en bandes verticales depuis le mât. Le mât n'est pas créé. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -68,7 +68,10 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "yaw": { "type": "number", "minimum": -360, "maximum": 360 },
                     "size": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
                     "pins": { "type": "string", "enum": ["side", "top", "corners"] },
+                    "fabric": { "type": "string", "enum": se_ecs::FABRICS.map(|f| f.name) },
                     "density": { "type": "number", "minimum": 0.01, "maximum": 10 },
+                    "stretch": { "type": "number", "minimum": 0.05, "maximum": 20 },
+                    "bend": { "type": "number", "minimum": 0, "maximum": 1000 },
                     "colors": { "type": "array", "items": vec3, "minItems": 1, "maxItems": 16 }
                 }),
                 &[],

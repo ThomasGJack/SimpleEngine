@@ -400,11 +400,92 @@ fn deep_water_is_blue_and_a_glass_of_water_is_clear() {
     let full = floor(&mut s, "verre_d_eau");
     let through: Vec<f32> = (0..3).map(|k| full[k] / empty[k]).collect();
     println!("sol vu à travers 15 cm d'eau : {through:?}");
-    // La lumière descend puis remonte : 30 cm, et l'œil ne voit pas de teinte.
+    // La lumière descend puis remonte : 30 cm, qui teintent à peine. Le sol mouillé est plus sombre
+    // qu'à sec, car une partie de sa lumière reste sous l'eau : 0,63 à 0,76 dans l'image de référence
+    // (`a_floor_under_shallow_water_follows_the_reference`). Sans rayons, le calcul simplifié l'assombrit
+    // moins, jusqu'à 0,94.
     assert!(
-        through.iter().all(|t| (0.85..1.02).contains(t)),
+        through.iter().all(|t| (0.6..0.97).contains(t)) && through[0] > 0.8 * through[2],
         "{through:?}"
     );
+}
+
+/// Quinze centimètres d'eau à l'air libre sur un sol blanc : la même teinte en temps réel et dans
+/// l'image de référence, que la cuve touche le sol exactement ou à un dixième de millimètre près.
+#[test]
+fn a_floor_under_shallow_water_follows_the_reference() {
+    // Calcul à part, par tirages : colonne d'eau de 1 m sur 1 m sur 15 cm (indice 1,333, 0,31 ; 0,053 et
+    // 0,004 d'absorption par mètre), sol mat à 72 %, plein soleil. La luminance est divisée par n² en
+    // sortant (0,54 avec les reflets) ; les rebonds sous la surface en rendent la moitié, et le reste
+    // s'échappe par les côtés de la colonne.
+    const COLUMN: [f32; 3] = [0.68, 0.77, 0.79];
+    let mut s = Session::new("shallow");
+    if !s.gpu() {
+        return;
+    }
+    if !s.json("get_render_capabilities", json!({}))["path_tracing"]
+        .as_bool()
+        .unwrap_or(false)
+    {
+        eprintln!("rendu ignoré : pas de rayons");
+        return;
+    }
+    s.create(json!({ "Environment": { "time_of_day": 13.0, "season": "summer" } }));
+    s.step(0.1);
+    s.create(json!({
+        "Transform3d": { "translation": [100, -0.05, 0], "scale": [4, 0.1, 4] },
+        "Model3d": { "model": "@cube" }
+    }));
+    s.measuring();
+    let found = s.json("query_entities", json!({ "with": ["RenderSettings"] }));
+    s.json(
+        "set_component",
+        json!({ "id": found["entities"][0]["id"], "name": "RenderSettings", "value": { "quality": "high" } }),
+    );
+    s.measuring();
+    s.effect("exposure", json!({ "auto": false, "compensation": -1.5 }));
+    let made = s.json(
+        "liquid_tank",
+        json!({ "position": [100, 0, 0], "size": [1, 0.2, 1], "contents": [], "glass": false }),
+    );
+    let (eye, at) = (json!([100, 2, 0.1]), json!([100, 0, 0]));
+    // Une cuve vide, seule dans la scène, se dessine aussi.
+    let empty = center(&s.shot("sol_sec", eye.clone(), at.clone(), [96, 96]), 3);
+    let water = json!([{ "liquid": "eau", "liters": 150 }]);
+    s.json(
+        "liquid_tank",
+        json!({ "id": made["id"], "contents": water }),
+    );
+    let share = |seen: [f32; 3]| [0, 1, 2].map(|k| seen[k] / empty[k]);
+    let args = json!({
+        "width": 96, "height": 96, "eye": eye, "look_at": at, "samples": 256, "bounces": 32
+    });
+    let traced = (s.call("screenshot_path_traced", args).unwrap().into_iter())
+        .find_map(|c| match c {
+            ToolContent::Png(bytes) => Some(bytes),
+            _ => None,
+        })
+        .unwrap();
+    let traced = share(center(
+        &ImageData::from_png_bytes(&traced, "reference").unwrap(),
+        8,
+    ));
+    println!("référence : {traced:?}");
+    let near =
+        |a: [f32; 3], b: [f32; 3], most: f32| (0..3).all(|k| (a[k] / b[k] - 1.0).abs() < most);
+    assert!(near(traced, COLUMN, 0.09), "{traced:?} pour {COLUMN:?}");
+    for height in [0.0, 1e-4, -1e-4] {
+        s.json(
+            "set_component",
+            json!({ "id": made["id"], "name": "Transform3d", "value": { "translation": [100, height, 0] } }),
+        );
+        let seen = share(center(
+            &s.shot("sol_mouille", eye.clone(), at.clone(), [96, 96]),
+            3,
+        ));
+        println!("temps réel, cuve à {height} m : {seen:?}");
+        assert!(near(seen, traced, 0.1), "{seen:?} pour {traced:?}");
+    }
 }
 
 #[test]

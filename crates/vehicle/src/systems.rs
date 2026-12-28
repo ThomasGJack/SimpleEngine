@@ -32,6 +32,7 @@ use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
 use crate::parked::{Parked, has_stopped};
 use crate::physics::{rest, step_hull};
+use crate::real::RealCarParams;
 use crate::righting;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
@@ -76,6 +77,7 @@ fn driver_went_silent(world: &mut World, vehicle: Entity) -> bool {
 fn ready(world: &mut World, entity: Entity) -> Option<VehicleState> {
     let vehicle = world.get::<Vehicle>(entity)?;
     let mass = vehicle.params.mass();
+    let measured = (vehicle.params.real_car()).is_some_and(RealCarParams::has_measured_tyres);
     let (rolls, two_wheels) = match &vehicle.params {
         VehicleParams::RealCar(_) => (true, false),
         VehicleParams::Built(b) => (true, b.land.bike.is_some()),
@@ -107,8 +109,12 @@ fn ready(world: &mut World, entity: Entity) -> Option<VehicleState> {
             .get::<Transform3d>(entity)
             .map_or(Vec3::ZERO, |t| t.translation);
         (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
+        if measured {
+            state.car.rubber.ambient = crate::road::air_temperature(world);
+        }
         let own = world.get::<VehicleEquipment>(entity);
         state.car.asked = own.map_or(0, VehicleEquipment::asked);
+        state.car.health = crate::mechanics::health_of(world, entity);
         if own.is_none_or(|e| e.aids) {
             state.flags &= !FLAG_AIDS_OFF;
         } else {
@@ -137,7 +143,7 @@ fn crash_of(state: &VehicleState, felt: &Reaction, felt_by: &Recoil) -> Option<C
         energy: felt_by.energy * SHEET_SHARE,
         jolt: felt_by.change.length(),
         reach: (-DEBRIS_REACH, DEBRIS_REACH),
-        band: None,
+        ..Crash::default()
     })
 }
 
@@ -206,6 +212,8 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     settle(world, entity, next);
     righting::update(world, entity, &vehicle.params, input, dt);
     lights::update(world, entity, input, true);
+    crate::horn::press(world, entity, input.horn);
+    crate::mechanics::tell(world, entity);
     note(world, entity, log.into_inner());
 }
 
@@ -284,6 +292,8 @@ fn press_buttons(world: &mut World, job: &Job) {
         righting::update(world, entity, params, job.input, dt);
     }
     lights::update(world, job.entity, job.input, job.running);
+    crate::horn::press(world, job.entity, job.input.horn);
+    crate::mechanics::tell(world, job.entity);
 }
 
 /// Occupants assis, par identifiant.
@@ -375,7 +385,12 @@ pub fn vehicle_step_system(world: &mut World) {
         }
         let running = online
             || world.get::<VehicleAi>(entity).is_some()
-            || world.get::<VehicleControls>(entity).is_some();
+            || world.get::<VehicleControls>(entity).is_some()
+            // Descendu sans relâcher : encore un pas pour couper l'avertisseur.
+            || world.get::<crate::horn::HornPress>(entity).is_some()
+            || world
+                .get::<crate::VehicleMechanics>(entity)
+                .is_some_and(|m| m.bench);
         if !running && parked.sleeps(world, entity, ticks) {
             continue;
         }
@@ -423,6 +438,7 @@ pub fn vehicle_step_system(world: &mut World) {
     world.insert_resource(Jobs(jobs));
     world.insert_resource(parked);
     dig::settle(world);
+    crate::soft::leave_ruts(world, dt);
     vehicle_collisions(world, dt);
     damage_system(world);
     eject_occupants(world, dt);
@@ -546,6 +562,7 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         });
     engine.add_fixed_systems(vehicle_step_system);
     engine.add_fixed_systems(crate::wake::wake_system);
+    engine.add_fixed_systems(crate::block::warm_engines);
     Ok(())
 }
 
@@ -573,9 +590,13 @@ pub const REPLICATED_COMPONENTS: &[&str] = &[
     "VehicleRigging",
     "VehicleLights",
     "VehicleEquipment",
+    "VehicleMechanics",
+    "VehicleGears",
+    "EngineHeat",
     "RailTrack",
     "VehicleDamage",
     "VehicleDebris",
+    "BlackBox",
     "Seated",
 ];
 

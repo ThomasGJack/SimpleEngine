@@ -9,9 +9,10 @@ import math
 
 import numpy as np
 from forme import T_GLASS
-from habitacle import Habitacle, doux
+from habitacle import doux
 from maille import arrondir, balayer, boite, deplacer, dilater, joindre, lisse, loft, plaque, repere, rond, texte, tour, tube
 from mathutils import Matrix, Vector
+from sellerie_break import Sellerie
 
 # Pictogrammes des touches : traits (x0, y0, x1, y1) dans un carré de côté 2.
 TRAITS = {
@@ -30,28 +31,38 @@ TRAITS = {
 }
 
 
-class Dedans(Habitacle):
+class Dedans(Sellerie):
     GOBELETS = ((-.048, -.030), (-.048, -.112))
 
     def tout(self):
+        pose = self.coutures()
         self.moquette()
         self.portieres()
         self.planche()
         self.combine()
-        self._comme("lisiere", self.volant)
+        self.volant()
         self.console()
+        self.ambiance()
         self.ecran()
+        self.afficheur()
         self.climatisation()
         self.touches_volant()
         self.contact()
         self.frein_a_main()
         self.pedales()
         for x in (.4, -.4):
-            self._comme("lisiere", self.siege, x)
+            self.siege(x)
         self._comme("lisiere", self.banquette)
         self.ceintures()
         self.plafond()
         self.coffre()
+        self.a.ajouter = pose
+
+    def nappe(self, part, pts, *args, **plus):
+        if part == "door_r*.panel":  # la garniture arrière suit le passage de roue, comme la tôle de sa portière
+            for row in pts:
+                row[:] = [(x, max(y, self.car.bord_porte(z) + .008), z) for x, y, z in row]
+        return super().nappe(part, pts, *args, **plus)
 
     def _comme(self, style, do, *args):
         """Reprend le dessin d'une autre voiture de l'atelier, aux cotes de celle-ci."""
@@ -124,17 +135,13 @@ class Dedans(Habitacle):
                 p = path[1].lerp(tip, k + .1)
                 a.ajouter(part, deplacer(tour([(.0092, -.0008), (.0098, -.0008), (.0098, .0008), (.0092, .0008), (.0092, -.0008)], 18), repere(p, d, (0, 1, 0))), "chiffre")
 
-    def touches_volant(self):
-        """Commandes sur les branches : musique à gauche, régulateur à droite ; elles tournent avec le volant."""
-        a, c, part = self.a, self.c, "interior.steering_wheel"
-        m = Matrix.Translation(c["moyeu"]) @ Matrix.Rotation(c["pente"], 4, "X")
-        for s in (-1, 1):
-            at = m @ Matrix.Translation((s * .088, .002, .0042))
-            pad = [(x, y) for x, y in rond(.021, .017, 24, 3.2)]
-            a.ajouter(part, deplacer(plaque(pad, .0050, chamfer=.0015), at), "laque")
-            for dx, dy, w, h in ((0, 0, .010, .010), (-.0135, 0, .006, .012), (.0135, 0, .006, .012), (0, .0115, .014, .005), (0, -.0115, .014, .005)):
-                a.ajouter(part, deplacer(boite((dx, dy, .0062), (w, h, .0030), .0010), at), "trim")
-                a.ajouter(part, deplacer(boite((dx, dy, .0079), (w * .4, h * .22, .0004), 0), at), "chiffre")
+    # --- Afficheur entre les cadrans : le jeu y écrit le rapport engagé ---
+    def afficheur(self):
+        a = self.a
+        m = self._repere_cadrans() @ Matrix.Translation((0, .021, .0008))
+        a.poser("interior.gear", matrix=m)
+        verts = [m @ Vector((x * .009, y * .0065, 0)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        a.ajouter("interior.gear", (verts, [(0, 1, 2, 3)]), "ecran_noir", orient=None, uv=[(0, 1), (1, 1), (1, 0), (0, 0)])
 
     # --- Écran central : le jeu y pose son écran vivant ---
     def ecran(self):

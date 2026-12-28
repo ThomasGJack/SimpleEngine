@@ -21,7 +21,8 @@ use crate::skeleton::Skeleton;
 const SHOULDER_MAX: f32 = 150.0;
 
 /// Membre d'un os du moteur ou Mixamo.
-pub(crate) fn part_of(name: &str) -> Option<BodyPart> {
+#[must_use]
+pub fn part_of(name: &str) -> Option<BodyPart> {
     BodyPart::of_bone(name).or_else(|| standard_name(name).and_then(BodyPart::of_bone))
 }
 

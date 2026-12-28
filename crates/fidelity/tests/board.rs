@@ -30,10 +30,18 @@ fn every_wired_line_is_measured_and_faithful() {
         if row.status.measured() {
             assert!(row.cost.is_some(), "{} : coût absent", row.id);
         } else {
-            // Lumière, images, vitesse et feu : leurs sondes sont dans le client, qui a ses tests.
-            let in_client = ["lumiere/", "images/", "vitesse/", "feu/"]
-                .iter()
-                .any(|s| row.id.starts_with(s));
+            // Lumière, visages, images, vitesse, photo et feu : leurs sondes sont dans le client, qui a
+            // ses tests.
+            let in_client = [
+                "lumiere/",
+                "images/",
+                "vitesse/",
+                "photo/",
+                "feu/",
+                "visage/visage-",
+            ]
+            .iter()
+            .any(|s| row.id.starts_with(s));
             assert!(
                 matches!(row.status, Status::Pending | Status::Skipped)
                     || (in_client && row.status == Status::Unavailable),
@@ -45,6 +53,30 @@ fn every_wired_line_is_measured_and_faithful() {
     }
     assert!(report.red().next().is_none(), "{:?}", red(&report));
     assert!(report.rows().filter(|r| r.status.measured()).count() > 40);
+}
+
+/// Deux objets connus photographiés sous vingt angles (phase 216). Plusieurs minutes : en release,
+/// `cargo test --release -p se_fidelity --test board -- --ignored photographed`.
+#[test]
+#[ignore = "plusieurs minutes, en release"]
+fn photographed_objects_keep_their_size() {
+    let report = run(&Options {
+        mode: Mode::Full,
+        subject: Some("photo-objet".to_owned()),
+        ..Options::default()
+    });
+    for row in report.rows() {
+        println!(
+            "{:<34} {:?} {:?} {:?}",
+            row.id, row.status, row.measured, row.used
+        );
+    }
+    assert_eq!(
+        report.subjects[0].verdict,
+        Verdict::Faithful,
+        "{:?}",
+        red(&report)
+    );
 }
 
 #[test]
@@ -124,6 +156,9 @@ fn a_defect_only_reddens_its_own_lines() {
         "moteur/explosions-850",
         "moteur/explosions-3000",
         "moteur/explosions-6000",
+        "moteur/explosions-1-a-16",
+        "moteur/tuyau-resonance",
+        "moteur/silencieux-chambre",
     ]);
     assert_eq!(changed(Defect::Sound), (sound.clone(), sound));
 }
@@ -295,4 +330,26 @@ fn a_soft_body_with_variable_detail_ends_where_the_full_one_does() {
         assert_eq!(row.status, Status::Within);
     }
     assert_eq!(report.rows().count(), 12);
+}
+
+#[test]
+fn the_engine_follows_its_sheet() {
+    let mut board = Board::builtin().unwrap();
+    let options = Options {
+        subject: Some("moteur".to_owned()),
+        ..Options::default()
+    };
+    let report = board.run(&options, |_| {}).unwrap();
+    let own: Vec<_> = (report.rows())
+        .filter(|r| {
+            ["ralenti", "demarreur", "coup", "retour"]
+                .iter()
+                .any(|k| r.id.contains(k))
+        })
+        .collect();
+    assert_eq!(own.len(), 8);
+    for row in own {
+        println!("{} {:?} {:?}", row.id, row.status, row.measured);
+        assert_eq!(row.status, Status::Within, "{}", row.id);
+    }
 }

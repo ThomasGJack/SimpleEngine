@@ -14,14 +14,15 @@ use crate::touch_view::TouchInput;
 use se_access::{CommandSets, PlayerAssist};
 use se_audio::contact::WorldSounds;
 use se_audio::{
-    AudioEmitter, AudioEngine, Listening, ListeningChoice, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE,
-    MixDirector, MusicDirector, MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
+    AudioEmitter, AudioEngine, Bus, Listening, ListeningChoice, MIXER_CONFIG_FILE,
+    MUSIC_CONFIG_FILE, MixDirector, MusicDirector, MusicTrigger, SpatialAudio, load_mix_director,
+    load_music_director,
 };
 use se_ecs::world::World;
 use se_i18n::Translator;
 use se_input::{
     Binding, Capture, Gamepads, InputDevice, InputMap, InputState, LocalPlayers, Motion, PadChange,
-    TouchSettings,
+    TouchOutput, TouchSettings,
 };
 use se_script::{AudioRequest, InputRequest, ScriptActions, ScriptAudio, ScriptI18n};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
@@ -50,6 +51,11 @@ struct GameInput {
     rebinding: Option<(u8, String)>,
 }
 
+/// Durée (s) d'une vibration de pneu abîmé, relancée tant qu'il secoue.
+const SHAKE_SECONDS: f32 = 0.15;
+/// Fondu (s) des sons de la scène quittée.
+const SCENE_FADE_SECS: f32 = 0.3;
+
 /// Entrées, audio et traductions d'un jeu en cours.
 pub struct GameIo {
     assets: PathBuf,
@@ -63,12 +69,18 @@ pub struct GameIo {
     spatial: SpatialAudio,
     wind: crate::wind_sound::WindVoices,
     last_audio_sync: Option<Instant>,
+    /// Scène dont les sons sont en cours ; `None` : partie pas commencée.
+    heard_scene: Option<se_core::SceneLoads>,
+    /// Temps restant (s) de la vibration d'un pneu abîmé.
+    shaken: f32,
     stamp: Option<SystemTime>,
     last_check: Instant,
     /// Écran tactile (phase 147) : `touch.toml` ou liaisons de manette.
     pub touch: TouchInput,
     /// Gyroscope (téléphone, ou essai).
     pub motion: Option<MotionSource>,
+    /// Boutons tactiles changés depuis la dernière image, pour les écrans du jeu (« Pause »).
+    touched: Vec<TouchOutput>,
     /// Contexte pour lequel les commandes utiles ont été choisies.
     shown_for: Option<Option<String>>,
     /// Touches et boutons gardés par un menu ouvert.
@@ -94,12 +106,15 @@ impl GameIo {
             spatial: SpatialAudio::new(),
             wind: crate::wind_sound::WindVoices::default(),
             last_audio_sync: None,
+            heard_scene: None,
+            shaken: 0.0,
             last_radar: Instant::now(),
             shown_sets: None,
             stamp: None,
             last_check: Instant::now(),
             touch: TouchInput::default(),
             motion: None,
+            touched: Vec::new(),
             shown_for: None,
             menu_keys: crate::game_ui::menu_bindings(),
             messages: Vec::new(),
@@ -129,62 +144,7 @@ impl GameIo {
             self.messages.push(err);
         }
         self.shown_for = None;
-        let i18n_dir = self.assets.join(I18N_DIR);
-        if i18n_dir.is_dir() {
-            match load_translator(&i18n_dir, world) {
-                Ok(tr) => {
-                    self.messages.push(format!(
-                        "traductions : {} (langue : {})",
-                        tr.languages().join(", "),
-                        tr.language()
-                    ));
-                    world.insert_resource(ScriptI18n(tr));
-                }
-                Err(err) => self.messages.push(err.to_string()),
-            }
-        }
-        if let Some(err) = crate::accessibility::load(world, &self.assets) {
-            self.messages.push(err);
-        }
-        if !world.contains_resource::<ScriptAudio>() {
-            world.insert_resource(ScriptAudio::default());
-        }
-        self.load_console(world);
-        match load_music_director(world, &self.assets) {
-            Ok(true) => {
-                if let Some(d) = world.get_resource::<MusicDirector>() {
-                    self.messages.push(format!(
-                        "musique dynamique : {} (défaut « {} »)",
-                        d.config().names(),
-                        d.config().default
-                    ));
-                }
-            }
-            Ok(false) => {}
-            Err(err) => self.messages.push(err.to_string()),
-        }
-    }
-
-    /// Console de mixage (phase 128) : `audio/mixer.toml`, ou celle par défaut.
-    fn load_console(&mut self, world: &mut World) {
-        if let Err(err) = load_mix_director(world, &self.assets) {
-            self.messages.push(err.to_string());
-            if !world.contains_resource::<MixDirector>() {
-                world.insert_resource(MixDirector::default());
-            }
-        }
-        let Some(config) = world
-            .get_resource::<MixDirector>()
-            .map(|d| d.config().clone())
-        else {
-            return;
-        };
-        if let Some(mut audio) = world.get_resource_mut::<ScriptAudio>() {
-            audio.set_console(
-                config.buses.into_iter().map(|b| b.name).collect(),
-                config.mixes.into_iter().map(|m| m.name).collect(),
-            );
-        }
+        prepare_texts_and_sounds(world, &self.assets, &mut self.messages);
     }
 
     /// Dossier des données du joueur : ses touches y sont relues et gardées.
@@ -193,6 +153,8 @@ impl GameIo {
         self.messages.extend(error);
         self.messages
             .extend(crate::player_options::set_user_dir(world, &dir));
+        self.messages
+            .extend(crate::auto_tune::set_dir(world, &dir, true));
         let chosen = dir.join(USER_TOUCH_FILE);
         if chosen.exists() {
             match TouchSettings::load(&chosen) {
@@ -389,6 +351,12 @@ impl GameIo {
         }
     }
 
+    /// Boutons tactiles enfoncés ou relâchés depuis le dernier appel : les écrans du jeu les
+    /// reçoivent comme ceux d'une manette.
+    pub fn take_touched(&mut self) -> Vec<TouchOutput> {
+        std::mem::take(&mut self.touched)
+    }
+
     /// Relâche toutes les entrées (perte de focus).
     pub fn release_all(&mut self, world: &mut World) {
         self.touch.release_all();
@@ -415,6 +383,9 @@ impl GameIo {
             }
             if let Some(input) = &mut self.input {
                 output.apply(input.players.first_mut());
+            }
+            if matches!(output, TouchOutput::Press(..)) {
+                self.touched.push(output);
             }
         }
         let menu_open = crate::game_ui::GameUi::takes_input(world);
@@ -627,6 +598,17 @@ impl GameIo {
                 }
             }
         }
+        // Un pneu abîmé se sent dans la manette ; ce que demande le jeu passe avant.
+        let shake = se_vehicle::felt_shake(world);
+        self.shaken = (self.shaken - elapsed.as_secs_f32()).max(0.0);
+        if shake > 0.05 && self.shaken == 0.0 && rumbles.is_empty() {
+            self.shaken = SHAKE_SECONDS;
+            for pad in input.players.pads_of(1) {
+                input
+                    .pads
+                    .rumble(pad, 0.5 * shake, 0.25 * shake, SHAKE_SECONDS);
+            }
+        }
         for rumble in rumbles {
             for pad in input.players.pads_of(rumble.player) {
                 input
@@ -726,6 +708,18 @@ impl GameIo {
         // Des voix en cours continuent d'être suivies : leur source a pu disparaître.
         let spatial = has_spatial_audio(world) || self.spatial.has_voices();
         let windy = self.wind.listen(world);
+        let scene = world
+            .get_resource::<se_core::SceneLoads>()
+            .copied()
+            .unwrap_or_default();
+        let left = self
+            .heard_scene
+            .replace(scene)
+            .is_some_and(|old| old != scene);
+        if left && let Some(audio) = &mut self.audio {
+            // Le clic du bouton « Retour » s'entend jusqu'au bout.
+            audio.stop_sounds(Some(Bus::Ui), SCENE_FADE_SECS);
+        }
         let idle = requests.is_empty() && !spatial && !windy && self.audio.is_none();
         if idle || self.audio_failed {
             return;
@@ -816,14 +810,25 @@ impl GameIo {
         }
     }
 
-    /// Arrêt de la simulation : coupe la musique, relâche les entrées.
+    /// Partie en pause : fige les sons et la musique, qui reprennent ensuite où ils en étaient.
+    pub fn set_paused(&mut self, paused: bool) {
+        if let Some(audio) = &mut self.audio {
+            audio.set_paused(paused);
+        }
+    }
+
+    /// Arrêt de la simulation : coupe tous les sons et la musique, relâche les entrées.
     pub fn stop(&mut self, world: &mut World) {
         if let Some(audio) = &mut self.audio {
+            // Un bus figé n'écouterait pas la demande d'arrêt.
+            audio.set_paused(false);
+            audio.stop_sounds(None, 0.0);
             audio.stop_music();
             self.spatial.stop_all(audio);
             self.wind.stop(audio);
         }
         self.last_audio_sync = None;
+        self.heard_scene = None;
         self.release_all(world);
         if let Some(input) = &mut self.input {
             if let Some((player, _)) = input.rebinding.take()
@@ -1047,10 +1052,97 @@ pub(crate) fn has_spatial_audio(world: &mut World) -> bool {
                 se_ecs::query::With<AudioEmitter>,
                 se_ecs::query::With<MusicTrigger>,
                 se_ecs::query::With<se_audio::EngineDrive>,
+                se_ecs::query::With<se_audio::HornDrive>,
+                se_ecs::query::With<se_audio::Horn>,
             )>>()
             .iter(world)
             .next()
             .is_some()
+}
+
+/// Prépare un jeu joué sans fenêtre, sans manette et sans carte son (testeur, phase 217) : ses
+/// actions, ses textes et ses sons répondent aux scripts comme dans une vraie partie. Rend les
+/// messages à montrer.
+pub fn prepare_without_devices(world: &mut World, assets: &Path) -> Vec<String> {
+    let mut messages = Vec::new();
+    let input = assets.join(INPUT_FILE);
+    if input.exists() {
+        match InputMap::load(&input) {
+            Ok(map) => {
+                let mut players = LocalPlayers::new(map.clone());
+                let mut actions = world.get_resource_or_insert_with(ScriptActions::default);
+                describe_map(&map, players.first_mut().active_map(), &mut actions);
+                actions.set_player_count(players.count());
+                world.insert_resource(PlayerAssist {
+                    settings: map.assist(),
+                    ..PlayerAssist::default()
+                });
+            }
+            Err(err) => messages.push(err.to_string()),
+        }
+    }
+    prepare_texts_and_sounds(world, assets, &mut messages);
+    messages
+}
+
+/// Traductions, accessibilité, console de mixage et musique du jeu.
+fn prepare_texts_and_sounds(world: &mut World, assets: &Path, messages: &mut Vec<String>) {
+    let i18n_dir = assets.join(I18N_DIR);
+    if i18n_dir.is_dir() {
+        match load_translator(&i18n_dir, world) {
+            Ok(tr) => {
+                messages.push(format!(
+                    "traductions : {} (langue : {})",
+                    tr.languages().join(", "),
+                    tr.language()
+                ));
+                world.insert_resource(ScriptI18n(tr));
+            }
+            Err(err) => messages.push(err.to_string()),
+        }
+    }
+    if let Some(err) = crate::accessibility::load(world, assets) {
+        messages.push(err);
+    }
+    if !world.contains_resource::<ScriptAudio>() {
+        world.insert_resource(ScriptAudio::default());
+    }
+    load_console(world, assets, messages);
+    match load_music_director(world, assets) {
+        Ok(true) => {
+            if let Some(d) = world.get_resource::<MusicDirector>() {
+                messages.push(format!(
+                    "musique dynamique : {} (défaut « {} »)",
+                    d.config().names(),
+                    d.config().default
+                ));
+            }
+        }
+        Ok(false) => {}
+        Err(err) => messages.push(err.to_string()),
+    }
+}
+
+/// Console de mixage (phase 128) : `audio/mixer.toml`, ou celle par défaut.
+fn load_console(world: &mut World, assets: &Path, messages: &mut Vec<String>) {
+    if let Err(err) = load_mix_director(world, assets) {
+        messages.push(err.to_string());
+        if !world.contains_resource::<MixDirector>() {
+            world.insert_resource(MixDirector::default());
+        }
+    }
+    let Some(config) = world
+        .get_resource::<MixDirector>()
+        .map(|d| d.config().clone())
+    else {
+        return;
+    };
+    if let Some(mut audio) = world.get_resource_mut::<ScriptAudio>() {
+        audio.set_console(
+            config.buses.into_iter().map(|b| b.name).collect(),
+            config.mixes.into_iter().map(|m| m.name).collect(),
+        );
+    }
 }
 
 /// Langue de départ : celle déjà choisie dans le monde, sinon « en », sinon la première.

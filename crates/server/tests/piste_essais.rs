@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use glam::Vec3;
-use se_ecs::Transform3d;
 use se_ecs::entity::Entity;
+use se_ecs::{LayerKind, Material3d, Transform3d};
 use se_net::ServerConfig;
 use se_script::{LogLevel, ScriptHost};
 use se_vehicle::{VehicleControls, VehicleEquipment, VehicleState};
@@ -58,6 +58,13 @@ impl Track {
         Self { server, car }
     }
 
+    /// Quantité de boue affichée sur la carrosserie (0 : propre).
+    fn splashed(&self) -> f32 {
+        (self.server.engine.world.get::<Material3d>(self.car))
+            .and_then(|m| m.layers.iter().find(|l| l.kind == LayerKind::Dirt))
+            .map_or(0.0, |l| l.amount)
+    }
+
     fn state(&self) -> VehicleState {
         *self
             .server
@@ -94,6 +101,7 @@ impl Track {
             // Angle de roue voulu : corriger le cap et s'amortir sur la vitesse de lacet.
             let off = 0.9 * (wanted - (s.yaw - heading).sin()) - 0.12 * s.yaw_rate - s.steer;
             let controls = VehicleControls {
+                horn: false,
                 throttle: i8::from(s.speed * 3.6 < kmh) - i8::from(s.speed * 3.6 > kmh + 6.0),
                 steer: if off.abs() < 0.02 {
                     0
@@ -152,6 +160,7 @@ fn the_car_rides_every_lane_and_feels_each_obstacle() {
         ("trous", -50.0, 10.0, -45.0, 30.0, 0.5, 0.0),
         ("sauts", -28.0, 98.0, -40.0, 60.0, 2.0, 1.0),
         ("pente", -4.0, 96.0, 0.0, 30.0, 0.0, 5.5),
+        ("terre", 29.0, 97.0, -78.0, 38.0, 1.0, 0.07),
         ("gué", 16.0, 96.0, 0.0, 20.0, 0.0, 0.0),
     ] {
         let ride = track.ride(x, from, to, kmh);
@@ -165,7 +174,12 @@ fn the_car_rides_every_lane_and_feels_each_obstacle() {
             "alternées" => assert!(ride.roll > 4.0, "{ride:?}"),
             "sauts" => assert!(ride.air > 0.3, "pas décollé : {ride:?}"),
             "pente" => assert!(ride.pitch > 14.0, "{ride:?}"),
-            "gué" => assert!(ride.low < 0.2, "{ride:?}"),
+            // La boue salit la voiture, l'eau du gué la lave.
+            "terre" => assert!(track.splashed() > 0.5, "voiture propre après la boue"),
+            "gué" => {
+                assert!(ride.low < 0.2, "{ride:?}");
+                assert!(track.splashed() < 0.1, "voiture encore sale après le gué");
+            }
             _ => {}
         }
     }

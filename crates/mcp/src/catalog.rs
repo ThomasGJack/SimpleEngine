@@ -7,6 +7,8 @@
 //! - [`DOMAINS`] : les domaines que le MCP doit couvrir (`docs/roadmap-archive.md`, phase 42) ;
 //!   [`domain_coverage`] dit lesquels ont au moins un outil.
 
+mod search;
+
 use se_ecs::prelude::{Resource, World};
 use serde_json::{Map, Value, json};
 
@@ -167,7 +169,18 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "prefabs",
-        &["prefab_create", "prefab_variant", "prefab_instantiate"],
+        &[
+            "prefab_assemble",
+            "prefab_edit",
+            "prefab_info",
+            "prefab_instantiate",
+            "prefab_set",
+            "prefab_apply",
+            "prefab_revert",
+            "prefab_detach",
+            "prefab_create",
+            "prefab_variant",
+        ],
     ),
     (
         "données de jeu",
@@ -251,6 +264,40 @@ const GROUPS: &[(&str, &[&str])] = &[
             "collab_join",
             "collab_status",
             "collab_leave",
+            "invite_open",
+            "invite_status",
+            "invite_accept",
+            "invite_revoke",
+            "invite_close",
+            "invite_join",
+            "team_status",
+            "team_connect",
+            "team_project_create",
+            "team_project_send",
+            "team_project_open",
+            "team_sync",
+            "team_history",
+            "team_restore",
+            "team_version_name",
+            "team_work",
+            "team_reserve",
+            "team_release",
+            "team_ask_place",
+            "team_answer",
+            "team_note",
+            "team_test_servers",
+            "team_test_start",
+            "team_test_restart",
+            "team_test_stop",
+            "team_test_join",
+            "team_media_add",
+            "team_demos",
+            "team_demo_prepare",
+            "team_bugs",
+            "team_bug_open",
+            "team_bug_state",
+            "team_bug_report",
+            "team_install_command",
         ],
     ),
     (
@@ -258,6 +305,9 @@ const GROUPS: &[(&str, &[&str])] = &[
         &[
             "generate_model",
             "generate_model_from_image",
+            "photo_object",
+            "photo_object_status",
+            "photo_models",
             "blender_status",
             "blender_model",
             "generate_texture",
@@ -279,7 +329,11 @@ const GROUPS: &[(&str, &[&str])] = &[
             "create_npc",
             "create_quest",
             "balance_game",
-            "monde modifiable",
+        ],
+    ),
+    (
+        "monde modifiable",
+        &[
             "build_place",
             "build_remove",
             "furniture_place",
@@ -295,7 +349,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "building_list",
         ],
     ),
-    ("catalogue", &["find_tools", "tool_coverage"]),
+    ("catalogue", &["find_tools", "tech_guide", "tool_coverage"]),
     (
         "boutique",
         &["store_list_items", "store_add_item", "store_purchase"],
@@ -320,6 +374,18 @@ const GROUPS: &[(&str, &[&str])] = &[
             "fidelity_check",
             "fidelity_board",
             "fidelity_accept",
+        ],
+    ),
+    (
+        "testeur de jeu",
+        &[
+            "tester_play",
+            "tester_status",
+            "tester_stop",
+            "tester_report",
+            "tester_show",
+            "tester_fix",
+            "tester_check",
         ],
     ),
     (
@@ -370,9 +436,12 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("animation (corps)", crate::body::TOOLS),
+    ("mains et objets tenus", crate::hands::TOOLS),
+    ("grimper, nager, sauter, porter", crate::gestures::TOOLS),
     ("animation (marche)", crate::gait::TOOLS),
     ("animation (chair et chutes)", crate::flesh::TOOLS),
     ("animation (Pantin)", crate::pantin::TOOLS),
+    ("arbres", crate::tree::TOOLS),
     (
         "personnages",
         &[
@@ -382,12 +451,13 @@ const GROUPS: &[(&str, &[&str])] = &[
             "character_randomize",
             "character_save",
             "character_preview",
+            "character_portrait",
             "cloth_attach",
             "cloth_set_params",
-            "lipsync_say",
         ],
     ),
     ("personnages réalistes", crate::figure::TOOLS),
+    ("visage et parole", crate::face::TOOLS),
     ("capture faciale", crate::mirror::TOOLS),
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
@@ -397,21 +467,32 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("feu, fumée et explosions", crate::fire::TOOLS),
     ("ciel vivant", crate::living_sky::TOOLS),
     ("pluie et orages", crate::rain::TOOLS),
+    ("banc de pneu", crate::tyre_bench::TOOLS),
     ("ciel exact", crate::heavens::TOOLS),
     ("liquides réels", crate::liquid::TOOLS),
+    ("sable, neige et boue", crate::loose_ground::TOOLS),
     ("gaz, pression et vérins", crate::gas::TOOLS),
     ("chaleur et feu", crate::heat::TOOLS),
+    ("usure et saleté", crate::wear::TOOLS),
     ("électricité", crate::electric::TOOLS),
     ("cordes et ponts suspendus", crate::ropes::TOOLS),
+    ("créatures qui marchent", crate::creatures::TOOLS),
+    (
+        "machines, engrenages, treuils et vérins",
+        crate::machines::TOOLS,
+    ),
     ("destruction et corps mous", crate::destruction::TOOLS),
     ("laboratoire d'essais", crate::lab::TOOLS),
     ("structures et effondrement", crate::structure::TOOLS),
     ("détail variable et budget de temps", crate::detail::TOOLS),
     ("vent", crate::wind::TOOLS),
+    ("vêtements et tissus", crate::clothes::TOOLS),
     ("espace", crate::space::TOOLS),
     ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
+    ("qualité du rendu", crate::auto_tune::TOOLS),
     ("créateur et parties", crate::creator::TOOLS),
+    ("publier", crate::publish::TOOLS),
     ("mobile", crate::mobile::TOOLS),
     ("écran de chargement", crate::loading::TOOLS),
     ("Greffe (mods)", crate::mods::TOOLS),
@@ -473,6 +554,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("ray_tracing", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
+    ("river_", "monde"),
+    ("rock_", "monde"),
     ("vegetation", "monde"),
     ("foliage", "monde"),
     ("world_", "monde"),
@@ -481,6 +564,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("crowd_", "monde"),
     ("season_", "monde"),
     ("plants_", "monde"),
+    ("trees_", "monde"),
+    ("tree_export", "monde"),
     ("animals_", "monde"),
     ("action_object", "monde"),
     ("action_", "serveur"),
@@ -597,7 +682,7 @@ fn permission_name(p: Permission) -> &'static str {
 }
 
 /// Première phrase d'une description.
-fn summary(description: &str) -> &str {
+pub(crate) fn summary(description: &str) -> &str {
     description
         .match_indices(". ")
         .find(|(i, _)| !description[..*i].ends_with("ex"))
@@ -608,7 +693,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "find_tools",
-            description: "Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils. À appeler en premier quand on ne sait pas quel outil utiliser.",
+            description: "Trouve les outils utiles : renvoie nom, groupe, permission, résumé et arguments (`?` : facultatif) de chaque outil, filtrés par `query` (ce que tu veux faire, en français ou en anglais) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils. `guides` : la technologie du moteur faite pour ce sujet, à lire avec tech_guide avant de coder soi-même. À appeler en premier quand on ne sait pas quel outil utiliser.",
             schema: object(
                 json!({
                     "query": { "type": "string" },
@@ -645,97 +730,9 @@ fn fold(text: &str) -> String {
 }
 
 /// Nombre d'outils proposés pour une recherche.
-const MAX_FOUND: usize = 15;
+const MAX_FOUND: usize = 12;
 
-/// Mots sans information dans une demande (déjà sans accents).
-const EMPTY_WORDS: &[&str] = &[
-    "a", "ajoute", "ajouter", "au", "aux", "avec", "ce", "comment", "creer", "changer", "change",
-    "cree", "d", "dans", "de", "des", "du", "en", "et", "faire", "fais", "je", "l", "la", "le",
-    "les", "ma", "mes", "mettre", "mon", "nouveau", "nouvelle", "ou", "par", "pour", "qui", "sur",
-    "un", "une", "veux", "vers", "the", "add", "create", "make", "to", "of",
-];
-
-/// Mots courants et ceux des outils. Un mot entouré de deux sens (« son ») n'est cherché que
-/// par ses équivalents.
-const SYNONYMS: &[(&str, &[&str])] = &[
-    ("ami", &["multiplayer", "multijoueur"]),
-    ("arbre", &["foret", "vegetation", "scatter"]),
-    ("argent", &["wallet", "economie"]),
-    ("bouton", &["input", "ui"]),
-    ("bruit", &["audio"]),
-    ("clavier", &["input"]),
-    ("clic", &["script", "ui"]),
-    ("cliquer", &["script", "ui"]),
-    ("compiler", &["build"]),
-    ("demarrer", &["start", "run"]),
-    ("depart", &["start"]),
-    ("dessin", &["sprite"]),
-    ("dessiner", &["sprite"]),
-    ("deux", &["multiplayer", "multijoueur"]),
-    ("ennemi", &["pnj", "npc"]),
-    ("enemy", &["pnj", "npc"]),
-    ("enregistrer", &["save", "sauvegarde"]),
-    ("exporter", &["build"]),
-    ("image", &["sprite"]),
-    ("jeu", &["project", "game"]),
-    ("jouer", &["run", "press", "play"]),
-    ("lancer", &["run", "lance"]),
-    ("ligne", &["multiplayer", "multijoueur", "net"]),
-    ("manette", &["input", "pad"]),
-    ("map", &["terrain", "carte"]),
-    ("menu", &["ui", "ecran"]),
-    ("monstre", &["pnj", "npc"]),
-    ("multijoueur", &["multiplayer"]),
-    ("musique", &["music", "audio"]),
-    ("niveau", &["scene"]),
-    ("objet", &["entity", "entite"]),
-    ("ombre", &["shadow", "lumiere"]),
-    ("ouvrir", &["open", "ouvre"]),
-    ("personnage", &["character"]),
-    ("cube", &["model3d", "component", "forme"]),
-    ("photo", &["screenshot"]),
-    ("projet", &["project"]),
-    ("reglage", &["set", "config"]),
-    ("score", &["uilabel", "ui"]),
-    ("son", &["audio", "sound"]),
-    ("sound", &["audio"]),
-    ("supprimer", &["delete", "remove"]),
-    ("tester", &["run", "press"]),
-    ("tirer", &["shooter", "tir"]),
-    ("touche", &["input"]),
-    ("voiture", &["vehicle", "vehicule", "race"]),
-];
-
-/// Mots d'une demande, chacun avec ses équivalents. Une demande faite seulement de mots vides
-/// est gardée telle quelle.
-fn search_words(query: &str) -> Vec<Vec<String>> {
-    let all = tokens(query);
-    let useful: Vec<&String> = all
-        .iter()
-        .filter(|w| !EMPTY_WORDS.contains(&w.as_str()))
-        .collect();
-    let kept = if useful.is_empty() {
-        all.iter().collect()
-    } else {
-        useful
-    };
-    kept.into_iter()
-        .map(|word| {
-            let single = singular(word);
-            let mut same: Vec<String> = SYNONYMS
-                .iter()
-                .filter(|(w, _)| *w == single)
-                .flat_map(|(_, others)| others.iter().map(|o| (*o).to_owned()))
-                .collect();
-            if single != "son" {
-                same.push(single.to_owned());
-            }
-            same
-        })
-        .collect()
-}
-
-fn tokens(text: &str) -> Vec<String> {
+pub(crate) fn tokens(text: &str) -> Vec<String> {
     fold(text)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -743,7 +740,7 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn singular(word: &str) -> &str {
+pub(crate) fn singular(word: &str) -> &str {
     word.strip_suffix(['s', 'x'])
         .filter(|w| w.len() > 3)
         .unwrap_or(word)
@@ -796,41 +793,8 @@ fn same_action(a: &str, b: &str) -> bool {
 }
 
 /// Même mot, au pluriel ou à une terminaison près ; un mot court doit être exact.
-fn same_word(token: &str, word: &str) -> bool {
+pub(crate) fn same_word(token: &str, word: &str) -> bool {
     singular(token) == word || (word.len() >= 4 && token.starts_with(word))
-}
-
-/// Nombre de mots de la demande que l'outil couvre, et note : le nom compte plus que le
-/// résumé, le résumé plus que la suite de la description.
-fn relevance(def: &ToolDef, words: &[Vec<String>]) -> (usize, usize) {
-    if words.is_empty() {
-        return (0, 0);
-    }
-    let places = [
-        (12, tokens(def.name)),
-        (6, tokens(tool_group(def.name))),
-        (4, tokens(summary(def.description))),
-        (1, tokens(def.description)),
-    ];
-    let mut matched = 0;
-    let mut total = 0;
-    for same in words {
-        let best = places
-            .iter()
-            .filter(|(_, tokens)| {
-                same.iter()
-                    .any(|word| tokens.iter().any(|token| same_word(token, word)))
-            })
-            .map(|(points, _)| points)
-            .sum::<usize>();
-        // À égalité, le premier équivalent d'abord : « voiture » vise `vehicle_*` avant `race_*`.
-        let first = same
-            .first()
-            .is_some_and(|word| tokens(def.name).iter().any(|token| same_word(token, word)));
-        matched += usize::from(best > 0);
-        total += best + usize::from(first);
-    }
-    (matched, total)
 }
 
 pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
@@ -856,48 +820,39 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
             s,
         ));
     }
-    let words: Vec<Vec<String>> = query.as_deref().map(search_words).unwrap_or_default();
-    // « créer un projet » : un verbe de création départage les outils sans rien exclure.
-    let creates = query.as_deref().is_some_and(|q| {
-        tokens(q).iter().any(|w| {
-            ["creer", "cree", "nouveau", "nouvelle", "create", "new"].contains(&w.as_str())
-        })
-    });
-    let mut found: Vec<(usize, usize, &ToolDef)> = defs
+    let mut found: Vec<&ToolDef> = defs
         .iter()
         .filter(|d| {
             group
                 .as_deref()
                 .is_none_or(|g| fold(tool_group(d.name)) == g)
         })
-        .map(|d| {
-            let (matched, mut score) = relevance(d, &words);
-            if creates && d.name.starts_with("create") {
-                score += 4;
-            }
-            (matched, score, d)
-        })
-        .filter(|(matched, ..)| *matched > 0 || words.is_empty())
         .collect();
-    // Le nom et le résumé comptent plus qu'un mot perdu dans une longue description ; couvrir
-    // toute la demande aussi.
-    found.sort_by_key(|(matched, score, _)| std::cmp::Reverse(score + 8 * matched));
+    if let Some(query) = &query {
+        found = search::rank(&found, query);
+    }
     let total = found.len();
-    if !words.is_empty() {
+    if query.is_some() {
         found.truncate(MAX_FOUND);
     }
     let rows: Vec<Value> = found
         .into_iter()
-        .map(|(_, _, d)| {
+        .map(|d| {
             json!({
                 "name": d.name,
                 "group": tool_group(d.name),
                 "permission": permission_name(d.permission),
                 "summary": summary(d.description),
+                "args": crate::signature(&d.schema),
             })
         })
         .collect();
-    if rows.is_empty() {
+    let guides = args
+        .get("query")
+        .and_then(Value::as_str)
+        .map(crate::tech::advice)
+        .unwrap_or_default();
+    if rows.is_empty() && guides.is_empty() {
         let mut groups: Vec<&str> = defs.iter().map(|d| tool_group(d.name)).collect();
         groups.sort_unstable();
         groups.dedup();
@@ -907,8 +862,13 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
         ));
     }
     let s = format!("{total} outil(s) trouvé(s)");
-    let mut out = json!({ "tools": rows });
-    if total > MAX_FOUND && !words.is_empty() {
+    // La fiche d'abord : elle dit quoi utiliser, la liste dit seulement ce qui existe.
+    let mut out = json!({});
+    if !guides.is_empty() {
+        out["guides"] = json!(guides);
+    }
+    out["tools"] = json!(rows);
+    if total > MAX_FOUND && query.is_some() {
         out["more"] = json!(format!(
             "{} autres outils : préciser la demande ou donner `group`",
             total - MAX_FOUND

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "ville",
+        "LivingCity": {
+          "seed": 65,
+          "size": [600.0, 600.0],
+          "floors": [2, 6],
+          "walkers": 1500,
+          "cars": 400,
+          "parked": 40,
+          "planes": 8,
+          "shops": 40,
+          "trees": 300000,
+          "hour": 16.5,
+          "coins": 200
+        }
+      }
+    }
+  ]
+}

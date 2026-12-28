@@ -171,7 +171,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Hôte | `ScriptHost` stocké comme ressource non-Send, exécuté par le système exclusif `run_scripts` dans la logique à pas fixe | Fonctionne en headless comme en fenêtre |
 | Rechargement | `notify` sur le dossier ; rechargé seulement si le texte change ; en cas d'erreur l'ancienne version reste active | Pas de coupure en cours d'édition |
 | Erreurs | Fichier + ligne extraits du message Luau, une même erreur d'exécution n'est notée qu'une fois | Console lisible, `get_logs` (phase 5) |
-| Boucle infinie | Interruption Luau après 250 ms par appel (`set_budget`) | Un script ne gèle pas le serveur |
+| Boucle infinie | Interruption Luau après 250 ms par appel, 2 s au chargement et dans `on_start` (`set_budget`) | Un script ne gèle pas le serveur |
 | JSON ↔ Luau | Conversion manuelle | `serde_json` utilise `arbitrary_precision`, incompatible avec le serde de `mlua` |
 
 ## MCP (phase 5)
@@ -831,6 +831,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
 | Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
 | Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
+| Lecteur d'écran sous Linux passé à zbus 6.9 (27 décembre 2026) | `vendor/accesskit` remplace `accesskit_unix`, `accesskit_atspi_common` et `atspi-common` par des copies adaptées à zbus 6.9 officiel | Règle du mainteneur : ne jamais laisser une faille passer. RUSTSEC-2026-0724 n'est corrigée qu'en 6.9 et AccessKit demande encore zbus 5. Corriger zbus 5 chez nous aurait laissé la faille dans la liste d'exceptions de `cargo audit`, qui ne lit que les numéros de version : écarté. Une vraie faille n'entre donc jamais dans `.cargo/audit.toml`, même corrigée de notre côté. Les copies disparaissent dès qu'AccessKit suit |
 | Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
 | Fichiers `.glb` | Contrôlés par `se_anim::glb::open_glb` avant le crate `gltf`, qui panique sur un fichier abîmé | Un modèle téléchargé ou mal exporté ne doit pas fermer l'éditeur ; garder le crate évite de réécrire un lecteur |
 | Édition à plusieurs | Aucune commande de fichier n'est acceptée du réseau, 32 connexions au plus, 5 s pour se présenter ou lire | Rejoindre une session ne donne pas accès au disque des autres |
@@ -1340,6 +1341,11 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Commandes tactiles | Elles produisent des touches, boutons ou axes déjà connus | Aucun script à changer ; un jeu jouable à la manette l'est au doigt |
 | Qualité | Sur un téléphone, le préréglage de la scène devient « bas » et le jeu est limité à 60 images par seconde ; les effets réglés un à un par le créateur restent | Un préréglage choisi pour un PC ne tient pas sur un téléphone, et 120 images par seconde vident la batterie |
 | Première image 3D | Sur un téléphone, moteur 3D créé et première image dessinée hors écran sur un autre fil, avec une barre d'attente ; la partie commence ensuite | Compiler les shaders prend plusieurs secondes, et Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes |
+| Shaders d'un jeu 3D sur téléphone (2026-12-26) | Seulement ceux que montre la scène avant la partie, comme sur PC, et deux compilations à la fois au plus ; pendant la partie, une à côté du jeu. Remplace « au téléphone, tout est compilé d'abord » | Galaxy S22 : les 163 pipelines sur tous les cœurs montaient à 2,8 Go, et le pilote fermait Circuit et Arène après une minute. Même chargement en rendu logiciel sur PC, 4 cœurs : 58,9 → 13,3 s et 3 655 → 1 116 Mo. Vérifié ensuite sur le S22 : 21 et 26 s, 1,0 et 1,2 Go, plus de plantage. Contrepartie : une matière jamais montrée apparaît quand son shader est prêt |
+| Shaders gardés d'un lancement à l'autre | Cache de pipelines de `wgpu`, dans le dossier privé de l'application, avec son empreinte et la version du moteur. Effacé avant de servir, réécrit une fois la partie ouverte. L'appel `unsafe` reste dans `se_android` | Le pilote d'un téléphone ne les garde pas : le deuxième lancement de Circuit durait autant que le premier. Mesuré sur le S22 : première image en 20,3 s, puis 0,9 et 1,0 s ; fichier de 1,2 Mo ; pic de mémoire de 1 022 puis 677 Mo. Un cache qui ferait planter le pilote ne sert qu'une fois |
+| Barres du système | Cachées au lancement, revues par un glissement (`WindowInsetsController`, ou l'ancien réglage avant Android 11) | Les boutons prenaient une bande de l'écran sur le Galaxy S22 |
+| Finesse de la 3D sur téléphone (2026-12-26) | Calculée sur 720 lignes au plus, puis agrandie ; l'interface garde tous les pixels. La qualité automatique (phase 94) est active et vise 25 ms : elle baisse par paliers, jusqu'à 45 % de l'écran, et remonte quand il y a de la marge. `render_scale` et `budget` de la scène, puis les réglages du joueur, gardent le dernier mot | Un Galaxy S22 calculait 2340 × 1080 pixels, soit 2,2 fois plus, et ralentissait en chauffant (Circuit : 46 → 39 images par seconde en 3 minutes). Viser 40 images par seconde laisse de la marge au-dessus des 30 demandées. Vérifié sur le S22, 3 minutes par jeu : Circuit 42 → 58 images par seconde (GPU 13 ms), Arène 53 → 58, sans baisse en fin de partie |
+| Compteur d'images | En bas au centre ; le journal du téléphone reçoit toutes les 10 s le coût de la 3D par étape | En haut, il cachait le bouton Pause de la Coupe Cévenne et le score de Pong. Sans ce détail, on ne sait pas quoi alléger |
 | Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
 | Jeux en ligne | La partie en ligne prend la fenêtre et la boucle du jeu en solo, au lieu de relancer l'exécutable ; adresse `127.0.0.1` refusée au build si le jeu n'a pas de mode solo | Un téléphone n'a qu'une fenêtre et ne relance pas un programme ; sur un téléphone, `127.0.0.1` est le téléphone |
 | Partie en ligne en arrière-plan | Rien n'est envoyé ; au retour, le client reprend sa session si le serveur a libéré la place | Android gèle l'application ; le serveur protège déjà les joueurs partis |
@@ -1626,6 +1632,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Modèle réexporté pendant le jeu | Clip et os retrouvés par leur nom | Les courbes ne sont plus en mémoire : leur place dans le fichier a pu changer |
 | Navigateur | Clips compressés dès le chargement du modèle | Il n'a pas de fichier à relire |
 | Poses sur plusieurs cœurs | Calcul en lecture seule, résultats appliqués dans l'ordre des entités | Même résultat, quel que soit le nombre de cœurs |
+
 ## Vie privée des programmes distribués
 
 | Sujet | Décision | Pourquoi |
@@ -1734,6 +1741,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vitre sans épaisseur | En « ultra », le verre d'un maillage ouvert est une feuille : le rayon la traverse sans être dévié, dans les deux sens. Un maillage est ouvert quand la somme de ses aires orientées, ou leur moment, n'est pas celle d'un volume fermé | Les vitres des voitures sont de simples feuilles : prises pour la sortie d'un bloc de verre, elles réfléchissaient tout au-delà de 41°. Le calcul se fait une fois, au chargement, sans chercher les bords |
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
+| Sonde de réflexion et terrain | Chaque modèle garde un relevé de ses sols (65 × 65 points au plus, fait au chargement) ; la sonde posée d'office remonte à 1,50 m au-dessus du sol qui la recouvre | Au milieu de la scène, 1,50 m au-dessus du point le plus bas, elle tombait sous la moindre colline et ne voyait que le ciel : reflets faux. La boîte d'un terrain ne dit pas où est son sol |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
 | Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
@@ -1937,12 +1945,13 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Envoi des voies | Marqueur `Everywhere` : connu de tous les joueurs, quelle que soit la distance | Le premier point d'une ligne peut être à 2 km du train |
 | Engins de chantier | Vérins à force constante (pression maximale fois surface) ; la charge maximale et le basculement en découlent | Un vérin cale quand le poids dépasse sa force, et l'engin peut basculer avant |
 | Puissance des vérins | La somme des pressions fois débits reste sous 80 % de la puissance du moteur (pompe et pertes) : chargés ou menés ensemble, les vérins ralentissent. Sans moteur, les clapets tiennent la pose. Le réseau de `se_gas` n'est pas utilisé : l'huile ne se comprime presque pas, son circuit se résout en une division | C'est le limiteur de puissance des vraies pelles ; un débit fixe leur donnait 380 kW de vérins pour 118 kW de moteur |
-| Creuser | Effort de coupe de Reece et McKyes, enfoncement selon la portance de Terzaghi : trop profond, le vérin cale. La terre passe du terrain (`TerrainWear`, phase 161) au godet ou devant la lame, puis revient au sol, au volume près ; même masse volumique (1 650 kg/m³) pour tous les sols dans le godet, sans foisonnement. Roche et route ne se creusent pas ; il faut un terrain, pas un simple sol plat | Le conducteur prédit sa charge avec la même fonction que le serveur : aucune correction. Vidée hors d'un terrain (sur un toit, un camion), la terre disparaît |
+| Creuser | Effort de coupe de Reece et McKyes, enfoncement selon la portance théorique : trop profond, le vérin cale. La terre passe du terrain (`TerrainWear`, phase 161) au godet ou devant la lame, puis revient au sol, au volume près ; même masse volumique (1 650 kg/m³) pour tous les sols dans le godet, sans foisonnement. Roche et route ne se creusent pas ; il faut un terrain, pas un simple sol plat | Le conducteur prédit sa charge avec la même fonction que le serveur : aucune correction. Vidée hors d'un terrain (sur un toit, un camion), la terre disparaît |
 | Outil au bout du bras | Réglage `tool` de la pièce `arm` : 0 rien, 1 godet, 2 lame ; volume tiré des dimensions, sens d'ouverture tiré de la pose | Rien d'autre à régler pour un débutant |
 | Parties mobiles | Remorques, wagons, tourelle et bras sont dessinés par chaque programme depuis l'état du véhicule : aucune entité envoyée en plus | Un train de 20 wagons ne coûte que deux nombres par tick |
 | État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
 | Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent | Une rafale de travers déporte une moto bien avant un camion |
 | Vent sur les remorques et les trains | L'air de la marche et le vent s'ajoutent, et poussent au milieu du flanc : la remorque penche, se met de biais, puis se couche ; un wagon verse quand vent et force centrifuge l'emportent sur son poids fois la demi-voie. Vent moyen du lieu, sans rafales, comme pour les autres véhicules. `vehicle_trailers` annonce le vent qui les couche (`overturn_wind_kmh`) | Un fourgon vide se couche par un vent qu'un fourgon chargé ne sent pas ; la formule annoncée et la simulation concordent à 4 % près pour les trains |
+
 ## Lumière optimisée à fond (phase 151) — 2026-12-22
 
 | Sujet | Choix | Raison |
@@ -2319,6 +2328,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vignettes | Dessinées par le processeur, sur un fil à part | Le GPU reste à la scène, et l'image est la même partout |
 | Préférences | `affichage.json`, à côté des projets récents | Ouvrir le projet d'un autre ne change pas votre éditeur |
 | Animations | Courtes (0,1 à 0,3 s), coupées d'un seul réglage | Elles montrent ce qui change sans faire attendre |
+
 ## Brancher une IA et guides de l'éditeur — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2390,7 +2400,6 @@ La ville tient dans les 50 ms d'un tick quand le conteneur est calme, pas toujou
 |---|---|
 | Messages d'apparition gardés d'un tick à l'autre | Prochain gain probable du serveur ; demande de savoir quand les jeter |
 | Navigation : environ 1 000 allocations par tick dans la grande ville | Le tick entier y prend 2,8 ms, rien à gagner de visible |
-| Cache des pipelines de `wgpu` gardé sur le disque (téléphones, premier lancement) | Ne se mesure que sur une vraie carte graphique |
 | Interface de l'éditeur (7 ms avec 100 000 objets) | La recherche de la sélection parcourt toute la liste ; à reprendre avec la nouvelle interface |
 | Scripts Luau, sons, chargement | Déjà dans leur budget |
 | Taille des jeux exportés, mémoire vidéo | Non mesurées ici |
@@ -2500,12 +2509,12 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 |---|---|---|
 | Modèles d'un jeu dans une fenêtre | Lus et préparés sur d'autres fils, un quart des cœurs pendant la partie ; l'objet apparaît quand son modèle est prêt | Figée plus de 3 s, la fenêtre perdait sa connexion et recevait tout le monde à nouveau. Une capture attend toujours tout |
 | Images lointaines des personnages de foule | Un seul moteur 3D les photographie toutes, sur un autre fil ; en attendant, le personnage passe par le rendu ordinaire | Deux moteurs complets étaient créés par modèle. Images identiques à l'octet (essai) |
-| Shaders | L'écran d'attente compile ensemble ce que la scène montre ; les autres variantes des matières se créent pendant le jeu, sur un quart des cœurs. Un objet qui en demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui manque ses couches ou son style, il se montre d'abord sans eux. Au téléphone et hors écran, tout est compilé d'abord | Une cinquantaine de variantes du même shader faisaient 85 % des 290 s de calcul, pour quelques-unes montrées. Le cache du pilote ne suffit pas : sur le PC de mesure (NVIDIA, cache d'un gibioctet plein), rien n'était repris au deuxième lancement |
+| Shaders | L'écran d'attente compile ensemble ce que la scène montre ; les autres variantes des matières se créent pendant le jeu, sur un quart des cœurs. Un objet qui en demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui manque ses couches ou son style, il se montre d'abord sans eux. Hors écran, tout est compilé d'abord (au téléphone aussi jusqu'au 2026-12-26, voir la phase 147) | Une cinquantaine de variantes du même shader faisaient 85 % des 290 s de calcul, pour quelques-unes montrées. Le cache du pilote ne suffit pas : sur le PC de mesure (NVIDIA, cache d'un gibioctet plein), rien n'était repris au deuxième lancement |
 | Tracés des reflets et des vitres | Compilés à côté dès que le moteur 3D est créé, pendant la lecture des modèles ; seulement en réserve si la qualité s'en passe. Demandés en jeu avant d'être prêts, l'image se dessine sans eux | Créés l'un après l'autre avec le moteur, ils prenaient environ 6 s et 3,5 s sur 10 s de création (RTX, pilote sans cache) |
 | Liquides | L'écran d'attente ne compile que ceux que la scène montre ; un liquide apparu avant l'heure se montre quand il est prêt | Eau, écoulement et cuves prennent 5 à 7 s chacun (RTX, pilote sans cache). Mesuré ensuite : l'attente ne raccourcit pas |
 | Changement de qualité avant la fin | L'ancien réglage d'ombres par rayons et de MSAA reste jusqu'à ce que les pipelines du nouveau sachent dessiner le décor | Sinon l'image s'arrêterait plusieurs secondes |
 | Shaders et modèles | La compilation commence dès que les réglages de la scène sont là (1 s d'attente au plus), sur la moitié des cœurs, pendant que les modèles se lisent | L'une attendait l'autre sans raison |
-| Shaders préparés à côté du jeu (2026-12-24) | Pour les réglages en cours : les variantes des modèles chargés, un verre simple, et les liquides dès que la scène en montre un. Le reste (couches, style, verre animé, reflets tracés, autre MSAA, autre sorte d'ombres) se compile quand un objet ou un réglage le demande ; l'ancien réglage reste jusqu'à ce que tout ce que montre la scène soit prêt. Un écran d'attente qui prépare tout (téléphone) et un rendu hors écran compilent encore tout | Avec les ombres par rayons, huit variantes des matières prennent 6,5 à 6,8 s chacune (RTX 5070 Ti, « haut », pilote sans cache), et une image de 21 à 33 ms revient pendant qu'elles se compilent. Contrepartie, au premier lancement : ce qui apparaît pour la première fois arrive quelques secondes plus tard (une première eau : 2 s) ; un objet mouillé ou enneigé se montre d'abord sec. Mesuré (RTX 5070 Ti, 1080p, sans cache, pire image des 25 premières secondes, médiane) : averse « haut » 28,2 → 15,3 ms, orage « haut » 24,3 → 17,9 ms, averse « moyen » 21,5 → 8,7 ms. Des images isolées de 26 à 28 ms restent, et un gel de 263 ms, 1 fois sur 8 sous l'orage, n'a pas de cause connue |
+| Shaders préparés à côté du jeu (2026-12-24) | Pour les réglages en cours : les variantes des modèles chargés, un verre simple, et les liquides dès que la scène en montre un. Le reste (couches, style, verre animé, reflets tracés, autre MSAA, autre sorte d'ombres) se compile quand un objet ou un réglage le demande ; l'ancien réglage reste jusqu'à ce que tout ce que montre la scène soit prêt. Un rendu hors écran compile encore tout | Avec les ombres par rayons, huit variantes des matières prennent 6,5 à 6,8 s chacune (RTX 5070 Ti, « haut », pilote sans cache), et une image de 21 à 33 ms revient pendant qu'elles se compilent. Contrepartie, au premier lancement : ce qui apparaît pour la première fois arrive quelques secondes plus tard (une première eau : 2 s) ; un objet mouillé ou enneigé se montre d'abord sec. Mesuré (RTX 5070 Ti, 1080p, sans cache, pire image des 25 premières secondes, médiane) : averse « haut » 28,2 → 15,3 ms, orage « haut » 24,3 → 17,9 ms, averse « moyen » 21,5 → 8,7 ms. Des images isolées de 26 à 28 ms restent, et un gel de 263 ms, 1 fois sur 8 sous l'orage, n'a pas de cause connue |
 | Tombée de la nuit et aube (2026-12-25) | Une image garde les matières de la précédente, avec ou sans ombres par rayons, jusqu'à ce que celles qu'il lui faut soient prêtes pour tout ce que montre la scène | Sans ombre du soleil ni d'une lampe, le dessin se passe des rayons et demande d'autres pipelines : le jeu gelait 2,4 s (RTX, première version de la règle ci-dessus). Mesuré ensuite, sans cache : pire image de 33 à 34 ms à la tombée de la nuit, de 13 à 21 ms à l'aube. Contrepartie acceptée, au premier lancement : dans une scène ouverte de nuit, l'ombre d'un verre n'apparaît qu'environ 7 s après l'aube ou l'allumage d'une lampe |
 | Durée de la barre d'attente | Elle suit la scène : 20 s au plus par étape, 3 images de préparation au plus | Un monde qui ne cesse d'arriver se joue quand même |
 | Champs de plantes | Un modèle préparé une fois par espèce et partagé (`FieldModel`) ; en jeu, les champs se créent en 3 ms par image environ, une capture les a tous | Chaque petit champ refaisait ses niveaux de détail et son image lointaine : 0,6 s d'affilée. Images identiques à l'octet (essai) |
@@ -2761,12 +2770,20 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 |---|---|---|
 | Pixels laissés de côté par le plan | Un petit programme (`cs_surface`) retrouve leur surface et range les autres dans une liste ; le grand (`cs_light`) ne lance que la liste | Le grand programme coûtait 4 ms à lui seul sur une RTX 5070 Ti en 1080p, même sans rien éclairer |
 | Ordre de la liste | Carré de 8 × 8 par carré | Dispersés, les rayons partaient en désordre : verre et métal ralentissaient jusqu'à un cinquième |
-| Cadence en mouvement | Un pixel bien connu est éclairé une image sur quatre, comme à l'arrêt | Écart en mouvement monté de 0,002 au plus, pour un cinquième de temps en moins |
+| Cadence en mouvement | Un pixel bien connu (12 tirages) est éclairé une image sur quatre ; une sur huit au-delà de 16 tirages si son grain est faible (`QUIET_GRAIN`), par carrés de 8 × 8 pour voir encore la lumière changer | Écart en mouvement monté de 0,002 au plus la première fois, de 0,001 la seconde, pour un cinquième de rayons en moins à chaque fois |
 | Variance de la lumière diffuse dans le débruitage | Un quart au moins de la variance des voisins est gardé à chaque passage (`KEPT_GRAIN`) | Les voisins partagent une partie de leur grain : le lissage le croyait éteint trop tôt et laissait des taches larges. Les reflets, eux, y perdaient en netteté : ils gardent l'ancien calcul |
 | Pixels par exécution dans la liste | Deux, comme sans liste | Avec un seul, une vue où 90 % des pixels sont à éclairer coûtait un tiers de rayons en plus. Mesuré sur RTX 5070 Ti : 8,2 → 7,1 ms de lumière en moyenne, image identique |
 | Bord où le rayon et la scène tramée ne voient pas le même objet | Le rayon l'emporte si les deux objets sont connus des deux côtés dans les pixels voisins (`shared_edge`) | La scène tramée y restait et laissait des points clairs. Un objet absent des rayons (personnage, herbe) la garde |
 | Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit puis trente-deux fois plus larges, sans l'éclairage direct (`CACHE_WIDE`, `CACHE_WIDER`) ; les autres cases ne sont lues qu'après 256 tirages ; toutes sont lues avec un décalage au hasard, la plus large au point même quand la lecture décalée tombe à côté de l'objet (sans décalage, ses cases se voyaient en carrés près de l'angle des murs) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
 | Reflet net en mouvement | Sous une rugosité de 0,06, l'image d'avant est cherchée à la distance médiane que les pixels voisins trouvent dans cette image, et oubliée si elle montrait un objet à une autre distance ; le pixel est alors calculé à chaque image | La distance moyenne hésitait entre l'objet et le fond : traînée derrière chaque objet reflété. De 0,06 à 0,15 (sol mouillé), quatre tirages du passé restent, sinon le sol est granuleux. Écarté : la distance du seul pixel (un rayon isolé effaçait un bon passé) |
+| Lumière diffuse gardée d'une image à l'autre | Sa part de soleil est remise au point de vue du moment, avec la formule de la matière (`relief.wgsl`, `seen_from_here`) | Une surface mate renvoie plus de soleil vers lui qu'à l'opposé : la moyenne gardait l'éclat vu d'ailleurs, et le sol changeait de luminosité en marchant (+3 niveaux sur 255 dans un sens, −2 dans l'autre) |
+| Bord d'une ombre dans le lissage | Deux voisins ne se mélangent pas si le soleil atteint l'un et pas l'autre, et que leur lumière diffère de plus de 15 % du plein soleil (`SHADOW_EDGE`, `sun_part`) | Jugé sur le grain, le bord d'une ombre passait pour du bruit et s'éclaircissait ; jugé sur la seule lumière, un éclat de lampe passait pour une ombre et laissait des points clairs |
+| Contours, vue immobile en ultra | Sur un contour, la moyenne des images ne prend que l'échantillon du pixel, pas ses voisins (`taa.wgsl`) ; ailleurs, elle garde le noyau | La gigue le promène déjà dans tout le pixel ; le noyau, plus large, faisait déborder le côté clair sur le côté sombre. Sur un mur uni, il efface du grain : sans lui, la salle des lampes passait de 0,050 à 0,057 |
+| Lissage et tirages, vue immobile en ultra | Le lissage se resserre en 32 images là où le grain est très faible. Un pixel est éclairé à chaque image jusqu'à 24 tirages, puis une sur deux jusqu'à 48 (`STILL_DRAWS`) ou tant qu'il a du grain (`STILL_GRAIN`) | Le grain fin s'efface dans la moyenne, le lissage n'y enlevait plus que les ombres de contact ; le grain large, lui, restait en taches pâles |
+| Passes de lissage | Trois en mouvement (1, 3 et 9 pixels), cinq à l'arrêt | Même justesse dehors et derrière une vitre, 0,001 à 0,002 d'écart de plus dans les pièces sombres et la rue (conteneur) |
+| Bord d'un objet reflété, caméra en mouvement | Moyenne des neuf pixels, là seulement où un reflet net passe d'un objet à un autre, sauf autour d'une lampe (`soften_reflected_edge`) | Le reflet glisse sur sa surface : aucune image d'avant ne l'adoucit, et l'anticrénelage suit la surface, pas le reflet |
+| Objet vu à travers une vitre ou dans un miroir | Son éclairage direct est toujours calculé ; seule la lumière qui rebondit est lue en mémoire, et dans des cases de taille normale derrière une vitre (`CACHE_PANE`) | Lue en entier, ou dans des cases huit fois plus larges, elle effaçait les ombres : 15 niveaux de trop derrière la vitre verte |
+| Image dans une boule de verre en mouvement | Quatre tirages du passé au plus | Elle se déplace à sa façon ; une longue moyenne en gardait plusieurs copies décalées |
 | Vitre vue par la caméra | Le reflet et la vue au travers sont suivis tous les deux ; la part opaque du verre reçoit le soleil à chaque tirage | Tirés au hasard, les rares reflets clairs mouchetaient la vitre |
 | Points isolés dans les reflets par rayons (haut) | Ce qu'un pixel a de plus que ses voisins est partagé entre les neuf pixels autour de lui | Coupés, ils assombrissaient les longs reflets : écart 16,5 au lieu de 14,4 (sur 255) dans la rue mouillée ; partagés, 14,3 |
 | Capture avec anticrénelage temporel | 16 images de la scène figée (`CAPTURE_FRAMES`) | Une image isolée n'a qu'un échantillon par pixel : lignes fines et nuages en pointillés, que le jeu ne montre pas |
@@ -2902,6 +2919,10 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Tri du catalogue | 8 784 étoiles jusqu'à la magnitude 6,5 ; éclat déduit de Gaia ou de l'infrarouge s'il manque en visible, couleur déduite du type spectral ; amas et novas écartés ; une étoile double devient un seul point | Comparé à HYG sans rien en reprendre : 2 % des étoiles manquent, presque toutes plus faibles que 4,5, et 1,5 % ont plus de 0,3 magnitude d'écart |
 | Calcul à chaque image | Oui, sans mémoire d'une seconde | Il prend une dizaine de microsecondes, et une capture ne dépend pas de l'image d'avant |
 | Dessin des étoiles | Rangées dans les cases d'un cube et lues par le shader du ciel | Aucun appel de dessin de plus, rien le jour ; elles passent derrière les nuages et dans les reflets de l'eau |
+| Étoiles et couche de nuages, second allègement | Cases d'étoiles plus petites, planètes essayées d'un coup ; les neuf rayons voisins de la couche sont lus une fois par bloc et non par pixel | Sur la Radeon 780M, la nuit étoilée coûtait encore 0,45 ms de plus (6,71 → 7,16 ms). Même image ; en rendu logiciel, le ciel est 9 à 16 % plus rapide, de jour comme de nuit |
+| Machine de mesure du ciel allégé | PC fixe (RTX 5070 Ti) seulement | Choix du mainteneur (2026-12-26). La limite de 0,1 ms visait aussi la Radeon 780M : le dernier chiffre qu'on y a relevé est le dépassement de 0,45 ms la nuit étoilée, avant le second allègement. Elle n'a pas été remesurée depuis, et le chiffre de la RTX ne le remplace pas |
+| Coût du ciel allégé sur le PC fixe | RTX 5070 Ti, 1920×1080, six passes par version en alternance : nuit étoilée 0,357 → 0,365 ms, clair de lune 1,161 → 1,152, lac agité mesuré seul 3,432 → 3,430, ciels de jour égaux ou un peu plus rapides | Limite de 0,1 ms tenue sur les 14 ciels au réglage par défaut (« 1 sur 1 par 16 »). En « 1 sur 1 par 4 », clair de lune et contre-jour sont à la limite (+0,10 ms) ; sans reprise d'une image à l'autre, le cumulus au soir la dépasse (+0,13 ms) |
+| Astres calculés à un seul endroit par rayon (`heavens_light`) | Le shader de l'eau en portait trois copies par reflet, celui du ciel deux | Sur le PC fixe, l'essai du lac mettait 13 s à se lancer contre 4 avant la phase. En rendu logiciel, le lancement passe d'environ 34 à 32 s, autant qu'une eau sans étoiles. Même image. Pas encore remesuré sur le PC fixe |
 | Image de référence `rue_nuit` | Refaite | Seul le ciel change : de vraies étoiles, plus fines, remplacent les points tirés au hasard |
 | Voie lactée | Rangée sur le même cube que les étoiles, lue en une prise lissée ; en plein jour, le shader ne regarde que le disque du soleil | Sur la Radeon 780M, quatre lectures et la trigonométrie coûtaient 1 ms par image la nuit |
 | Coût mesuré | RTX 5070 Ti, 1920×1080, médianes de six passes : nuit étoilée 0,36 → 0,39 ms, clair de lune et nuages 1,15 → 1,18 ms, ciels de jour +0,01 ms au plus | Limite de la phase : 0,1 ms. Le lac agité (3,13 → 3,28 ms) reste incertain : les passes des deux versions se chevauchent |
@@ -2961,6 +2982,43 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 
 **Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). Sur le PC fixe (Ryzen 7 9800X3D, 345f74eb) : 0,93 à 0,95 ms en cinq mesures, pour 1 ms permise ; la marge est mince. Refaire la mesure : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.
 
+## Monde de référence du rendu — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Une seule scène | `demos/lac-de-montagne`, un travelling de 30 s en clés serrées (`.secine`), ciel figé à la même heure et à la même graine | Deux vidéos ne se comparent que si seul le moteur a changé |
+| Ordre des trois vidéos | Moteur actuel, puis graphismes améliorés, puis optimisé à image identique | Demande de Thomas du 2026-12-25 |
+| Modèles hors du dépôt | Scripts et images de départ versionnés (33 Mo), 240 Mo de `.glb` à fabriquer par `tout.py` | Le dépôt est public : le cloner doit rester rapide |
+| Textures | Images générées avec Higgsfield, relief et rugosité déduits de la clarté | Accord de Thomas ; aucune image reprise d'ailleurs |
+| Montagnes | Loi d'incision des rivières, deux passes (19 m puis 9 m) | Les crêtes et les ravins sortent de l'érosion, pas d'un bruit |
+
+## Feuilles, herbe, brume et reflets de l'eau — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Feuille mince | La face éclairée renvoie la couleur, l'autre laisse ressortir presque autant, plus jaune | Une vraie feuille renvoie et laisse passer des parts voisines de lumière verte ; sans cela un arbre à contre-jour est noir |
+| Quelles matières | `se_leaf` dans les `extras`, sinon nom de plante + image découpée + deux faces | Un grillage est aussi une image découpée à deux faces : le nom évite de le rendre translucide |
+| Normale d'une feuille | Rabattue vers l'œil, jamais retournée | Les plantes portent souvent la normale de leur couronne : la retourner éclairait une feuille sur deux à l'envers |
+| Lampes et feuilles | Seule la face éclairée répond aux lampes | Leur lumière qui traverse ne se voit guère ; à revoir si une scène le montre |
+| Brins d'herbe | Trois par place de la grille, 8 à 14 mm, jamais sous un pixel | Avant, un brin faisait 7 à 11 cm de large. L'éclairage est calculé aux sommets |
+| Brume de temps clair | Rayleigh et poussières sur la vraie longueur d'air, 40 km de visibilité | L'ancienne brume, d'une seule couleur, cachait la roche à 2 km |
+| Reflet hors de l'image | Sonde de réflexion, dont l'alpha dit s'il y a un objet ; ailleurs le vrai ciel | Redessiner la scène à l'envers doublerait le coût d'une image |
+| Sonde au-dessus d'un lac | Au milieu de l'eau, 2 m plus haut, si aucune n'est posée | Le point d'office tombait sous l'eau |
+| Rayon caché derrière un objet | Prend la couleur de cet objet | Il prenait celle du ciel : points blancs dans les arbres reflétés |
+| Champ d'un grand modèle | Voxels de 50 cm au mieux, un million au plus (4 Mo), au lieu de 32 par côté | Un terrain de 512 m avait des voxels de 16 m : fleurs et murs se croyaient dans le sol, sans lumière du ciel |
+| Hauteur d'un terrain dans ce champ | Distance signée là où la surface est presque plane, coque épaisse ailleurs | Exact pour un sol ; un mur mince plus petit qu'un voxel ne disparaît pas |
+| Rive vue par la sonde du lac | Direction corrigée par la boîte de l'étendue d'eau | Vus du milieu, les arbres d'une rive proche étaient trop bas : bande de ciel pâle au bord de l'image |
+| Soleil caché | Le scintillement de l'eau s'éteint si la sonde voit un objet devant le soleil ; au-delà des cartes d'ombre, une face dos au soleil reste sombre | Une colonne blanche brillait sur le lac alors que le soleil était derrière la montagne |
+| Reflets par rayons et eau | La part de reflet laissée aux rayons est rangée dans l'alpha de la cible `specular` ; la copie que relisent les liquides la remet | Elle n'est ajoutée qu'après les liquides : les arbres se reflétaient presque noirs dès que les rayons étaient actifs |
+| Air dans un reflet | `haze.wgsl`, le même calcul que pour l'image, sur la distance entre l'eau et l'objet | L'image relue n'a pas encore son air : une montagne pâle se reflétait noire |
+| Lac à l'ombre d'une montagne | La sonde dit si le soleil est caché ; l'eau n'est alors éclairée que par le ciel | Les cartes d'ombre ne vont pas si loin : l'eau restait bleu vif au soleil couché |
+| Feuillage caché | Pré-passe de profondeur découpée (`fs_cut`), puis éclairage des seuls pixels visibles | Dans une forêt, chaque pixel était éclairé plusieurs fois. Le verre découpé, les couches, le style, la peau et les morphes gardent l'ancien chemin |
+| Herbe hors du champ | Grille en carreaux de 32 × 32 places, un dessin par suite de carreaux visibles | Un pré envoyait un million de places à chaque image, même derrière la caméra. Le test `grass_tiles_keep_every_visible_blade` vérifie qu'aucun brin visible ne manque |
+| Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
+| Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
+| Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
+| Fond vu sous l'eau | L'alpha de l'image relue dit quelle part de la couleur est un reflet ; elle est retirée du fond, sauf pour un métal, signalé par un alpha entre 1 et 1,0098 | Mouillée, une surface mate ne reflète presque plus le ciel. Le fond gardait son reflet rasant du soir : tache cyan sur le lac |
+
 ## Dérapages : son, fumée et traces selon le sol
 
 | Sujet | Choix | Pourquoi |
@@ -2982,6 +3040,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Place du calcul | Crate `se_rope`, avant et après le pas de Rapier | Les articulations de Rapier ne savent ni s'enrouler, ni frotter, ni répartir une tension |
 | Équations des cordes | Matrice par blocs de trois inconnues ; ce qui ne change pas d'un passage à l'autre (inerties, flexions) n'est posé qu'une fois par pas | Mêmes positions à neuf décimales qu'avec la version terme par terme, et un pont calculé environ deux fois plus vite |
 | Fils de calcul des cordes | `se_physics::share` : un fil pour huit cordes éveillées environ, et le fil appelant commence sans attendre les autres | Un petit monde physique tourne sur un seul fil : les cordes, calculées dedans, n'en avaient qu'un aussi. Le résultat est le même au bit près sur un fil et sur quatre (testé) |
+| Corde qui heurte un coin | Après chaque pas, un brin fini à plus de 2 mm dans un solide, ou un point passé à travers, alors que le relevé des contacts ne le prévoyait pas : le pas est refait en deux moitiés, avec un nouveau relevé, cinq fois au plus. Une arête tout près d'un bout de brin reçoit aussi son point | Le relevé ne connaît que la vitesse au début du pas ; une ficelle légère tirée fort ou un point qui glisse d'un coin va bien plus loin. Avant : 53 lancers sur 738 à plus de 2 cm, jusqu'à 5 cm ; après : aucun, 8 mm au pire. Une corde qui pend ne paie rien |
 | 100 cordes qui se balancent | 4,5 ms par tick avant ces deux changements, 2,6 ms après, sur une machine partagée (Xeon à 2,1 GHz, quatre fils) | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
 | Méthode | Un système implicite par îlot, résolu exactement, brins, contacts et objets attachés ensemble | Une tonne au bout d'un câble léger diverge ou s'étire avec un calcul brin par brin |
 | Une seule brique | Le genre ne change que la fiche de matière | Sept cordes, un seul code à tester |
@@ -3043,6 +3102,119 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Pas de l'affichage | Jamais plus courts que 0,6 cellule fine ; la qualité n'en donne plus que le nombre le plus grand | Des pas plus courts relisaient les mêmes cellules |
 | Coût d'un feu | Le profil de l'image compte aussi le calcul du gaz (« feux et fumées (calcul) ») | Ce calcul part avant l'image : la mesure l'oubliait |
 | Précision des relevés | Un relevé de 30 s varie de 3 à 5 points d'un essai à l'autre | La flamme est turbulente : un écart d'un point sur la loi ne veut rien dire |
+## Mécanique visible (phase 183) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| D'où viennent les pièces | Calculées d'après les réglages de la voiture (alésage, course, dents) ; un modèle qui a déjà son vilebrequin garde ses pièces tant qu'aucune vue, aucun choix ni aucune panne n'est demandé | Un débutant n'assemble rien, et le break garde son moteur modelé |
+| Dessin | Une instance par pièce, modèles partagés entre voitures semblables, pose calculée au dessin | Les rendus existants (ombres, reflets, tri) servent tels quels |
+| Pièces qui tournent vite | Volume de révolution ; pistons et bielles : trois positions fondues | Une pièce nette semblerait tourner à l'envers |
+| Coupe | Les demi-carters du côté de l'œil disparaissent, l'intérieur reste entier | On veut voir les pièces travailler, pas les pièces sciées |
+| En ligne | `VehicleMechanics` (réglages et pannes) et `VehicleGears` (rapport, gaz, régime : 3 octets) sont répliqués ; protocole 31 | Le serveur n'envoie aucune pièce, chaque client les déduit |
+| Pannes | Le serveur en tire `Health` (couple restant, rapports perdus) dans l'état de la voiture | La conduite prédite et celle du serveur restent les mêmes |
+| Moteur choisi | Change l'image et le son, pas la puissance | La puissance a déjà ses réglages (`power_kw`, `torque_nm`) |
+| Vue ouverte sans conducteur | Le moteur tourne au banc et les roues motrices tournent à l'image seulement (`bench`), au ralenti 0,035 | Sinon il n'y a rien à voir |
+| Bascule du bloc | 1° pour 56 N·m au point mort, au lieu de 70 dans le calcul 17 | Il montre 2,3 à 3,2°, la vidéo du mainteneur 2,6 à 2,9° : c'est elle qu'on vise |
+| Débit d'un choc | Le capot et les roues du modèle simple sont devenus des pièces qui s'arrachent : sept voitures qui cassent tout passaient de 18,9 à 21 Ko/s. Une liste d'objets n'envoie plus que ses éléments changés, la forme d'une pièce que personne ne touche reste au serveur, et l'orientation d'un objet à plus de 20 m part un tick sur deux, sauf s'il tourne vite. Au pire 19,6 Ko/s sur sept départs | La limite est de 20 Ko/s par joueur ; la relever aurait caché le problème |
+| Carrosserie transparente | Un voile (`ShadingModel::Veil`) éclairé par le ciel et le soleil seulement, avec son propre dessin ; il ne lance pas les reflets tracés des vitres | Chaque couche était éclairée en entier, pour une part invisible de l'image |
+| Un voile ne dessine que ses faces avant | Chacune compte pour deux ; pistons lancés, gaz et ventilateur sont des voiles aussi | Deux fois moins de couches à trier pour la même image, et plus aucun reflet tracé dans cette vue |
+| Un voile ne fait pas d'ombre | Absent des cartes d'ombre, de la teinte du soleil derrière le verre et des rayons ; seule l'image de référence le garde | Chaque rayon du soleil comptait une à une toutes les couches de la voiture, pour assombrir le sol de quelques centièmes |
+| Rayons vers ce qui bouge | La boîte de tous les objets mobiles est donnée aux rayons : ceux qui la manquent ne fouillent pas la deuxième structure. L'image est la même au bit près | Un piston lancé faisait chercher deux fois chaque rayon de l'image |
+| Voiture simple au repos | À plus de 8 m, droite et posée depuis 0,5 s, elle redevient un seul modèle : ses roues toutes rondes ne montrent pas leur tour | Les roues à part faisaient refaire les ombres à chaque image : +5,6 % sur cent voitures |
+| Pièces regroupées | Celles qui ne bougent pas depuis 20 images dans leur moteur sont réunies en un modèle par groupe et par matière, calculé hors de l'image ; une pièce lancée qui tourne sur place compte comme immobile, une chaîne ou un roulement lancés sont dessinés deux fois, à mi-pas | 198 objets dans la vue transparente, 79 ensuite : le GPU attendait 0,6 ms que le processeur les envoie |
+| Tubes d'échappement en vue transparente | Un voile, comme les carters | Leur ancien mélange dépendait de l'ordre de dessin, et cachait les gaz |
+| Petits maillages de même matière | Réunis à l'envoi au GPU (`ModelData::joined`), jusqu'à 8 000 sommets et 12 m | Un dessin par matière au lieu d'un par objet |
+| Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
+
+**Coût.** PC fixe (RTX 5070 Ti, 1920x1080, préréglage haut, dec09107), médiane GPU de trois passages :
+
+| Vue | Fermée | Ouverte | Écart | Permis |
+|---|---|---|---|---|
+| Une voiture transparente, toutes ses pièces | 3,95 ms | 4,68 ms | 0,73 ms | 1,5 ms |
+| Dix capots ouverts | 3,67 ms | 4,47 ms | 0,80 ms | 2 ms |
+
+Cent voitures fermées : 3,86 ms avec le modèle d'avant la phase, 3,93 ms avec le nouveau, soit +1,9 % pour 2 % permis (médiane de cinq tours alternés, de 1,7 à 2,0 % ; la marge est mince). Côté processeur, l'écart se perd dans la variation d'un passage à l'autre. Refaire la mesure : `cargo run --release -p client --example mecanique -- --banc`.
+
+## Tissu vivant, drapeaux et vêtements (phase 189) — 2026-12-25
+
+- **Calcul :** petits pas de 1/900 s (« small steps », Macklin et al., 2019), une seule passe d'étirement par pas, dans un ordre de lots fixe. L'ordre alterné faisait bourdonner un tissu tendu. Un balayage sur le maillage grossier, qui n'agit que sur ce qui est tendu, transmet vite les longues tractions.
+- **Air :** ½ρ|u|(1,2 normal + frottement tangentiel) sur l'air **relatif**, vitesse du tissu comprise, bornée implicitement. Le battement approché reste, avec une vitesse de travers de 8 % du vent : c'est elle qui donne le balancement mesuré. Aucune seconde force d'air.
+- **Vêtement :** taillé une fois par corps, en pose de tailleur, sur une surface à distance constante de la peau, puis enfilé en 40 images. Il faut 1 à 4 s, sur un autre fil ; l'ancienne tenue reste portée pendant ce temps.
+- **Contact :** vrais triangles de la peau, frottement de l'étoffe. Entre deux étoffes, chacune fait la moitié du chemin et se sépare à 0,1 m/s au plus, sans élan ajouté. À l'image seulement, deux couches s'écartent de 6 mm et la première de 3 mm de la peau : entre deux sommets, l'une perçait l'autre d'un ou deux millimètres.
+- **Corps en pièces détachées** (catalogue) : la peau de contact est une surface fondue. Le corps réaliste garde la sienne.
+- **Poids d'os du catalogue corrigés** dans les `.glb` et dans `tools/blender/personnage_pieces.py` : les flancs suivaient les bras à 100 % et froissaient tout vêtement.
+- **Couches :** chaque pièce touche les deux rangs dessous et les deux rangs dessus. Une veste plus longue que son t-shirt repose ainsi sur le pantalon.
+- **Mains hors contact :** un pouce accrochait l'ourlet du short. Une main peut donc traverser une cape ; le bras, lui, la pousse.
+- **Veste sans ouverture devant :** elle est taillée d'une pièce, comme un pull.
+- **Détail variable (socle 184) :** mailles de 2 cm de près, 4 cm plus loin, vêtement mené par les os au-delà, sommeil après 30 images calmes sans vent nouveau, réveil au premier mouvement ; une tenue endormie ne s'allège pas et s'affine à son tour, quatre à la fois. Les drapeaux suivent la même règle.
+- **Vitesse :** une pièce se tend en un seul lancement de calcul, ses lots séparés par une simple barrière, ses sommets gardés dans la mémoire du groupe tant qu'ils y tiennent (32 Kio, environ 2 700 sommets ; toute la mémoire de groupe de la carte, jusqu'à 64 Kio, pour les plus grandes ; au-delà, seuls les maillages grossiers y passent et le plus fin reste dans la mémoire de la carte). Le t-shirt du jeu a 3 783 sommets, celui de la fiche 2 551 : `banc_tissu … jeu` mesure le premier. L'image demande une cinquantaine de lancements au lieu de 435, pour le même résultat. Les plis d'un sommet se résument à une ligne de raideurs. Un sommet cherche son triangle parmi tous les voisins un pas sur cinq ; entre deux, il ne passe que par l'arête dont il est le plus près (deux triangles à regarder au lieu de treize). Trente-deux courses décalées avant et trente-deux après donnent les mêmes mesures : ourlet du dos 89,1 et 89,2 cm, ventre 1,2 et 1,0 cm au pire. La recherche de voisins, une fois par image, commence par les cases proches et saute celles qui ne peuvent rien contenir de plus près. Chaque point rangé porte sa place à côté du suivant de sa case, et la grille se lit sans lectures atomiques, qui ne passent pas par la mémoire proche de la carte. La peau, le repli de la pièce et chaque couche voisine se cherchent dans des groupes séparés d'un même lancement : aucun n'attend l'autre. Lire quatre cases à la fois a été essayé : plus lent (2,47 ms au lieu de 2,16 pour dix coureurs). Banc : `cargo run --release -p se_cloth --example banc_tissu`.
+- **Repos :** un pli serré tremble d'un ou deux millimètres sans aller nulle part, et empêchait tout sommeil. Sur un corps arrêté et dans moins de 0,5 m/s d'air, on juge l'écart de chaque sommet à sa place moyenne des 15 dernières images. Après 45 images de repos, un freinage de 8 par seconde au plus, qui tient lieu de frottement interne de l'étoffe, finit de l'arrêter. Il ne joue jamais sur un corps qui bouge ni dans le vent.
+- **Plafond de travail :** l'ensemble des vêtements vaut au plus 16 tenues fines par image, une grossière comptant pour 0,3. Au-delà, les plus lointaines s'allègent. Le plafond est un travail et non un temps : le même vêtement est calculé sur toutes les machines, et une carte lente allège encore par son budget.
+- **Creux de la peau :** à l'entrejambe et à l'aine, un sommet sorti d'un triangle pouvait rester 3 mm dans le voisin. Quand la correction dépasse 1 mm, on regarde une seconde fois. Sur trente-deux courses décalées de quelques millionièmes de mètre, il reste à 0 dans trente ; une ou deux gardent un sommet à 3 mm.
+- **Vêtement grossier à l'écran :** les sommets que le calcul simplifié ne suit pas étaient posés au milieu de leurs voisins, sans regarder le corps ni l'autre vêtement : le short perçait le bas du t-shirt. Ils cherchent maintenant ce qu'ils touchent et s'en écartent, à l'image seulement. Il peut rester un point isolé d'un pixel ou deux. Ce calcul se fait une fois par sommet du tissu, puis chaque vêtement est recopié dans son tampon sans attendre les autres.
+- **Short par-dessus le t-shirt :** nos mesures ne regardaient que la peau, et 3,2 % des sommets du short passaient par-dessus le bas du t-shirt, devant et sur la hanche. Deux causes : deux couches trop proches ne s'écartaient qu'à 0,1 m/s, moins vite que la cuisse ne les pousse (1 m/s maintenant), et un pli retourné du t-shirt poussait du mauvais côté (un triangle dont le dessus regarde la peau ne compte plus). Moins de 1 % aujourd'hui, vérifié par `the_short_stays_under_the_shirt`. À 3 m/s il en reste encore moins sur le tissu grossier, mais le t-shirt se décolle de 0,9 cm du ventre au lieu de 0,3 : écarté. À 1 m/s, 0,6 cm en moyenne (0,45 avant), dans la tolérance. Le tissu grossier garde quelques taches près de l'ourlet.
+- **Peau qui perçait le short en course :** le corps réaliste est fait de morceaux posés l'un sur l'autre (torse et bras, jambes, short du modèle). Le tri qui retire la peau cachée enlevait aussi des bouts visibles, sous l'ourlet et à la hanche près du poignet : le tissu y tombait dans un trou. Le contact s'éteignait en plus sur les arêtes intérieures d'un triangle voisin d'un trou. Désormais, une peau au-delà du bord d'un autre morceau reste visible, seules les vraies arêtes du bord éteignent le contact, un sommet passe au morceau le plus proche là où deux se recouvrent, et la peau du contact monte en pente (4 cm) jusqu'à la marche d'un ourlet. Le corps dessiné ne change pas. Peau qui dépasse du short de plus de 2 mm, en course : 50 cm² par image avant, 0,2 cm² après (essai `no_skin_shows_through_a_running_short`). Au pire, 1,5 cm² sur une image : l'animation fait entrer l'avant-bras dans la hanche, et le short pris entre les deux s'enfonce de 6 mm au plus. Refaire tout le corps d'un seul morceau, comme pour ceux du catalogue, le déformait trop.
+- **Tissu qui ne s'endormait jamais :** dans une foule immobile, une tenue se pose simplifiée, puis se réveille pour s'affiner. Quelques-unes gardaient alors un pli de manche qui tremblait sur lui-même sans fin, et coûtaient 1,1 ms au lieu de rien (une passe sur deux sur le PC fixe avec cent personnages ; 2 tenues sur 72 à l'essai, déjà avant la correction du short). Sur un corps immobile et sans vent, le frottement interne de l'étoffe monte maintenant par deux paliers : 8 /s après 45 à 105 images, comme avant, puis 60 /s de plus entre 120 et 240. La plupart des tenues dorment avant le second, et il s'annule au premier mouvement ou souffle. Sans lui, 9 tenues sur 72 bougent encore après 8 s ; avec lui, 144 sur 144 dorment (essai `clothes_always_come_to_rest`). Là où deux morceaux du corps se recouvrent, l'autre doit en plus être plus proche de 2 mm : un point de l'entrejambe passait de l'un à l'autre à chaque image.
+- **Bout des bras fermé :** les mains sont retirées du contact, ce qui laissait l'avant-bras ouvert comme un tube. Les trous de la peau bouchés, l'ourlet du t-shirt entrait dans ce tube et restait pris au poignet dans 10 courses décalées sur 32 (3 avant). Une pointe arrondie ferme maintenant le bras : 2 sur 32, dans le vent seulement. Une pointe de la longueur de la main en donnait 1 sur 32, mais découvrait davantage le short (0,9 cm² au lieu de 0,2). Retirer aussi l'avant-bras aurait gâché les manches longues.
+- **Trame de l'étoffe :** l'image de la trame a ses versions réduites (`MaterialMaps::fine`), sinon elle dessine des ondulations sur un vêtement vu à plus d'un mètre. Le matériau garde le shader simple.
+- **Coût mesuré** (`vetements -- cost`, RTX 5070 Ti, 1080p, deux passes) : dix en course 1,96 ms (objectif 2), cent en course 1,81 ms (objectif 4 ; 38 calculés, 62 menés par les os), dix ou cent au repos 0 ms. Ce sont des médianes : les pires images montent à 2,5 ms. Cent personnages arrêtés se posent quatre à la fois ; le dernier s'endort après 48 s, et la foule coûte environ 1,35 ms d'ici là. Dix se posent en 1,8 s.
+- **Mesures d'une course :** un décalage d'un millionième de mètre au départ fait varier la montée de l'ourlet du dos de 10,7 à 12 cm environ. Un écart qui grandit au tableau sans sortir de la tolérance se juge donc sur plusieurs courses, pas sur une (seize au moins : huit cachaient encore les cas rares).
+- **Horloge :** celle de la partie. Une capture isolée rejoue 1,2 s du clip pour montrer le tissu en mouvement, une seule fois après l'habillage : les images suivantes d'un film continuent la même course.
+- **Coupe reproductible :** le tailleur parcourt arêtes et os dans un ordre fixe. Deux machines qui habillent le même corps obtiennent le même vêtement, au bit près sur une même machine.
+- **Clips du personnage par défaut corrigés** dans les `.glb` : le bassin sautait de 3 cm à chaque boucle et tirait la veste. La première clé du bassin (et des os qui le suivent) reprend la dernière. `tools/blender/personnage.py` est corrigé aussi, sans avoir été rejoué sous Blender. La démo Dernier Virage garde sa copie d'origine.
+- **Rien sur le réseau que la tenue :** le composant `Clothes` voyage, chaque client calcule son tissu.
+- **Un personnage habillé quitte le dessin en foule**, car sa tenue suit ses os image par image.
+- **Ancien composant `Cloth` gardé** (réseau NeDO, habits souples du catalogue) pour les scènes qui l'utilisent.
+- **Écarts laissés, sans paramètre changé pour les cacher :** va-et-vient de l'ourlet par rapport à la taille de 5,1 cm au lieu de 3,0 (± 1,5), retard de 20 ms au lieu de 11 (± 10) ; tissu pincé entre le bras et le flanc, ou entre les cuisses, où deux peaux se touchent et où aucune place ne reste.
+
+## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Quand le choc se calcule | En entier au premier contact, par pas de 0,2 ms, puis appliqué en un tick | Un choc dure 0,1 s, soit deux ticks : à 20 Hz, ni le pic ni la durée ne peuvent être justes |
+| Image du choc | Chaque client rejoue la boîte noire image par image, voiture et tôle ensemble | Le serveur n'envoie que les bosses et une courbe ; le ralenti reste régulier |
+| Force de l'avant | Par tranches de profondeur, réglée sur les essais de la fiche 12, jamais sur la vidéo | La voiture de la vidéo est trop molle |
+| Deux tôles l'une contre l'autre | La plus dure cède en dernier ; à 5 % près, la moins enfoncée cède | Deux voitures égales se plient autant |
+| Petit choc | Les 4 premiers centimètres reviennent presque en entier | Un pare-chocs de parking ne garde pas de bosse |
+| Seuils des pièces, de la fumée et du feu | Ramenés aux enfoncements réels, plus petits | Les anciens supposaient une tôle qui pliait trop |
+| Rebond d'un bateau | Garde ses anciennes valeurs | Les essais de choc ne parlent que de voitures |
+| Épave | L'essieu écrasé frotte : elle s'arrête en un ou deux mètres | Elle roulait seule pendant dix secondes |
+| Longueur de l'avant | Déduite de la taille ; 0,95 m pour la citadine, 0,7 m pour le camion, 0,85 m pour un véhicule construit de plus de 2,1 m de haut | Seul écart entre les types avec la masse : rien à régler |
+| Poteau de côté | Poussée en travers, vitesse mesurée selon la trajectoire à 75° | C'est ainsi que l'essai FMVSS 214 est donné |
+| Poteau de face | Aucune borne chiffrée | Aucun essai publié dans la fiche : jugé à l'œil |
+| Vitres de côté après un choc de face | Restent en place | Elles tiennent dans les vrais essais, pas dans la vidéo |
+| Voiture déjà froissée, vue par un autre conducteur | La tôle perdue est répliquée (`VehicleDamage.lost`) et gardée dans sa prédiction ; protocole 30 | Il la croyait entière : en la poussant, il était recalé de 24 cm, contre 3 cm maintenant |
+
+**Coût.** Sur le PC fixe (Ryzen 7 9800X3D, 34a2eefb), trois passages de `banc_choc` par réglage, sans autre calcul en cours :
+
+| Mesure | Tous les fils | Un seul fil | Objectif |
+|---|---|---|---|
+| Choc contre un mur, tick entier | 0,12 à 0,13 ms | 0,11 à 0,12 ms | moins de 1 ms |
+| Carambolage de vingt voitures (80 chocs), tick entier | 1,29 à 1,33 ms | 1,37 à 1,45 ms | moins de 4 ms |
+| Vingt voitures intactes qui roulent, cassables puis incassables | 0,068 à 0,069 et 0,067 à 0,069 ms | 0,077 et 0,077 ms | aucun écart |
+
+Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, puis avec `RAYON_NUM_THREADS=1`.
+
+## Break Cévenne, version 2 — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dessin | Entièrement original, sans photo ni plan d'une voiture existante | Demande du mainteneur : le genre du break sportif, aucun droit d'un constructeur |
+| État | Neuve au départ : ni usure, ni rayure. La boue et la poussière viennent en roulant, le gué les lave | Demande du mainteneur, puis essai routier demandé après le premier film |
+| Tracé de la caisse | Lignes de caractère (courbes à courbure continue) reliées par des sections aux arêtes arrondies | Un pli se règle à un seul endroit et les reflets restent lisses |
+| Fond des jours de tôle | Teinte de la caisse à l'ombre, au lieu du noir | Un jour de 4 mm fait moins d'un pixel à quelques mètres : le noir se hachait en pointillés |
+| Peinture | Le vernis porte seul les reflets nets ; la base à paillettes est satinée (rugosité 0,46) | Une base lisse doublait chaque reflet d'un second bord, haché par les paillettes |
+| Couleur | Cuivre métallisé : base métallique (0,92), rugosité 0,40, vernis net | L'orange opaque aplatissait les volumes et donnait un air de jouet |
+| Reflets de la carrosserie | `ReflectionProbe` posée à 1,2 m au-dessus du goudron de départ | Placée d'office au milieu de la scène, sous le sol, la sonde renvoyait de la brume claire : le bas de la voiture paraissait éclairé de l'intérieur |
+| Rétroviseurs | Coque sculptée sur un vrai pied, dessous noir, répétiteur, miroir bombé | Retour du mainteneur : la première forme paraissait posée sur la porte |
+| Salissure | Couche de matière au masque `splash`, calculée par le script d'après la distance roulée dans la boue. Le reflet du métal et la couleur de la boue s'ajoutent chacun selon leur part ; une vitre salie devient opaque là où la boue la couvre | Aucune texture de plus, et la même couche sert à tout objet d'un jeu. Mélanger couleur et métal séparément donnait une couleur de rouille |
+| Décor du centre d'essai | Bureaux peints derrière les vitres, atelier meublé avec les modèles de Dernier Virage, joints de bitume et traces de gomme découpés dans le goudron | Le décor nu paraissait en plastique à côté de la voiture ; aucun modèle ni image venu d'ailleurs |
+| Herbe au bord des voies | Plaques de gazon à brins fins (`ScatterField`), et non `GrassField` | Les brins de `GrassField` font plusieurs centimètres de large : vus au ras du sol, ce sont des piquants |
+| Fond de l'eau près d'une rive | Ce qui est dessiné juste sous l'eau, tant que ce fond est proche (`liquid.wgsl`, `bank`) | Le fond était remplacé par une couleur moyenne, d'où une bande grise. À la fusion avec `feat/graphismes-reference`, `bank` doit lire `rgb * min(a, 1.0)` : l'alpha y porte la part de reflet du ciel |
+| Habitacle sombre | Exposition plus claire de 1,1 IL dans les vues intérieures (`essai.luau`), cuirs anthracite | La lumière calculée est juste (écart de 2 % avec la référence par lancer de rayons) : c'est l'œil qui doit s'habituer à l'ombre |
+| Coutures | Un maillage par point, avec son trou dans le cuir | Une image de couture se voit dès que l'on approche la caméra |
+| Allègement | `blender/alleger.py` retire du `.glb` les coordonnées de texture inutiles ; les niveaux de détail restent ceux du moteur | 18,6 à 16,3 Mo, image identique ; une seconde voiture simplifiée à la main ferait double entretien |
+| Noms des pièces, cotes, fiche du véhicule | Identiques à la version 1 | Animations, scripts, conduite et collisions ne changent pas |
 
 ## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
 
@@ -3065,3 +3237,1061 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
 
 **Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.
+
+## Relief creusé des matières — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pour quoi faire | Pavés, briques, joints, écorce, gravier, sol craquelé. Rebords, cadres et moulures restent en vrais polygones | Choix de Thomas : un objet posé sur un rebord doit y tenir, et le contour d'un objet reste plat |
+| Où est la hauteur | Alpha de l'image de rugosité ; blanc : au ras du maillage, noir : au fond | Aucune image de plus : le verre lit déjà les 16 textures permises aux téléphones et aux navigateurs. Les formats compressés gardent cet alpha |
+| Sens du creux | Toujours sous le maillage | Un objet posé sur des pavés touche leur dessus |
+| Profondeur | En mètres dans les outils et l'éditeur, en part du côté de l'image dans le modèle (`extras.se_relief`), un cinquième au plus | Un objet agrandi garde ses proportions ; au-delà, l'image s'étire trop |
+| Calcul | Marche le long du regard, un pas par pixel parcouru au plus, puis trois corrections. Le déplacement se calcule en pixels d'écran, sans tangentes | Le même déplacement vaut pour toutes les images de la matière, quelle que soit leur pose |
+| Au loin | Rien n'est calculé quand le creux fait moins d'un demi-pixel | L'image est la même, au pixel près |
+| Matières sans creux | Shader à part, compilé seulement si un modèle chargé en a besoin | Elles ne payent rien |
+| Ombre dans le creux | Soleil seulement ; les lampes éclairent le fond sans ombre | Une marche de plus par lampe coûterait trop |
+| Préréglages | Bas : coupé ; moyen : 16 pas ; haut : 32 ; ultra : 64 | Réglable par `set_render_effect relief` |
+| Référence | Le même sol sculpté en polygones, vu en rasant, de dessus et sur un mur (`crates/render/tests/relief.rs`) : écart divisé par près de trois | « Juste d'abord » : l'image est jugée sur une vraie géométrie |
+| Hauteur absente d'un modèle | Retrouvée à partir de la normal map (Frankot et Chellappa, 1988) ; sinon une image est demandée | La luminosité d'une photo n'est pas une hauteur : un joint clair ressortirait |
+| Hauteur d'une matière Patine | Étirée du point le plus bas au plus haut avant d'être rangée | La profondeur réglée est la vraie, et le haut des pierres reste au ras du sol |
+
+**Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau. Le pilote logiciel des conteneurs (lavapipe) n'applique pas l'anisotropie aux images lues au fond du relief : au loin, un mur vu en rasant y paraît lisse, même sans aucun creux. Sur une vraie carte, ces murs restent détaillés.
+
+**Coût.** RTX 5070 Ti, Vulkan, 1920x1080, ruelle pavée où presque tout l'écran est creusé (`--example creux`, médiane de 180 images) : temps GPU par image, relief coupé puis complet avec ombres. Moyen : 1,62 puis 1,79 ms ; haut : 4,70 puis 4,93 ms ; ultra : 8,41 puis 8,66 ms. Au ras du sol, le surcoût va jusqu'à 0,30 ms. Les préréglages restent donc à 16, 32 et 64 pas.
+
+## Des rayons moins chers — 2026-12-26
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
+| Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
+| Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
+
+## Pièce de référence et échelle de lumière (phase 186) — 2026-12-26
+
+| Sujet | Décision | Raison |
+| Unité commune | À la vraie échelle, 1 unité = 100 cd/m² pour tout ; soleil, ciel et ambiance sont multipliés par 294,1 | Les lampes en lumens et les écrans étaient déjà dans cette unité. Le jour seul change |
+| Projets existants | Échelle d'origine tant que rien ne la demande ; `render.toml` (`light_scale = "real"`) est écrit dans chaque projet neuf | Aucune scène déjà réglée ne change d'allure |
+| Lumière de nuit | La lune et le ciel de nuit gardent leur niveau d'avant, bien plus fort que le vrai (0,25 lux) : le facteur 294 s'éteint quand le soleil passe de l'horizon à 6° dessous | Une vraie pleine lune ne montrerait qu'une image noire. Le luxmètre n'est donc pas juste dehors, la nuit |
+| Exposition automatique | Clarté visée d'après Krawczyk et al. (2005), de −4 à 16 EV, et 0,3 fois la vitesse vers le noir | Une pièce sombre reste un peu sombre, comme pour un œil ; l'ancienne ne remontait que d'un cran |
+| Qualité « haute » à la vraie échelle | Lumière exacte (`path_lighting`, 32 rebonds), comme en « ultra » | Les sondes de Lueur laissent passer la lumière du dehors à travers les murs : pièce de jour trop claire de 33 % |
+| Plafonds du calcul exact | Comptés dans l'unité du jour | En valeur absolue, ils retiraient jusqu'à 37 % de la lumière au bord de la tache de soleil |
+| Tirage des rebonds en « ultra » et « haute » exacte | 30 % visent le ciel et 30 % les surfaces éclairées, d'après la direction moyenne retenue par case du cache ; le reste suit le matériau | La moyenne reste exacte (la densité compte toutes les façons de viser), avec un quart de grain large en moins par image. Coupé d'office depuis la phase 173 (`path_aimed`). Lire aussi le cache au premier rebond en retirait davantage, mais éclaircissait un mur de 3 % : écarté |
+| Mémoire des rebonds et regard | Une case du cache par quart d'espace d'où la surface est regardée, deux fois plus large qu'avant ; à l'arrêt, un pixel encore granuleux est éclairé à chaque image | Une surface à relief renvoie plus de lumière vers sa source : une seule moyenne éclaircissait un mur de 3 %. Sur la RTX, la pire des 576 zones de jour passe de 6,3 à 3,2 % et l'image de jour de 0,054 à 0,050 face à la photo, pour 0,9 ms de plus de jour et 0,5 ms de nuit |
+| Lampes neuves | 800 lumens (une ampoule de salon) à la vraie échelle, dans l'éditeur, par MCP et pour un appareil électrique | L'ancienne valeur par défaut vaut environ 10 000 lumens |
+
+**Écart gardé.** En qualité « moyenne », la pièce de jour reste trop claire de 30 % (18,7 % en médiane des 576 zones), avec des taches près de la fenêtre : la lumière du dehors traverse les murs dans les sondes. Rien n'a été réglé pour le cacher.
+
+## Caméra réelle (phase 210) — 2026-12-26
+
+| Sujet | Décision | Raison |
+| Où vivent les réglages | Composant `PhotoCamera` sur l'entité qui porte `Camera3d` ; un réglage absent est automatique | Un débutant ne règle rien, et les scènes sans ce composant gardent leur image au bit près |
+| Exposition | Mesure en EV à 100 ISO avec K = 12,5, puis norme ISO 12232 (gris à 18 % à la sortie, quelle que soit la courbe de tons) | Les mêmes nombres qu'un vrai posemètre |
+| Œil ou appareil | `adaptation = "eye"` garde l'exposition d'avant ; `"camera"` suit le posemètre, avec une zone morte de 0,25 EV | Une lumière qui tremble ne fait plus pomper l'image |
+| Poids du ciel dans la mesure | Un cinquième de celui du reste | Un ciel gris clair faisait poser trop court, et le sol sortait sombre |
+| Lumière sous la pluie | À l'échelle réelle, un ciel fixe de pluie laisse passer 16 % du beau temps (nimbostratus, Kasten et Czeplak, 1980), un orage moins encore | Le moteur donnait 38 000 lux sous la pluie. L'échelle d'origine et les ciels vivants ne changent pas |
+| Essai de la maison | Pièce de référence avec une ampoule de 806 lm | Son plafonnier de 3 000 lm donne 7,1 EV, comme le calcul indépendant : plus clair qu'une maison ordinaire |
+| Pleine lumière à grande ouverture | Un filtre gris s'ajoute et s'affiche dans les réglages | C'est ce que fait un chef opérateur ; sinon l'image serait blanche |
+| Flou | Lentille mince, premier plan et fond calculés à part, à demi-taille, puis réunis | Un objet flou devant un sujet net doit déborder sur lui |
+| Flou de mouvement | Nouvelle reconstruction : des instants de même poids pendant la pose. Elle sert à tous les flous de mouvement du moteur | L'ancienne donnait un filé trop court. Les scènes qui en ont un changent un peu |
+| Bords d'un objet net ou en mouvement | Près d'un bord, la part de flou est moyennée sur les pixels voisins ; en mouvement, un pixel du bord prend la vitesse de l'objet et le décor sa couleur un peu plus loin | L'image est lissée, la profondeur et la vitesse ne le sont pas : il restait des marches d'escalier et une ligne nette |
+| Cellule | 24 × 16 cases dans une petite passe, puis une addition | Tout lire dans un seul pixel coûtait 0,125 ms sur RTX 5070 Ti |
+| Zones sombres | `shadow_lift` éclaircit par grandes zones ; à zéro par défaut | Le bas d'un habitacle en plein soleil est juste mais presque noir. Changer l'image de tous sans demander serait une surprise |
+| Accessibilité | « Image nette » coupe flous, défauts et bruit ; « Réduire les animations » coupe le flou de mouvement et la respiration | Le confort du joueur passe avant le choix du créateur |
+| Capture en mouvement | Une photo avec flou de mouvement calcule aussi l'instant d'avant | Une image isolée n'a pas de vitesse, donc pas de filé |
+| Navigateur | Même exposition et mêmes objectifs, sans mise au point sur un objet nommé | La page ne reçoit pas le nom du sujet dans son dessin ; l'autofocus prend le relais |
+
+**Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,7. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médianes de trois passages (`--example appareil`) : exposition 0,03 à 0,05 ms sur l'image entière ; flou d'objectif, défauts et flou de mouvement ensemble 0,71 à 0,74 ms. Sans appareil photo sur la caméra, rien n'est payé.
+
+**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui. De même pour un objet qui file : le décor caché derrière son bord est deviné d'après ce qui l'entoure, et une coupure peut se voir quand ce décor change juste à cet endroit.
+
+## Sable, neige et boue en volume (phase 176) — 2026-12-26
+
+- **Un seul calcul pour les trois matières** : points matériels MLS-MPM (Hu et al., 2018), vitesses APIC mêlées d'AFLIP (Fei et al., 2021). La grille est faite de carreaux de 4 nœuds, un découpage prévu pour être repris sur la carte graphique. `crates/grains` est la référence sur processeur.
+- **Le frottement du sable reste 34°.** L'angle du tas et l'étalement d'une colonne en découlent ; il n'est jamais relevé pour cacher un écart.
+- **Neige** : Cam-Clay modifié avec cohésion. Le seuil de tassement (1,9 kPa), son exposant (6,6) et la raideur (1,8 MPa) forment un seul jeu, calé sur les pressions d'Abele et Gow (1975) avec des contraintes de Cauchy. À 435 kg/m³ la loi reste 45 % trop dure : aucune exponentielle ne passe par les trois points.
+- **Les modules de compression sont plus bas que les vrais** (son à 20 m/s dans le sable, 6 m/s dans la boue) : ils fixent la durée d'un pas, pas l'écoulement.
+- **Deux corrections numériques, sans effet sur la matière** : la dilatation est partagée entre grains voisins (sinon la moitié ne porte rien), et la densité mesurée sur la grille l'emporte sur celle que le grain croit avoir quand elles se contredisent. Leurs réglages sont calés sur les solutions exactes de coulée. Le très léger brassage des pâtes, prévu au départ, est remplacé en phase 188 par une grille qui se déplace.
+- **Résolution** : une couche doit avoir au moins huit à dix cellules d'épaisseur pour les écarts annoncés.
+- **Le serveur garde un relief par colonnes, pas des grains.** Les quantités sont des entiers : la matière déplacée d'une colonne à l'autre est exactement la même, la masse ne dérive jamais et deux machines trouvent le même sol.
+- **Portance de Bekker et poussée de Janosi-Hanamoto**, avec des valeurs publiées par sol. Une roue s'enfonce, freine et patine selon son poids, sa largeur et sa pression, sans réglage par véhicule. Une propulsion à pneus route reste donc prise dans 30 cm de sable sec : la résistance dépasse la poussée possible.
+- **Le relief voyage par carreaux de 16 colonnes**, arrondi au millimètre, à 6 Ko/s au plus par joueur. Un sol intact n'est jamais envoyé : chacun le refait depuis `LooseGround`. Le protocole réseau passe à 33 (31 et 32 sont pris par les phases 183 et 189).
+- **Une ornière ne fait pas relire tout le décor** : le morceau solide est remplacé sans changer la version du décor, sinon le vent, les liquides et les voitures garées repartiraient à chaque image.
+- **Le sable, la neige et la boue n'arrêtent pas une caisse comme un mur** (`QueryFilter3d::hard`) : leur résistance est une force. Le ventre porte tant qu'il s'enfonce et ne rebondit pas ; ce qu'une caisse pousse coûte sa butée (Rankine) et l'élan donné à la matière. À 50 km/h dans 45 cm de neige, une voiture s'arrête en 34 m pied levé, 48 m pied au plancher, où elle reste prise.
+- **Un marcheur ralentit à puissance égale**, d'après les coûts mesurés sur sable, neige et boue (Pandolf, Soule et Goldman) : lent dans la neige fraîche, normal sur un chemin tassé.
+- **Rien ne glisse sous ce qui est posé** jusqu'au tick suivant : sans cela, un engin à l'arrêt s'enterre en poussant sans fin le sable qui revient sous lui.
+- **La version carte graphique refait la référence**, grille creuse par carreaux de 4 nœuds et sommes en virgule fixe. Trois colonnes qui s'effondrent (`crates/client/tests/grains_gpu.rs`) finissent à moins d'un millimètre de la référence en hauteur et en étalement.
+- **Les grains habillent le relief, ils ne décident de rien.** Là où une roue, un pied ou un objet passe, la surface s'ouvre sur 9 cm et des grains prennent sa place ; après 0,6 s de calme elle remonte et les recouvre. La masse reste celle du relief : rien à rendre, rien à perdre, et deux joueurs gardent le même sol.
+- **Une seule zone de 12,8 m par sol**, autour de ce qui bouge le plus près de l'œil, et 200 000 grains au plus. Une colonne de plus de 21 cm n'en reçoit pas : ils ressembleraient à des cailloux.
+- **Sable et neige plus souples à l'image** (son à 10 et 15 m/s) : deux fois moins de pas de calcul. Les forces du jeu ne viennent pas de là, mais de la portance.
+- **Les grains posés dorment.** Un paquet de 4 × 4 × 4 cellules où rien n'a bougé depuis 0,3 s, sans voisin ni solide qui remue, n'est plus calculé ; s'il touche un paquet éveillé, il le porte encore. Sous une boule qui roule, il reste 32 % des paquets à calculer dans le sable et 39 % dans la neige, et le sillon diffère de moins de 0,5 mm en moyenne du calcul complet (`grains_gpu.rs`). Un solide qui s'en va réveille tout.
+- **Un pas vaut la moitié de la durée limite** (0,4 avant), et la vitesse des solides n'y compte plus que pour un quart : la grille suit la matière, seul le son limite vraiment, tant qu'un grain ne franchit pas plus de 0,24 cellule par pas. Colonnes, cylindres, pas et sillon donnent les mêmes résultats avec bien moins de pas par image : 27 à 15 pour le sable sous la roue du banc, 36 à 22 pour la neige.
+- **Une neige écrasée reste bornée** : elle ne dépasse pas la densité de la glace (917 kg/m³), son cisaillement ne dépasse pas ce que sa pression peut suivre, et un grain ne va pas plus vite que ce qu'il peut avancer en un pas. Sans cela, serrée dans moins d'une cellule entre une roue et le fond, elle s'emballait. Limite connue : tassée plusieurs fois de suite de 12 à 2 cm, ce qu'aucune roue ne fait, elle finit encore par éclater ; la roue du banc la tasse à 6 cm.
+- **Une roue compte pour sa vitesse là où elle touche**, sous son moyeu : le dessus d'une roue qui roule va deux fois plus vite qu'elle, mais ne touche rien.
+- **Coût mesuré sur la RTX 5070 Ti** (`banc_grains`, 200 000 grains, tous présents à la fin) : sable 2,9 ms par image, neige 3,9 ms, boue 3,4 ms, pour 4 ms demandées ; sans le repos des grains, 4,7, 5,9 et 3,4 ms.
+- **Les parois de neige sont adoucies dans l'image seulement** : une moyenne avec les huit colonnes voisines, là où la pente dépasse la moitié. Le sol du serveur, la masse et les appuis ne changent pas.
+- **Un grain seul en l'air se dessine en pincée** (sable, neige) : il porte des milliers de vrais grains, une grosse bille le trahissait. Le calcul ne change pas.
+- **La mémoire de groupe est remise à zéro par tous les fils**, pas par le pipeline, qui le fait avec un seul.
+- **Boue sur la carte graphique** : même loi que la phase 188, reflet pris à la verticale du fond, et grille déplacée toutes les six images. Écart avec la référence : moins de 4 mm en hauteur, 2 % en étalement.
+- **Un sol meuble ne pousse pas une roue de plus de deux fois sa charge de repos** : au-delà, la roue s'y taille un chemin. Sans cette limite, un talus de 35 cm pris à 35 km/h lançait la voiture à 70 cm de haut, comme un trottoir ; elle le franchit maintenant en montant de moins de 35 cm. Limite connue : la valeur est réglée sur cet essai, pas mesurée.
+- **Un objet qui tombe s'enfonce jusqu'où le sol a pris son poids et son élan**, avec la surface qui touche vraiment à chaque profondeur.
+
+## Sable, neige et boue face aux mesures (phase 188) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où est le banc | `se_grains::laws`, douze essais, lus par la sonde `grains` du tableau de fidélité | Une seule mesure pour les essais automatiques, le tableau et l'outil MCP `fidelity_check` |
+| Adhérence d'une pâte | Elle colle au décor par défaut, et tient en traction jusqu'à trois fois son seuil | Une boue mouille le sol. Sans traction, un cylindre se vidait par le milieu et s'affaissait de 65 % |
+| Seuil d'une pâte | Plus grand cisaillement (Tresca), pas la moyenne de von Mises | La loi de Pashias est écrite ainsi ; une coulée sur une pente donne le même résultat avec les deux |
+| Paroi qui colle | La matière y est prolongée par son reflet, en sens inverse | Le noyau coupé au bord pesait 14 % de trop sur une cellule et demie : la boue épaisse partait jusqu'à quatre fois trop vite |
+| Volume d'une pâte | La densité mesurée corrige le grain dans les deux sens, et la grille se déplace à chaque déformation de 0,3 | Le volume dérivait de −14 à +9 % en vingt secondes, et les grains se rangeaient en couches qui glissent |
+| Plans de symétrie | `Heap::mirror` : ni traversée, ni frottement, ni décollement | Le pas et la roue se calculent à moitié. Des blocs lisses laissaient la matière se décoller |
+| Raideur du sable sous un pied | Son à 60 m/s au lieu de 20 dans l'essai du pas | Plus près de la vraie raideur : une plaque enfoncée suit alors la portance théorique. Le frottement reste à 34° |
+| Durée des coulées | Boue fluide : 6 s depuis l'arrêt ; boue épaisse : 20 s depuis l'arrêt au mode complet, 3 s déjà lancée dans les essais automatiques | L'essai de 20 s prend plus d'une minute de calcul |
+| Pâte coincée sous un pied | Contre une paroi collante à moins d'une cellule, la vitesse propre d'un grain ne dépasse pas celle de la grille de plus d'une chute d'une cellule | Elle croissait sans fin et arrêtait le calcul. Les deux coulées de référence restent justes (0,844 et 0,748 m/s) |
+| Banc de sol dans la scène | Pendant le jeu, les grains se calculent en direct sur la carte graphique. Le calcul exact, sur la moitié des cœurs, donne les mesures, la descente du pied et de la roue, les captures, l'instant arrêté et la coulée sans fin | Règle de Thomas : une simulation tourne en temps réel dans le jeu. Le calcul exact d'un pas dans la neige demande une minute : il sert de référence. Les cylindres de sable et de neige en direct donnent les mêmes mesures, dans les tolérances de la fiche (test `grains_gpu`). L'empreinte d'un pied en direct s'écarte du calcul exact de 0,59 cm en moyenne dans le sable et de 0,15 cm dans la neige (cellule : 1,25 cm)  et de 0,45 cm dans la boue, hors de celle que la pointe soulève. La roue est comparée dans la boue seulement, par la matière qu'elle emporte |
+| Fluidité du banc en direct | Son à 10 m/s dans le sable et 30 m/s dans la neige ; grains du départ gardés sur la carte et remis en place à chaque tour ; au-delà de 35 ms par image, l'essai passe au ralenti, jusqu'au quart | La vraie raideur de la neige (100 m/s) demandait 340 pas par image, pour 128 permis ; à 15 m/s, 211 grains se perdaient sous le pied. Recréer trois zones dans la même image coûtait à chaque tour |
+| Départ du pied et de la roue | Ils suivent la descente exacte à mesure qu'elle se calcule, au ralenti au premier tour ; trois essais au plus avancent ensemble, en se partageant la moitié des cœurs | Attendre la fin laissait un bac immobile une vingtaine de secondes. Un calcul en cellules doublées, huit fois plus court, enfonçait le pied de 10 cm au lieu de 5 dans le sable |
+| Boue poussée par la roue | Laissée telle quelle : elle s'empile contre la paroi du fond, plus haut que le bord dessiné | Le calcul exact, aux parois sans fin, l'y porte à 45 cm ; en direct, 30 cm |
+| Boue sur la carte graphique | Mêmes garde-fous que le calcul exact : vitesse propre bornée contre un fond qui colle, dilatation bornée, grain ramené à la surface d'un pied ou d'une paroi ; zone élargie de 6 cellules | Sans eux, la boue pincée sous le pied jaillissait à 50 cm. Écart restant : la pointe qui sort soulève la boue à 15 cm en direct, 23 cm au calcul exact |
+| Force du sol pendant la partie | Celle du sol déformable de la phase 176, relevée à chaque pas de jeu ; au pied, le poids et 1,15 fois le poids quand il se pose | Assez léger pour tous les personnages. La courbe exacte d'un pas vient du banc |
+
+**Écart gardé en rouge : l'affaissement du cylindre de boue.** Le calcul donne 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près. Il ne bouge pas avec la finesse de la grille, et un moule soulevé lentement donne 48 à 49 %. La loi suppose que chaque tranche reste plate et glisse sans frotter, ce que ses auteurs appellent une simplification. Chamberlain et al. trouvent le même sens d'écart par un calcul en milieu continu. Ni le seuil, ni la durée de l'essai, ni la tolérance ne sont retouchés pour faire passer la ligne.
+
+## Lumière ultra moins chère (phase 173) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Rebonds visés de la phase 186 (`path_aimed`) | Réglage à part, coupé d'office | RTX, ultra 1080p : 0,15 ms de plus dehors, 0,6 dans la rue, 1,2 dans le verre, sans écart plus faible à l'arrêt. Pièce de référence de jour : écart 0,190 sans, 0,189 avec ; médiane des zones 3,2 % contre 2,8 %, sous les 5 % demandés |
+| Lissage du grain | Aux deux premiers passages, un losange de 13 voisins presque égaux remplace le carré de 25 en cloche ; la variance lissée vient de quatre lectures entre les pixels au lieu de neuf | Même grain retiré et même largeur, pour moitié moins de lectures. Écarts égaux à 0,001 près dans six scènes |
+| Programme taillé pour la scène (`path_fitted`) | Actif d'office. Le programme général sert tout de suite ; celui qui ne contient que l'utile se compile à côté du jeu et le remplace | Du code jamais exécuté ralentit chaque rayon : le GPU réserve de quoi exécuter tout le programme. Même image |
+| Partie qui apparaît en jeu | Le programme général revient à l'image même ; un autre n'est demandé qu'après 120 images sans nouveauté, et une partie disparue compte encore 900 images. Quatre programmes gardés, un seul en compilation | Le pilote met de 1 min 40 à 4 min à en compiler un. L'image reste juste à chaque instant |
+| Règle pour `trace.wgsl` | Ce qu'une scène peut ne pas avoir passe derrière une constante `HAS_…` (`fitted.rs`), et un calcul lourd n'y est écrit qu'à un seul endroit | Mesuré : 0,6 à 0,9 ms de plus pour du code éteint par un réglage |
+| Un seul rayon d'ombre par rebond, partagé entre soleil, lampes et objets lumineux | Essayé, retiré | RTX, rue / verre / extérieur / salle des lampes : 11,8 / 9,4 / 3,5 / 9,5 ms contre 10,9 / 8,4 / 3,5 / 8,5 |
+| Globe de la lampe cherché d'abord ; roulette sur le reflet des vitres | Essayés en ultra, retirés | Aucun gain au-delà du bruit de mesure (0,25 ms). Le premier reste utile en « haute », dont le programme est différent |
+| Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
+| Moyenne des images à l'anticrénelage | Vue immobile : arrondie au hasard, juste en moyenne, avant d'être rangée en 16 bits. Vue en mouvement : non, le gain est infime et la traînée derrière une voiture montait un peu | La carte graphique arrondit toujours dans le même sens : une vue immobile de la pièce à fenêtre perdait 1,3 % de sa lumière (conteneur) |
+| Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
+| Lissage du grain plus resserré | Essayé, retiré | Sur la RTX, noyau 0,24, 0,10, 0,045 : écart en mouvement plus haut de 0,2 à 1,2 % dans la rue, la pièce à fenêtre et le verre, et 2 à 6 % de grain en plus |
+| Bord de l'image en mouvement | Un point dont la place d'avant était hors de l'image garde d'autant moins de tirages, aucun s'il était dehors de plus d'un demi-pixel | Le bord de l'image d'avant, recopié à chaque pas, s'étirait vers l'intérieur : 18 % de lumière en trop dans le test `ultra_light_is_not_stretched_from_the_image_edge`, 0,5 % maintenant |
+| Tirages d'un pixel qui a encore du grain, vue immobile | Une image sur deux, comme à la phase 151. La règle « à chaque image » de la phase 186 est retirée | RTX, 1080p : elle assombrissait de 1 % les murs de la salle des lampes. Sans elle, écarts de 0,0418 à 0,0392 à l'arrêt et de 0,0498 à 0,0477 en mouvement, au même temps ; la rue perd 0,0004 à l'arrêt. La raison exacte de cet assombrissement n'est pas trouvée |
+| Pixel éclairé une image sur huit en mouvement | Seulement si son grain est sous 0,15 (`QUIET_GRAIN`), au lieu de 0,3 | Rue en mouvement de 0,0652 à 0,0649, l'égal de la phase 151, pour 0,4 ms de plus (0,5 dans la salle des lampes) |
+| Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
+| Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
+| Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
+
+
+## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Têtes et yeux | Refaits depuis le corps de base de MakeHuman (CC0) ; noms des pièces, armature et expressions gardés | Les anciennes têtes étaient des ellipsoïdes : aucune loi de la peau ne s'y voyait. Les personnages déjà créés s'ouvrent sans changement. Aucune photo de personne n'a servi |
+| Étalement sous la peau | Profil de Burley avec les distances mesurées par Weyrich, appliqué à l'écran sur la lumière directe seule | Une passe qui n'existe que devant un visage proche : une scène sans gros plan ne paie rien |
+| Image de référence | Marche au hasard dans la peau, sans approximation | Il faut un juge plus exact que ce qu'il juge |
+| Couleur d'une seule diffusion | Courbe recalée sur la solution exacte de Chandrasekhar, à moins de 1 % | La formule publiée la plus courante éclaircissait les peaux foncées de 4 % |
+| Joues, tempes, nez | Lumière corrigée par la courbure moyenne de la peau, gardée dans chaque sommet | Une bosse perd de la lumière par ses côtés, un creux en reçoit. Sans cela, l'écart dépassait 5 % sur les peaux foncées |
+| Peau trop claire | Une couleur de peau plus claire que toute peau mesurée est ramenée au bord des peaux possibles | Une couleur choisie à la main donnait un visage de craie. Les matières qui ne sont pas de la peau gardent leur couleur |
+| Ombre des lampes sur un visage | Le rayon part vers la lampe, au lieu de s'écarter de la surface | Le nez perdait le bord de son ombre |
+| Cheveux | Fibre de Marschner ; la lumière qui les traverse est atténuée par le nombre réel de mèches croisées | Une coiffure crépue ou rase n'a pas la même densité qu'une coiffure longue |
+| Finesse des mèches | Trois niveaux, à 3 et 10 m ; au loin, les chevelures semblables sont partagées | Le volume et la couleur restent les mêmes : le passage ne se voit pas |
+| Pendant que les mèches poussent | La pièce « cheveux » du catalogue reste à l'écran | Personne n'attend et personne n'apparaît chauve |
+| Pupille | Watson et Yellott, sur la lumière que reçoit le visage, sans attendre la carte graphique ; mise à jour à moins de 10 m | Au loin, elle ne se voit pas |
+| Points des mèches | Courbe lisse par les points tracés, réduite aux endroits où la mèche tourne | Des segments égaux cassaient les boucles et gaspillaient des triangles sur les parties droites |
+| Mèches éclairées une fois par pixel | Rangées d'abord (direction, distance, place sur le cheveu), puis éclairées par un triangle plein écran | Une mèche est plus fine qu'un carré de quatre pixels : dessinée directement, elle faisait éclairer le même pixel plusieurs fois. Avec MSAA ou sans profondeur d'abord, l'ancien dessin direct reste |
+| Mèches cachées sous les autres | Remplacées par une mèche sur trois, plus large ; seulement hors du niveau le plus fin | Un cinquième de triangles en moins. Les retirer tout à fait laissait voir le jour à travers les longueurs |
+| Peau et vêtements en profondeur d'abord | Tout le corps d'un personnage passe d'abord en profondeur seule, visage à expressions compris | Les faces arrière de la tête et la peau sous les vêtements étaient éclairées, puis recouvertes |
+| Peau proche dessinée une seule fois | Surface et lumière à étaler sont écrites ensemble, dans six cibles de 48 octets par pixel ; sinon la peau est redessinée | La seconde passe refaisait tout le calcul de la peau et de ses ombres. Même image |
+| Reflet d'une peau sèche ou d'un cheveu | Pas de rayon quand il compterait pour moins de 1,6 % de la lumière ; œil, lèvres mouillées, sueur et peau rasante gardent le leur | Un rayon de 48 pas par pixel pour un niveau d'écart sur 255, sur 88 pixels de l'image d'essai |
+| Ombre d'un visage | Dessinée avec les mêmes blend shapes que le visage | L'ombre d'un autre visage tombait sur la bouche et le menton |
+| Dents | Lumière du ciel selon l'ouverture de la bouche (`LivingLook::mouth`) | Une fente claire se voyait entre des lèvres fermées |
+| Distance d'un personnage | Mesurée jusqu'à sa boîte, sans la marge gardée pour ses mouvements | Sa sphère arrivait à 27 cm de la caméra quand il était à 50 : un gros plan dessinait un million de triangles de cheveux au lieu de 170 000, pour la même image |
+| Longueur près de la mâchoire | La forme simplifiée de la tête est corrigée à la racine de chaque mèche | Une barbe de 6 mm était étirée jusqu'à 3 cm |
+| Sourcils et cils | Même teinte que les cheveux, avec plus de pigment | Des cils blonds comme les cheveux donnaient un regard sans contour |
+| Qualité du portrait comparé | Haute, tête entière, carreaux d'un trentième de la hauteur ; ceux que touche le fond uni sont écartés | La qualité moyenne simplifie la lumière à l'ombre ; à contre-jour, un bord de ciel pèse plus que la peau |
+| « Femme noire », « homme blanc » | La couleur dite juste après une personne est celle de sa peau ; cheveux et yeux non dits suivent une peau foncée | La phrase donnait une peau tirée au sort |
+| « Sans chapeau », « sans barbe » | Retirés après le tirage au sort | La phrase a toujours le dernier mot |
+| Réseau | Protocole 34 (31 : phase 183, 32 : phase 189, 33 : phase 176) | Un client d'avant n'a pas les nouvelles pièces |
+
+**Mesuré.** Écart moyen entre le jeu et l'image de référence, sur une tête sans cheveux, claire, moyenne et foncée : soleil 2,2, 2,5 et 4,0 % ; ombre 3,2, 3,5 et 4,2 % ; lampe 2,4, 2,8 et 4,8 % ; contre-jour 3,0, 3,4 et 4,2 %. Toutes les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médianes de trois passages (`--example banc_visages`), avant puis après la phase : visage en gros plan 3,05 et 3,51 ms, cinquante personnages 4,27 et 4,05 ms. Au processeur : 1,04 et 1,23 ms, 2,21 et 3,12 ms.
+
+**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.
+
+## Se déplacer dans la vue de l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Clic droit en 3D | Tourne la tête, et ZQSD avancent (touches de position : WASD en QWERTY) | C'est le geste des jeux et des autres moteurs ; tourner autour d'un point reste sur le glisser dans le vide |
+| Lettres d'outils | Q, W, E et R changent d'outil, sauf pendant que la souris tient la vue | Les deux habitudes cohabitent, comme ailleurs |
+| Molette | Va vers le point sous la souris et continue une fois arrivée | L'ancien zoom visait un point invisible et se bloquait à 20 cm de lui |
+| F et Maj+F | F va à l'objet choisi (toute la scène si rien n'est choisi), Maj+F montre toute la scène : l'inverse d'avant | F cadre la sélection dans les autres moteurs |
+| Flèches | Déplacent l'objet choisi ; sans objet, elles déplacent la vue si la souris est dessus | Se promener sans souris, sans changer l'ancien usage |
+| Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
+| Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |
+
+## Qualité de l'image dans l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux choix | Un pour la vue de la scène, un pour « Jouer » | On se promène en faible et on juge le jeu dans la qualité voulue |
+| Où ils vivent | Préférences de la personne, à côté du thème ; ni la scène, ni le projet, ni le jeu exporté ne changent | Un ordinateur modeste ne doit pas abîmer l'image du jeu des autres |
+| Au départ | « Comme le jeu » pour les deux | Rien ne change pour qui n'y touche pas |
+| Vue de la scène | Le préréglage choisi décide aussi des effets coûteux réglés un à un par le créateur ; il garde leur force, leur absence, les couleurs et l'exposition | Sinon un jeu réglé à la main en rayons complets resterait lent en « faible » |
+| Essai | La même image qu'un joueur qui choisit ce préréglage dans le menu d'options | L'essai doit dire la vérité sur le jeu |
+| Captures de l'IA | Toujours à la qualité du jeu | L'IA juge ce que verra le joueur |
+
+## Fiches des technologies pour les IA — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où l'IA les trouve | `find_tools` place la fiche du sujet avant ses outils ; la consigne de connexion n'en dit qu'une phrase | Une IA cherche avant d'agir. Une longue consigne serait lue à chaque connexion, même pour un jeu qui n'a ni ciel ni eau |
+| Contenu d'une fiche | Quoi utiliser, une recette d'appels, les réglages réalistes, le coût, comment alléger, ce qu'il ne faut pas recoder | Une liste d'outils dit ce qui existe, pas par quoi commencer |
+| Coûts | Chacun porte sa machine et cite le document du dépôt d'où il vient ; sans mesure, la fiche le dit | Un chiffre inventé serait répété par toutes les IA. Si la mesure change dans le document, un test demande de corriger la fiche |
+| Recettes | Jouées telles quelles dans l'éditeur par un test | Un exemple faux est pire que pas d'exemple |
+| Obliger l'IA | Non : elle peut toujours écrire son script ou son shader | Un jeu peut vouloir un ciel que le moteur ne fait pas |
+
+## Coupe Cévenne et herbe en pente — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du jeu | `demos/circuit-cevenne` ; l'exemple « Circuit 3D » ne change pas | L'exemple sert d'exercice aux débutants, et une voiture de 25 Mo est trop lourde pour l'installeur |
+| Route | Dessinée point par point (`course.json`), puis construite par le moteur de courses | Un tracé tiré au sort n'a pas de ligne droite de départ ni d'enchaînements choisis |
+| Habillage | Un script reprend la route et le terrain du moteur, garde leurs formes et change leurs matières | La voiture roule sur le même sol, et le jeu reste celui que `race_*` sait modifier |
+| Rivales | Break sans habitacle ni moteur, vitres sombres, repeint au premier lancement | Cinq intérieurs invisibles auraient coûté plus que toute la course |
+| Herbe en pente | Une carte du sol dans `GrassField`, lue par le shader : hauteur sur 16 bits et quantité d'herbe | Une seule zone suit tout le circuit. Des centaines de petites zones plates auraient fait des marches |
+| Au loin | Pas d'herbe dessinée à plus de 55 m ; le sol prend la même teinte | Au-delà, un brin est plus fin qu'un pixel |
+| Heure | 10 h 36 | L'après-midi, le soleil rasant blanchissait les pentes vues à contre-jour |
+
+**Limite.** Si un réglage du jeu refait la route (`race_*`), relancer `habiller.py` : sinon la nouvelle route a les matières simples du moteur.
+
+## Objets prêts à poser — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Format | Le `.seprefab` existant, complété (version 3 : `description`, `settings`, liens entre parties) | Un second format ferait la même chose. Les fichiers de version 2 s'ouvrent toujours |
+| Lien | Composant `PrefabLink` sur chaque partie posée ; seulement pour un prefab à un seul objet principal | Sans objet principal, rien ne dit quelles parties vont ensemble une fois la scène modifiée |
+| Prefab modifié | Fusion à trois : ancien prefab, nouveau prefab, objet posé. Scène ouverte, autres scènes et variantes en un seul lot annulable | Ce qui a été changé à la main sur un objet ne se perd pas |
+| Réglages | Ils restent à l'objet quand il est reporté dans le prefab ou rendu identique, sauf demande (`settings: true`) | Une porte lente ne doit pas ralentir toutes les autres |
+| Plusieurs scripts | `Script` garde `path` et gagne `more` | Les scènes et les scripts existants ne changent pas |
+| Réseau | `PrefabLink` reste sur le serveur | Le joueur reçoit les parties elles-mêmes |
+
+**Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.
+
+## Testeur IA (phase 217) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Exploration | Une archive des endroits atteints, d'où l'on repart en refaisant les gestes ; pas de réseau de neurones | Marche dès la première minute, sur tout jeu, sans entraînement ni carte graphique |
+| Pas de pouvoir caché | Le testeur lit le monde pour reconnaître un défaut, mais n'agit que par les boutons du jeu | Un défaut trouvé est un défaut qu'un joueur peut rencontrer |
+| Preuve | Un soupçon n'est annoncé que s'il revient dans une partie neuve | Une liste pleine de fausses alertes ne serait plus lue |
+| Temps | Dix minutes au plus, arrêt quand rien de nouveau n'apparaît, un cœur laissé libre | L'éditeur reste utilisable pendant le test |
+| Correction | Toute prête quand elle est sûre, sinon une demande à donner à son IA ; toujours par `Command` | La personne accepte, et Ctrl+Z annule |
+| Rapport | Dans `.simpleengine/testeur/` | Hors du jeu exporté et du projet partagé |
+
+## Souris pendant l'essai d'un jeu — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand le jeu prend la souris | Quand il la demande (`capture_mouse` ou `input.capture_mouse`), même règle que le jeu exporté | Un jeu au curseur garde son curseur, et l'essai montre ce que verra le joueur |
+| Raccourci | Maj + touche à gauche du 1, par sa place | « ² » en AZERTY, « ` » en QWERTY : même geste |
+| Revenir au jeu | Un clic dans la vue ou le même raccourci ; ce clic ne tire pas | Comme dans le jeu exporté |
+| Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
+| Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |
+
+## Sons à la fin d'une partie — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Arrêt de l'essai | Tous les sons et la musique se taisent aussitôt | Un son long continuait sur la scène en cours d'édition |
+| Pause dans l'éditeur | Sons et musique figés, repris au même endroit | Comme le reste du jeu |
+| Changement de scène | Les sons lancés par `audio.play` s'éteignent en 0,3 s, sauf ceux du bus `ui` | Le bruit d'une scène quittée n'a plus de raison d'être, mais le clic du bouton « Retour » s'entend |
+| Musique au changement de scène | Continue, comme avant | Un jeu peut garder la même musique d'un niveau à l'autre |
+
+## Serveur d'équipe (phase 221) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Données | Des fichiers JSON dans un seul dossier, sans base de données | Une équipe, ce sont quelques dizaines de comptes. Une sauvegarde est une archive que l'on peut ouvrir et lire |
+| Un seul programme à la fois | Fichier `serveur.lock` tenu par le serveur ; les commandes d'administration l'arrêtent puis le relancent | Deux programmes qui écrivent les mêmes comptes en perdraient |
+| Chiffrement | Un certificat propre au serveur, toujours là, dont l'empreinte est dans le lien d'invitation ; en plus, un certificat public automatique (Let's Encrypt), même pour une simple adresse IP | L'éditeur vérifie le serveur sans dépendre de personne. Le navigateur, lui, demande un certificat public pour ne pas afficher d'avertissement |
+| Cryptographie | `aws-lc-rs`, déjà livré avec l'éditeur | `rustls` abandonne son autre fournisseur, `ring` |
+| Programme Linux | Lié à musl, sans bibliothèque du système | Le même fichier marche sur Debian, Ubuntu, Fedora, Alpine |
+| Droits | Vérifiés par le serveur seul, à chaque demande. Un projet non partagé répond « inconnu » | Cacher un bouton ne protège rien, et le nom d'un projet peut être un secret |
+| IA | Au plus les droits de la personne, qui peut réduire à la lecture ou couper. Jamais les comptes, la sécurité ni le serveur | Une IA qui se trompe ne doit pas pouvoir enfermer l'équipe dehors |
+| Mot de passe et clé SSH | Aucun outil MCP n'en reçoit. L'assistant ouvre un terminal avec le `ssh` de la personne | Ce qui n'est pas lu ne peut pas fuir |
+| Double authentification | En option, sauf si un administrateur l'exige des administrateurs | Un débutant doit pouvoir commencer sans |
+| Commande d'installation | Le script est un fichier de chaque version publiée, avec l'archive et ses empreintes | Rien d'autre à héberger, et le script va avec la version qu'il installe |
+
+Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `argon2` (mots de passe), `instant-acme` (certificat public), `x509-parser` (date d'expiration), `qrcodegen` (code à scanner avec le téléphone), `sha1` (imposé par les applications de double authentification). Toutes en Rust.
+
+**Limites.** Le certificat public a été essayé avec un serveur d'essai de l'autorité (Pebble), pas encore avec Let's Encrypt. Un certificat pour une adresse IP dure six jours et se renouvelle seul : le port 443 doit rester ouvert.
+
+## Projet partagé (phase 222) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Rangement | Chaque contenu une seule fois, sous son empreinte ; une ligne d'historique par version | Un fichier déjà reçu ne repart jamais, une version tient en quelques octets, et une écriture coupée ne touche rien de ce qui existe |
+| Pas de `se_assets` ici | Le manifeste de la phase 12 reste celui du jeu en ligne ; `se_team::share` a le sien | Le premier distribue des assets, dans un sens. Ici tout le projet voyage, dans les deux sens, avec un auteur et des conflits |
+| Conflits | La première version reçue reste en place ; l'autre va dans `conflits/<date> <nom>/`, partagée elle aussi | Rien à choisir dans l'urgence, rien de perdu. Hors de `assets/` et `resources/` : le jeu ne charge pas un script en double |
+| Suppression contre modification | La modification l'emporte | Un fichier de trop se retire en un geste, un travail perdu non |
+| Versions | Tout l'envoi passe, ou rien ; revenir en arrière ajoute une version | Personne ne reçoit une moitié de changement, et l'on peut toujours revenir du retour |
+| Historique jamais effacé | Aucune purge automatique. Seuls les contenus que plus aucun projet ni aucune sauvegarde gardée ne cite partent, après 7 jours | Un projet sans son passé ne permet plus de revenir en arrière. Le prix : la place prise sur le disque du serveur |
+| Ce qui n'est pas partagé | Fichiers cachés (sauf `.gitignore` et `.gitattributes`), `dist/`, `target/`, fichiers temporaires, raccourcis | Propres à un PC ou refaits tout seuls ; certains réglages d'outils lancent des programmes à l'ouverture |
+| Secrets | Repérés au nom et au contenu, signalés avant l'envoi. Un `.zip` est ouvert par le serveur : ses secrets sont signalés avant d'entrer dans le projet, mais l'archive a déjà fait le trajet | Le navigateur ne sait pas ouvrir un `.zip` sans une bibliothèque de plus. Le dossier, lui, est vérifié sur place |
+| IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
+| Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
+| Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Réglage automatique par la mesure (phase 175) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où l'on mesure | Dans un second moteur de rendu, hors écran, à la taille de la fenêtre ; la partie est en pause | L'interface du jeu et la synchronisation verticale ne faussent rien. Prix : la mémoire des modèles est prise deux fois pendant la recherche |
+| Une mesure | La caméra marche 24 images puis s'arrête 12 images, dans la vue de la scène et une autre tournée d'un tiers de tour. Temps : la vue la plus lourde, sans les 10 % d'images les plus longues. Écart : FLIP à l'image « ultra », moyenne du mouvement et de l'arrêt | Un réglage peut être juste à l'arrêt et laisser des traînées. L'ultra est prise après le même nombre d'images : seule la différence de réglage compte |
+| La recherche | Les quatre préréglages, puis chaque réglage changé seul autour du meilleur qui tient, puis le meilleur ensemble calculé d'un coup et mesuré en vrai, et ainsi de suite | Le résultat n'est jamais moins bon que le meilleur préréglage. Deux économies ne s'ajoutent pas toujours : l'ensemble est toujours vérifié |
+| Marge | 10 % du temps d'une image pendant la recherche, 7 % à la vérification, trois ou quatre séries de 60 images | L'interface et les moments chargés doivent y tenir |
+| Le créateur | Ce qu'il a réglé lui-même ne change pas, sauf le préréglage | L'allure du jeu est son choix |
+| Le joueur | Son préréglage passe devant les réglages trouvés. Lancer le réglage automatique oublie ses choix de préréglage, d'échelle, d'ombres et de distance ; « Rétablir par défaut » oublie les réglages trouvés | Le dernier geste gagne |
+| Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
+| Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
+| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 par série au lieu de 60 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
+| Grandes images | L'écart se lit sur une soixantaine de carreaux de 128 pixels répartis dans l'image, à pleine finesse, dès que l'image en compte deux fois plus | En 4K, comparer chaque pixel prenait plus de temps que dessiner : la recherche s'arrêtait après trop peu d'essais |
+| Programme de lumière taillé pour la scène (phase 173) | Si le jeu ne s'en sert pas encore, tous les essais gardent le programme général | Compilé à côté, il arrivait au milieu de la recherche : la même ultra passait de 92 à 44 ms |
+| Fréquence de la carte | Avant chaque série de la vérification, 0,4 s de travail lourd ; la série la plus rapide compte, dès que deux sur trois se confirment à 3 % | Le même réglage passait de 4 à 6 ms d'une recherche à l'autre. Une carte peu occupée peut ralentir ; ce n'est pas prouvé ici |
+| Shaders préparés pendant la recherche | Ce temps est rendu à la recherche, jusqu'à 105 s avant la vérification (60 s pour une recherche de 30 s) | Une première recherche en forêt n'a fait que 11 essais, la carte presque inactive pendant 80 s |
+| Images aussi belles (écarts à 1 % près) | La moins chère est gardée | Sinon le hasard des mesures choisit entre elles |
+| Réglages qui vont ensemble | Avant de changer un réglage à la fois, la recherche essaie la lumière par rayons dans l'image la plus petite, puis plus grande tant qu'elle tient, et les rayons de « high » au plus léger | Seule, la lumière par rayons est trop chère, et une image plus petite n'aide que si elle est allumée : une recherche sur trois la manquait dans la pièce à fenêtre en 1440p |
+| Relancer la recherche | Les réglages en place restent s'ils tiennent et si rien n'est plus fidèle d'au moins 10 % | Le jeu ne change pas d'allure ni de cadence pour un gain à peine visible |
+| MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
+| Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
+| Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
+| Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
+| Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
+
+**Mesures du 2026-12-28**, RTX 5070 Ti, pilote 621.40, `banc_reglage`, un processus neuf par scène. Commit `ff6d6c287` pour les trois lignes marquées †, `40ad4d30c` pour les autres, pas remesurées depuis. Temps vérifié, écart à l'ultra (0 : la même image), écart en moins par rapport au meilleur préréglage qui tient, puis différence de temps entre deux recherches : la même relancée, et une autre qui ne sait rien de la première.
+
+| Scène | 60 i/s en 4K (16,67 ms) | 144 i/s en 1440p (6,94 ms) |
+|---|---|---|
+| monde3d | 5,37 ms, 0 (l'ultra tient) ; 0,0 et 0,0 % | 2,40 ms, 0 (l'ultra tient) ; 1,0 et 0,7 % |
+| forêt | 7,79 ms, 0,015, −47 % ; 1,8 et 1,5 % | 4,39 ms, 0,013, −51 % ; 0,8 et 1,1 % |
+| rue mouillée de nuit | 14,33 ms, 0,078, −70 % ; 1,6 et 1,0 % | 4,91 ms, 0,085, −67 % ; 4,5 et 4,3 % |
+| marché de nuit | † 13,96 ms, 0,057, −20,3 % ; 2,0 et 2,3 % | † 5,23 ms, 0,061, −46 % ; 0,4 et 3,2 % |
+| pièce à fenêtre | 13,10 ms, 0,046, −74 % ; 1,2 et 0,9 % | † 5,65 ms, 0,043, −75 % ; 0,6 et 0,8 % |
+
+- **Cadence :** tenue 10 fois sur 10. **Durée :** 8 à 98 s.
+- **Image :** au moins 20 % plus proche de l'ultra dans les 8 cas où l'ultra ne tient pas, de justesse au marché de nuit en 4K. Il s'arrêtait à 18 % en `40ad4d30c` : la recherche gaspillait des essais sur des rayons trop chers. Elle s'arrête maintenant à la première taille d'image qui dépasse.
+- **Deux recherches à 5 % près :** 10 fois sur 10 quand on relance le réglage, comme le fait un joueur, et aussi quand la seconde repart de rien. La relance garde les réglages en place, sauf gain net. En `40ad4d30c`, le marché de nuit s'écartait encore de 22,1 % en 4K et de 11,4 % en 1440p en repartant de rien.
+- **Non vérifié :** la Radeon 780M.
+
+Passages précédents, avec deux recherches qui s'ignorent : `e5b4e0e95`, cadence 10 sur 10, accord 5 sur 10 ; `18b69a822`, cadence 9 sur 10, accord 8 sur 10. `bcfd0e5ec` : cadence 10 sur 10, accord 7 sur 10 à la relance, avant l'essai conjoint des rayons et de la taille de l'image. Une première recherche juste après une compilation est restée 80 s avec la carte presque inactive ; la préparation des shaders est la cause probable, pas prouvée. La carte restait vers 2 850 MHz pendant qu'elle travaillait : sa fréquence n'explique pas les écarts d'une recherche à l'autre. L'ultra coûte jusqu'à deux fois plus pendant la recherche qu'à la vérification (98 contre 52 ms au marché de nuit) ; cause non trouvée.
+
+**Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.
+
+## Rivières et érosion vérifiées (phase 197) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Montagne | Soulèvement et creusement par la puissance du courant, résolus ensemble (Braun et Willett 2013), 70 pas | Vallées, crêtes et ruisseaux sortent du calcul ; la loi de Hack (exposant 0,50 à 0,57) se vérifie dessus |
+| Taille du lit | Hey et Thorne 1986 pour la largeur et la profondeur, 1,5 m³/s par km² à pleins bords (Dunne et Leopold 1978), Manning 0,040 (Chow 1959) | Mesures publiées ; le débit fait la rivière, rien n'est réglé pour l'image |
+| Eau brune en crue | La vase descendue des versants suit le débit au carré (5 millionièmes à l'ordinaire, un millième au plus) et reste en suspension ; elle ne compte pas dans le bilan du lit | Un lit de gravier ne trouble presque pas l'eau : c'est la pluie sur les versants qui la rend brune |
+| Méandres | Ikeda, Parker et Sawai 1981 ; recul le plus rapide à 2,5 largeurs de rayon (Hickin et Nanson 1975) ; vitesse moyenne de Hooke 1980 | La longueur des méandres n'est écrite nulle part. Le rayon, lui, est guidé par le relevé de Hickin et Nanson : ce n'est pas une prédiction pure |
+| Temps long | Même cause que le jeu (le courant pousse le sable vers l'intérieur du virage), sous sa forme moyennée dans le temps : pente en travers de Johannesson et Parker, 4,82 × profondeur ÷ rayon | Calculer l'eau pendant mille ans prendrait des jours. Les deux donnent un lit creux dehors et un banc dedans, mais ce n'est pas le même programme |
+| En jeu | L'eau de la phase 161, plus la dérive des grains dans un virage : 11 × profondeur ÷ rayon (Rozovskii 1957), selon la part des grains qui roulent au fond | Partie d'un fond plat, la rivière creuse dehors et dépose dedans toute seule |
+| Crue | `LiquidSurge` : montée, plein, décrue. Le sol y change 60 fois plus vite que nature (`wear`), et un grain dans l'eau compte pour 60 au sol | Une vraie berge recule en heures ou en jours. Le compte de matière reste exact : ce qui part, ce qui flotte et ce qui se dépose s'annulent |
+| Prix d'une crue | Quatre ticks se partagent le travail : eau, grains, eau, berges, chacun avec un pas plus long. Le sol refait ses collisions morceau par morceau, toutes les 2 s | L'eau, les grains et les berges au même tick faisaient des pointes de 11 ms ; la berge recule en secondes, pas en ticks |
+| Rivière calme | Après trois examens de 5 s sans changement, elle est figée : elle coule à l'écran sans être recalculée. Une crue, un corps ou un réglage la réveille | Une rivière stable ne doit coûter que son dessin |
+| Jeunesse | Tant qu'elle n'a pas trouvé son cours (10 minutes au plus), la rivière n'use pas son lit | Sinon l'eau versée au départ se trouble et creuse sans raison |
+| Eau trouble | Une part de grains par quart de carreau, sur une échelle logarithmique d'un octet, envoyée avec l'eau | Une crue brunit chez tout le monde pour 16 octets par carré |
+| Calcul pareil partout | `libm` pour les puissances, sinus et exponentielles de `se_terrain` (déjà présente dans l'arbre, tout en Rust) | Celles du système changent au dernier chiffre d'une machine à l'autre : le même pays doit naître sur Windows et sur Linux |
+| Rotations | `se_ecs::quat_from_degrees` et `degrees_from_quat`, avec les sinus de `libm`, partout où une rotation en degrés entre ou sort du monde | `glam` prend les sinus du système : un bloc posé sous Windows différait au dernier bit, puis de quelques millimètres après sa chute |
+
+**Limites.** Les galets ne sont pas encore triés par taille : un sol garde une seule grosseur de grain (à reprendre avec les roches de la phase 198). Un ruisseau de moins de trois cases de large reste dessiné, sans être calculé. Une berge cède en s'éboulant à son angle, sans bloc qui bascule. Après mille ans, les cascades se sont usées : aucune couche de roche dure ne les retient encore.
+
+## Roches et terrains d'une phrase (phase 198) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Relevés de comparaison | SRTM de la NASA (domaine public) : Écrins, Grand Canyon, Namib ; du 5e au 95e centile des carrés de 4 km | Libre, mondial, et un paysage réel varie : une seule valeur ne voudrait rien dire |
+| Sous-sol | Couches, plis et failles décrits dans la recette ; la roche d'un point se calcule, elle n'est pas stockée | Quelques octets, et une paroi creusée montre la bonne couche partout |
+| Forme | Même calcul de l'eau que la phase 197 pour montagnes et canyons ; recul en strates, éboulis au talus propre à chaque roche (Wegner et al. 2021) | Ce qui résiste fait la falaise, ce qui cède fait la pente |
+| Bassins d'une haute montagne | Exposant de Hack de 0,46 en moyenne, pas 0,50 à 0,57 ; une montagne de 300 m donne 0,52 | Mesurés de la même façon, les carrés de 4 km des vraies Écrins donnent 0,385 à 0,464 : une montagne raide s'éboule et ses bassins sont ramassés. La forme réelle passe avant la moyenne des rivières |
+| Calcaire et grès | Jamais d'un seul bloc : de minces lits de marne les coupent | Une falaise sans bancs ne ressemble à aucune vraie |
+| Falaise d'une phrase | Tournée vers l'est quand la phrase ne dit rien | Le soleil du matin l'éclaire ; vers le sud, elle restait à l'ombre toute la journée dans le ciel ordinaire du moteur |
+| Paroi | Triangles posés sur les pentes de plus de 45° environ, par carrés de 512 m, avec le grain du sol ; le détail baisse avec la distance comme tout modèle | Une grille de hauteurs étire une paroi ; `Maille` n'a pas encore le grain du sol |
+| Sol sous une paroi | Retiré du dessin là où la peau le cache en entier | Il était dessiné et fouillé par les rayons pour rien. À 5 km, une crête change sur 0,04 % des pixels ; à 100 m, l'image est la même |
+| Orgues | Colonnes à six pans de 1,1 m (Goehring et Morris 2008) | Taille ordinaire des colonnes de coulées |
+| Blocs | Solides convexes tombés avec la physique du moteur ; ceux qui bougent encore sont retirés, et l'essai recommence à zéro jusqu'à ce que tous dorment sans avoir bougé de plus de 8 mm. Autour d'un bloc retiré, ses voisins seuls sont d'abord réessayés | Un seuil de distance seul laissait passer un bloc qui glissait d'un millimètre par seconde. Le surplus au-delà de `blocks` part avant les vérifications : retiré après, il laissait tomber ses voisins. Aucun ne flotte ni ne tremble, et rien n'est calculé en jeu |
+| Cailloux de moins de 0,5 m | Dessinés, pas solides | Un joueur les enjambe ; ils coûteraient plus que tout le reste |
+
+**Limites.** Un bloc posé est fixe : il ne roule pas si on le pousse. Un même sol garde une seule grosseur de grain : les galets d'une rivière ne sont pas triés par taille. Une paroi de `terrain_sculpt` se redessine à la cuisson suivante.
+
+## Verre, eau et lumière concentrée (phase 212) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Méthode | Photons lancés depuis les lumières, au lieu de chercher les chemins depuis l'œil (Specular Manifold Sampling) | Une seule méthode pour la référence et le temps réel, comparable directement aux lois. La recherche depuis l'œil demande une solution par vague et par facette, et laisse des points blancs |
+| Bruit de la référence | Les photons sont relancés à chaque échantillon ; l'erreur se lit dans `measure_light` | Le bruit baisse avec le nombre d'échantillons, comme le reste de l'image |
+| Où la lumière se pose | Surfaces mates seulement ; un reflet très rugueux compte comme mat | Un photon posé sur un miroir ne dit rien à l'œil. Les chemins de l'image couvrent les reflets |
+| Couleurs du prisme | Une longueur d'onde par photon, indice par la loi de Cauchy, dispersion déduite de l'indice (droite des verres courants) | Un débutant donne un seul indice. Écart de 0,3 % avec les indices mesurés du BK7. Un verre hors de cette droite demanderait un réglage de plus |
+| Vitre plate | Garde le calcul en ligne droite | Exact pour elle, et sans photon |
+| Lampes | 8 au plus en ultra, 2 en haute, sinon aucune | En ombrer une partie seulement changerait la lumière quand on se déplace |
+| Luminance sous l'eau | Divisée par n² en quittant l'eau, pour le soleil, les lampes et le ciel ; l'œil sous l'eau voit comme derrière un masque de plongée | C'est la loi. La référence l'appliquait au ciel et pas au soleil ; un essai compare maintenant les deux |
+| Absorption de l'eau | Une valeur par couleur, lue pour un aller et retour jusqu'au fond | La lumière entrante et la vue se multiplient sans se connaître. La loi exacte, longueur d'onde par longueur d'onde, donnait deux teintes au même fond selon la façon de l'éclairer. Elle reste en place vue du bord |
+| Rayons ajoutés après l'eau, en haute | L'eau filtre aussi, couleur par couleur, la lumière indirecte et le reflet qu'ils corrigent | Un simple voile gris laissait passer leur rouge à travers plusieurs mètres d'eau |
+| Reflet sous la surface, en haute | Éclairé d'après l'image précédente | Les rebonds suivis par pixel n'arrivent qu'après l'eau |
+| Photons de l'eau, en temps réel | Blancs, un point de départ chacun ; lissage réglé sur leur écart, en mètres | En 1080p, neuf fois moins de photons par pixel qu'en 640 × 360 couvraient le fond de points. Les couleurs s'y séparent de moins que ce lissage |
+| Rebonds dans l'eau, en haute | Couleur moyenne du bassin lue par les rayons, au lieu de celle de chaque objet | Un objet sombre dans une piscine pâle reçoit la lumière de la piscine |
+| Repli | Dessin de l'eau, à moyenne inchangée | Joli sans ray tracing, et la scène ne change pas de luminosité d'une machine à l'autre |
+| Shaders | Prêts avant la partie, ou compilés à côté : la lumière traverse tout droit en attendant | La première piscine ne doit pas figer l'image |
+| Image de référence et luxmètre | Programmes taillés pour les scènes déjà calculées, sans programme complet. Une scène qui apporte une partie nouvelle fait compiler un programme qui garde aussi les anciennes | Avec les photons, le programme complet prenait 12,4 Go à un pilote logiciel. « Donne-moi les lux sur la feuille », sans cache de shaders : 180 s et 5,5 Go avant la phase 212, 64 s et 1,8 Go maintenant, mêmes valeurs. Garder les anciennes parties borne le nombre de compilations |
+| Cuve posée sur le sol | Moins de 1 mm entre le liquide et une paroi : ils se touchent, sans air entre eux. Une cuve de verre garde un fond de 3 mm, donc de l'air sous elle | Les deux surfaces étaient confondues : l'arrondi mettait un point sur deux hors de l'eau, dans le jeu comme dans la référence. Sol sous 15 cm d'eau, part du sol sec : 0,68, 0,74 et 0,75 en haute ; 0,64, 0,74 et 0,77 en référence ; 0,68, 0,77 et 0,79 par un calcul à part |
+
+Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
+
+## Solveur de physique maison (phase 174) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Méthode sur le processeur | Impulsions successives à petits pas (Macklin et al. 2019), pas la descente par blocs augmentée (AVBD) | Une impulsion rend exactement la quantité de mouvement qu'elle prend. Les longues chaînes et les charges lourdes, points forts d'AVBD, passent par le système exact ci-dessous |
+| Partage du travail | Un groupe d'objets qui se touchent se résout en entier sur un fil ; les petits sont réunis. Le partage ne dépend que de la scène | Aucune attente entre les fils, et le même résultat de 1 à 16 |
+| Recherche des contacts | À chaque pas jusqu'à 1 000 corps éveillés, une fois par tick au-delà. Entre deux recherches, chaque point suit la rotation exacte de son corps ; un corps rond roule sans que sa surface bouge | La recherche coûte plus que le calcul dans une foule. Dans un petit monde, chocs et frottements y perdraient |
+| Articulations | Système direct creux, fermé à l'arrivée puis en vitesse (RATTLE, Andersen 1983) ; butées, moteurs et charges trouvés par une recherche convexe | Une chaîne ne s'étire pas, et la recherche finit toujours au même endroit |
+| Membre léger qui tourne d'un grand angle en un sous-pas | Le sous-pas reprend du début avec les vitesses seules | Viser l'arrivée ne menait nulle part : un personnage poussé partait à 360 m/s |
+| Charges lourdes | Les appuis sous un objet 8 fois plus lourd que ce qui le porte rejoignent ce système, 96 au plus par groupe | Au-delà, c'est un tas de gravats : aucun appui n'y porte seul une charge |
+| Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
+| Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
+| Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
+| Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
+| Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
+| Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
+| Forme des gravats | Boîtes aux coins cassés à l'image ; ombre du soleil seulement | Une boîte se teste vite. Les ombres des lampes coûteraient un dessin de plus par lampe |
+| Dépendance | `wide` 1, déjà présent par Rapier | Quatre appuis à la fois sans `unsafe` |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a3551c6), Rapier et solveur maison en alternance :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| 20 000 corps dont 5 000 actifs, 16 fils | 4,67 ms par tick, médiane de six séances (4,66 à 5,07 : une séance au-dessus) ; Rapier : 9,1 à 9,8 ms | 5 ms |
+| Même banc, 1, 2, 4, 8, 12 et 16 fils | 24,7, 13,4, 7,8, 5,1, 4,9 et 4,7 ms ; même empreinte partout | même empreinte |
+| 50 000 débris, chute, choc et tas | 3,9 ms par image en médiane ; 4,6 ms en moyenne pendant la seconde du choc, où des images isolées montent à 7,6 ms | 6 ms |
+
+La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
+
+**Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
+
+Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
+
+## Créateur d'arbres (phase 178)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme | Colonisation de l'espace, écrite en Rust dans `se_tree` ; épaisseurs déduites de ce que chaque branche porte | Les branches se disputent la place comme dans la nature : la silhouette d'une espèce sort de quelques nombres, sans modèle à dessiner |
+| Tailles | Fourchettes publiées par espèce et par âge, avec leur source ; la graine place l'arbre dans la fourchette | Une taille juste sans réglage, et vérifiable par un test |
+| `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
+| Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
+| Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Tronc tout au loin | Cinq niveaux de plus (`Detail::Distant`), où le tronc ne descend jamais sous un pixel de large, dans l'écart que le niveau annonce déjà | Les palmes suivent la même règle. Le lissage entre images efface tout trait plus fin qu'un pixel : à 300 m, dans une image de 256 pixels, la couronne d'un pin flottait sans tronc. Limite : en qualité ultra, dont l'écart admis est d'un demi-pixel, un tronc très lointain peut encore s'effacer quand la caméra bouge |
+| Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
+| Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
+| Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |
+| Branches fines | Sans collision sous 3,5 cm de rayon | Elles s'écrasent sous le tronc ; solides, elles le tenaient debout |
+| Souche pendant la chute | Traversable, puis solide 10 s plus tard | Le tronc et la souche se touchent à la coupe : leurs chocs feraient sauter l'arbre |
+| Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
+| Détail dans une forêt | Près : 8 000 gerbes de feuilles pointues ; à partir de 1,6 fois la hauteur de l'arbre : 1 600 ; à partir de 5 fois : son image ; la forêt s'éclaircit à partir de 26 fois. La couronne commence au-dessus du sol. Les niveaux se dessinent du plus proche au plus loin, tous champs confondus | Avec les distances des modèles simples (81 m au lieu de 52), un million d'arbres tournait à 71 % de la vitesse de la forêt d'avant (RTX 5070 Ti, 1080p) et le feuillage proche ressemblait à du papier découpé. Les branches basses touchant le sol donnaient aux images de loin un bas coupé droit ; sans distance propre pour l'éclaircie, la forêt perdait un tiers de ses arbres |
+| Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
+| Navigateur | Une version simplifiée, sans balancement | La page reste légère |
+
+**Mesuré** le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, Ryzen 7 9800X3D), 1920 × 1080 :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Arbre détaillé, de la phrase à la carte graphique | 0,39 s au pire (pommier), neuf espèces, trois séries | 2 s |
+| Forêt d'un million d'arbres, 4 espèces × 8 variantes | 264,6 images par seconde contre 260,2 pour la forêt d'avant, soit 101,7 % (médianes de cinq passages alternés) | 90 % |
+| Même graine, même fichier | Empreintes égales sous Windows et sous Linux | égales |
+
+Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l'image de loin : 190 arbres en 3D contre 1 350.
+
+**Limites.** De tout près, les sapins d'une forêt (`ScatterField`) ont encore des feuilles en lames, et le passage au niveau suivant se voit ; un arbre posé seul garde ses vraies aiguilles.
+
+## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'usure | Un composant `Wear` par objet : six faces de 4 × 4 cases, douze rayures au plus, moins de 1 Ko dans une sauvegarde | « Le bas des portes » ou « l'aile gauche » se disent en 96 cases ; le grain fin vient du shader et ne se stocke pas |
+| Corrosion | Équations de l'ISO 9223:2012 pour la première année, puissances de l'ISO 9224 ensuite (acier 0,523, zinc 0,813, cuivre 0,667) | La norme donne la perte d'après la température, l'humidité, le soufre et le sel, donc d'après le lieu |
+| Temps vécu ou rattrapé | On additionne une dose, et la perte vaut `dose^b` ; poussière et pluie se calculent jour par jour avec des formules exactes | Vingt ans d'un coup ou jour après jour donnent le même objet : aucun écart mesuré |
+| Rayures | Il faut être 1,2 fois plus dur (Tabor) ; largeur `√(8F/πH)` ; peinture de 105 µm et 150 MPa | Une clé marque la peinture et l'aluminium, pas le verre, sans liste d'exceptions |
+| Saleté | Poussière 0,02 g/m² par jour loin des sources, 0,06 à 0,1 près d'elles ; 6,8 % de lumière perdue par g/m² ; 23 kg de boue en 650 m de piste ; un jet en retire 83 % | Agence danoise de l'environnement ; PMC6469610 ; armée américaine, ERDC/CERL TN-08-1 |
+| Quand le composant change | Seulement si la différence se voit (2 %) ou tous les 30 jours de jeu ; quatre objets regardés par tick | Le composant voyage vers les joueurs et la carte vers la carte graphique : un objet que rien ne touche ne coûte rien |
+| Image | Une petite carte par objet, dans le tampon des matériaux d'instance ; taches, coulures et gouttes tirées de la position | Aucune texture de plus, et les taches gardent leur vraie taille sur un objet agrandi |
+| Vitres, pneus, cuir | Reconnus au nom de leur matière dans le modèle ou à leur transparence : ils se salissent sans rouiller | Un modèle de voiture est un seul objet ; sa carte d'usure est commune à toutes ses matières |
+| Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
+| Usure dans l'« ultra » | Un seul dessin (`wear.wgsl`) pour l'image tramée et pour les rayons, qui lisent la même carte sur la carte graphique | Avant, l'« ultra » gardait le rendu ordinaire de ces objets et payait les deux lumières : 6,2 ms de plus pour 500 objets sur la RTX 5070 Ti |
+| Usure vue de loin | Au-delà de 5 cm par pixel, et dans les rebonds de lumière, chaque endroit prend sa couleur moyenne | Les taches y sont plus petites qu'un pixel : les calculer scintille et ne se voit pas |
+| Coût du dessin | Chaque bruit s'efface dès que son grain est plus petit qu'un pixel, la boue relit les bruits de la rouille, et une rayure n'est calculée que près de son trait | En haute qualité, 500 objets usés coûtaient 0,39 à 0,42 ms par image sur la RTX 5070 Ti, pour 0,3 permis |
+| Banc de l'usure | L'usé est comparé à un neuf aussi mat | Un métal neuf brille et demande des rayons de reflet que la rouille ne demande plus : l'écart avec lui mesurait la brillance |
+| Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
+
+**Choix faits sans mesure publiée** : durée de vie d'une peinture selon le lieu (7 à 60 ans) et cadence où elle cloque, poids d'un jour de pluie, corrosion deux fois moindre sous un toit ouvert, seuils où la rouille se voit, cône de 20° d'une pointe, cinq aspérités sous un objet qui glisse, boue emportée par la pluie, lustre d'une main, air marin à moins de 1 000 m d'un océan. L'exposant de l'aluminium (0,728) et l'usure du bois (6 mm par siècle) viennent de la mémoire de l'auteur : la source n'a pas pu être relue.
+
+**Coût.** RTX 5070 Ti, Ryzen 7 9800X3D, 1920 × 1080, `banc_usure`, 500 objets usés, sales et rayés autour du joueur, moins les mêmes objets neufs et mats (médiane des passages) :
+
+| Quoi | Résultat | Permis |
+|---|---|---|
+| Image, haute qualité | 0,24 ms, puis 0,19 ms dans une seconde série ; un passage sur cinq monte à 0,56 | 0,3 ms |
+| Image, « ultra » | pas de surcoût (−0,39 ms : une surface sale demande moins de rayons) | 0,3 ms |
+| Usure dans un tick | 0,009 ms au plus | 0,2 ms |
+| Sauvegarde | 463 octets au plus par objet, 346 en moyenne | 1 Ko |
+
+**Limites.** En haute qualité, les reflets par rayons montrent l'objet neuf ; l'« ultra » et l'image de référence le montrent usé. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.
+
+## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Solveur | Celui de Rapier, avec 120 sous-pas par seconde et quatre itérations de plus pour ces corps (huit au départ : mêmes notes à l'examen pour six corps, un quart de temps en plus) | La phase 174 (nouveau solveur) se code en parallèle. Le corps n'utilise que des articulations à moteur : il changera de solveur sans changer de cerveau |
+| Un instinct, puis un apprentissage | Une démarche calculée pose chaque patte sous le corps et rattrape le déséquilibre ; le réseau ne fait que la corriger | Un réseau parti de rien demande des heures. Ici un corps à trois pattes ou plus marche dès la naissance, et la leçon sert à ce qui est difficile |
+| Un seul petit réseau pour toutes les pattes | 25 sens, 24 neurones, 7 gestes, en miroir à gauche et à droite, sans unités (longueur de patte, √(L/g)) | Le même cerveau marche sur un autre corps de la famille : appris par une autruche, il fait marcher un oiseau géant, un robot et un petit dinosaure sans leçon |
+| Ce que sait chaque famille | Cinq cerveaux d'un kilo-octet dans `crates/creature/brains/` : marche à deux et à trois pattes, relevé à trois, quatre et huit | « Départ sur des allures déjà apprises pour des corps proches » |
+| Apprendre à se relever | Sept réglages cherchés par entropie croisée, pas le réseau entier | Une chute est chaotique : la note d'un essai est trop bruitée pour mille poids |
+| Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
+| Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
+| Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
+| Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
+| En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, 8 cœurs) :
+
+| Corps | Leçon | 20 m de bosses sans tomber | Choc de côté | Promenade | Relevé |
+|---|---|---|---|---|---|
+| Autruche, 2 pattes | 5 min 14 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 0 sur 10 |
+| Chien à trois pattes | 38 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Chien, 4 pattes | 1 s, déjà reçu | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Insecte, 6 pattes | 1 min 23 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 5 sur 10 |
+| Araignée, 8 pattes | 45 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 8 sur 10 |
+
+- 50 créatures : 0,19 ms de cerveau par tick sur un fil, pour une limite de 1 ms. Le tick entier prend 7,5 ms, soit 0,15 ms par créature : presque tout est dans la physique de leurs articulations.
+- Les leçons partent des cerveaux de famille. Avant la leçon, les cinq corps finissaient déjà les 20 m ; elle apprend surtout la promenade à l'autruche et le relevé aux autres.
+- Sans cerveau de famille, en partant du seul réflexe de marche, les cinq corps sont reçus aussi : autruche en 5 min 14 s, chien à trois pattes en 3 min, insecte en 1 min 24 s, araignée en 48 s, chien en 40 s.
+- Le même parcours fait par une IA, avec une phrase par créature et les outils `creature_create` et `creature_train`, a tourné dans un conteneur sans optimisation, plus lent que le PC fixe : les cinq créatures sont prêtes en moins de 4 min 40 s chacune, avec 10 traversées sur 10, et au moins 9 chocs sur 10 encaissés (`crates/mcp/tests/creature_tools.rs`, essai à lancer à la main).
+- **Limite :** se relever n'est pas acquis pour tous. L'insecte réussit ses contrôles pendant la leçon, puis une fois sur deux sur les terrains neufs de l'examen.
+
+## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Animaux et créatures | Un animal (phase 199) est une pose calculée depuis son déplacement ; une créature (phase 177) est un corps physique avec ses muscles | Une créature coûte 0,3 ms par tick : un troupeau de soixante n'y tiendrait pas. Les deux se complètent |
+| Allures | Lois sans unités, par nombre de Froude : trot à 0,35 (Griffin et coll. 2004), galop à 2,5 (milieu de la plage de 2 à 3, Alexander et Jayes 1983), foulée 2,3·h·Fr^0,3 (Alexander 1976), appui 0,39·Fr^-0,27 | Une seule règle fait marcher un lapin, un cheval et une bête inventée |
+| Pas de clip | Chaque écran fait les pas d'après la place montrée ; un sabot posé garde sa place dans le monde | Le pied ne glisse pas, quelle que soit la vitesse, et le réseau n'envoie rien de plus que la position et ce que fait l'animal (`BeastGait`) |
+| Détail | Pieds qui cherchent le sol jusqu'à 40 hauteurs au garrot, allure seule jusqu'à 130, modèle fixe au-delà | À 130 hauteurs, une patte fait un pixel ou deux |
+| Troupeau | Décidé par le serveur, animal par animal, jusqu'à 60 visibles par groupe et 1 200 en tout | Tous les joueurs voient la même fuite |
+| Fuite | Une seule direction par groupe, à l'opposé de la peur, qui gagne de proche en proche à 20 m/s | Un troupeau qui fuit part ensemble, les plus proches d'abord |
+| Nuée | 6 ou 7 voisins suivis selon l'individu, choisis par rang et non par distance (Ballerini et coll. 2008) | C'est ce que montrent les photos de Rome : la nuée se referme après le passage d'un rapace |
+| Nuée en ligne | Le serveur n'envoie que `Flock` : espèce, nombre, rayon, graine. Chaque écran calcule les individus | 5 000 oiseaux envoyés coûteraient plus que tout le reste du jeu. La place de chaque oiseau peut différer d'un écran à l'autre, pas le chemin de la nuée |
+| Hauteur du dos | Elle suit les appuis à venir, pas seulement ceux du moment : une patte prépare son lever et sa pose | Sans cela le dos sautait d'un cran à chaque pas (jusqu'à 12 % de la hauteur des pattes au galop). Il reste au plus 3,5 % entre deux images, 5 % pour un lapin |
+| Première image | Une bête découverte en pleine course rejoue deux secondes de pas avant d'être montrée | Sinon elle apparaissait debout au repos, en jeu comme sur une capture demandée par une IA |
+| Oiseau plus petit qu'un pixel ou deux | Toujours dessiné, à l'inverse des autres objets | C'est le nombre qui se voit : en qualité basse, une nuée entière disparaissait à 150 m |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, que la carte graphique mélange selon le battement de chacun | Aucun os à calculer pour cinq mille ailes |
+| Dessin d'une nuée | Un seul dessin par nuée, 32 octets par individu (`three::swarm`), à côté des objets de la scène | Cinq mille objets ordinaires coûtaient 2 ms de processeur par image en « haut » et 7 ms en « ultra », surtout pour les trier, les cacher et les donner aux rayons. Un essai compare un oiseau au modèle ordinaire, pixel par pixel |
+| Ombre et reflet d'une nuée | Aucun | Le soleil fait un disque d'un demi-degré : l'ombre d'un oiseau de 20 cm se dissout au-delà d'une vingtaine de mètres de haut. **Limite :** un oiseau ou un poisson tout près d'un sol ou d'un mur n'y fait pas d'ombre, et un miroir ne montre pas la nuée |
+| Animal au loin | Deux modèles plus simples par espèce, choisis quand leur écart passe sous un pixel | Un cerf à 26 m avait des facettes plus petites qu'un pixel, que la carte graphique calcule plusieurs fois chacune |
+| Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
+| Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
+
+Coût mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti) :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Mille animaux au serveur | 0,11 ms par tick | 1 ms |
+| Cent cerfs proches, 1080p, qualité haute, image avec moins image sans | 0,98 ms de carte graphique et 0,43 ms de processeur, soit 1,41 ms | 1,5 ms |
+| Une nuée de 5 000 étourneaux, mêmes conditions | 0,09 ms de carte graphique et 0,23 ms de processeur, soit 0,33 ms | 0,5 ms |
+| Un banc de 5 000 sardines, mêmes conditions | 0,09 ms de carte graphique et 0,18 ms de processeur, soit 0,26 ms | 0,5 ms |
+
+Médianes de trois passages de 300 images (`banc_animaux_image`). Les limites sont tenues en qualité haute. **En « ultra », non :** cent cerfs coûtent 3,8 ms et une nuée 1,2 ms. Autre limite en « ultra » : au ras du sol, un sabot ou le museau d'une bête qui broute prend la couleur de l'herbe.
+
+## Foule en mouvement réel (phase 203) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux façons de marcher | `NavAgent` garde l'évitement à distance ; `NavPress` active le contact | Les foules des jeux existants ne changent pas, et seul un lieu serré paie le contact |
+| Allure | Loi mesurée en file (Seyfried, 2005) : la place qu'il faut grandit avec la vitesse | Elle vient de mesures, et la porte retrouve les débits publiés sans réglage par largeur |
+| Contact | Un corps vu de dessus est une capsule (les épaules) ; dix sous-pas par tick, raideur de Helbing, Farkas et Vicsek (2000) | Une poussée se transmet de rang en rang ; un disque rond ne passerait pas une porte de profil |
+| Tomber | Le corps part avant les pieds ; il tombe à 35 cm d'avance si personne ne le retient | Une foule dense retient les gens debout, comme en vrai |
+| Se blesser | 1 600 N par mètre de tour de corps pendant une seconde | Seuil de Helbing, Farkas et Vicsek (2000) |
+| Couleurs du plan | Jaune dès 2,5 personnes par m², orange dès 5, rouge quand la pression blesse | Seuils usuels de l'encadrement des foules (Fruin, Still) |
+| Fumée | Visibilité = 3 / extinction. Marche ralentie sous 3 m de visibilité, jusqu'à 0,2 m/s | La visibilité est publiée. **La pente du ralentissement est estimée** : la courbe d'origine n'a pas pu être relue |
+| Valeurs estimées | Temps de réaction, part des gens qui aident, durée d'une chute et d'un relevé, écart gardé derrière soi | Aucune mesure sûre trouvée ; elles se lisent en haut de `crates/nav/src/press/` |
+| Foule lointaine | Loin des joueurs, au large et loin d'un mur, une personne suit le courant (loi de Weidmann, 1993) ; près d'une porte, le calcul reste complet | Une porte se joue au centimètre : c'est elle qui fait le temps de sortie |
+| Buts différents | Douze buts au plus, ou un but visé par huit personnes, ont une carte des distances. Les autres gens suivent chacun leur trajet | 1 700 personnes qui vont chacune ailleurs demandaient 1 700 cartes : 58 ms par tick, contre 4,5 ms maintenant sur la même machine |
+| Se croiser | Chacun s'écarte dès qu'il prévoit de passer à moins de 75 cm de quelqu'un qui vient vers lui, à droite s'ils sont nez à nez | Trois fois moins d'épaules qui se touchent, et le débit des portes ne change pas. **Limite :** une porte de 2 m prise des deux côtés à la fois se débouche plus lentement qu'en vrai |
+| Attendre n'est pas abandonner | Pour les `NavAgent` (phase 139) : derrière quelqu'un qui va du même côté, on attend son tour. Seul face à deux personnes coincées ou plus, on s'écarte. Un promeneur sans but, lui, change toujours d'idée au bout de 10 s | Un piéton sur 1 000 abandonnait dans l'essai par MCP. Plus aucun, et les 1 000 arrivent en 214 s au lieu de 230 |
+| Essai dans l'éditeur | `crowd_evacuate` pose d'abord le lieu et les gens (annulable), puis remet la scène à l'instant d'avant l'alarme | Un essai est une mesure : il ne doit ni déplacer les objets de la scène, ni changer celle d'un collègue. Pendant une partie, il se joue pour de bon |
+| Personne tombée | L'entité bascule d'un bloc vers l'avant | Le modèle de foule n'a que deux clips, marche et repos. Une vraie chute articulée reste possible pour un personnage proche, avec `body_fall` |
+| Sécurité | Chaque mesure rappelle que c'est un repère de jeu | Personne ne doit s'en servir pour un vrai bâtiment |
+
+Coût mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti), 2 000 personnes dont 515 au contact :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Calcul de la foule | 1,93 ms par tick en médiane, 2,78 ms au pire de cinq essais | 3 ms |
+| Image du stade en 1080p, plein moins presque vide | 2,45 ms par image | 3 ms |
+
+Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre et par seconde, pour 1,61, 1,90 et 1,97 mesurés. Salle de 1 000 personnes : 81 s par quatre sorties, 106 s par trois.
+
+## Visages qui ressentent et parlent (phase 200) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Muscles | Trente-six commandes classées selon le système FACS (l'« AU » de chacune est écrit dans `muscles.rs`), faites depuis les cibles du corps de base MakeHuman (CC0) | Mêmes têtes que la phase 193. Aucune photo de personne |
+| Émotions | Une recette de muscles par émotion, avec sa montée, sa tenue et sa retombée ; les mélanges s'ajoutent muscle par muscle, puis se bornent | On peut être surpris et heureux ; aucun mélange ne casse un visage |
+| Texte en sons | Règles écrites pour chacune des treize langues, sans modèle appris | Marche hors ligne, sur un téléphone, et se corrige ligne par ligne. Comparées à des dictionnaires, les lèvres fermées manquent dans moins de 2 % des cas, 12 % en japonais (kanji) |
+| Chinois et japonais | Tables de lecture tirées d'Unihan (licence Unicode v3), jointe aux jeux | Aucune règle ne donne le son d'un sinogramme |
+| Calage sur une voix | Alignement par programmation dynamique entre les sons attendus et le timbre entendu | Pas de reconnaissance vocale à embarquer |
+| Coarticulation | Chaque son a une force sur chaque forme de bouche ; p, b et m gagnent toujours sur les lèvres, qui se ferment vraiment | Une moyenne entre voisins laissait la bouche entrouverte sur un « m » |
+| Avance des lèvres | 15 ms sur le son ; un « p » s'ouvre à son éclat, pas à la fin du son | La norme supporte 125 ms de son en retard mais 45 ms d'avance, et une image reste affichée après son instant |
+| Instant affiché | Le visage se recalcule à l'instant exact de l'image, pas au tick | Un clignement ou un « p » dure moins de deux ticks : il disparaissait entre deux |
+| Clignements | 17 par minute au repos, 4,5 en lisant, 26 en parlant (Bentivoglio, 1997), espacés au hasard | Un rythme régulier se remarque |
+| Regard | L'œil part d'abord, la tête la suit au-delà de 10° et prend les deux tiers du reste ; durée d'une saccade selon son angle | Mesures publiées de l'œil humain |
+| Détail | Tout en gros plan ; mâchoire, lèvres et paupières à 10 m ; rien au-delà | Le reste ne se voit pas |
+| Plis | Calculés dans le shader de la peau, à partir des muscles, sans texture | Les seize textures de la passe sont déjà prises |
+| Dents | Vingt-huit couronnes aux dimensions moyennes de l'anatomie (Wheeler), gencives comprises, faites par `tools/corps/tetes.py` | Le corps de base n'a qu'une bande qui sert de repère : une bouche ouverte montrait une coquille |
+| Un seul chemin | Dialogue, `npc.say`, voix maison, MCP et Luau passent par `se_character::say` | Tout ce qui parle a le même visage, sans rien régler |
+| Webcam | `FaceCapture` reste sur la machine du joueur : jamais répliqué, `live` jamais enregistré, rien n'en est recopié dans `Character` | Critère de la phase |
+| Réseau | Protocole 39 (35 à 38 : phases 219, 207, 209 et 206) | Un client d'avant ne connaît pas `Expression` et `LipSync` |
+| Voix d'essai | Une voix de synthèse simple, dans le moteur, quand aucun son n'est donné à `face_film` | L'écart se mesure sur un vrai signal, sans service extérieur. Elle sert aux essais, pas aux jeux |
+
+**Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : chaque son est placé à 15 ms près en moyenne, 86 ms au plus, trop tôt. Avec l'avance des lèvres, le son arrive donc au pire 101 ms après elles (la norme en accepte 125). Sur la voix d'essai du moteur, ralentie sans le dire à la bouche, aucun p, b ou m ne sort de -30 à +60 ms. Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médiane de trois passages, visages qui parlent et ressentent moins les mêmes au repos : dix visages en gros plan, 0,47 ms de carte graphique (0,48 au pire passage, limite 0,5) et 0,17 ms de processeur ; cent personnages, 0,53 ms de carte graphique (limite 1) ; leur écart au processeur, de −0,13 à +0,32 ms, se perd dans le bruit (`banc_paroles`).
+
+**Reconnaissance des émotions.** Le critère prévoyait le mainteneur ; il a demandé, le 27 décembre 2026, de faire l'essai à sa place. Deux lectures d'IA séparées ont regardé deux planches (un homme, une femme) sans légende, dans le désordre, sans recevoir les réponses : 8 sur 8 sur chaque visage, pour les deux. Limites : ce ne sont pas des personnes, elles connaissaient la liste des huit émotions, et la peur est la moins sûre (la bouche se lit aussi comme un sourire forcé).
+
+**Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ci-dessus ont été remesurés après ces retouches (avant : 0,45 et 0,54 ms).
+
+**Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
+
+## Une photo devient un objet (phase 216) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Modèles d'IA | [TripoSR](https://huggingface.co/stabilityai/TripoSR) (forme, MIT, 1,7 Go), [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (détourage, MIT, 178 Mo), [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (matière et genre, Apache 2.0, 372 Mo, partie image seulement) | Licences du code **et** des poids lues : ni redevance, ni plafond de revenu, ni inscription. Écartés pour leur licence : SF3D, Hunyuan3D, RMBG-1.4, SAM 3D |
+| Livraison | Téléchargement facultatif depuis le site d'origine, version et empreinte SHA-256 fixées, reprise après coupure | Rien d'ajouté à l'installeur, et SimpleGames ne redistribue pas ces poids |
+| Réseaux | Réécrits en Rust, une seule fois, sur une interface `Compute` : processeur ou `wgpu` | Aucun Python. Comparés aux originaux, même résultat aux arrondis près. Sans vraie carte graphique, le processeur prend le relais |
+| Lecture des poids | Notre lecteur du format `pickle` ne connaît que des tableaux de nombres et n'exécute rien | Un fichier `pickle` peut contenir un programme |
+| Une photo ou plusieurs | Moins de 8 photos : forme devinée sur la première. De 8 à 40 : forme mesurée | En dessous de 8, les photos se recoupent trop peu |
+| Mesure | Points communs, ajustement de l'ensemble, enveloppe des silhouettes, puis profondeurs par ressemblance (PatchMatch) réunies dans une grille | Méthodes publiées, calculables sur toute machine. Une grande IA de plus n'est pas nécessaire |
+| Échelle | Mesure dite en une phrase, sinon feuille A4, sinon taille courante d'un tel objet, avec un avertissement. Pièce de monnaie : seulement avec plusieurs photos | Sur une seule photo, une pièce est trop petite pour être lue juste |
+| Feuille A4 | Lue par la droite que suit chacun de ses bords, pas par sa surface | Une ombre ou un coin caché par l'objet faussaient l'échelle de 4,5 % ; il reste 0,03 % sur le même essai |
+| Matière | Proposée avec ses concurrentes, corrigée par `material` | Une photo ne dit pas tout : cuir et tissu enduit se ressemblent |
+| Poids | Volume de matière × masse volumique. Les objets creux (boîte, bouteille) comptent une paroi | Un carton plein pèserait vingt fois trop |
+| Détourage à la main | `<photo>.masque.png` à côté de la photo | Le seul moyen simple de corriger, et il permet d'essayer la chaîne sans aucun modèle |
+| Pose | Fichiers, prefab et entité dans une seule commande | Une annulation retire tout |
+| Vidéo et HEIC | Pas lus ; le message dit quoi faire (exporter vingt images, réglage de l'iPhone) | Les décodeurs demandent du C ou des brevets |
+| Portes et tiroirs | Restent soudés, et c'est dit | Une photo d'un meuble fermé ne montre pas ce qu'il y a derrière |
+
+**Mesuré.** Vingt objets numérisés jamais vus ([Google Scanned Objects](https://research.google/blog/scanned-objects-by-google-research-a-dataset-of-3d-scanned-common-household-items/), CC BY 4.0), photographiés vingt fois dans un studio simulé, feuille A4 à côté, vrai détourage, processeur à 4 cœurs :
+
+| Quoi | Résultat | Demandé |
+|---|---|---|
+| Longueur, largeur et hauteur à 3 % | 18 objets sur 20, dont 17 à 1,5 % | 20 |
+| Volume à 10 % | 7 objets sur 20 | 20 |
+| Matière principale, avec les réseaux | 18 objets sur 20 | 15 |
+
+Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos reliées sur 20, refusé avec un message) et des gants noirs (hauteur +27 %). Le volume est juste pour les objets pleins, et trop grand quand un creux ou un dessous n'est montré par aucune photo : chaussures (+30 à +54 %), torchon (+14 %), petit autobus à trous (+111 %), chapeau posé à plat (+415 %). Pour le poids, le genre reconnu corrige ces creux ; seuls de vrais objets pesés diront de combien.
+
+**Une seule photo**, de trois quarts, feuille A4 à côté (mêmes vingt objets) : les trois dimensions sont à 10 % pour 5 objets, la longueur seule pour 10. La feuille donne la place de l'appareil à 1 % près ; l'écart vient de la forme que le réseau devine. Une boîte droite est donc mesurée par ses arêtes. Le critère (dimensions visibles à 10 %) n'est pas tenu : souples, plats ou allongés, beaucoup d'objets ont plusieurs formes possibles pour la même silhouette. L'objet le dit dans ses notes et conseille dix photos.
+
+**Mesures sur PC-THOMAS** (RTX 5070 Ti, photos JPEG, six objets) : 8 à 9 s pour une photo, 46 à 58 s pour vingt, dont 34 s de détourage. Demandé : 30 s et 3 min. Avec vingt photos, les dimensions des six objets sont à 3 % près. Avec une seule, un mètre en forme d'escargot sort 44 % trop court et une chaussure 25 %.
+
+**Masse du tissu et de l'ABS** : la bibliothèque n'a pas leur masse volumique. Valeurs courantes, estimées : 450 kg/m³ pour un tissu avec l'air entre ses fils, 1050 kg/m³ pour l'ABS.
+
+Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
+
+**Limites.** BiRefNet a été entraîné sur DIS5K, un jeu d'images réservé à la recherche ; ses auteurs publient les poids sous MIT, et SimpleEngine ne les redistribue pas. Un dessous ou un creux que rien ne montre est deviné : le volume peut alors être très faux. Une table sans motif empêche de relier les photos ; le message le dit.
+
+## Blocs moteur (phase 219) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une seule description | `EngineSound` porte tout le moteur : cylindres, angle, ordre, pièces de l'échappement. La pièce 3D, la puissance et le poids en sont calculés | Deux descriptions finiraient par se contredire |
+| Phrase | Lue par des règles, sans modèle de langage ; `understood` rend ce qui a été compris | Même résultat partout, hors ligne, et vérifiable |
+| Puissance | Couple par litre selon le carburant, le régime, la suralimentation et le passage des gaz, calé sur les fourchettes de moteurs de série | Une simulation des cylindres demanderait des profils de cames que personne ne connaît. `power_kw` impose une valeur |
+| Poser un moteur | La démultiplication du pont suit le régime de puissance | Sinon un diesel de camion à la place d'un moteur de sport roulerait à 90 km/h en dernière |
+| Échappement | Guide d'ondes à une dimension : une section par pièce, pertes par l'écoulement | Les longueurs, diamètres et volumes agissent d'eux-mêmes, et se comparent à Munjal. Au-dessus de 1 500 Hz environ, une vraie ligne a des modes en travers qui n'y sont pas |
+| Niveau sonore | Jugé sur quatre régimes, puis à moitié ramené au niveau habituel | Un tuyau libre reste plus fort, sans saturer |
+| Moteur seul | Le chemin du modèle contient ses nombres (`@atelier/moteur-…`) | Chaque joueur le dessine lui-même : aucun fichier à envoyer |
+| Moteur dans une moto | Un objet attaché au cadre, remplacé à chaque changement | La mécanique mobile de la phase 183 ne connaît que les voitures |
+| Température | Pas de 5 °C, tenue par le serveur | Tous les joueurs entendent le même moteur, pour quelques octets par minute |
+| Enregistrements | Aucun dans le dépôt : seulement leurs niveaux par tiers d'octave (`crates/fidelity/references/timbres_reels.toml`) | Tout le son est simulé |
+| Bouffée d'échappement | Trois millisecondes pour un demi-litre au lieu de 1,9, plus vingt degrés de levée de soupape, et 60 % de plus sans charge | Au ralenti, une soupape s'ouvre lentement et les gaz n'ont plus de pression : la bouffée est douce. L'ancienne donnait trop de médium. Réglé sur le V8 seul (8,9 à 6,3 dB), vérifié sur les deux autres (16,3 à 11,6 dB, 22,4 à 18,1 dB) |
+| Coût | Dix blocs différents, échappement complet, entre trois et six mètres : 0,90 à 0,93 ms par image sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, commit edc455f4, cinq passages), dont moins de 0,01 ms sur le fil du jeu ; un seul moteur : 0,24 ms | Sous la limite de 1 ms, de 7 % seulement. Trois quarts du temps vont au calcul des cylindres et des tuyaux. Mesure : `crates/vehicle/tests/moteurs_proches.rs` |
+| Seuils de timbre | 7 dB pour le V8, 12,5 dB pour le camion, 19 dB pour l'Elantra | Fixés à la première mesure, comme le demande la phase : ils surveillent un recul, ils ne prouvent pas une ressemblance. L'enregistrement de l'Elantra, débruité par son auteur, n'est presque plus qu'une note |
+
+**Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Les trois enregistrements n'ont ni régime, ni distance, ni micro connus, et la cylindrée du camion est supposée : un moteur connu, enregistré à 1 m, jugerait mieux.
+
+## Machines : engrenages, grues, treuils et hydraulique (phase 209) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un train d'engrenages | Une seule rotation, tenue en double précision ; chaque pièce en est un multiple exact | Rien ne dérive : une horloge de vingt roues finit son heure à moins d'un millième de battement |
+| Dents | Dessinées, jamais heurtées par la physique | Le contact de vraies dents coûte cher et finit par sauter |
+| Pertes d'un moufle | Règle additive du guide de levage : poids × (1 + réas × perte) / brins | C'est l'abaque des grutiers (2,7 t pour dix tonnes) ; le produit exact des poulies donnerait 2,55 t |
+| Pertes des dents | Anderson et Loewenthal, NASA, 1981 ; elles changent de sens quand la charge entraîne la machine | Une vis sans fin tient sa charge moteur coupé, sans réglage |
+| Trop d'effort | La courroie patine ; les dents sautent, passent 30 % de leur limite, puis cassent au dixième saut | On voit et on entend le problème avant la casse |
+| Hydraulique | Débit de la pompe, soupape, fuite, huile qui chauffe et se fluidifie ; joints à 98,5 %, pompe à 92 % | Valeurs courantes des fiches de fabricants |
+| Descente d'un vérin chargé | Au débit de la pompe, comme avec une valve d'équilibrage | Une charge ne tombe pas quand on ouvre le distributeur |
+| Machines toutes faites | Une courroie avant l'outil ou le treuil | Si l'outil se bloque, elle patine et protège les dents |
+| Matière d'office | Chêne pour les roues de plus de 60 cm et les moulins, acier pour le reste | Ce qu'on voit dans un vrai moulin |
+| Modèles | Tirés des mesures de chaque pièce, sans fichier | Changer le nombre de dents change la roue tout de suite |
+| Réseau | Le serveur n'envoie que l'angle et la vitesse de chaque rotation, quand ils changent | Deux joueurs voient la même roue au même angle ; une machine lancée n'envoie presque rien |
+| Pièce lâchée à la souris | Elle se cale contre la denture la plus proche, à moins de 40 % de son rayon | Un débutant n'a pas de distance à calculer |
+| Navigateur | Les pièces de machine n'y sont pas encore dessinées, comme les cordes | Le client de la page ne tient pas de monde complet ; à faire avec les cordes |
+| `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
+| Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
+
+## Mer, houle et rouleaux (phase 196) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Hauteur des vagues | Aucun réglage : elle vient du vent de la scène, de sa durée et de l'eau libre devant lui (JONSWAP puis Pierson-Moskowitz, Shore Protection Manual, 1984) | Un débutant ne peut pas faire une mer fausse. `Water.wave_height` reste pour les étendues sans `Sea` : aucune scène existante ne change |
+| Période donnée par `sea_check` | Période d'énergie entre 0,03 et 0,5 Hz, comme une bouée de mesure | Compter les crêtes juge surtout les vaguelettes : les coques lisent les 96 vagues les plus fortes, et l'image seule porte les petites |
+| Houles lointaines | Facultatives, données comme dans un bulletin (hauteur, période, direction) | La tempête qui les a levées est hors de la carte |
+| Surface | Somme de 96 vagues tirées d'une réserve fixe de 768, fonction pure de l'heure et du vent | Le serveur, l'image et chaque joueur la refont sans rien s'envoyer. Aucune transformée de Fourier : une grille se répète, et un bateau devrait la calculer en entier pour lire un point |
+| Réseau | Le serveur envoie deux états de la mer distants de 10 s ; chacun glisse de l'un à l'autre | Quelques octets toutes les dix secondes, et rien quand le vent ne change pas |
+| Vieillissement | En heures du jeu ; 60 fois plus vite que le réel si le jour est figé. Une mer sans vent perd la moitié de sa hauteur en 8 h | Une tempête qui se lève doit se voir pendant une partie. Les 8 h sont un ordre de grandeur choisi, pas une mesure |
+| Fond | Relevé sur les objets solides et le terrain, puis trajet de 128 trains de vagues calculé dans un fil à part ; repris 2 s après un changement | Le même instant sur le serveur et chez les joueurs. Sans physique dans la scène, la mer reste celle du large |
+| Déferlement | Enveloppe et phase de la somme des vagues, limite de Battjes, forme de Ruessink et al. (2012) | Les plus grandes d'une série se brisent plus loin du bord, comme en vrai, sans état à garder |
+| Rouleau | Lèvre dessinée en avant de la crête dans la zone plongeante, près de la caméra ; pas de volume de liquide calculé | Le volume de la phase 185 coûte plusieurs millisecondes par rouleau et ne serait pas le même chez deux joueurs |
+| Vagues de moins de quelques mètres | Dessinées par des motifs de pentes, sans changer la hauteur | Un bateau ne les sent pas. La hauteur montrée reste celle que lisent les corps |
+| Dessin de la mer | L'eau visible est d'abord repérée, puis éclairée une seule fois par pixel. Avec l'anticrénelage MSAA, elle est éclairée directement | Des crêtes se cachent les unes les autres : chacune payait son reflet et son fond. MSAA a besoin de plusieurs points par pixel |
+| Nappes de vagues | Découpées en carreaux ; seuls ceux que l'image lit sont calculés. Un essai vérifie qu'aucun carreau lu ne manque | Près de 30 % des carreaux suffisent à hauteur d'yeux. Même surface, moins de calcul |
+| Nappes lointaines | Une nappe sert plusieurs images tant que ses vagues montent de moins d'un demi-pixel et avancent de moins de quatre, un quart de seconde au plus. Ses nouveaux carreaux sont calculés à l'instant où elle a été faite | À 200 m, la même mer se redessinait soixante fois par seconde. Aucune couture : tous les carreaux d'une nappe ont le même instant |
+| Nappes les plus fines | Au large, seize points par longueur de la plus courte vague, et 50 cm au plus pour l'écume. Près d'une côte, toutes les nappes servent | Par 15 m/s, la plus courte des 96 vagues fait 18 m : la calculer tous les 12 cm ne montrait rien de plus, les rides ont leurs propres motifs |
+| Rayons sans rencontre | La profondeur la plus proche est gardée par carrés de plus en plus grands ; un reflet dont le trajet ne croise rien de plus proche que lui n'est pas suivi | Image identique au pixel près, pour tous les liquides |
+| Lumière des nuages vus seulement dans l'eau | Mesurée à petits pas (un carré de la carte sur seize par image) quand seule une mer agitée les montre | Le reflet mélange tout un pan de ciel ; la mesure complète coûtait autant que celle du ciel lui-même |
+| Rythme de ce reflet | Refait une image sur seize, plus tôt si la caméra tourne de 3° ou avance de 20 m, ses rayons dans la même passe que ceux du ciel | Une carte graphique attend le plus long rayon d'une passe, qu'il y en ait mille ou trente mille : à part, ces quelques rayons coûtaient 1,1 ms. En seize images, le vent déplace un nuage de moins d'un point de la couche |
+| Embruns | Dix foyers au plus, cherchés seulement devant la caméra (vingt tout autour avant) | Chaque foyer est calculé après l'autre par la carte graphique, et les trois quarts étaient dans le dos du joueur |
+| Post-traitement sur l'eau | Ni occlusion, ni reflet d'écran, ni ombre de contact calculés pour un pixel qui n'est que de l'eau | Leur résultat y était déjà jeté : l'eau a son propre reflet. Image identique |
+| Fond de l'eau profonde | Lu seulement s'il en revient plus de deux millièmes de la lumière | En pleine mer, on ne voit que la couleur de l'eau |
+| Bord de l'eau sur le sable | De 2 à 9 cm d'épaisseur, l'eau se fond dans le sable mouillé ; un liseré de bulles suit son front | La nappe était coupée net, comme une feuille posée sur la plage |
+| Eau qui monte sur le sable | Au-dessus du niveau de la mer, les vagues courtes et longues avancent ensemble et gardent presque la phase du bord juste en dessous | Des crêtes isolées remontaient la plage, détachées de la mer, 280 instants sur 600 par 15 m/s ; il en reste 6. La montée est aussi plus juste : 1,05 m pour 1,10 m selon Stockdon |
+| Reflet du ciel dans une mer agitée | Moyenne de six facettes, deux par tiers des pentes, dont le tirage change surtout l'angle | Un seul miroir moyen étirait chaque nuage en colonne blanche ; des pentes tirées au hasard laissaient de fines hachures sur les vagues claires. Une eau calme garde son miroir net |
+| Eau plate d'un terrain | `sea_create` la retire quand une mer est au même niveau, `terrain_bake` ne la refait pas (`sea`) | Elle bouchait les creux des vagues sur la plage |
+| Lecture de la houle | Une coque prépare une fois ses 96 vagues, puis lit ses points quatre vagues à la fois. Les sinus sont des polynômes courts, à 3e-4 près | Un millimètre d'écart au plus sur une mer de 5 m, le même sur le serveur et chez les joueurs |
+| Bouée réelle | Station 45007 (lac Michigan), trois jours choisis avec leur vent | Un lac n'a pas de houle venue d'ailleurs : le vent mesuré suffit. Données NOAA/NDBC, domaine public ; la NOAA ne cautionne pas ce moteur |
+
+## Pneus mesurés (phase 207) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Pneu d'origine | Il ne change pas : le pneu mesuré se choisit (`tyre_measured`, ou `vehicle_tyre` avec `measured: true`) | Les voitures déjà réglées gardent leur conduite. Rien à régler ensuite : charge, largeur et raideur viennent du poids et de la roue |
+| Usure | Gomme perdue proportionnelle au travail du glissement. Un seul nombre est réglé, sur l'essai européen du pneu de référence (50 mg/km par tonne à 20 °C, Vehicles 2025, 7, 91) | Les routes de la Commission européenne (Lubricants 2024, 12, 338, JRC139217) ne règlent rien : elles jugent |
+| Usure et chaleur | +2,7 % par degré, comme sur les six routes | Le pneu de référence de l'autre essai s'use moins quand il fait chaud : les deux sources ne vont pas dans le même sens. Celle qui mesure des voitures sur route l'emporte |
+| Adhérence et chaleur | Courbe de Sensors 2022, 22, 6380, équation 8, jamais sous 0,9 à froid | L'essai, sur tapis roulant, part de 0,7. Prolongé tel quel, il fait freiner en 61 m depuis 100 km/h ; avec 0,9, haut de la fourchette de Wong pour le bitume sec, on trouve 48 m à froid et 41 m tiède |
+| Raideur en virage | Équation 7 de la même étude, remplacée par un polynôme à moins de 0,4 % près | Même courbe, sans sinus ni arc tangente dans le calcul |
+| Raideur en long | 27 fois la charge, presque la même sur sol glissant | Mesures de Hällered (Svendenius, université de Lund, TFRT-7616) : 25 à 28 pour un 215/55 R16, 36 à 45 pour un pneu d'été plus large |
+| Chaleur | Trois températures : surface, carcasse, air. Jugées sur l'essai au tambour ISO 28580 (KTH, diva2:1671793) | Une seule température ne peut pas dire qu'un pneu est brûlant dehors et froid dedans |
+| Aquaplanage | 63,4 √p (Horne), comme sous la pluie de la phase 194 | Une seule loi pour les deux |
+| Réseau | 104 octets de plus dans l'état de la voiture que l'on conduit, seulement sur pneus mesurés (protocole 36) | La prédiction du conducteur doit partir du même pneu que le serveur |
+| Coût | Jugé sur cent voitures qui ne se touchent pas (cas « au large » de `banc_cent_voitures`). Les anciens cas restent affichés, avec leur nombre de chocs | Sur les cercles serrés de la phase 182, les pneus mesurés tournent plus large : 388 chocs au lieu de 54. Les 24 % de plus relevés sur PC-THOMAS (sol plat, tous les cœurs) mêlent le pneu et ces chocs. Sans choc : de +1,7 à +8,3 % |
+| Image | Flanc tenu par 48 rayons que la carte graphique déplace, jusqu'à 14 m de l'œil | Le modèle n'est envoyé qu'une fois. Plus loin, l'écrasement fait à peine plus d'un pixel |
+
+**Choix sans mesure.** Roue bloquée : dix fois plus de gomme perdue par joule qu'en roulant. Répartition entre centre et bords selon la pression. Hernie : elle naît d'un choc d'au moins deux fois la charge au repos qui pince le flanc. Jante nue : adhérence de 0,3. Au-dessus de 150 °C, la gomme qui part emporte la chaleur en fumée. Place du méplat et de la hernie sur la roue, taille de la hernie à l'écran, force de la vibration.
+
+**Limites.** Les voitures des autres joueurs n'envoient pas l'état de leurs pneus : on voit leur flanc s'écraser, pas leurs hernies. Le jeu de mesures de Karlsruhe (KIT) interdit l'usage commercial : il n'a pas servi.
+
+## Jouer entre amis par un code (phase 215) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où passe le jeu | Sous `renet2`, sans toucher au protocole du jeu : le client croit parler à un serveur de son propre ordinateur, et `se_invite` porte les paquets | Aucun nouveau numéro de protocole, et tout ce qui marche en ligne marche entre amis |
+| Code | Six caractères parmi 32 sans ambiguïté, quatre heures. Le lien et le QR code portent en plus un secret que le relais ne voit jamais | Un milliard de codes et des essais comptés par réseau. Avec le lien, même un relais malhonnête ne peut pas se faire passer pour l'hôte ; avec un code tapé, on fait confiance au relais |
+| Chiffrement | X25519, puis ChaCha20-Poly1305 d'un joueur à l'autre, avec `curve25519-dalek` et `chacha20poly1305`, déjà dans le moteur | Le relais transporte ce qu'il ne peut pas lire |
+| Connexion directe | Le relais présente les deux joueurs, la partie commence par lui, puis passe en direct quand un chemin s'ouvre | Personne n'attend l'issue des essais |
+| Adresses | Jamais montrées par le jeu, les outils ni le relais. En direct, elles existent dans les paquets : `--hide-address` impose le relais | Une connexion directe ne peut pas cacher deux ordinateurs l'un à l'autre ; mieux vaut le dire |
+| Départ de l'hôte | Un ami tient une copie de la partie, envoyée par différences deux fois par seconde ; son ordinateur lance le même serveur sur cette copie | Les règles restent celles du serveur. Une coupure brutale perd au plus la dernière seconde |
+| Successeur | Un joueur sur ordinateur, connecté en direct, au meilleur aller-retour. Sinon, la partie attend quinze minutes en pause | Un navigateur ou un téléphone ne peut pas faire tourner le serveur |
+| Sans internet | L'hôte porte un petit relais, trouvé par une annonce sur le réseau de la maison | Même code, même écran. Un faux relais dans la maison pourrait recevoir un code tapé, pas ouvrir un lien |
+| Navigateur | Toujours par le relais, en WebSocket | Une page n'a pas d'UDP. WebRTC demanderait une pile entière pour un gain que le relais donne déjà |
+| Éditeur | Le protocole TCP de la phase 58, dans un tuyau fiable au-dessus des mêmes paquets | Une seule édition à plusieurs à maintenir |
+| Relais | Programme `serelais`, un seul port, aucune donnée gardée sauf sa clé. Chacun peut héberger le sien | Sans relais réglé, les codes marchent dans la même maison |
+| Relais du projet | Sur le serveur dédié du projet, accepté par le mainteneur le 27 décembre 2026 : service `se-relais` (`site/deploy/relais`), sans droits, 512 Mo et un cœur au plus. UDP 4700, et `wss://se.simplegames.fr/relais` derrière Caddy pour les navigateurs | Ne coûte rien de plus et ne peut pas gêner les autres services. Programme lié à musl : rien à installer sur le serveur |
+| Jeux neufs | Un jeu en ligne neuf (modèle, `make_multiplayer`, jeu de course) reçoit la ligne `relay` de ce relais, visible dans son `.seproj`. Les jeux existants ne changent pas | Un débutant invite un ami par internet sans rien régler ; chacun peut retirer la ligne ou mettre le sien |
+| Triche | Un hôte peut tricher chez lui. Un jeu avec classement garde un vrai serveur | Dit dans la page « Jouer entre amis » du wiki |
+
+Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` et `socket2` (déjà pris par `tokio`) dans le relais seulement.
+
+**Coût du relais, estimé.** À 20 Ko/s par joueur et trois joueurs relayés sur dix, mille joueurs présents en même temps demandent environ 50 Mbit/s en sortie. Le calcul reste léger : le relais recopie des paquets.
+
+## Travail en direct et réservations (phase 223) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Transport | Une réponse HTTPS qui ne finit pas (une ligne JSON par message) pour recevoir, des envois numérotés pour écrire | Aucune dépendance de plus, mêmes comptes, mêmes droits et même certificat que le reste. Mesuré : 78 ms en médiane, 104 ms au pire, avec 50 ms de réseau |
+| Ordre | Le serveur range toutes les commandes dans un seul ordre, refus compris ; chaque éditeur applique la sienne tout de suite et se remet d'accord | Tout le monde finit avec la même scène, sans attendre le réseau pour voir son propre geste |
+| Le serveur n'exécute rien | Il garde la scène de départ, les commandes, et qui porte quoi et où | Il ne connaît pas les composants des jeux ni des mods, et n'a pas besoin du moteur |
+| Enregistrement | Un seul éditeur, le « rédacteur » choisi par le serveur, enregistre pour tous : sur Ctrl+S de n'importe qui, sinon toutes les 2 minutes | Dix éditeurs qui enregistrent la même scène feraient dix versions et des conflits |
+| Travail non enregistré | Gardé par le serveur, même après le départ de tout le monde ou un redémarrage | Personne n'a à rester connecté pour que rien ne se perde |
+| Ce qui se modifie à plusieurs | Les scènes. Un script, un prefab, une image, un son ou un modèle : une personne à la fois | Fusionner deux versions d'un script au milieu d'une phrase le casse |
+| Réservation prise seule | Un fichier en cours d'écriture ou qui vient de changer reste 2 minutes à son auteur ; un objet, 5 secondes | Assez pour ne pas se marcher dessus, trop court pour gêner |
+| Réservation demandée | Libérée après 30 minutes sans activité, de 5 minutes à 24 heures selon le projet | Une réservation oubliée ne bloque pas l'équipe le lendemain |
+| « Demander la place » | Sans réponse ni activité pendant 5 minutes, la place se libère | Personne n'attend quelqu'un qui est parti |
+| Personne et IA | Une personne passe devant sa propre IA. Deux IA du même compte, sur deux appareils, se respectent | La personne garde la main ; deux IA ne savent rien l'une de l'autre |
+| Où se fait le refus | Sur le serveur. L'éditeur prévient avant, avec la même règle (`se_team::work`) | Le refus ne dépend pas de la bonne volonté d'une IA ; le dire avant évite de défaire un geste |
+| Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
+| Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
+
+## Serveurs de test de l'équipe (phase 224) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Isolation | Chaque serveur de test est un service systemd neuf, lancé par une prise locale (`simpleengine-equipe-essai.socket`) avec un utilisateur jetable | Ni Docker, ni droits d'administrateur pour le serveur d'équipe. Un jeu ne voit ni les projets, ni les comptes |
+| Dialogue | Une ligne JSON par message sur cette prise : les fichiers à l'aller, le journal et les mesures au retour. Le serveur d'équipe s'arrête : les parties aussi | Aucun port de plus, aucun serveur oublié |
+| Mémoire | Le lanceur mesure le serveur de jeu et l'arrête à la limite du projet ; le système en borne le total à 75 % de la machine | Le motif est clair (« a dépassé 1024 Mo »), et la machine reste utilisable même si la mesure arrive trop tard |
+| Processeur | Priorité basse, deux cœurs au plus par serveur | Une boucle sans fin ne ralentit ni l'équipe, ni les autres parties |
+| Réglages du jeu | Adresse, port, mot de passe et places sont imposés ; base de données, annuaire public, comptes et accès par navigateur sont coupés | Un essai ne doit ni écrire dans la vraie base, ni apparaître en public |
+| Mot de passe | Tiré au sort à chaque serveur, donné à ceux qui peuvent jouer | Le port est ouvert sur Internet |
+| Redémarrer | Même version, même monde. Un changement demande un nouveau serveur | On sait toujours quelle version tourne |
+| Arrêt seul | Après deux heures sans joueur, réglable par projet | Un serveur oublié ne garde pas sa mémoire |
+| Qui lance | Les chefs de projet ; les autres sur demande (`test_server`). Les limites se changent par un administrateur | La machine est à lui |
+| Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
+| Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
+
+## Serveur d'équipe derrière un serveur web — 2026-12-27
+
+- **Un réglage, `behind_proxy`**, plutôt qu'un port de plus à ouvrir : beaucoup de serveurs ont déjà un site sur le port 443, et certains hébergeurs limitent les ports.
+- **Les éditeurs gardent l'empreinte du certificat de l'équipe.** Le serveur web montre ce certificat pour le nom `equipe.simpleengine.internal`, qu'ils demandent déjà, et le sien aux navigateurs. Rien ne change dans l'éditeur.
+- **`X-Forwarded-For` n'est lu que si le réglage est mis et que la connexion vient de la machine elle-même**, et seulement sa dernière adresse : les autres peuvent être inventées.
+- **Le certificat de l'équipe ne porte alors que ce nom.** Avec l'adresse publique dedans, Caddy la croit couverte et ne demande pas de certificat public (constaté sur le serveur dédié).
+- **Essayé par Internet le 2026-12-27**, sur le serveur dédié et depuis un autre réseau : un objet posé dans un éditeur apparaît dans l'autre en 42 ms (médiane de 20, 85 ms au pire), un testeur est dans la partie 1,9 s après son clic, deux joueurs entrent dans un serveur de test en 114 ms.
+- La limite de connexions par adresse ne vise pas le serveur web, qui les apporte toutes ; la limite totale reste.
+
+## Aperçus, démos et retours (phase 225) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Accès d'un testeur | Un lien tiré au sort par démo, sans compte. Fermer la démo rend le lien inutile | Trois minutes pour jouer et signaler un bug ne laissent pas la place à une inscription |
+| Qui publie | Une personne, dans le panneau, avec le droit de publier une démo. L'éditeur et les IA préparent un brouillon, et le serveur refuse le reste | Publier montre le jeu à des inconnus |
+| Version | Une démo est liée à une version du projet, qui ne change plus. Une version plus récente est une autre démo | Un bug se retrouve dans la version où il a été vu |
+| Jouer | Le client navigateur est livré avec le serveur d'équipe. La page reste sur le même port HTTPS et relaie la connexion au serveur de jeu | Ni port, ni certificat de plus, et aucune compilation sur le serveur |
+| Serveur d'une démo | Celui de la phase 224, lancé au premier joueur et arrêté après 15 minutes sans personne. Il compte dans les limites du projet | Une démo oubliée ne coûte rien |
+| Fichiers visibles | Seulement ce que le client navigateur sait lire dans `assets/`, sans les scripts | Le lien peut circuler |
+| Jeu solo | Il se télécharge : une archive envoyée par l'équipe, 10 Go au plus | Le navigateur ne fait tourner que les jeux en ligne |
+| Endroit du bug | Le client donne la caméra et l'endroit regardé ; la capture est lue dans l'image affichée | Rien à taper pour le testeur |
+| Reprendre un bug | Si le projet n'est plus exactement à la version du bug, l'éditeur ouvre une copie de cette version (`.simpleengine/essais/`). **Revenir au projet** garde l'endroit | Le travail en cours n'est jamais remplacé |
+| Texte des testeurs | Montré comme du texte, limité en taille et en nombre par heure. Les IA le reçoivent à part, avec l'avertissement que ce ne sont pas des consignes | Un inconnu écrit dedans |
+
+## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
+| 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
+| Scène lourde pendant une partie | Le temps de la vue sur la carte graphique dit combien de pixels tiennent dans 70 ms, pour deux images. S'il en faut moins, l'image est calculée plus petite puis agrandie, jamais sous le tiers de la largeur. L'aperçu le dit, et une case « Toujours calculer tous les pixels » (`all_pixels` par MCP) donne la vraie image au prix d'une courte pause | Le lac de montagne en 4K demande plus de 100 ms par image à une RTX 5070 Ti. Hors d'une partie, tous les pixels sont calculés |
+| Pendant une partie | On s'arrête d'affiner après 70 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
+| Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
+| Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
+| Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`. Sous Windows, elle emporte en plus la table des fuseaux horaires (`jiff-tzdb`), que ce système n'a pas : sans elle, le nom portait l'heure d'UTC.
+
+## Rapports de plantage et usage du moteur (phase 226) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Réception | Le serveur de `se_creator` (phase 164), où l'éditeur est un jeu nommé `simpleengine`. Pas de nouveau crate | Accord, file d'envoi, regroupement et effacement y sont déjà, avec leurs essais |
+| Adresse | `https://se.simplegames.fr/rapports`, sur le serveur du projet (`site/deploy/rapports`), avec l'accord du mainteneur du 27 décembre 2026. Caddy n'ouvre que les adresses utiles et ne note pas ces appels. `SE_RAPPORTS_URL` sert aux essais ; vide, l'éditeur ne demande et n'envoie rien | Un seul certificat et un seul nom, déjà en place ; aucune adresse IP n'est écrite |
+| Sauvegarde du serveur | Le dossier des rapports n'est pas dans la sauvegarde de nuit | Elle garde six mois : l'effacement annoncé en 14 jours ne tiendrait pas |
+| Accord | Deux cases, dans une seule fenêtre. Un accord vaut pour une seule adresse. Aucun outil MCP ne le change, et un éditeur sans fenêtre n'a pas de lien | Une IA ne répond pas à la place de la personne |
+| Journal joint | Une liste d'étapes dont chaque texte est écrit dans le code du moteur (`step(&'static str)`), et non la console | La console cite des noms, des chemins et ce qu'affichent les scripts. Un texte fixe ne peut rien contenir de privé, et le compilateur le garantit |
+| Message d'erreur | Textes cités, chemins, fichiers, adresses, clés et noms connus (session, ordinateur, projets récents) effacés ; dans le doute, on efface. La pile d'appels est récrite avec les seules lignes du moteur | Un message moins clair vaut mieux qu'un nom envoyé |
+| Ce qui n'est pas effacé | Un mot sans guillemets qui n'est ni un nom connu ni un chemin reste dans le message | Le reconnaître est impossible ; l'aperçu montre le texte exact avant l'envoi |
+| Conservation | 90 jours. Copie du serveur chaque jour, gardée 7 jours. Une demande efface aussitôt le serveur, ses copies et la part de la personne dans les totaux ; 14 jours au plus pour les sauvegardes de l'hébergeur | Le délai annoncé doit tenir même avec une sauvegarde faite hors de notre programme : à l'installation, elle ne doit pas garder plus de 14 jours |
+| Limites | 128 Ko par envoi, 30 par minute et par adresse, 60 par jour et par personne, 50 000 par jour en tout. Les adresses restent en mémoire | Un envoi en boucle ne remplit pas le disque |
+| GitHub | L'équipe ouvre une adresse déjà remplie et valide avec son compte. Le serveur n'a pas de clé GitHub | Aucune clé à protéger, et rien ne devient public sans qu'une personne l'ait relu |
+
+## Bord de l'image en mouvement, qualité élevée — 2026-12-27
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un point qui entre dans l'image | Il garde d'autant moins d'images passées que sa place d'avant était dehors, aucune au-delà d'un pixel tracé (`Past.inside`, `denoise.wgsl`) | Même règle qu'en ultra. Le bord recopié à chaque pas s'étirait vers l'intérieur : 134,4 au lieu de 135,7 sur 255 au pied d'un muret, 135,6 après la correction |
+
+## Publier en un clic (phase 214) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Le jeu dans la page | Le programme du PC (`crates/client`), compilé en `wasm32-wasip1` par `crates/page`, et non le client en ligne `se_web` | Le même jeu, avec ses scripts Luau, ses menus, son son et ses parties. Un second lecteur de jeux aurait toujours eu des fonctions en retard |
+| WASI | Fourni par la page (`crates/page/web/wasi.js`) : fichiers en mémoire, dossier du joueur gardé | Luau est du C++ : il lui faut une bibliothèque C, que `wasm32-unknown-unknown` n'a pas |
+| Dépendances corrigées | `scripts/moteur-navigateur.sh` copie sept paquets de `Cargo.lock` et y remplace la condition « WASI » | Ils supposent qu'un programme WASI n'est jamais dans un navigateur. Rien n'est recopié dans le dépôt |
+| Publier ne compile rien | Un moteur unique, livré avec l'installation, sert à tous les jeux | Moins de 3 minutes du clic au lien, sans Rust ni terminal |
+| Isolement | Le jeu tourne dans un cadre sans origine (`sandbox`, sans `allow-same-origin`) et sans réseau. La page lui donne ses fichiers et range ses parties, une armoire par jeu | Un jeu ne voit ni le site ni les parties d'un autre, même servi à la même adresse |
+| Ce que reçoit le service | Archive, image et fiche. La page et le programme viennent du service | Un auteur ne peut pas y déposer une page ou un programme à lui |
+| Compte | Une clé au hasard, créée au premier envoi et gardée hors du projet. Ni adresse ni mot de passe | Rien de technique à créer pour un débutant, aucune donnée personnelle à protéger. Le prix : une clé perdue ne se retrouve pas |
+| Le « oui » | Dans l'éditeur, seul un clic dans la fenêtre « Publier » envoie. Sans fenêtre, l'outil MCP montre le résumé et attend `confirm: true` | Une IA prépare tout, mais ne répond jamais à la place de la personne |
+| Lien | Privé par défaut, avec 128 bits au hasard. Changer entre privé et partagé change le lien | Un lien privé déjà donné ne doit pas mener à un jeu devenu public |
+| Public | Servi et listé seulement après relecture ; une nouvelle version repasse en relecture. Trois signalements de personnes différentes cachent le jeu jusqu'à la relecture | Rien d'inconnu n'est mis en avant par le site. À revoir par le mainteneur avant l'ouverture |
+| Signalements | L'adresse du joueur sert à ne compter qu'une fois la même personne, hachée avec un sel du jour, jamais écrite | Rien à protéger ni à effacer |
+| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour, 20 Go pour tout le service (`service.toml`) | Un compte s'ouvre d'un clic : seule une limite commune protège le disque |
+| Relecture | Page `/relecture`, ouverte par la clé de modération. Un jeu s'y essaie par un lien valable une heure, et l'accord vaut pour la version essayée | L'auteur peut envoyer une autre version entre-temps : elle repasse en relecture |
+| Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
+| Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
+| Programmes les plus longs | Demandés avant la lecture des modèles, et la suite derrière eux | Sous Windows, les matières et l'eau demandent 4 à 5 s chacune : le navigateur les prépare pendant que la page lit ses modèles |
+| Programme du jeu | Compilé dans le cadre à mesure qu'il se télécharge | La page attendait la fin du téléchargement pour le compiler : environ une seconde perdue à la première visite |
+| Capture des sondes | Sur PC, le programme des personnages n'est créé que si la scène en montre un | Un programme de moins à compiler. Une page le faisait déjà |
+| Modèles d'une page | Lus pendant que le navigateur prépare les programmes de dessin, un par tour, même s'il ne demande plus d'image | Une page n'a qu'un fil : le terrain du circuit (2 s à préparer) passait avant la demande des programmes, et les deux attentes s'ajoutaient |
+| Poids du moteur | Deux versions du même programme : `.gz` pour tous, brotli (12,0 Mo au lieu de 17,4) quand le navigateur dit le lire. Le service choisit ; un dossier exporté chez un autre hébergeur garde le `.gz` | Près d'une seconde gagnée à 50 Mbit/s. Un navigateur ne lit le brotli qu'en `https` ou sur ce PC |
+| Poids de l'archive d'une page | Tout est compressé, modèles compris (`PakCompression::Smallest`). Un jeu installé garde ses modèles tels quels | Le modèle de voiture passe de 10,4 à 5,5 Mo. Sur un disque la place ne manque pas ; dans une page, chaque mégaoctet retarde la première image |
+| Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
+| Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
+| `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |
+
+Le mainteneur a accepté ces propositions le 27 décembre 2026 : le service s'installe sur son serveur dédié (`site/deploy/jeux`), à une adresse à part, avec les liens privés ouverts et les jeux publics soumis à son accord.
+
+| Choix | Proposition | Autre voie |
+|---|---|---|
+| Hébergement | Un serveur déjà loué en Europe, avec une adresse réservée aux jeux, distincte du site | Stockage objet avec diffusion gratuite, pour des milliers de joueurs par jour (Cloudflare R2 : 0,015 $ par Go et par mois, 0,0185 $ à partir de 2027, diffusion comprise) |
+| Poids d'une première partie | Le moteur pour navigateur, gardé ensuite par le navigateur et commun à tous les jeux, plus le jeu | |
+| Relecture | Liens privés et partagés ouverts tout de suite ; public après l'accord d'une personne | Aucun jeu public au début : liens seulement |
+| Règles | Une page de conditions, un contact, le bouton « Signaler », un motif écrit pour chaque retrait : le règlement européen sur les services numériques les demande aussi aux petits hébergeurs | |
+
+## Avions et bateaux face aux vraies données (phase 208) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vols de la NASA | Cas atmosphériques rejoués avec leurs propres modèles : boule qui tombe, boulet lancé, F-16 en palier et en virage. Seuls les tableaux du F-16 et quelques points de chaque trajectoire sont dans le dépôt | 1 % sur la position et 1° sur l'attitude ne se jugent que face au même engin. Les tableaux du F-16 s'arrêtent au vol subsonique : le cas supersonique n'est pas rejoué |
+| Profils d'aile | NACA 0012 et 2412 mesurés en soufflerie ; portance à 5 %, traînée à 15 %, décrochage à 1° | Tolérances de la feuille de route |
+| Pétrolier KVLCC2 | Comparé à l'échelle de la maquette, 1/110, avec les mesures de carène publiées | Les essais libres ont eu lieu en bassin : l'eau freine plus une petite coque. En vraie grandeur, la giration n'a pas de mesure à lui opposer |
+| Autres navires | Lois de Yasukawa et Yoshimura estimées d'après la forme de la coque ; jugées aux limites de l'OMI (giration, zigzag, arrêt) | Le cargo du catalogue n'est la copie d'aucun navire : aucune mesure ne lui correspond |
+| Résistance de vagues | Intégrale de Michell sur la carène mouillée, calculée une fois à l'assemblage. Remplace l'ancien facteur réglé à la main | Retrouve à 1 % près les valeurs publiées pour la coque de Wigley |
+| Coques larges | La part que l'intégrale ne voit pas (coque épaisse, sillage) vient de 11 carènes de Delft ; 11 autres, jamais montrées au calcul, servent de juges : 9 % d'écart médian. À très basse vitesse (Froude 0,30), un écart de moitié reste possible sur une force de quelques millièmes du poids | Michell suppose une coque mince et donne deux à quatre fois trop sur un voilier. Données : Yacht Hydrodynamics, UCI, doi:10.24432/C5XG7R, licence CC BY 4.0 |
+| Voilier de référence | Finngulf 28, certificat de jauge ORC NOR 10861, à 10 % près dans 8 et 12 nœuds de vent | Au-delà, l'écart monte à 15 % (16 nœuds) : le moteur garde sa toile entière et une mer plate, un équipage réduit et tape dans les vagues. La courbe le montre, aucune ligne ne le cache |
+| Avion léger | `avion-ecole`, aux masses et surfaces d'un Cessna 172S ; vitesses à 5 %, montée, roulement et finesse à 15 % | Le roulement et la finesse du manuel dépendent du pilote, du revêtement et de l'hélice. `avion` ne change pas : des jeux s'en servent |
+| Décollage au clavier | Tirer avant la vitesse de rotation ne lève le nez qu'une fois 5 % au-dessus du décrochage | Un débutant tire trop tôt : l'avion se cabrait et restait au sol |
+| Avions lointains | Deux points par aile, placés selon Gauss, au lieu de quatre bandes | Même portance et même roulis tant que l'effort varie comme le carré de la distance. La coque d'un bateau garde toutes ses faces : son calcul se fait déjà par paquets |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, e49b2ba9 contre cafc065b, médiane de cinq tours de `banc_flotte` : 0,657 ms par tick pour cent avions et cinquante bateaux, contre 0,689. Les avions seuls passent de 0,479 à 0,419 ms, les bateaux seuls de 0,361 à 0,402 | La flotte entière reste sous son ancien coût ; la résistance de vagues et la forme du voilier coûtent 0,04 ms aux cinquante bateaux |
+
+## Mains qui saisissent (phase 201) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Choix d'une prise | Calculé sur la forme du modèle : endroits que deux côtés de la main peuvent serrer, dix-sept familles de prises, puis fermeture des doigts jusqu'au contact. Le nom de l'objet aide (une tasse, un marteau), il n'est jamais nécessaire | Aucun point d'attache à placer, même sur un modèle importé |
+| Familles | D'après la classification GRASP (Feix et al., 2016), regroupée en dix-sept | Le découpage exact varie d'un auteur à l'autre : le nôtre est écrit dans `catalog.rs` avec un objet par famille au moins |
+| Contact | Billes relevées sur la peau du modèle, qui avancent toujours de moins que la distance à l'objet ; contrôle final sur la vraie peau | Rien ne traverse, même une feuille ou un verre ouvert |
+| Temps de réflexion | 0,4 s, le temps de réaction d'une personne ; le calcul se fait dans un fil à part. Une machine lente répond quelques ticks plus tard au lieu d'arrêter le jeu | Un objet jamais vu demande jusqu'à 0,4 s de calcul. Le tick où la réponse arrive est enregistré avec la partie, comme une touche : une partie rejouée reste identique |
+| Mains qui réfléchissent ensemble | Huit au plus par 0,4 s, les autres à la suite | Cent personnages qui prennent à la fois ne doivent pas occuper tous les cœurs |
+| Force | Serrage × frottement des deux côtés, réflexe en 0,1 s avec 40 % de réserve. Sans mesure publiée : métal et bois mouillés, glace, prise entre deux doigts, notés « estimation » dans `peau.toml` | Les autres valeurs viennent de mesures sur la peau, citées dans le fichier |
+| Céramique | Même frottement que le verre | L'émail est un verre |
+| Lancer | Vitesse limitée par l'énergie d'un bras : 23 m/s pour une balle, 4 m/s pour 20 kg | La même règle pour tous les objets |
+| Objet tenu | Il suit la main par le repère de l'os, puis dort : rien n'est recalculé tant que le bras garde sa place | Cent objets tenus coûtaient 4 ms par tick, il en reste 0,13 (conteneur de développement) |
+| Récipient plein | Accélération du bras limitée par la place qui reste sous le bord, le corps absorbé sur 16 cm ; plein veut dire à 1 cm du bord. Le liquide suit son premier mode de balancement | C'est ce que fait une personne. Un calcul complet du liquide coûterait plus que toutes les mains |
+| Ce qu'un joueur prend | Va dans sa main s'il a un corps à doigts et si l'objet s'y prête (un côté de moins de 12 cm) ; sinon il est porté devant lui, comme avant | Les jeux existants gardent leurs caisses portées |
+| En ligne | Le serveur décide. Le client ne prédit pas la place d'un objet qui va dans la main | La place dépend de la prise, choisie par le serveur : une prédiction se corrigerait à l'image |
+| Personnage qui se tourne | Au-delà de 25°, sauf un joueur ou un personnage à `steady` | Un joueur dirige son corps lui-même |
+| Os et mains d'un personnage | Lus et mesurés dans un fil à part dès qu'il apparaît | Mesurés au moment de sa première saisie, ils arrêtaient le jeu 18 ms ; le pire tick est maintenant de 1,6 ms pour vingt personnages (PC fixe, b4fba07a). Un personnage qui saisit dans l'instant où il apparaît peut encore attendre cette lecture |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, d352f9ba, cinq tours de `banc_mains` : 0,09 à 0,10 ms de plus par image pour vingt mains dont les objets sont connus, 0,16 à 0,19 ms pour des objets jamais vus ; 0,048 à 0,056 ms par tick pour cent objets tenus | Limites de la feuille de route : 0,5 et 0,1 ms. Un tick de la partie sert à trois images à 60 images par seconde |
+
+**Limites.** La surface du liquide est dessinée parallèle au fond du verre ; son balancement compte pour ce qui déborde, pas pour l'image. En réalité virtuelle, les mains gardent leur prise d'avant. Ranger un objet dans un inventaire ne montre pas de geste. Une étoffe ou une corde tenue garde la main ouverte.
+
+## Grimper, nager, sauter, porter lourd (phase 202) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les lois | Dans le pas du contrôleur de personnage (`se_physics`), le même pour le serveur, la prédiction du joueur et les PNJ | Aucune correction à 150 ms de latence : les deux machines trouvent les mêmes prises et la même eau |
+| Prises | Relevé de rayons devant le corps : arête d'au moins 1,5 cm, barreau, tronc de moins de 60 cm. `Climbable` dit le contraire de la forme (grillage lisse pour la physique, vitrine à moulures) | Rien à poser à la main, sur n'importe quel décor |
+| Touche | Avancer et tenir le saut | Pas de touche nouvelle à apprendre ; un mur lisse ne se grimpe pas |
+| Gestes à l'écran | Un petit composant répliqué dit quoi (`Gesture`) ; chaque machine calcule où vont les mains et les pieds | Rien à envoyer par membre, et les pieds restent sur les vraies prises |
+| Vitesses | Échelle 0,26 m/s, mur 0,17 m/s, corde 0,13 m/s, nage libre environ 1,2 m/s. Un personnage nerveux grimpe 2,5 fois plus vite, `climb_speed` règle le reste | Mesures publiées (Barron 2017, Rosponi 2012, PMC9234746) pour le réaliste ; un jeu nerveux court déjà plus vite que nature |
+| Flottaison | Densité de 985 kg/m³ poumons à moitié pleins, volume par segments du corps ; habits et charge ajoutent leur poids et leur volume | Donoghue et Minnigerode (1977). Le corps flotte à peine : 5 kg de trop l'entraînent s'il ne nage pas |
+| Marche chargée | Équation de Pandolf à effort égal, jusqu'à 1,8 m/s ; au-delà, la part gardée est celle de la limite | L'équation ne vaut que pour la marche |
+| Fatigue | Une seule réserve (`stamina`), coupée par défaut | Un jeu existant ne doit pas changer tout seul ; un nombre suffit pour l'allumer |
+| Limites de charge | 50 kg dans les bras, 65 sur l'épaule ou le dos, 1,9 fois plus à deux, 350 N en tirant ; `strength` les multiplie | Choix du moteur : au-dessus des 25 kg conseillés au travail (ISO 11228-1), sous les records |
+| Grimper chargé | Jusqu'à 25 kg, il passe la charge dans son dos ; au-delà, il doit la poser ou la mettre dans le dos lui-même | On ne tient pas une paroi avec les bras pris |
+| Prendre un objet lourd | `hand_take`, et la touche E d'un joueur, deviennent un port à deux mains au-delà de 25 kg ou de 30 cm d'épaisseur ; au-delà de 50 kg, il tire | Une seule demande pour le débutant, le corps choisit |
+| PNJ de navigation | Même geste à l'écran, trajectoire donnée par le chemin, sans calcul de physique | Une foule reste légère |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, d352f9ba, cinq tours de `banc_gestes` avec cinquante personnages : 0,092 ms par tick et 0,185 à 0,196 ms par image, sans le dessin par la carte graphique | Limites de la feuille de route : 1 ms chacune. Les mêmes personnages qui marchent coûtent 0,098 et 0,16 ms |
+
+**Limites.** Un joueur qui tire une charge ne peut pas encore garder le corps face à elle en reculant : elle pivote avec lui. La nage avec une caisse dans les bras va aussi vite que sans, au poids près. Les vitesses d'escalade viennent d'adultes entraînés.
+
+## Petite IA à la place d'un calcul lourd (phase 213) — 2026-12-27
+
+Trois essais, trois verdicts négatifs : aucun réseau n'entre dans le moteur, et le calcul exact reste partout.
+
+| Essai | Verdict | Pourquoi |
+|---|---|---|
+| Chair et muscles | Retiré | Le réseau est juste, mais dans une foule il n'a presque rien à accélérer (tableau « Chair ») |
+| Plis des vêtements | Retiré | Sur trois vêtements jamais appris, l'écart moyen passe de 25 à 22 mm, pour un but de 5 mm. Le mouvement grossier s'éloigne du mouvement fin, et aucun ajout de petits plis ne le ramène |
+| Nettoyage de la lumière | Retiré | Le réseau compense bien des rayons en moins, mais ces rayons ôtés ne font presque rien gagner (tableau « Lumière ») |
+| Outillage commun | Retiré aussi | Apprentissage sur la carte graphique, domaine connu et fichiers `.selearned` marchaient, mais plus rien ne s'en servirait. Le code est dans l'historique de la branche, au commit `2e56d512c` |
+| Autres calculs envisagés (fumée, nuages, personnages lointains) | Commencer par le gain, pas par le réseau | Deux essais sur trois sont tombés sur le temps, pas sur l'écart. Avant d'apprendre quoi que ce soit, mesurer sur le PC fixe ce que coûte le calcul allégé seul : si lui n'est pas assez rapide, aucun réseau ne le sera |
+
+**Chair.** Une nappe de 48 cellules porte le mouvement, et un réseau de 11 Ko rend la forme de la nappe de 384 cellules. Entraîné sur 280 chutes (77 s sur RTX 5070 Ti), il laisse 1,64 mm d'écart sur 95 % de la peau et 3,61 mm sur 99 %, au pire de deux corps jamais appris. Mais le détail variable allège déjà le calcul exact, tant que l'écart reste sous un pixel. Cellules calculées par image en chute, 1080p :
+
+| Personnages | Calcul exact, tel qu'il tourne | Nappe la plus légère partout, le mieux qu'un réseau permette | Gain possible, réseau non compté |
+|---|---|---|---|
+| 2 | 5 004 | 1 440 | 3,5 fois |
+| 4 | 10 596 | 2 880 | 3,7 fois |
+| 8 | 18 468 | 5 760 | 3,2 fois |
+| 16 | 13 860 | 11 520 | 1,2 fois |
+| 32 | 23 700 | 23 040 | 1,03 fois |
+| 100 | 71 712 | 68 352 | 1,05 fois |
+
+Il fallait diviser par 2 pour 100 personnages. Sur la RTX 5070 Ti, l'essai était même plus lent : à 100 corps, 2,9 à 3,2 ms contre 0,8 à 0,9 ms. Le contrôle « est-ce connu ? » y rendait 43 % des membres à la nappe la plus fine ; le corriger ramène le travail au niveau du calcul exact, pas en dessous. Pour 8 corps ou moins, la chair exacte coûte 0,3 à 0,6 ms de processeur et le réseau ajoute environ 0,1 ms de carte graphique : le gain resterait de quelques dixièmes de milliseconde.
+
+**Plis.** Le calcul exact relancé avec un départ décalé de 0,1 mm s'écarte de lui-même de 8 mm (pantalon) à 68 mm (cape) en moyenne, sur les dix vêtements du catalogue. Un tissu qui court est chaotique : 5 mm point par point sont hors d'atteinte pour toute méthode, seul l'aspect des plis peut se comparer. Le temps, lui, aurait suivi : tissu grossier contre tissu fin, 0,98 contre 1,92 ms pour 10 corps et 3,29 contre 9,61 ms pour 71, le plus que la carte accepte dans ce banc.
+
+**Lumière.** Un réseau de 11 entrées règle la tolérance du filtre classique. Sur huit scènes jamais apprises, l'écart moyen égale celui du filtre actuel avec tous ses rayons (4 % de plus dans la pièce à fenêtre, 1 % dans la rue mouillée). Lumière « ultra » en 1080p, caméra en mouvement, RTX 5070 Ti, même séance, en ms (débruitage compris ; bruit d'un passage à l'autre : 0,03 ms). « Prudent » : un pixel en mouvement encore granuleux sur quatre, sauf les reflets nets ; « quart » : un pixel sur quatre partout.
+
+| Scène | Tous les rayons | Prudent | Quart | Débruitage seul |
+|---|---|---|---|---|
+| Rue mouillée, la nuit | 6,07 | 5,51 | 5,02 | 1,42 |
+| Salle aux lampes | 4,71 | 4,49 | 5,06 | 1,43 |
+| Extérieur au soleil | 1,66 | 1,66 | 1,77 | 0,93 |
+| Verre | 4,37 | 4,38 | 4,78 | 1,33 |
+
+Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue), et trois scènes sur quatre ralentissent. Dehors, le but est presque hors d'atteinte par principe : sans aucun rayon, il resterait 1,09 ms sur 1,66.
+
+## Ombre des corps animés en « ultra » (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Ombre du soleil des squelettes, formes et foules | Retirée de la lumière des rayons au moment de la poser sur l'image, d'après la carte d'ombre des seuls objets animés | Mettre ces corps dans la structure des rayons la referait à chaque image pour chacun. La carte existe déjà : « haute » s'en sert pour la même raison. |
+| Caméra immobile | La moyenne des images repart quand ce que les rayons ignorent change (`settled_whole`) | L'empreinte des rayons disait la vue posée : un corps qui marche y laissait des silhouettes. |
+| Corps animé tout près du sol | L'image dessinée marque les surfaces que les rayons connaissent ; les autres ne sont jamais remplacées | Resserrer la distance aurait laissé des taches là où les niveaux de détail diffèrent. Une surface oubliée garde son image, au lieu de prendre celle du sol. |
+| Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |
+
+## Forge à sons (phase 227) — 2026-12-27
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Origine du son | Pièces simulées à 48 kHz (bobine et rupteur, membrane, pavillon en guide d'ondes, air comprimé) | Une phrase ou un réglage change le son comme sur un vrai avertisseur, sans fichier à télécharger. |
+| Accord | La raideur de la membrane est cherchée en mesurant la note obtenue, sur un autre fil, dès qu'un avertisseur approche | Une membrane s'accroche à son pavillon : aucune formule simple ne donne la bonne note. La recherche prend 4 à 135 ms, trop pour une image. |
+| Avertisseur d'usine | Déduit de la sorte, du poids et de la longueur du véhicule ; un composant `Horn` le remplace | Tous les véhicules déjà faits klaxonnent sans rien changer aux scènes. |
+| Touche | H, et un bit à part dans les entrées | Les huit boutons ont tous un rôle selon l'engin. Le bit tient dans l'octet des axes : aucun octet de plus. |
+| Appui | Écrit par le serveur dans `VehicleEquipment::horn` ; le conducteur l'entend dès l'appui | Un script peut aussi le tenir. Un conducteur qui n'y touche pas ne coupe pas ce qu'un script a demandé. |
+| Nombre | Huit avertisseurs entendus à la fois, les plus proches | Objectif : 1 ms par image, placement compris (`cost_of_eight_close_horns`). Première version sur le PC fixe : voitures 0,92 ms, camions 1,05, paquebots 1,16, trains à cinq notes 2,16. |
+| Coût des trompes à air | Quatre membranes à la fois en simple précision, deux sous-pas au lieu de quatre, tranches de pavillon deux fois plus longues ; un avertisseur électrique garde son découpage | Dans le conteneur, huit trains passent de 2,95 à 1,28 ms, huit camions de 1,51 à 1,01, huit paquebots de 1,79 à 1,08 ; sur le PC fixe, au pire de cinq essais, 0,91, 0,74 et 0,78 (voitures : 0,87). Écart moyen de timbre : 0,5 à 1 dB par tiers d'octave (4 dB au pire, sur un seul tiers du train), 0,06 dB pour la voiture. |
+| Niveau d'un avertisseur | Mesuré valve ouverte d'un coup | Avec une valve lente, la mesure finissait avant le son : deux réglages extrêmes sur 160 sortaient bien trop fort, jusqu'à mille fois. |
+| Moteurs de voiture | Le calcul des gaz de la page remplace les bouffées dessinées de la phase 219, réglé pour sonner comme la page, que Thomas préfère | Écart avec la page, sur 25 régimes de cinq moteurs : 3,1 dB en moyenne (`moteurs_page -- ecart`), contre 5,7 à la première version. Écart avec les trois vrais moteurs : V8 3,1 dB au lieu de 6,3, camion 9,8 au lieu de 11,6, berline 13,6 au lieu de 18,1 (la page : 3,6, 9,0 et 13,8 ; sa turbulence a été réglée sur ce même V8). Coût de dix moteurs proches, tout compris, sur le PC fixe : 0,89 ms par image en médiane, 0,92 au pire de cinq essais (limite 1 ms ; l'ancien calcul : 0,93). |
+| Pièces d'échappement devinées | Silencieux plus long et moins gros, peu de laine, résonateur réduit au tiers ; un catalyseur ne détend l'onde que sur 17 % de sa section (`CATALYST_OPEN`) ; tuyau élargi au-dessus de 7000 tr/min | Les anciennes chambres creusaient un trou de 10 à 20 dB entre 150 et 300 Hz et laissaient trop de grave : le son était creux. Un catalyseur est plein de canaux étroits, pas une chambre vide |
+| Bruits d'appoint | Claquements, admission, souffle et sifflement du turbo bien plus bas ; ils remontent avec l'usure, le froid et les pannes | Presque absents de la page. Le mouvement des gaz suffit |
+| Coût des gaz | Simple précision, quatre cylindres ou quatre tuyaux à la fois (`glam::Vec4`), gaz calculés un échantillon sur deux, sinus approchés au millième | Cinq à six fois moins cher que la page (V8 : 0,08 ms par image au lieu de 0,49). À la cadence pleine, la ressemblance ne gagne rien : 3,7 dB sur le V8 dans les deux cas. Aucune dépendance ni code `unsafe` de plus |
+| Niveau d'un moteur à l'autre | 30 % des écarts de force entre échappements sont gommés (`EVEN`) | En vrai, un échappement libre de course couvre cent fois une berline : l'admission et la mécanique des moteurs calmes prenaient toute la place. Un silencieux retiré reste nettement plus fort |
+
+## Ce qu'une IA voit des outils MCP (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Longueur d'une description | 2 048 caractères au plus, mots-clés compris, contrôlé par `se_mcp::problems` | Claude Code coupe au-delà sans le dire ; le détail va dans la réponse d'un outil de lecture (`get_render_settings {effect}`). |
+| Langue des descriptions | Elles restent en français, suivies de mots-clés anglais | Traduire plus de 900 outils ferait deux textes à tenir. Les logiciels cherchent par mots, souvent en anglais : quelques mots suffisent. |
+| Recherche `find_tools` | Classement par mots pondérés selon leur rareté, avec une table de synonymes | Immédiat, sans modèle à charger ni appel réseau, et corrigeable en une ligne. |
+| Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
+| Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
+| Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |

@@ -75,11 +75,15 @@ fn mobile_section_is_written_and_undone() {
         .unwrap();
     assert_eq!(v["application_id"], "com.studio.jeu");
     // Un second appel ne touche que le champ donné.
-    rig.call("set_mobile_settings", json!({ "version_code": 7 }))
-        .unwrap();
+    rig.call(
+        "set_mobile_settings",
+        json!({ "version_code": 7, "show_fps": true }),
+    )
+    .unwrap();
     let v = rig.call("get_mobile_settings", json!({})).unwrap();
     assert_eq!(v["orientation"], "portrait");
     assert_eq!(v["version_code"], 7);
+    assert_eq!(v["show_fps"], true);
     let text = rig.project();
     assert!(
         text.starts_with("# mon jeu") && text.contains("app_id = 480"),

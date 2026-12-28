@@ -9,9 +9,11 @@
 use std::collections::BTreeSet;
 
 use glam::{Quat, Vec3};
+use se_ecs::SoilKind;
 use se_ecs::entity::Entity;
 use se_ecs::prelude::Resource;
 use se_ecs::world::World;
+use se_grains::GroundBed;
 use se_terrain::{TerrainSolids, TerrainWear, WearKey};
 
 use super::arm::{Arm, ArmState};
@@ -91,6 +93,24 @@ const EARTHS: [Earth; 6] = [
         slope: 1.2,
     },
 ];
+
+/// Boue gorgée d'eau : presque rien ne la tient.
+const MUD: Earth = Earth {
+    name: "mud",
+    density: 1700.0,
+    cohesion: 500.0,
+    friction: 0.1,
+    slope: 0.05,
+};
+
+/// Ce qu'un godet trouve dans un sol meuble en volume.
+pub(crate) fn loose(kind: SoilKind) -> &'static Earth {
+    match kind {
+        SoilKind::Sand => earth("sand").unwrap_or(&DIRT),
+        SoilKind::Snow => earth("snow").unwrap_or(&DIRT),
+        SoilKind::Mud => &MUD,
+    }
+}
 
 /// Sol de la couche `layer` ; `None` si aucun engin ne l'entame (roche, route). Une couche
 /// inconnue est de la terre.
@@ -300,6 +320,9 @@ struct Spadeful {
 #[derive(Resource, Debug, Default)]
 pub struct Diggings {
     moved: Vec<Spadeful>,
+    /// Matière déjà au godet qu'un sol meuble trop mince n'a pas pu donner (m³) : rendue en moins
+    /// à la prochaine décharge, pour que rien ne soit créé.
+    owed: f64,
     loose: BTreeSet<(Entity, WearKey)>,
     clock: u32,
 }
@@ -321,11 +344,54 @@ pub(crate) fn note(world: &mut World, arm: &Arm, was: f32, now: Pose<'_>) {
         });
 }
 
+/// Sable, neige et boue en volume (phase 176) : le godet prend et repose dans le sol meuble
+/// d'abord ; ce qui lui manque vient du terrain dessous.
+fn dig_loose(world: &mut World, dig: &mut Diggings) {
+    if dig.moved.is_empty() || !crate::solid::any::<GroundBed>(world) {
+        return;
+    }
+    let mut found = world.query::<&mut GroundBed>();
+    for mut ground in found.iter_mut(world) {
+        for s in &mut dig.moved {
+            let at = s.at.as_dvec3();
+            let Some(top) = ground.height(at) else {
+                continue;
+            };
+            let (here, radius) = (ground.local(at), 0.5 * s.width);
+            let deep = ground.bed.footing(here).map_or(0.0, |f| f.deep);
+            // Un étage plus bas n'est pas ce sol.
+            let below = at.y < top - f64::from(deep) - 1.0;
+            if below || (s.volume <= 0.0 && deep < 5e-3) {
+                continue;
+            }
+            if s.volume > 0.0 {
+                let paid = dig.owed.min(s.volume);
+                dig.owed -= paid;
+                ground.bed.pour(here, radius, (s.volume - paid) as f32);
+                s.volume = 0.0;
+                continue;
+            }
+            let edge = (at.y - ground.corner.y) as f32;
+            for (radius, bottom) in [(radius, edge), (radius, f32::MIN), (2.0 * radius, f32::MIN)] {
+                if s.volume < 0.0 {
+                    let got = ground.bed.dig(here, radius, bottom, -s.volume as f32);
+                    s.volume = (s.volume + f64::from(got)).min(0.0);
+                }
+            }
+        }
+    }
+    if world.get_resource::<TerrainSolids>().is_none() {
+        dig.owed -= dig.moved.iter().map(|s| s.volume.min(0.0)).sum::<f64>();
+    }
+    dig.moved.retain(|s| s.volume != 0.0);
+}
+
 /// Reporte sur le terrain la terre déplacée pendant le tick, et fait glisser les talus.
 pub(crate) fn settle(world: &mut World) {
     let Some(mut dig) = world.remove_resource::<Diggings>() else {
         return;
     };
+    dig_loose(world, &mut dig);
     let Some(solids) = world.remove_resource::<TerrainSolids>() else {
         dig.moved.clear();
         world.insert_resource(dig);

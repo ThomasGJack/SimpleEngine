@@ -11,7 +11,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime};
 
 use se_command::EntityId;
@@ -25,6 +24,8 @@ use se_ecs::{
 use se_render::{
     CrowdAgent, CrowdConfig, CrowdModel, CrowdModelId, GpuContext, ModelData, Renderer3d,
 };
+
+use se_core::beside;
 
 /// Ce que le cache sait d'un modèle (avec ses pièces).
 #[derive(Debug, Clone)]
@@ -156,7 +157,7 @@ struct Workshop {
     orders: Arc<Mutex<VecDeque<Wanted>>>,
     done: Arc<Mutex<Vec<Made>>>,
     stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    thread: Option<beside::Job<()>>,
     waiting: usize,
 }
 
@@ -189,25 +190,24 @@ impl Workshop {
         let (orders, done) = (Arc::clone(&self.orders), Arc::clone(&self.done));
         let stop = Arc::clone(&self.stop);
         // Sans fil disponible, un nouvel essai a lieu à l'image suivante.
-        self.thread = std::thread::Builder::new()
-            .name("personnages".to_owned())
-            .spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    let next = lock(&orders).pop_front();
-                    let Some(wanted) = next else { break };
-                    // Un fichier abîmé ne doit pas laisser son personnage attendu.
-                    let made = catch_unwind(AssertUnwindSafe(|| {
-                        let (lods, rich) = wanted.read()?;
-                        builder
-                            .build_beside_game(&gpu, &wanted.key, &lods)
-                            .map(|model| (model, rich))
-                            .map_err(|e| e.to_string())
-                    }))
-                    .unwrap_or_else(|_| Err("préparation interrompue".to_owned()));
-                    lock(&done).push((wanted.key, made));
-                }
-            })
-            .ok();
+        self.thread = beside::spawn("personnages", move || {
+            while !stop.load(Ordering::Relaxed) {
+                let next = lock(&orders).pop_front();
+                let Some(wanted) = next else { break };
+                // Un fichier abîmé ne doit pas laisser son personnage attendu.
+                let made = catch_unwind(AssertUnwindSafe(|| {
+                    let (lods, rich) = wanted.read()?;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let built = builder.build_beside_game(&gpu, &wanted.key, &lods);
+                    #[cfg(target_arch = "wasm32")]
+                    let built = builder.build(&gpu, &wanted.key, &lods);
+                    built.map(|model| (model, rich)).map_err(|e| e.to_string())
+                }))
+                .unwrap_or_else(|_| Err("préparation interrompue".to_owned()));
+                lock(&done).push((wanted.key, made));
+            }
+        })
+        .ok();
     }
 }
 
@@ -442,6 +442,10 @@ impl CrowdView {
                 }
                 let entity_ref = world.get_entity(*entity).ok()?;
                 entity_ref.get::<Animator>()?;
+                // Sa tenue simulée suit ses os, image par image (phase 189).
+                if entity_ref.contains::<se_ecs::Clothes>() {
+                    return None;
+                }
                 let model = entity_ref.get::<Model3d>()?;
                 let parts = entity_ref
                     .get::<CrowdOutfit>()

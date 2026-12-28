@@ -57,6 +57,8 @@ struct Recipe {
     /// Force du relief dans la normal map.
     relief: f64,
     meters: f32,
+    /// Vrai creux, en mètres (0 : trop fin pour se voir).
+    depth: f32,
 }
 
 const RECIPES: &[Recipe] = &[
@@ -97,6 +99,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 1.0,
         meters: 1.05,
+        depth: 0.012,
     },
     Recipe {
         name: "stone_wall",
@@ -132,6 +135,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 1.2,
         meters: 2.5,
+        depth: 0.05,
     },
     Recipe {
         name: "cobblestone",
@@ -172,6 +176,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.7,
         meters: 2.0,
+        depth: 0.03,
     },
     Recipe {
         name: "pebbles",
@@ -213,6 +218,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 1.0,
         meters: 1.0,
+        depth: 0.03,
     },
     Recipe {
         name: "tiles",
@@ -256,6 +262,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.5,
         meters: 1.0,
+        depth: 0.003,
     },
     Recipe {
         name: "planks",
@@ -289,6 +296,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.8,
         meters: 1.4,
+        depth: 0.005,
     },
     Recipe {
         name: "parquet",
@@ -327,6 +335,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.4,
         meters: 1.4,
+        depth: 0.0,
     },
     Recipe {
         name: "concrete",
@@ -338,6 +347,7 @@ const RECIPES: &[Recipe] = &[
         surface: &[("speckle", 0.9), ("bumps", 0.3), ("roughness", 0.82)],
         relief: 0.5,
         meters: 2.5,
+        depth: 0.0,
     },
     Recipe {
         name: "plaster",
@@ -357,6 +367,7 @@ const RECIPES: &[Recipe] = &[
         surface: &[("speckle", 0.6), ("bumps", 0.45), ("roughness", 0.9)],
         relief: 0.8,
         meters: 2.0,
+        depth: 0.006,
     },
     Recipe {
         name: "asphalt",
@@ -370,6 +381,7 @@ const RECIPES: &[Recipe] = &[
         surface: &[("speckle", 1.1), ("bumps", 0.5), ("roughness", 0.85)],
         relief: 0.8,
         meters: 1.5,
+        depth: 0.005,
     },
     Recipe {
         name: "marble",
@@ -386,6 +398,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.2,
         meters: 2.0,
+        depth: 0.0,
     },
     Recipe {
         name: "rock",
@@ -399,6 +412,7 @@ const RECIPES: &[Recipe] = &[
         surface: &[("speckle", 1.6), ("bumps", 1.0), ("roughness", 0.88)],
         relief: 2.0,
         meters: 3.0,
+        depth: 0.15,
     },
     Recipe {
         name: "metal",
@@ -428,6 +442,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.3,
         meters: 1.0,
+        depth: 0.0,
     },
     Recipe {
         name: "panels",
@@ -472,6 +487,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.6,
         meters: 2.0,
+        depth: 0.01,
     },
     Recipe {
         name: "gold",
@@ -490,6 +506,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.4,
         meters: 1.0,
+        depth: 0.0,
     },
     Recipe {
         name: "copper",
@@ -508,6 +525,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.4,
         meters: 1.0,
+        depth: 0.0,
     },
     Recipe {
         name: "roof",
@@ -539,6 +557,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 1.0,
         meters: 1.6,
+        depth: 0.04,
     },
     Recipe {
         name: "slate",
@@ -568,6 +587,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.8,
         meters: 1.6,
+        depth: 0.012,
     },
     Recipe {
         name: "scales",
@@ -599,6 +619,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 1.0,
         meters: 1.0,
+        depth: 0.02,
     },
     Recipe {
         name: "grass",
@@ -629,6 +650,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.8,
         meters: 1.2,
+        depth: 0.04,
     },
     Recipe {
         name: "straw",
@@ -659,6 +681,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.8,
         meters: 0.8,
+        depth: 0.03,
     },
     Recipe {
         name: "dirt",
@@ -672,6 +695,7 @@ const RECIPES: &[Recipe] = &[
         surface: &[("speckle", 1.3), ("bumps", 0.9), ("roughness", 0.93)],
         relief: 1.4,
         meters: 2.0,
+        depth: 0.04,
     },
     Recipe {
         name: "sand",
@@ -683,6 +707,7 @@ const RECIPES: &[Recipe] = &[
         surface: &[("speckle", 0.6), ("bumps", 0.5), ("roughness", 0.9)],
         relief: 1.0,
         meters: 2.0,
+        depth: 0.03,
     },
     Recipe {
         name: "snow",
@@ -694,6 +719,7 @@ const RECIPES: &[Recipe] = &[
         surface: &[("speckle", 0.6), ("bumps", 0.6), ("roughness", 0.7)],
         relief: 0.8,
         meters: 2.5,
+        depth: 0.05,
     },
     Recipe {
         name: "ice",
@@ -722,6 +748,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.4,
         meters: 3.0,
+        depth: 0.0,
     },
     Recipe {
         name: "lava",
@@ -750,6 +777,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 1.2,
         meters: 3.0,
+        depth: 0.12,
     },
     Recipe {
         name: "fabric",
@@ -777,6 +805,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.5,
         meters: 0.2,
+        depth: 0.0008,
     },
     Recipe {
         name: "denim",
@@ -801,6 +830,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.5,
         meters: 0.15,
+        depth: 0.0004,
     },
     Recipe {
         name: "leather",
@@ -834,6 +864,7 @@ const RECIPES: &[Recipe] = &[
         ],
         relief: 0.5,
         meters: 0.25,
+        depth: 0.0008,
     },
 ];
 
@@ -1265,6 +1296,14 @@ fn build(
             ("param1", json!(12)),
         ],
     ));
+    // Material lit une profondeur : l'inverse de la hauteur.
+    nodes.push(node(
+        "Creux",
+        "math",
+        320.0,
+        580.0,
+        &[("op", json!(1)), ("default_in1", json!(1.0))],
+    ));
     nodes.push(node("Material", "material", 660.0, 0.0, &[]));
     links.extend([
         ("Surface", 0, "Temps", 0),
@@ -1278,6 +1317,8 @@ fn build(
         ("Temps", 3, "Material", 1),
         ("Relief", 0, "Material", 4),
         ("Ombres", 0, "Material", 5),
+        ("Temps", 1, "Creux", 1),
+        ("Creux", 0, "Material", 6),
     ]);
     let glows = recipe.surface.iter().any(|(k, _)| *k == "glow");
     if glows {
@@ -1295,6 +1336,7 @@ fn build(
     }));
     document.description = text.trim().to_owned();
     document.meters = recipe.meters * size;
+    document.depth = recipe.depth * size;
     document.controls = WEATHER
         .iter()
         .zip(weather)

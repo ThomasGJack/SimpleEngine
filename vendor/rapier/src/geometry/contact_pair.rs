@@ -427,6 +427,14 @@ impl ContactPair {
         }
     }
 
+    /// SimpleEngine: frees the contacts of a retired pair.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn release(&mut self) {
+        if let PairContacts::Rigid(rigid) = &mut self.contacts {
+            rigid.clear();
+        }
+    }
+
     /// Resets a retired pair to the exact state [`Self::new`] would produce,
     /// keeping the (outer) buffer capacities so pooled reuse skips their
     /// reallocation on pair-churn-heavy scenes.

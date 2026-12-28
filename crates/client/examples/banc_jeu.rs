@@ -4,11 +4,14 @@
 //! cargo run --release -p client --example banc_jeu -- --project demos/dernier-virage
 //!     [--scene scenes/rassemblement.sescene] [--quality low,high] [--size 1600x900]
 //!     [--frames 120] [--set '{"lueur":{"enabled":false}}'] [--png dossier] [--at 0,5]
+//!     [--cine cine/travelling.secine] [--warmup 90]
 //! ```
 //!
 //! La caméra suit le tracé d'une course (`TrackPoint`), voitures devant elle ; sans tracé, elle
 //! tourne autour des véhicules garés. `--set` change des réglages du rendu, pour mesurer ce que
-//! coûte un effet. `--at x,z` pose la caméra à cet endroit et ne la bouge plus (joueur à l'arrêt ;
+//! coûte un effet. `--cine` suit la caméra d'une cinématique, en huit extraits répartis sur sa
+//! durée : même trajet, donc mêmes images d'une version à l'autre. `--warmup` : images d'attente
+//! avant la mesure. `--at x,z` pose la caméra à cet endroit et ne la bouge plus (joueur à l'arrêt ;
 //! l'eau et le ciel continuent) : la ligne « modèles » dit alors si la mémoire vidéo tient la
 //! scène, ou si des modèles y entrent et en sortent sans fin. `--png` enregistre huit images réparties sur le parcours : lancer deux fois et
 //! les comparer montre ce qu'un changement du moteur a fait à l'image.
@@ -18,6 +21,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use client::view3d::{SceneModels, with_offscreen_frame};
 use glam::Vec3;
+use se_cine::Cinematic;
 use se_core::Engine;
 use se_ecs::prelude::{Entity, With};
 use se_ecs::{Camera3d, RenderInfo, Transform3d};
@@ -43,6 +47,8 @@ struct Options {
     set: Option<Value>,
     png: Option<PathBuf>,
     at: Option<Vec3>,
+    cine: Option<Cinematic>,
+    warmup: u32,
 }
 
 fn parse() -> Result<Options> {
@@ -55,7 +61,10 @@ fn parse() -> Result<Options> {
         set: None,
         png: None,
         at: None,
+        cine: None,
+        warmup: WARMUP,
     };
+    let mut cine = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -78,6 +87,8 @@ fn parse() -> Result<Options> {
             }
             "--frames" => o.frames = value.parse::<u32>()?.max(SHOTS),
             "--set" => o.set = Some(serde_json::from_str(&value)?),
+            "--cine" => cine = Some(value),
+            "--warmup" => o.warmup = value.parse()?,
             "--png" => o.png = Some(value.into()),
             "--at" => {
                 let (x, z) = value
@@ -86,12 +97,17 @@ fn parse() -> Result<Options> {
                 o.at = Some(Vec3::new(x.trim().parse()?, 0.0, z.trim().parse()?));
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png"
+                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png, --at, --cine, --warmup"
             ),
         }
     }
     if o.project.as_os_str().is_empty() {
         bail!("--project attend le dossier d'un jeu, ex. demos/dernier-virage");
+    }
+    if let Some(name) = cine {
+        let text = std::fs::read_to_string(o.project.join("assets").join(&name))
+            .with_context(|| format!("cinématique « {name} » illisible dans les assets"))?;
+        o.cine = Some(Cinematic::from_json(&text, &name)?);
     }
     Ok(o)
 }
@@ -274,10 +290,10 @@ fn main() -> Result<()> {
         let (mut gpu, mut cpu, mut counts) = (0.0, 0.0, Value::Null);
         let mut whole: Vec<f64> = Vec::new();
         let (mut moved, mut memory) = ((0, 0), String::new());
-        for frame in 0..WARMUP + o.frames {
+        for frame in 0..o.warmup + o.frames {
             // Le tour complet tient dans la mesure, à vitesse constante entre deux images.
             let time = frame as f32 / FPS;
-            let jump = frame.saturating_sub(WARMUP) * SHOTS / o.frames;
+            let jump = frame.saturating_sub(o.warmup) * SHOTS / o.frames;
             let along = time * SPEED * if race { 1.0 } else { 0.1 } + jump as f32 * 170.0;
             let world = &mut engine.world;
             for (i, car) in cars.iter().enumerate() {
@@ -295,7 +311,23 @@ fn main() -> Result<()> {
                 face(&mut place, from + up, to + up * 0.6);
             }
             let every = o.frames / SHOTS;
-            let shot = (frame.checked_sub(WARMUP))
+            if let Some(cine) = &o.cine {
+                let inside = frame.saturating_sub(o.warmup) % every;
+                let start = f64::from(jump) * cine.duration / f64::from(SHOTS);
+                let pose = cine.camera_at(start + f64::from(inside) / f64::from(FPS));
+                let eye = pose
+                    .eye
+                    .context("la cinématique n'a pas de piste « eye »")?;
+                if let Some(mut place) = world.get_mut::<Transform3d>(camera) {
+                    place.translation = eye.into();
+                }
+                if let (Some(mut lens), Some(at)) =
+                    (world.get_mut::<Camera3d>(camera), pose.look_at)
+                {
+                    lens.target = Some(at.into());
+                }
+            }
+            let shot = (frame.checked_sub(o.warmup))
                 .filter(|f| f % every == every - 1)
                 .and(o.png.as_ref());
             let started = std::time::Instant::now();
@@ -313,16 +345,16 @@ fn main() -> Result<()> {
             let spent = started.elapsed().as_secs_f64() * 1000.0;
             renderer.gpu().wait_idle()?;
             if let (Some(image), Some(dir)) = (image, shot) {
-                let name = format!("{}-{:03}.png", quality.name(), frame - WARMUP);
+                let name = format!("{}-{:03}.png", quality.name(), frame - o.warmup);
                 std::fs::write(dir.join(name), image.to_png()?)?;
             }
             let profile = renderer.renderer_3d()?.profile();
             let streaming = &profile.streaming;
-            if frame < WARMUP {
+            if frame < o.warmup {
                 moved = (streaming.loads_total, streaming.evictions_total);
                 continue;
             }
-            if frame + 1 == WARMUP + o.frames {
+            if frame + 1 == o.warmup + o.frames {
                 memory = format!(
                     "modèles : {:.0} Mo sur {:.0} Mo permis, {:.0} Mo pour tout garder ; {} envois et {} retraits pendant la mesure",
                     streaming.resident_mb,

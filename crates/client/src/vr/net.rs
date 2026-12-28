@@ -120,7 +120,9 @@ impl VrHost for NetVr {
             update.teleport_aim = None;
             update.rig.teleport = None;
         }
-        let movement = update.movement.with_buttons(buttons(image));
+        // Au volant, la gâchette droite klaxonne.
+        let horn = driving && image.hand(Hand::Right).trigger > PRESS_THRESHOLD;
+        let movement = update.movement.with_buttons(buttons(image)).with_horn(horn);
         self.session.advance(dt, movement);
         self.session.play_audio(&mut self.audio, dt);
         // Une téléportation ne dure qu'une image : elle attend le prochain envoi.

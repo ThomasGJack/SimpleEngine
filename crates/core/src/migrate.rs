@@ -41,11 +41,18 @@ const SCENE_STEPS: &[MigrationStep] = &[MigrationStep {
     apply: None,
 }];
 
-const PREFAB_STEPS: &[MigrationStep] = &[MigrationStep {
-    from: 1,
-    what: "objets attachés : une entité peut citer son « parent » et sa place « local »",
-    apply: None,
-}];
+const PREFAB_STEPS: &[MigrationStep] = &[
+    MigrationStep {
+        from: 1,
+        what: "objets attachés : une entité peut citer son « parent » et sa place « local »",
+        apply: None,
+    },
+    MigrationStep {
+        from: 2,
+        what: "objets prêts à poser : « description » et « settings » (réglages de chaque objet posé)",
+        apply: None,
+    },
+];
 
 impl FileKind {
     /// Tous les formats convertis.

@@ -91,6 +91,20 @@ pub enum Tonemap {
     Agx,
 }
 
+impl Tonemap {
+    /// Lumière d'entrée que la courbe rend à 18 % (sRGB 118) : le gris moyen d'une photo bien
+    /// exposée (sensibilité de sortie standard, ISO 12232).
+    #[must_use]
+    pub fn middle_gray(self) -> f32 {
+        match self {
+            Self::None => 0.18,
+            Self::Reinhard => 0.215_957,
+            Self::Aces => 0.130_171,
+            Self::Agx => 0.147_739,
+        }
+    }
+}
+
 /// Exposition (manuelle ou automatique, façon œil humain).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -725,6 +739,40 @@ impl Default for SkyVault {
     }
 }
 
+/// Relief creusé des matières qui ont une carte de hauteur : le regard entre dans les joints, et
+/// le soleil y fait de l'ombre. Le travail suit la taille du creux à l'écran : rien au loin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Relief {
+    /// Actif (sinon le relief n'est que dans la lumière, comme avec une carte de normales seule).
+    pub enabled: bool,
+    /// Au plus tant de pas par pixel pour trouver le fond (4 à 128).
+    pub steps: u32,
+    /// Ombre du soleil dans le creux.
+    pub shadows: bool,
+}
+
+impl Relief {
+    /// Nombre de pas, négatif sans ombre, 0 coupé.
+    pub(crate) fn for_shader(self) -> f32 {
+        match (self.enabled, self.shadows) {
+            (false, _) => 0.0,
+            (true, true) => self.steps as f32,
+            (true, false) => -(self.steps as f32),
+        }
+    }
+}
+
+impl Default for Relief {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            steps: 32,
+            shadows: true,
+        }
+    }
+}
+
 /// Phase 97 — Tamis : travail du GPU réparti dans le temps.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -830,6 +878,20 @@ pub struct RayTracingSettings {
     /// Avec `path_lighting`, tire en priorité les lampes et objets lumineux qui éclairent le plus
     /// l'endroit regardé : une ville peut avoir des milliers de lampes.
     pub path_guided: bool,
+    /// Avec `path_cache`, tire une partie des rebonds vers la fenêtre ou la tache de soleil déjà
+    /// trouvées. Moins de grain dans une pièce éclairée de loin ; ailleurs, les rayons coûtent
+    /// jusqu'à 40 % de plus pour la même image : coupé d'office.
+    pub path_aimed: bool,
+    /// Avec `path_lighting`, compile à côté du jeu un programme qui ne contient que ce que montre la
+    /// scène (sans verre s'il n'y en a pas, sans neige l'été…) : même image, rayons bien moins
+    /// chers. Le programme général sert en attendant.
+    pub path_fitted: bool,
+    /// Lumière concentrée par le verre courbe, l'eau et le métal poli (caustiques) : réseau
+    /// mouvant au fond d'une piscine, tache claire derrière un verre, arc-en-ciel d'un prisme.
+    /// Ne coûte rien tant qu'aucune de ces surfaces n'est visible.
+    pub caustics: bool,
+    /// Photons lancés à chaque image pour les caustiques (16384 à 4194304).
+    pub caustic_photons: u32,
     /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
     /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
     /// vérifications de lumière et les captures.
@@ -863,6 +925,10 @@ impl Default for RayTracingSettings {
             path_cache: true,
             path_reuse: false,
             path_guided: true,
+            path_aimed: false,
+            path_fitted: true,
+            caustics: true,
+            caustic_photons: 1 << 18,
             path_tracing: false,
             path_bounces: 3,
             path_max_samples: 1024,
@@ -896,6 +962,17 @@ impl RayTracingSettings {
     }
 }
 
+/// Phase 186 : rapport entre la lumière du jour et celle des lampes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LightScale {
+    /// Échelle d'origine : une lampe se voit aussi bien en plein soleil que la nuit.
+    #[default]
+    Classic,
+    /// Vraie échelle : une unité vaut [`crate::CANDELA_PER_UNIT`] cd/m² pour toutes les sources.
+    Real,
+}
+
 /// Tous les réglages effectifs du pipeline HDR.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -912,6 +989,11 @@ pub struct PostSettings {
     pub sharpen: f32,
     /// Courbe HDR → écran.
     pub tonemap: Tonemap,
+    /// Échelle de la lumière ; `real` donne aussi à l'exposition automatique les habitudes de
+    /// l'œil.
+    pub light_scale: LightScale,
+    /// `false` : aucun effet d'image, voir [`Self::without_display_effects`].
+    pub display_effects: bool,
     /// Exposition.
     pub exposure: Exposure,
     /// Halo lumineux.
@@ -957,6 +1039,8 @@ pub struct PostSettings {
     pub cadence: Cadence,
     /// Ciel et nuages repris d'une image à l'autre (phase 106).
     pub sky: SkyVault,
+    /// Relief creusé des matières à carte de hauteur.
+    pub relief: Relief,
     /// Milliers de lumières ombrées Myriade (phase 71).
     pub myriade: Myriade,
     /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
@@ -966,6 +1050,10 @@ pub struct PostSettings {
     /// l'image finale. Réglage de la personne qui joue, jamais écrit dans une scène.
     #[serde(skip, default = "no_filter")]
     pub color_matrix: se_color::ColorMatrix,
+    /// Phase 210 : appareil photo réel. Vient de la caméra de la scène (composant `PhotoCamera`),
+    /// pas des réglages de rendu.
+    #[serde(skip)]
+    pub camera: Option<super::PhysicalCamera>,
 }
 
 fn no_filter() -> se_color::ColorMatrix {
@@ -979,7 +1067,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 20] = [
+pub const EFFECT_NAMES: [&str; 21] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -1000,6 +1088,7 @@ pub const EFFECT_NAMES: [&str; 20] = [
     "ray_tracing",
     "myriade",
     "sky",
+    "relief",
 ];
 
 impl PostSettings {
@@ -1012,6 +1101,8 @@ impl PostSettings {
             anti_aliasing: AntiAliasing::Fxaa,
             msaa: 1,
             sharpen: 0.0,
+            light_scale: LightScale::Classic,
+            display_effects: true,
             tonemap: Tonemap::Aces,
             exposure: Exposure::default(),
             bloom: Bloom::default(),
@@ -1037,13 +1128,19 @@ impl PostSettings {
             streaming: Streaming::default(),
             budget: FrameBudget::default(),
             color_matrix: no_filter(),
+            camera: None,
             cadence: Cadence::default(),
             sky: SkyVault::default(),
+            relief: Relief::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
+                relief: Relief {
+                    enabled: false,
+                    ..base.relief
+                },
                 // La carte la plus modeste : une couche quatre fois plus petite.
                 sky: SkyVault {
                     resolution: 2,
@@ -1080,6 +1177,10 @@ impl PostSettings {
                 ..base
             },
             Quality::Medium => Self {
+                relief: Relief {
+                    steps: 16,
+                    ..base.relief
+                },
                 myriade: Myriade {
                     shadow_rays: 2,
                     shadow_maps: 8,
@@ -1184,6 +1285,10 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                relief: Relief {
+                    steps: 64,
+                    ..base.relief
+                },
                 sky: SkyVault {
                     refresh: 4,
                     bounces: 32,
@@ -1197,6 +1302,7 @@ impl PostSettings {
                 ray_tracing: RayTracingSettings {
                     enabled: true,
                     path_lighting: true,
+                    caustic_photons: 1 << 19,
                     // Une pièce claire éclairée par une fenêtre perd 13 % de sa lumière à 8 rebonds.
                     path_bounces: 32,
                     shadow_samples: 2,
@@ -1299,6 +1405,44 @@ impl PostSettings {
         s
     }
 
+    /// Phase 186 : ces réglages à la vraie échelle de lumière. L'exposition automatique suit la
+    /// scène du plein soleil à une pièce éclairée par une seule lampe.
+    #[must_use]
+    pub fn for_real_light(&self) -> Self {
+        let mut s = self.clone();
+        s.light_scale = LightScale::Real;
+        (s.exposure.min_ev, s.exposure.max_ev) = (-4.0, 16.0);
+        // Dehors, le jour éclaire cent fois plus qu'une pièce : les sondes de Lueur en laissent
+        // passer un peu à travers les murs, et la pièce de référence sortait 33 % trop claire. Les
+        // chemins de lumière suivent les murs exacts.
+        if s.quality == Quality::High {
+            s.ray_tracing.path_lighting = true;
+            s.ray_tracing.path_bounces = 32;
+        }
+        s
+    }
+
+    /// Phase 186 : coupe tout ce qui change l'image sans être de la lumière (halo, vignettage,
+    /// étalonnage, grain, aberration, flous, netteté). L'exposition et la courbe d'écran restent.
+    #[must_use]
+    pub fn without_display_effects(&self) -> Self {
+        let mut s = self.clone();
+        s.display_effects = false;
+        s.bloom.enabled = false;
+        s.vignette.enabled = false;
+        s.color_grading.enabled = false;
+        s.grain.enabled = false;
+        s.chromatic_aberration.enabled = false;
+        s.depth_of_field.enabled = false;
+        s.motion_blur.enabled = false;
+        s.sharpen = 0.0;
+        s.camera = s.camera.map(|c| super::PhysicalCamera {
+            shadow_lift: 0.0,
+            ..c.clean()
+        });
+        s
+    }
+
     /// Phase 84 : ces réglages adaptés à un casque VR. Les deux yeux partagent le même
     /// moteur de rendu : tout ce qui s'appuie sur l'image précédente (TAA, flou de
     /// mouvement, occlusion, ray tracing hybride) est coupé, comme les effets d'objectif
@@ -1315,6 +1459,7 @@ impl PostSettings {
         s.grain.enabled = false;
         s.chromatic_aberration.enabled = false;
         s.vignette.enabled = false;
+        s.camera = s.camera.map(|c| c.clean());
         s.ssr.enabled = false;
         s.culling.occlusion = false;
         s.ray_tracing.enabled = false;
@@ -1326,7 +1471,12 @@ impl PostSettings {
     /// Réglages bornés à des valeurs sûres (l'IA peut envoyer n'importe quoi).
     #[must_use]
     pub fn sanitized(&self) -> Self {
-        let mut s = self.clone();
+        let mut s = if self.display_effects {
+            self.clone()
+        } else {
+            self.without_display_effects()
+        };
+        s.camera = s.camera.map(|c| c.sanitized());
         s.render_scale = finite_or(s.render_scale, 1.0).clamp(0.25, 2.0);
         s.msaa = match s.msaa {
             0 | 1 => 1,
@@ -1387,6 +1537,7 @@ impl PostSettings {
             _ => 16,
         };
         s.sky.bounces = s.sky.bounces.min(SkyVault::MOST_BOUNCES);
+        s.relief.steps = s.relief.steps.clamp(4, 128);
         s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
         s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
         s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);
@@ -1409,6 +1560,7 @@ impl PostSettings {
         rt.ao_radius = finite_or(rt.ao_radius, 0.35).clamp(0.05, 20.0);
         rt.ao_samples = rt.ao_samples.clamp(1, 8);
         rt.path_bounces = rt.path_bounces.min(PathTraceSettings::MAX_BOUNCES);
+        rt.caustic_photons = rt.caustic_photons.clamp(1 << 14, 1 << 22);
         rt.path_max_samples = rt.path_max_samples.clamp(1, PathTraceSettings::MAX_SAMPLES);
         s.myriade.shadow_rays = s.myriade.shadow_rays.min(4);
         s.myriade.ray_steps = s.myriade.ray_steps.clamp(8, 64);

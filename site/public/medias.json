@@ -2,76 +2,84 @@
   "_note": "Clips et démos affichés sur le site. Une liste vide cache la section. Fichiers des clips : site/media/clips/ (servis sous /media/clips/).",
   "clips": [
     {
-      "fichier": "/media/clips/course-pluie.mp4",
-      "affiche": "/media/clips/course-pluie.jpg",
-      "titre": "Course de nuit sous la pluie",
-      "legende": "Un jeu de course complet, créé avec une seule phrase : circuit, voitures, pilotes et météo.",
-      "titre_en": "A night race in the rain",
-      "legende_en": "A complete racing game, created from a single sentence: track, cars, drivers and weather."
+      "fichier": "/media/clips/lac-de-montagne.mp4",
+      "affiche": "/media/clips/lac-de-montagne.jpg",
+      "titre": "Un lac de montagne au crépuscule",
+      "legende": "Forêt, fleurs, pavés et lampions : le décor entier est rendu en temps réel.",
+      "titre_en": "A mountain lake at dusk",
+      "legende_en": "Forest, flowers, cobblestones and string lights: the whole scene is rendered in real time."
     },
     {
-      "fichier": "/media/clips/semis-30-graines.mp4",
-      "affiche": "/media/clips/semis-30-graines.jpg",
-      "titre": "Trente graines, trente îles",
-      "legende": "La même description donne une île différente à chaque graine : relief, forêt, lac et labyrinthe changent.",
-      "titre_en": "Thirty seeds, thirty islands",
-      "legende_en": "The same description gives a different island for each seed: terrain, forest, lake and maze all change."
+      "fichier": "/media/clips/essai-routier.mp4",
+      "affiche": "/media/clips/essai-routier.jpg",
+      "titre": "Essai routier",
+      "legende": "Pavés, tremplin, boue et gué : la voiture se salit en roulant, puis l’eau la lave.",
+      "titre_en": "Road test",
+      "legende_en": "Cobbles, ramp, mud and ford: the car gets dirty as it drives, then the water washes it."
     },
     {
-      "fichier": "/media/clips/mur-materiaux.mp4",
-      "affiche": "/media/clips/mur-materiaux.jpg",
-      "titre": "Un mur, huit matériaux",
-      "legende": "Même mur, même choc : brique, verre, béton, chêne, marbre, glace, granit et plâtre cassent chacun à leur façon.",
-      "titre_en": "One wall, eight materials",
-      "legende_en": "Same wall, same impact: brick, glass, concrete, oak, marble, ice, granite and plaster each break in their own way."
+      "fichier": "/media/clips/voiture-cevenne.mp4",
+      "affiche": "/media/clips/voiture-cevenne.jpg",
+      "titre": "La Cévenne, jusqu’à l’habitacle",
+      "legende": "Un break modelé pour le moteur : peinture, jantes, freins et tableau de bord.",
+      "titre_en": "The Cévenne, inside and out",
+      "legende_en": "An estate car modelled for the engine: paint, wheels, brakes and dashboard."
     },
     {
-      "fichier": "/media/clips/explosion.mp4",
-      "affiche": "/media/clips/explosion.jpg",
-      "titre": "Explosion, fumée et étincelles",
-      "legende": "La fumée est simulée en volume et le feu éclaire ce qui l’entoure.",
-      "titre_en": "Explosion, smoke and sparks",
-      "legende_en": "The smoke is simulated as a volume, and the fire lights up everything around it."
+      "fichier": "/media/clips/choc-poteau.mp4",
+      "affiche": "/media/clips/choc-poteau.jpg",
+      "titre": "Choc contre un poteau à 40 km/h",
+      "legende": "La tôle plie là où elle est touchée. Les mesures affichées sont comparées à de vrais essais de choc.",
+      "titre_en": "Hitting a pole at 40 km/h",
+      "legende_en": "The body bends where it is hit. The figures shown are compared with real crash tests."
     },
     {
-      "fichier": "/media/clips/lueur.mp4",
-      "affiche": "/media/clips/lueur.jpg",
-      "titre": "Lueur, la lumière qui rebondit",
-      "legende": "Un volet s’ouvre et le soleil éclaire toute la pièce, sans rien précalculer.",
-      "titre_en": "Lueur, light that bounces",
-      "legende_en": "A shutter opens and the sun lights up the whole room, with nothing precomputed."
+      "fichier": "/media/clips/mecanique-visible.mp4",
+      "affiche": "/media/clips/mecanique-visible.jpg",
+      "titre": "La mécanique, visible",
+      "legende": "Pistons, boîte de vitesses et suspension bougent comme dans une vraie voiture.",
+      "titre_en": "Visible mechanics",
+      "legende_en": "Pistons, gearbox and suspension move as they do in a real car."
     },
     {
-      "fichier": "/media/clips/vent.mp4",
-      "affiche": "/media/clips/vent.jpg",
-      "titre": "Le vent dans l’herbe et les drapeaux",
-      "legende": "Le même vent pousse chaque brin d’herbe et chaque drapeau.",
-      "titre_en": "Wind in the grass and the flags",
-      "legende_en": "The same wind pushes every blade of grass and every flag."
+      "fichier": "/media/clips/chute-escalier.mp4",
+      "affiche": "/media/clips/chute-escalier.jpg",
+      "titre": "Une chute dans l’escalier",
+      "legende": "Peau, muscles et os : le corps cherche ses appuis pendant la chute.",
+      "titre_en": "A fall down the stairs",
+      "legende_en": "Skin, muscles and bones: the body reaches for support as it falls."
     },
     {
-      "fichier": "/media/clips/foule.mp4",
-      "affiche": "/media/clips/foule.jpg",
-      "titre": "Une foule où chacun est différent",
-      "legende": "Chaque passant a son allure, ses vêtements et sa démarche. La scène en compte 1 000.",
-      "titre_en": "A crowd where everyone is different",
-      "legende_en": "Each passer-by has their own look, clothes and gait. The scene holds 1,000 of them."
+      "fichier": "/media/clips/vetements.mp4",
+      "affiche": "/media/clips/vetements.jpg",
+      "titre": "Des vêtements dans le vent",
+      "legende": "T-shirt, robe, pull et cape : chaque tissu est cousu sur le corps et suit la marche et le vent.",
+      "titre_en": "Clothes in the wind",
+      "legende_en": "T-shirt, dress, sweater and cape: each fabric is sewn onto the body and follows the walk and the wind."
     },
     {
-      "fichier": "/media/clips/foret.mp4",
-      "affiche": "/media/clips/foret.jpg",
-      "titre": "Une forêt sous les rafales",
-      "legende": "Chaque arbre plie avec le vent, et l’ombre des feuilles bouge avec lui.",
-      "titre_en": "A forest in the gusts",
-      "legende_en": "Every tree bends with the wind, and the shadows of the leaves move with it."
+      "fichier": "/media/clips/feu-de-camp.mp4",
+      "affiche": "/media/clips/feu-de-camp.jpg",
+      "titre": "Feu de camp",
+      "legende": "La flamme est simulée et éclaire les pierres autour d’elle.",
+      "titre_en": "Campfire",
+      "legende_en": "The flame is simulated and lights the stones around it."
     },
     {
-      "fichier": "/media/clips/saisons.mp4",
-      "affiche": "/media/clips/saisons.jpg",
-      "titre": "Quatre saisons sur la même forêt",
-      "legende": "Les arbres poussent, jaunissent et perdent leurs feuilles au fil des jours.",
-      "titre_en": "Four seasons in the same forest",
-      "legende_en": "The trees grow, turn yellow and lose their leaves as the days go by."
+      "fichier": "/media/clips/maison-electrique.mp4",
+      "affiche": "/media/clips/maison-electrique.jpg",
+      "titre": "Une maison branchée",
+      "legende": "Chaque pièce a son disjoncteur. Un fil abîmé chauffe et finit par mettre le feu au rideau.",
+      "titre_en": "A house with real wiring",
+      "legende_en": "Each room has its own breaker. A damaged wire heats up and eventually sets the curtain on fire."
+    },
+    {
+      "fichier": "/media/clips/jeu-de-neige.mp4",
+      "affiche": "/media/clips/jeu-de-neige.jpg",
+      "titre": "Un jeu 2D complet",
+      "legende": "Une bataille de boules de neige avec scores, vie et chronomètre.",
+      "titre_en": "A complete 2D game",
+      "legende_en": "A snowball fight with scores, health and a timer."
     }
   ],
   "demos": [

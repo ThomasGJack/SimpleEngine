@@ -89,7 +89,8 @@ fn focus_ring(ui: &Ui, response: &Response) {
     }
 }
 
-fn name(ui: &Ui, response: &Response, label: &str, on: Option<bool>) {
+/// Nom d'un élément dessiné à la main, pour les lecteurs d'écran.
+pub fn name(ui: &Ui, response: &Response, label: &str, on: Option<bool>) {
     let enabled = ui.is_enabled();
     response.widget_info(|| match on {
         Some(on) => egui::WidgetInfo::selected(egui::Role::Button, enabled, on, label),
@@ -99,17 +100,22 @@ fn name(ui: &Ui, response: &Response, label: &str, on: Option<bool>) {
 
 /// Bouton carré : une icône, son nom au survol et pour les lecteurs d'écran.
 pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
-    square(ui, icon, label, None)
+    square(ui, icon, label, None, Sense::click())
+}
+
+/// Bouton carré à saisir et à faire glisser.
+pub fn icon_grip(ui: &mut Ui, icon: Icon, label: &str) -> Response {
+    square(ui, icon, label, None, Sense::drag())
 }
 
 /// Bouton carré qui reste allumé.
 pub fn icon_toggle(ui: &mut Ui, icon: Icon, label: &str, on: bool) -> Response {
-    square(ui, icon, label, Some(on))
+    square(ui, icon, label, Some(on), Sense::click())
 }
 
-fn square(ui: &mut Ui, icon: Icon, label: &str, on: Option<bool>) -> Response {
+fn square(ui: &mut Ui, icon: Icon, label: &str, on: Option<bool>, sense: Sense) -> Response {
     let side = ui.spacing().interact_size.y + 6.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
     name(ui, &response, label, on);
     if ui.is_rect_visible(rect) {
         let hover = hovered(ui, &response);

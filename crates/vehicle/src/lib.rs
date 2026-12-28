@@ -19,6 +19,7 @@
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
 //! - [`lights`] : phares, clignotants, feux de frein et de recul.
+//! - [`mechanics`] : moteur visible, vues, pièces démontées, pannes (phase 183).
 //! - [`equipment`] : portières, vitres, capot, essuie-glaces, boîte manuelle, boutons.
 //! - [`mechanism`] : moteur, boîte, direction et suspension animés d'après les noms du modèle.
 //! - [`righting`] : remettre sur ses roues une voiture retournée.
@@ -29,6 +30,7 @@
 //! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
+pub mod block;
 pub mod bots;
 pub mod cabin;
 pub mod collide;
@@ -42,12 +44,14 @@ pub mod file;
 pub mod flat;
 pub mod flight;
 pub mod ground;
+pub mod horn;
 pub mod hull;
 pub mod impact;
 pub mod instruments;
 pub mod land;
 pub mod lights;
 pub mod machine;
+pub mod mechanics;
 pub mod mechanism;
 pub mod models;
 pub mod naval;
@@ -64,6 +68,7 @@ pub mod righting;
 pub mod road;
 pub mod seats;
 mod skid;
+pub mod soft;
 pub mod solid;
 pub mod sonar;
 pub mod sound;
@@ -77,6 +82,7 @@ pub mod wheels;
 mod wind;
 pub mod workshop;
 
+pub use block::EngineHeat;
 pub use bots::{ai_input, bot_start};
 pub use cabin::{Cabin, SeatPlace};
 pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};
@@ -85,20 +91,22 @@ pub use components::{
     register_vehicle_components, seat_offset,
 };
 pub use damage::{
-    EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell,
-    step::{Crashes, damage_system},
+    BlackBox, EngineTrouble, Shock, VehicleDamage, VehicleDebris, VehicleShell,
+    step::{Crashes, LastCrashes, damage_system},
 };
 pub use dashboard::Dashboard;
 pub use equipment::{Gearbox, VehicleEquipment, Wipers};
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, Wall, water_depth};
+pub use horn::{foresee_horn, horn_name, horn_of};
 pub use hull::{Placed, VehicleHull};
 pub use instruments::Instruments;
 pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use lights::{Beam, Turn, VehicleLights};
 pub use machine::Built;
+pub use mechanics::{Faults, Health, VehicleGears, VehicleMechanics};
 pub use net::{
     ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
     set_local_controls, world_ground,
@@ -127,5 +135,5 @@ pub use systems::{
     REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
     replicate_vehicles, vehicle_step_system,
 };
-pub use wheels::{WHEEL_LABELS, WheelReport, WheelView, Wheels, compare_to_reference};
+pub use wheels::{WHEEL_LABELS, WheelReport, WheelView, Wheels, compare_to_reference, felt_shake};
 pub use workshop::{Design, PartKind};

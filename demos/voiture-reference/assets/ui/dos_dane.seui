@@ -429,7 +429,7 @@
     "children": [
      {
       "type": "text",
-      "text": "1 à 5 : essais   R : recommencer   V : ralenti   X : transparence   F4 : flèches   Z Q S D : prendre le volant   Tab : cacher",
+      "text": "1 à 8 : essais   R : recommencer   V : ralenti   X : transparence   F4 : flèches   Z Q S D : prendre le volant   Tab : cacher",
       "size": 14,
       "color": "#3a4043"
      }

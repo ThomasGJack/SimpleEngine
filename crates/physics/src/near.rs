@@ -41,7 +41,42 @@ pub struct NearPoint {
     pub distance: f32,
 }
 
+/// Forme simple d'un solide relevé, dans son propre repère.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NearForm {
+    /// Rayon (m).
+    Ball(f32),
+    /// Demi-côtés (m).
+    Block(Vec3),
+}
+
 impl NearSolid {
+    /// Boule ou boîte qui remplace le solide, avec son centre et son orientation.
+    #[must_use]
+    pub fn form(&self) -> (NearForm, DVec3, Quat) {
+        if let Some(ball) = self.shape.as_ball() {
+            return (NearForm::Ball(single(ball.radius)), self.at, self.turn);
+        }
+        let bounds = self.shape.compute_local_aabb();
+        let middle = from_v(bounds.center());
+        let half = from_v(bounds.half_extents());
+        let at = self.at + (self.turn * middle).as_dvec3();
+        (NearForm::Block(half), at, self.turn)
+    }
+
+    /// Faux pour une surface sans épaisseur (terrain, modèle quelconque) : sa boîte ne la
+    /// remplacerait pas.
+    #[must_use]
+    pub fn is_solid(&self) -> bool {
+        self.shape.is_convex()
+    }
+
+    /// Rotation (rad/s).
+    #[must_use]
+    pub fn spin(&self) -> Vec3 {
+        self.spin
+    }
+
     /// Pose `back` secondes avant la fin du tick, d'après la vitesse du corps.
     fn pose(&self, back: f32) -> rp::Pose {
         if back == 0.0 || (self.velocity == Vec3::ZERO && self.spin == Vec3::ZERO) {
@@ -127,6 +162,12 @@ impl NearSolid {
         let normal = from_v(hit.normal);
         // Sortir d'un solide n'est pas un choc.
         (normal.dot(to - from) < 0.0).then_some((single(hit.time_of_impact), normal))
+    }
+
+    /// Boîte englobante, à la fin du tick.
+    #[must_use]
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        (self.low, self.high)
     }
 
     /// Dit si le solide a bougé depuis un autre relevé.

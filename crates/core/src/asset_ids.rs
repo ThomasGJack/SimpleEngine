@@ -40,6 +40,7 @@ pub const TRACKED_EXTENSIONS: &[&str] = &[
     "ogg",
     "wav",
     "glb",
+    "setree",
     "ttf",
     "otf",
     "luau",

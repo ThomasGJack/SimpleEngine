@@ -267,6 +267,7 @@ fn step_inputs(world: &mut World, entity: Entity, play: &mut TrailPlayback, trai
         steer: sample.inputs.steer,
         throttle: sample.inputs.throttle,
         buttons: sample.inputs.buttons,
+        horn: false,
     });
     play.status = TrailStatus::Following;
     play.tick += 1;
@@ -508,6 +509,7 @@ mod tests {
                 state,
                 state.transform(&Transform3d::IDENTITY),
                 VehicleControls {
+                    horn: false,
                     steer: 0,
                     throttle: 1,
                     buttons: 0,
@@ -522,6 +524,7 @@ mod tests {
         for k in 0..120 {
             let steer = if (40..70).contains(&k) { 1 } else { 0 };
             engine.world.entity_mut(car).insert(VehicleControls {
+                horn: false,
                 steer,
                 throttle: 1,
                 buttons: 0,

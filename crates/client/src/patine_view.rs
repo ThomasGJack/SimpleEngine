@@ -29,6 +29,9 @@ struct Dressed {
     hash: String,
     folder: PathBuf,
     meters: f32,
+    /// Vrai creux, en part du côté de l'image.
+    #[serde(default)]
+    relief: f32,
     scale: [f32; 3],
     by_model: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -185,6 +188,10 @@ impl Patines {
                 |d| d.meters,
             )
         };
+        let relief = document.map_or_else(
+            || known.sheet.as_ref().map_or(0.0, PatineSheet::relief),
+            |d| d.depth / d.meters,
+        );
         let by_model = patine.placement == PatinePlacement::Model;
         let scale = if by_model {
             Vec3::ONE
@@ -204,6 +211,7 @@ impl Patines {
             hash,
             folder: files::folder(&known.path),
             meters,
+            relief,
             scale: scale.into(),
             by_model,
             part: patine.part.clone(),
@@ -269,7 +277,10 @@ pub(crate) fn load(name: &str) -> Result<ModelData, RenderError> {
     let text = name.strip_prefix(PREFIX).unwrap_or(name);
     let dressed: Dressed = serde_json::from_str(text).map_err(|e| error(e.to_string()))?;
     let mut model = crate::view3d::load_model_data(Path::new(&dressed.model))?;
-    let look = images(&dressed.hash, &dressed.folder)?;
+    let look = SurfaceImages {
+        relief: dressed.relief,
+        ..SurfaceImages::clone(&*images(&dressed.hash, &dressed.folder)?)
+    };
     let placement = if dressed.by_model {
         SurfacePlacement::Model
     } else {

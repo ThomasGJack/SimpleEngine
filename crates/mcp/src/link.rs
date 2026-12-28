@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    ListToolsResult, MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
@@ -46,6 +46,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(930);
 /// Outils toujours montrés, même quand la liste est réduite.
 const ESSENTIAL: &[&str] = &[
     "find_tools",
+    "tech_guide",
     "list_project_templates",
     "create_project",
     "open_project",
@@ -218,6 +219,15 @@ pub(crate) struct Answer {
     pub(crate) content: Vec<Part>,
 }
 
+impl Answer {
+    /// L'outil travaille encore : ses arguments ne sont pas en cause.
+    fn unfinished(&self) -> bool {
+        self.content
+            .iter()
+            .any(|p| matches!(p, Part::Text(t) if t.contains(crate::server::UNFINISHED)))
+    }
+}
+
 /// Morceau de réponse.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -239,10 +249,8 @@ impl Answer {
                 content: content
                     .into_iter()
                     .map(|c| match c {
-                        ToolContent::Text(t) => Part::Text(t),
-                        ToolContent::Json(v) => {
-                            Part::Text(serde_json::to_string_pretty(&v).unwrap_or_default())
-                        }
+                        ToolContent::Text(t) => Part::Text(crate::reach::compact(t)),
+                        ToolContent::Json(v) => Part::Text(v.to_string()),
                         ToolContent::Png(bytes) => {
                             Part::Png(base64::engine::general_purpose::STANDARD.encode(bytes))
                         }
@@ -392,7 +400,7 @@ fn short_tools() -> [ToolDef; 2] {
     [
         ToolDef {
             name: "tool_help",
-            description: "Mode d'emploi complet d'un outil trouvé avec find_tools : description et arguments. À lire avant use_tool.",
+            description: "Mode d'emploi complet d'un outil trouvé avec find_tools : description et arguments. À lire avant use_tool quand le résumé et les arguments donnés par find_tools ne suffisent pas.",
             schema: json!({ "type": "object", "properties": {
                 "name": { "type": "string" }
             }, "required": ["name"] }),
@@ -401,7 +409,7 @@ fn short_tools() -> [ToolDef; 2] {
         },
         ToolDef {
             name: "use_tool",
-            description: "Utilise n'importe quel outil de SimpleEngine, même absent de cette liste. Marche à suivre : find_tools pour le trouver, tool_help pour ses arguments, puis use_tool avec `name` et `args`.",
+            description: "Utilise n'importe quel outil de SimpleEngine, même absent de cette liste. Marche à suivre : find_tools pour le trouver avec ses arguments (tool_help pour le détail), puis use_tool avec `name` et `args`, ex. {\"name\": \"river_create\", \"args\": {\"description\": \"une rivière calme\"}}.",
             schema: json!({ "type": "object", "properties": {
                 "name": { "type": "string" },
                 "args": { "type": "object" }
@@ -413,11 +421,33 @@ fn short_tools() -> [ToolDef; 2] {
 }
 
 pub(crate) fn as_tool(def: ToolDef) -> Tool {
-    let schema = match def.schema {
-        Value::Object(map) => map,
-        _ => Map::new(),
+    let (description, schema) = crate::reach::served(&def);
+    let tool = Tool::new(def.name, description, Arc::new(schema))
+        .with_annotations(def.hints.annotations());
+    if !crate::reach::always_shown(def.name) {
+        return tool;
+    }
+    let mut meta = MetaObject::new();
+    meta.insert("anthropic/alwaysLoad".to_owned(), json!(true));
+    tool.with_meta(meta)
+}
+
+/// Outil et arguments d'un appel à `use_tool`.
+fn unwrap_call(mut args: Map<String, Value>) -> Result<(String, Map<String, Value>), String> {
+    let Some(Value::String(name)) = args.remove("name") else {
+        return Err("argument « name » requis : le nom d'un outil".to_owned());
     };
-    Tool::new(def.name, def.description, Arc::new(schema)).with_annotations(def.hints.annotations())
+    let inner = match args.remove("args") {
+        Some(Value::Object(inner)) => inner,
+        // Certains modèles envoient les arguments en texte.
+        Some(Value::String(inner)) if !inner.trim().is_empty() => serde_json::from_str(&inner)
+            .map_err(|e| format!("« args » n'est pas un objet JSON : {e}"))?,
+        None | Some(Value::Null | Value::String(_)) => Map::new(),
+        Some(other) => return Err(format!("« args » doit être un objet JSON, reçu : {other}")),
+    };
+    // D'autres les posent à côté de `name` : les ignorer ferait autre chose que la demande.
+    args.extend(inner);
+    Ok((name, args))
 }
 
 impl LinkServer {
@@ -443,10 +473,11 @@ impl LinkServer {
             .iter()
             .find(|t| t.name == name)
             .ok_or_else(|| format!("outil « {name} » inconnu : le chercher avec find_tools"))?;
-        serde_json::to_string_pretty(&json!({
+        let (description, schema) = crate::reach::served(tool);
+        serde_json::to_string(&json!({
             "name": tool.name,
-            "description": tool.description,
-            "arguments": tool.schema,
+            "description": description,
+            "arguments": schema,
             "annotations": tool.hints.annotations(),
         }))
         .map_err(|e| e.to_string())
@@ -457,7 +488,11 @@ impl ServerHandler for LinkServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("simpleengine", se_core::ENGINE_VERSION))
-            .with_instructions(crate::server::INSTRUCTIONS)
+            .with_instructions(if self.short {
+                crate::server::SHORT_INSTRUCTIONS
+            } else {
+                crate::server::INSTRUCTIONS
+            })
     }
 
     async fn list_tools(
@@ -483,23 +518,39 @@ impl ServerHandler for LinkServer {
             }
             .into());
         }
+        // À ajouter à la réponse : (seulement en cas d'erreur, texte).
+        let mut usage: Option<(bool, String)> = None;
         if self.short && tool == "use_tool" {
-            let Some(name) = args.get("name").and_then(Value::as_str) else {
-                let missing = "argument « name » requis : le nom d'un outil";
-                return Ok(CallToolResult::error(text(missing.to_owned())).into());
+            (tool, args) = match unwrap_call(args) {
+                Ok(call) => call,
+                Err(e) => return Ok(CallToolResult::error(text(e)).into()),
             };
-            tool = name.to_owned();
-            args = match args.remove("args") {
-                Some(Value::Object(inner)) => inner,
-                // Certains modèles envoient les arguments en texte.
-                Some(Value::String(inner)) => serde_json::from_str(&inner).unwrap_or_default(),
-                _ => Map::new(),
-            };
+            usage = self.tools.iter().find(|t| t.name == tool).map(|t| {
+                (
+                    true,
+                    format!("Arguments de {tool} : {}", crate::signature(&t.schema)),
+                )
+            });
+        } else if self.short && tool == "find_tools" {
+            usage = Some((
+                false,
+                "Un outil absent de ta liste s'appelle par use_tool {\"name\", \"args\"} ; \
+                 tool_help donne son mode d'emploi complet."
+                    .to_owned(),
+            ));
         }
         let editor = self.editor.clone();
         let result = tokio::task::spawn_blocking(move || editor.call(&tool, args)).await;
         Ok(match result {
-            Ok(Ok(answer)) => answer.into_result(),
+            Ok(Ok(mut answer)) => {
+                // Après une erreur, l'IA a de quoi corriger son appel sans autre lecture.
+                if let Some((_, text)) =
+                    usage.filter(|(on_error, _)| *on_error == answer.error && !answer.unfinished())
+                {
+                    answer.content.push(Part::Text(text));
+                }
+                answer.into_result()
+            }
             Ok(Err(e)) => CallToolResult::error(text(e.to_string())),
             Err(e) => CallToolResult::error(text(format!("appel interrompu : {e}"))),
         }
@@ -679,6 +730,27 @@ mod tests {
     }
 
     #[test]
+    fn use_tool_understands_what_models_send() {
+        let call = |args: Value| unwrap_call(args.as_object().unwrap().clone());
+        let expected = (
+            "step".to_owned(),
+            json!({ "n": 2 }).as_object().unwrap().clone(),
+        );
+        for args in [
+            json!({ "name": "step", "args": { "n": 2 } }),
+            json!({ "name": "step", "args": "{\"n\": 2}" }),
+            json!({ "name": "step", "n": 2 }),
+        ] {
+            assert_eq!(call(args).unwrap(), expected);
+        }
+        let inner = call(json!({ "name": "create_entity", "args": { "name": "balle" } })).unwrap();
+        assert_eq!(inner.1["name"], "balle");
+        assert!(call(json!({ "name": "step", "args": "{n: 2" })).is_err());
+        assert!(call(json!({ "name": "step", "args": [2] })).is_err());
+        assert!(call(json!({ "args": {} })).is_err());
+    }
+
+    #[test]
     fn the_short_list_exists_and_reaches_every_tool() {
         let dir = folder("court");
         let server = LinkServer {
@@ -695,7 +767,7 @@ mod tests {
         args.insert("name".into(), json!("physics_raycast"));
         let help = server.help(&args).unwrap();
         assert!(
-            help.contains("arguments") && help.contains("\"readOnlyHint\": true"),
+            help.contains("arguments") && help.contains("\"readOnlyHint\":true"),
             "{help}"
         );
         // Les quatre annotations partent toujours, écrites en toutes lettres.

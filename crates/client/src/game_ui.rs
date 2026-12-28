@@ -493,6 +493,13 @@ impl GameUi {
         &mut self.input
     }
 
+    /// Transmet les boutons tactiles : « Pause » (`Pad:Start`) ouvre le menu comme une manette.
+    pub fn use_touch(&mut self, touched: &[se_input::TouchOutput]) {
+        for output in touched {
+            output.apply(&mut self.input);
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn press_for_test(&mut self, key: winit::keyboard::KeyCode, down: bool) {
         let input = se_input::PhysicalInput::Key(format!("{key:?}"));

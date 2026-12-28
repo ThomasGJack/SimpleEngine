@@ -44,8 +44,18 @@ pub struct WorkshopPanel {
     pub part: usize,
     /// Dernier passage au banc.
     pub trial: Option<Trial>,
+    /// Comparaison aux essais réels.
+    pub real: super::real_trials::RealTrials,
     /// Derniers essais de la vidéo de référence.
     pub reference: Option<super::wheels::ReferenceBench>,
+    /// Mécanique de la voiture affichée.
+    pub mechanics: super::mechanics::MechanicsPanel,
+    /// Moteur demandé par une phrase, ou changé pièce par pièce.
+    pub engine: super::engine_block::EnginePanel,
+    /// Avertisseur du véhicule affiché.
+    pub horn: super::horn::HornPanel,
+    /// Dernier choc d'essai.
+    pub crash: Option<super::crash::CrashBench>,
     /// Le clavier conduit le véhicule affiché.
     pub driving: bool,
     /// Dernière erreur, en clair.
@@ -68,7 +78,12 @@ impl Default for WorkshopPanel {
             design: None,
             part: 0,
             trial: None,
+            real: super::real_trials::RealTrials::default(),
             reference: None,
+            mechanics: super::mechanics::MechanicsPanel::default(),
+            engine: super::engine_block::EnginePanel::default(),
+            horn: super::horn::HornPanel::default(),
+            crash: None,
             driving: false,
             message: String::new(),
             echo: None,
@@ -93,7 +108,12 @@ impl WorkshopPanel {
         (held == name).then_some(*value)
     }
 
-    fn tool(&mut self, state: &mut EditorState, tool: &str, args: Value) -> Option<Value> {
+    pub(super) fn tool(
+        &mut self,
+        state: &mut EditorState,
+        tool: &str,
+        args: Value,
+    ) -> Option<Value> {
         match state.run_tool(tool, args) {
             Ok(content) => {
                 self.message.clear();
@@ -253,6 +273,7 @@ impl WorkshopPanel {
                     | bit(i.key_down(egui::Key::E), BUTTON_YAW_RIGHT)
                     | bit(i.key_down(egui::Key::C), BUTTON_CONFIG)
                     | bit(i.key_down(egui::Key::X), BUTTON_ENGINE),
+                horn: i.key_down(egui::Key::H),
             }
         });
         self.steer(
@@ -542,7 +563,21 @@ impl Viewer<'_> {
             ui.label("Choisissez un véhicule de la scène, ou construisez-en un.");
             return;
         };
+        if let Some(mut asked) = super::engine_block::engine_ui(ui, &mut panel.engine, state, id) {
+            asked["id"] = json!(id.0);
+            panel.tool(state, "vehicle_engine", asked);
+        }
+        if let Some(mut asked) = super::mechanics::mechanics_ui(ui, &mut panel.mechanics, state, id)
+        {
+            asked["id"] = json!(id.0);
+            panel.tool(state, "vehicle_mechanics", asked);
+        }
+        if let Some(mut asked) = super::horn::horn_ui(ui, &mut panel.horn, state, id) {
+            asked["id"] = json!(id.0);
+            panel.tool(state, "horn_sound", asked);
+        }
         super::wheels::wheels_ui(ui, &mut panel.reference, &mut panel.message, state, id);
+        super::crash::crash_ui(ui, panel, state, id);
         let Some(mut design) = panel.design.clone() else {
             ui.label("Ancien véhicule, sans pièces.");
             if ui.button("Traduire en pièces").clicked() {
@@ -568,7 +603,7 @@ impl Viewer<'_> {
             let pressed = if panel.driving {
                 ui.button("Rendre le volant")
             } else {
-                ui.button("Conduire").on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter. C : volets, train ou parachute. X : moteur.")
+                ui.button("Conduire").on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter. C : volets, train ou parachute. X : moteur. H : klaxon.")
             };
             if pressed.clicked() {
                 panel.drive(state, !panel.driving);
@@ -576,6 +611,7 @@ impl Viewer<'_> {
             if ui.button("Essayer au banc").clicked() {
                 panel.bench(state);
             }
+            panel.real.button(ui, id, &built);
             if ui.button("Réparer tout").clicked() {
                 panel.tool(state, "vehicle_repair", json!({ "id": id.0 }));
             }
@@ -601,6 +637,8 @@ impl Viewer<'_> {
                 curve_ui(ui, curve);
             }
         }
+
+        panel.real.show(ui, id);
 
         naval_ui(ui, panel, state, id);
         if built.land.arm.is_some() {

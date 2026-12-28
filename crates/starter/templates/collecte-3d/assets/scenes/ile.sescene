@@ -24,6 +24,13 @@
     },
     {
       "components": {
+        "Name": "mer",
+        "Transform3d": { "translation": [0, -0.6, 0] },
+        "Water": { "size": [400, 400], "wave_height": 0.05, "depth": 30 }
+      }
+    },
+    {
+      "components": {
         "Name": "plateforme 1",
         "Transform3d": { "translation": [-7, 0.4, -3], "scale": [4, 0.8, 4] },
         "Model3d": { "model": "@cube", "tint": [0.75, 0.62, 0.45, 1] },
@@ -121,28 +128,28 @@
     {
       "components": {
         "Name": "caisse 1",
-        "Transform3d": { "translation": [4, 0.5, 2], "scale": [1, 1, 1] },
+        "Transform3d": { "translation": [4, 0.3, 2], "scale": [0.6, 0.6, 0.6] },
         "Model3d": { "model": "@cube", "tint": [0.72, 0.45, 0.22, 1] },
         "RigidBody3d": { "kind": "dynamic" },
-        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 0.3 }
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 55 }
       }
     },
     {
       "components": {
         "Name": "caisse 2",
-        "Transform3d": { "translation": [5.2, 0.5, 2.3], "scale": [1, 1, 1] },
+        "Transform3d": { "translation": [5.2, 0.3, 2.3], "scale": [0.6, 0.6, 0.6] },
         "Model3d": { "model": "@cube", "tint": [0.72, 0.45, 0.22, 1] },
         "RigidBody3d": { "kind": "dynamic" },
-        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 0.3 }
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 55 }
       }
     },
     {
       "components": {
         "Name": "caisse 3",
-        "Transform3d": { "translation": [4.5, 0.5, -1], "scale": [1, 1, 1] },
+        "Transform3d": { "translation": [4.5, 0.3, -1], "scale": [0.6, 0.6, 0.6] },
         "Model3d": { "model": "@cube", "tint": [0.72, 0.45, 0.22, 1] },
         "RigidBody3d": { "kind": "dynamic" },
-        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 0.3 }
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 55 }
       }
     },
     {
@@ -241,7 +248,7 @@
       "components": {
         "Name": "consigne",
         "UiLabel": {
-          "text": "Flèches ou ZQSD pour bouger, Espace pour sauter",
+          "text": "Flèches ou ZQSD pour bouger, Espace pour sauter et grimper, E pour porter une caisse, C pour plonger",
           "position": [24, 660],
           "size": 20,
           "role": "consigne"

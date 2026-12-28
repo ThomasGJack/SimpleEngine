@@ -1,8 +1,9 @@
 //! Passage du monde ECS à une image 3D (phase 17), réglages HDR et post-traitement (phase 19),
 //! lumières ponctuelles et sonde de réflexion (phase 20).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use glam::{DVec3, Vec3};
@@ -22,11 +23,15 @@ use se_render::{
 };
 use se_render2d::{Facing, billboard_matrix};
 
+use crate::view_quality::{self, ViewQuality};
+
 /// Modèles chargés, par chemin `.glb` de la scène, et champs d'occurrences massifs.
 pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Cartes du sol de l'herbe, déjà lues (`None` : illisible, l'erreur a été dite).
+    grass_maps: HashMap<String, Option<Arc<se_render::GrassMap>>>,
     /// Matières Patine (phase 172).
     patines: crate::patine_view::Patines,
     /// Tenues des personnages posés os par os.
@@ -43,8 +48,15 @@ pub struct SceneModels {
     pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Cordes, câbles et chaînes de l'image précédente (phase 205).
     ropes: crate::rope_view::RopeViews,
+    flocks: crate::flock_view::FlockViews,
+    /// Regards et paroles en cours (phase 200).
+    faces: crate::face_view::Faces,
+    /// Phase 209 : pièces de machine de l'image précédente.
+    machines: crate::machine_view::MachineViews,
     /// Œil (depuis l'origine de l'image) imposé par une capture, à la place de la caméra de la scène.
     watched_from: Option<Vec3>,
+    /// Boîtes à relever dans la prochaine image isolée, par entité (phase 186, luxmètre).
+    pub(crate) boxes: BTreeMap<Entity, Option<(Vec3, Vec3)>>,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
@@ -52,7 +64,7 @@ pub struct SceneModels {
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
-    fields: HashMap<Entity, (String, FieldId)>,
+    fields: HashMap<Entity, (String, Vec<FieldId>)>,
     /// Phase 72 : modèles découpés pour Maille, par chemin.
     maille_meshes: HashMap<String, std::sync::Arc<se_render::MailleMesh>>,
     /// Phase 72 : lots Maille envoyés au moteur 3D : (modèle, seuil, logiciel) → (lot,
@@ -64,6 +76,8 @@ pub struct SceneModels {
     shaders: crate::effects3d::ShaderCache,
     /// Profils IES des lampes (phase 121), relus à chaud.
     lamps: crate::lamp_view::ProfileCache,
+    /// Cartes d'usure des objets (phase 206).
+    wear: crate::wear_view::WearAtlas,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
@@ -94,8 +108,12 @@ pub struct SceneModels {
     rain: crate::rain_view::RainView,
     /// Phase 162 : plantations affichées.
     plants: crate::plants_view::PlantsView,
+    /// Phase 178 : arbres qui bougent au vent.
+    trees: crate::tree_view::TreeView,
     /// Phase 144 : images des écrans posés dans la scène.
     pub(crate) panels: crate::world_panels::PanelImages,
+    /// Noms des pièces de mécanique (phase 183).
+    pub(crate) part_labels: crate::part_labels::LabelImages,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -122,11 +140,16 @@ pub struct PreloadReport {
     pub upload_ms: f64,
 }
 
+/// Modèle de la scène, dessiné d'un bloc : comme [`load_model_data`], ses petits maillages réunis.
+pub(crate) fn load_scene_model(path: &Path) -> Result<ModelData, se_render::RenderError> {
+    load_model_data(path).map(ModelData::joined)
+}
+
 /// Décode en parallèle (fils de [`se_core::par_map`]) les modèles `paths`, dans l'ordre.
 /// Les textures passent par le cache des assets préparés s'il est actif.
 #[must_use]
 pub fn decode_models_parallel(paths: &[PathBuf]) -> Vec<Result<ModelData, se_render::RenderError>> {
-    se_core::par_map(paths, 1, |_, path| load_model_data(path))
+    se_core::par_map(paths, 1, |_, path| load_scene_model(path))
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -204,6 +227,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    models.wear.update(world, three);
     sync_ground(world, models, gpu, three)?;
     let origin = models.origin;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
@@ -394,6 +418,34 @@ pub fn forest_maille_distance(field: &ScatterField) -> f32 {
     field.impostor_distance.unwrap_or(60.0)
 }
 
+/// Modèles d'un champ : un seul, ou les arbres différents d'une même famille (phase 178).
+fn field_models(path: &Path, variants: u32) -> Result<Vec<ModelData>, RenderError> {
+    let text = path.to_string_lossy();
+    match se_look::tree_shape(&text, || std::fs::read_to_string(path)) {
+        Some(shape) => {
+            let count = if variants == 0 {
+                se_look::TREE_VARIANTS
+            } else {
+                variants
+            };
+            se_look::tree_family(&shape?, count, false)
+        }
+        None => Ok(vec![load_model_data(path)?]),
+    }
+}
+
+/// Répartit des occurrences entre `count` modèles, sans motif visible.
+fn share_out(instances: Vec<ScatterInstance>, count: usize) -> Vec<Vec<ScatterInstance>> {
+    if count <= 1 {
+        return vec![instances];
+    }
+    let mut out = vec![Vec::with_capacity(instances.len() / count + 1); count];
+    for (i, instance) in instances.into_iter().enumerate() {
+        out[se_tree::pick(i as u64, count)].push(instance);
+    }
+    out
+}
+
 /// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
 /// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
 ///
@@ -423,7 +475,7 @@ pub fn sync_fields(
         .copied()
         .collect();
     for entity in gone {
-        if let Some((_, id)) = models.fields.remove(&entity) {
+        for id in models.fields.remove(&entity).map_or(Vec::new(), |f| f.1) {
             host.remove_field(id);
         }
     }
@@ -440,7 +492,7 @@ pub fn sync_fields(
         if models.fields.get(&entity).is_some_and(|(k, _)| *k == key) {
             continue;
         }
-        if let Some((_, old)) = models.fields.remove(&entity) {
+        for old in models.fields.remove(&entity).map_or(Vec::new(), |f| f.1) {
             host.remove_field(old);
         }
         field
@@ -451,7 +503,7 @@ pub fn sync_fields(
         } else {
             se_core::asset_path(&models.asset_root, &field.model)
         };
-        let model = load_model_data(&path).with_context(|| {
+        let family = field_models(&path, field.variants).with_context(|| {
             format!(
                 "ScatterField de l'entité {entity} : modèle « {} » (dossier d'assets : « {} »)",
                 field.model,
@@ -479,8 +531,26 @@ pub fn sync_fields(
             settings.impostor_distance = Some(cutoff);
             settings.near_cutoff = cutoff;
         }
-        let id = host.add_field(&model, instances, settings)?;
-        models.fields.insert(entity, (key, id));
+        if se_look::is_tree(&field.model)
+            && let Some(first) = family.first()
+        {
+            let top = (first.meshes.iter().flat_map(|m| &m.vertices))
+                .fold(0.0f32, |top, v| top.max(v.position[1]));
+            let (simple, picture, thinner) = se_look::tree_distances(top * field.scale[1]);
+            settings.lod1_distance = settings.lod1_distance.or(Some(simple));
+            if settings.impostor_distance.is_none() {
+                settings.impostor_distance = Some(picture);
+                settings.thin_distance = Some(thinner);
+            }
+        }
+        // Autant de champs que d'arbres différents, dans des cellules plus grandes : chacune garde
+        // assez d'occurrences pour remplir ses pages.
+        settings.cell_size *= (family.len() as f32).sqrt();
+        let mut ids = Vec::with_capacity(family.len());
+        for (model, instances) in family.iter().zip(share_out(instances, family.len())) {
+            ids.push(host.add_field(model, instances, settings)?);
+        }
+        models.fields.insert(entity, (key, ids));
     }
     Ok(models.fields.len())
 }
@@ -547,7 +617,9 @@ impl Delivery {
 
     pub(crate) fn send(mut self, gpu: &GpuContext, three: &mut Renderer3d) -> Vec<Sent> {
         if let Some((post, liquids)) = &self.shaders {
+            crate::warmup::page::batch(true);
             three.begin_pipelines(gpu, post, *liquids);
+            crate::warmup::page::batch(false);
         }
         let start = std::time::Instant::now();
         let mut sent = Vec::new();
@@ -588,6 +660,29 @@ impl SceneModels {
         }
     }
 
+    /// Carte du sol d'une zone d'herbe, lue une seule fois. `None` : zone plate, ou carte illisible.
+    fn grass_map(&mut self, grass: &se_ecs::GrassField) -> Option<Arc<se_render::GrassMap>> {
+        let ground = grass.ground.as_ref()?;
+        let key = format!("{}|{}|{}", ground.map, ground.low, ground.high);
+        if let Some(known) = self.grass_maps.get(&key) {
+            return known.clone();
+        }
+        let path = se_core::asset_path(&self.asset_root, &ground.map);
+        let map = match ImageData::from_png_file(&path) {
+            Ok(image) => Some(Arc::new(se_render::GrassMap::new(
+                image,
+                ground.low,
+                ground.high,
+            ))),
+            Err(e) => {
+                eprintln!("[rendu] herbe : carte du sol « {} » : {e}", ground.map);
+                None
+            }
+        };
+        self.grass_maps.insert(key, map.clone());
+        map
+    }
+
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
@@ -595,18 +690,24 @@ impl SceneModels {
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
+            wear: crate::wear_view::WearAtlas::default(),
             rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ropes: crate::rope_view::RopeViews::default(),
+            flocks: crate::flock_view::FlockViews::default(),
+            faces: crate::face_view::Faces::default(),
+            machines: crate::machine_view::MachineViews::default(),
             watched_from: None,
+            boxes: BTreeMap::new(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
+            grass_maps: HashMap::new(),
             patines: crate::patine_view::Patines::default(),
             outfits: crate::outfit_view::Outfits::default(),
             kept: crate::model_cache::ModelCache::default(),
@@ -628,7 +729,9 @@ impl SceneModels {
             living: se_look::LivingView::default(),
             rain: crate::rain_view::RainView::default(),
             plants: crate::plants_view::PlantsView::default(),
+            trees: crate::tree_view::TreeView::default(),
             panels: crate::world_panels::PanelImages::default(),
+            part_labels: crate::part_labels::LabelImages::default(),
         }
     }
 
@@ -666,6 +769,12 @@ impl SceneModels {
         }
         let root = &self.asset_root;
         self.arrivals.as_mut().is_some_and(|arrivals| {
+            // Un arbre entaillé va tomber : sa souche et son houppier poussent d'avance.
+            for name in crate::tree_view::next_pieces(path) {
+                if !self.by_path.contains_key(&name) {
+                    arrivals.expect(&name, || PathBuf::from(&name));
+                }
+            }
             arrivals.expect(path, || {
                 if path.starts_with('@') {
                     PathBuf::from(path)
@@ -690,6 +799,13 @@ impl SceneModels {
         }
     }
 
+    /// Lit un modèle sans attendre l'image suivante ; `true` s'il en reste à lire.
+    #[cfg(target_os = "wasi")]
+    pub(crate) fn read_next(&mut self, world: &mut World) -> bool {
+        self.look_ahead(world, true);
+        self.arrivals.as_ref().is_some_and(|a| a.can_read())
+    }
+
     /// Envoie au GPU des modèles préparés à côté du jeu, pendant `time` environ ; `hurry` : voir
     /// [`Self::look_ahead`].
     fn receive(
@@ -712,6 +828,7 @@ impl SceneModels {
                 // En échec, le chargement ordinaire réessaiera et dira pourquoi.
                 if let Ok(id) = three.load_prepared_model(gpu, &model, prep) {
                     self.dates.loaded(&arrival.name, &arrival.file);
+                    self.trees.loaded(&arrival.name, &arrival.file, id);
                     self.by_path.insert(arrival.name, id);
                 }
             }
@@ -754,6 +871,7 @@ impl SceneModels {
             }
             if let Some(id) = id {
                 self.dates.loaded(&name, &file);
+                self.trees.loaded(&name, &file, id);
                 self.by_path.insert(name, id);
             }
         }
@@ -845,6 +963,7 @@ impl SceneModels {
             .last()
             .copied();
         let liquids = se_render::LiquidKinds {
+            seas: world.query::<&se_ecs::Sea>().iter(world).next().is_some(),
             still: world.query::<&se_ecs::Water>().iter(world).next().is_some(),
             flowing: world
                 .query::<&se_ecs::LiquidFlow>()
@@ -857,9 +976,10 @@ impl SceneModels {
                 .next()
                 .is_some(),
         };
+        let screen = renderer.size();
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         let chosen = (settings.as_ref(), quality.as_ref());
-        let post = prepare_post(world, gpu, three, &self.asset_root, chosen);
+        let post = prepare_post(world, gpu, three, &self.asset_root, chosen, screen);
         Ok(Some((post, liquids)))
     }
 
@@ -927,6 +1047,7 @@ impl SceneModels {
             match model.ok().map(|m| upload(&m)) {
                 Some(Ok(id)) => {
                     self.dates.loaded(&path, full);
+                    self.trees.loaded(&path, full, id);
                     self.by_path.insert(path, id);
                     report.loaded += 1;
                 }
@@ -1045,6 +1166,7 @@ impl SceneModels {
     pub(crate) fn notice_new_files(&mut self, every: bool) {
         for path in self.dates.changed(&self.asset_root, every) {
             self.by_path.remove(&path);
+            self.ground.forget(&path);
             self.kept.forget();
         }
     }
@@ -1118,6 +1240,7 @@ impl SceneModels {
                 drawn
             }
         };
+        self.trees.loaded(path, &full, id);
         self.by_path.insert(path.to_owned(), id);
         Ok(id)
     }
@@ -1129,6 +1252,8 @@ pub struct Scene3d {
     pub camera: Option<Camera3d>,
     /// Phase 131 : vues des joueurs en écran partagé (vide : une seule vue, `camera`).
     pub views: Vec<(se_render::ViewRect, Camera3d)>,
+    /// Phase 210 : appareil photo réel porté par la caméra de la scène.
+    pub photo: Option<se_ecs::PhotoCamera>,
     /// Soleil (celui par défaut si la scène n'a pas de `DirectionalLight`).
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
@@ -1147,12 +1272,16 @@ pub struct Scene3d {
     pub crowd_bounds: Option<(Vec3, Vec3)>,
     /// Personnages modulaires (phase 32) : instances à relier à leur palette d'os.
     pub characters: Vec<crate::character_view::CharacterSlot>,
+    /// Peau, yeux et cheveux de ces personnages (`Frame3d::living`, phase 193).
+    pub people: Vec<se_render::LivingLook>,
     /// Palette d'os partagée par les pièces d'un même personnage (`Frame3d::joint_palette`).
     pub joint_palette: Vec<glam::Mat4>,
     /// Chair des personnages (phase 181).
     pub flesh: crate::flesh_view::FleshFrame,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
+    /// Noms des pièces de mécanique à écrire sur l'image (phase 183).
+    pub part_labels: Vec<crate::damage_view::PartLabel>,
     /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
     pub(crate) car_lamps: Vec<(usize, se_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
@@ -1175,6 +1304,8 @@ pub struct Scene3d {
     pub tanks: Vec<se_render::TankSurface>,
     /// Zones d'herbe.
     pub grass: Vec<GrassPatch>,
+    /// Oiseaux et poissons des nuées et des bancs (phase 199).
+    pub swarms: Vec<se_render::SwarmBody>,
     /// Temps de la scène en secondes (particules, shaders animés).
     pub time: f32,
     /// Shaders de matériaux à résoudre : (indice dans `instances`, chemin `.wgsl`).
@@ -1207,6 +1338,8 @@ pub struct Scene3d {
     pub flags: Vec<crate::flag_view::Flag>,
     /// Instant affiché (s), celui du vent et des tissus.
     pub instant: f64,
+    /// Part du tick en cours déjà passée, de 0 à 1.
+    pub alpha: f32,
     /// Révision de la liste des modèles (voir [`crate::model_cache`]).
     pub(crate) revision: u64,
 }
@@ -1217,7 +1350,7 @@ pub struct Scene3d {
 pub struct MovingSet(Vec<u64>);
 
 impl MovingSet {
-    fn insert(&mut self, entity: Entity) {
+    pub(crate) fn insert(&mut self, entity: Entity) {
         let index = entity.index_u32() as usize;
         if self.0.len() <= index / 64 {
             self.0.resize(index / 64 + 1, 0);
@@ -1265,6 +1398,16 @@ pub struct BillboardItem {
     pub tint: [f32; 4],
 }
 
+/// Le moteur sait-il dessiner ce nom réservé (`@cube`, véhicule de l'atelier, matière, tenue) ?
+#[must_use]
+pub fn is_builtin_look(name: &str) -> bool {
+    name.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX)
+        || name.starts_with(crate::patine_view::PREFIX)
+        || name.starts_with(crate::outfit_view::PREFIX)
+        || name == crate::view::BUILTIN_WHITE
+        || se_render::BUILTIN_MODELS.contains(&name)
+}
+
 /// Charge un modèle : intégré (`@sapin`, `@arbre`…), `.png` = sprite 2.5D (silhouette),
 /// sinon fichier `.glb`.
 ///
@@ -1287,6 +1430,10 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
     }
     if text.starts_with(crate::outfit_view::PREFIX) {
         return crate::outfit_view::load(&text);
+    }
+    if let Some(shape) = se_look::tree_shape(&text, || std::fs::read_to_string(path)) {
+        // Arbre de la phase 178 : il pousse ici, à partir de sa recette.
+        return se_look::tree_model(&shape?, se_tree::Detail::Near, &text);
     }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
@@ -1364,16 +1511,63 @@ impl Scene3d {
         self.morph_weights.clear();
         errors.extend(crate::character_view::resolve_characters(
             renderer,
-            &self.characters,
+            &mut self.characters,
             &mut self.instances,
             &mut self.joint_palette,
             &mut self.morph_weights,
+            self.instant,
         ));
         if errors.is_empty() {
             Ok(())
         } else {
             anyhow::bail!("Animator : {}", errors.join(" ; "))
         }
+    }
+
+    /// Phase 193 : donne aux personnages leurs mèches et leurs pupilles, après
+    /// [`Self::apply_animations`]. `wait` : attendre que les cheveux aient poussé (capture).
+    pub fn dress_people(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+        wait: bool,
+    ) {
+        if self.characters.is_empty() {
+            return;
+        }
+        let mut system = world
+            .remove_non_send::<crate::people_view::PeopleSystem>()
+            .unwrap_or_default();
+        let around = crate::people_view::Around {
+            eye: self.camera.as_ref().map(|c| c.position),
+            origin: self.origin,
+            instant: self.instant,
+            wind: self.wind.as_ref(),
+            wait,
+        };
+        system.dress(
+            (gpu, renderer),
+            &self.characters,
+            (&mut self.instances, &mut self.entities),
+            &mut self.joint_palette,
+            &around,
+        );
+        let physics = world.get_resource::<se_physics::Physics3d>();
+        let lit = crate::people_view::FaceLight {
+            sun: self.sky.map_or(self.light, |s| s.light()),
+            lamps: &self.point_lights,
+            origin: self.origin,
+            physics,
+        };
+        system.adapt(
+            &self.characters,
+            &self.instances,
+            &mut self.people,
+            (self.instant, around.eye),
+            &|at, ahead, entity| lit.luminance(at, ahead, entity),
+        );
+        world.insert_non_send(system);
     }
 
     /// Échantillonne le vent autour de `eye` : tout ce qui plie dans l'image lit cette grille.
@@ -1418,34 +1612,94 @@ impl Scene3d {
         }
     }
 
-    /// Tissus simulés : drapeaux et voiles (phase 158), puis vêtements. `capture` : image
-    /// isolée, qui rattrape le temps écoulé depuis la précédente.
+    /// Tissus simulés : vêtements, puis drapeaux et voiles (phase 158).
     pub fn simulate_cloth(
         &mut self,
         world: &mut World,
         gpu: &se_render::GpuContext,
         renderer: &mut Renderer3d,
-        capture: bool,
+        look: Look<'_>,
     ) {
-        self.simulate_garments(world, gpu, renderer, capture);
+        self.simulate_garments(world, gpu, renderer, look.capture);
+        self.simulate_clothes(world, gpu, renderer, &look);
+        let eye = self.camera.as_ref().map_or(Vec3::ZERO, |c| c.position);
+        let instances = &mut self.instances;
+        let clock = (self.instant, self.alpha);
+        let from = (eye, self.origin);
+        crate::loose_view::draw(world, gpu, renderer, from, clock, look.capture, instances);
+        let now = (self.instant, self.origin);
+        crate::soil_bench_view::draw(world, gpu, renderer, now, look.capture, instances);
+        crate::rubble_view::draw(world, gpu, renderer, now, look.capture);
+        self.entities
+            .resize(self.instances.len(), Entity::PLACEHOLDER);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
         if known.is_none() && self.flags.is_empty() {
             return;
         }
         let mut system = known.unwrap_or_default();
-        system.simulate(
-            gpu,
-            renderer,
-            &self.flags,
-            self.wind.as_ref(),
-            (
-                self.instant,
-                self.camera.as_ref().map(|c| c.position),
-                self.origin,
-            ),
-            capture,
-            &mut self.instances,
-        );
+        let eyes = self.eyes(&look);
+        let moment = crate::clothes_view::Moment {
+            wind: self.wind.as_ref(),
+            time: self.instant,
+            eyes,
+            capture: look.capture,
+        };
+        let (flags, origin, out) = (&self.flags, self.origin, &mut self.instances);
+        let shared = se_detail::with_detail(world, |_, detail| {
+            system.simulate(gpu, renderer, flags, &moment, origin, detail, out);
+        });
+        if shared.is_none() {
+            let mut own = std::mem::take(&mut system.own);
+            system.simulate(gpu, renderer, flags, &moment, origin, &mut own, out);
+            system.own = own;
+        }
+        self.entities
+            .resize(self.instances.len(), Entity::PLACEHOLDER);
+        world.insert_non_send(system);
+    }
+
+    /// Caméras de l'image, pour juger de ce qui se voit.
+    fn eyes(&self, look: &Look<'_>) -> Vec<se_detail::Eye> {
+        let tall = look.height.max(1) as f32;
+        (self.view_list(look.camera).iter())
+            .map(|(_, c)| {
+                let at = self.origin + c.position.as_dvec3();
+                // Large : un tissu qui entre dans l'image est déjà en place.
+                se_detail::Eye::new(at, c.target - c.position, c.fov_y, 2.5 * tall, tall)
+            })
+            .collect()
+    }
+
+    /// Vêtements vivants (phase 189) : composant `Clothes`.
+    fn simulate_clothes(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+        look: &Look<'_>,
+    ) {
+        use crate::clothes_view::{LivingClothes, Moment};
+        let known = world.remove_non_send::<LivingClothes>();
+        if known.is_none()
+            && world
+                .query::<&se_ecs::Clothes>()
+                .iter(world)
+                .next()
+                .is_none()
+        {
+            return;
+        }
+        let mut system = known.unwrap_or_else(|| LivingClothes::new(look.asset_root));
+        let eyes = self.eyes(look);
+        let wind = self.wind.take();
+        let moment = Moment {
+            wind: wind.as_ref(),
+            time: self.instant,
+            eyes,
+            capture: look.capture,
+        };
+        system.simulate(gpu, renderer, self, world, &moment);
+        self.wind = wind;
         self.entities
             .resize(self.instances.len(), Entity::PLACEHOLDER);
         world.insert_non_send(system);
@@ -1522,6 +1776,10 @@ impl Scene3d {
                 continue;
             };
             for part in &slot.parts {
+                // Les mèches suivent le vent d'elles-mêmes.
+                if part.slot == "cheveux" && slot.hairdo.is_some() {
+                    continue;
+                }
                 // Un « Cloth » posé à la main garde le dernier mot, même éteint.
                 let chosen = slot.cloth.as_ref().is_some_and(|c| c.garment == part.slot);
                 if let Some(soft) = part.soft.as_ref().filter(|_| !chosen)
@@ -1543,6 +1801,40 @@ impl Scene3d {
             Camera3d::framing(min, max, Vec3::new(0.9, 0.75, 1.3), aspect)
         })
     }
+}
+
+/// Le personnage sans les habits du catalogue que `clothes` remplace.
+fn undressed(
+    character: &se_character::Character,
+    clothes: &se_ecs::Clothes,
+) -> se_character::Character {
+    use se_ecs::Covers;
+    let mut character = character.clone();
+    for info in clothes.pieces.iter().filter_map(|g| g.info().ok()) {
+        let slots: &[&str] = match info.covers {
+            Covers::Top => &["haut"],
+            Covers::Bottom => &["bas"],
+            Covers::Whole => &["haut", "bas"],
+            Covers::Back => &["cape"],
+        };
+        for slot in slots {
+            character.parts.remove(*slot);
+        }
+    }
+    character
+}
+
+/// Point de vue de l'image pour laquelle on calcule les tissus.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    /// Dossier des assets.
+    pub asset_root: &'a Path,
+    /// Caméra, si la scène ne partage pas l'écran.
+    pub camera: Camera3d,
+    /// Hauteur de l'image (pixels).
+    pub height: u32,
+    /// Image isolée, qui rattrape le temps écoulé depuis la précédente.
+    pub capture: bool,
 }
 
 /// Donne à chaque instance l'identifiant de son shader de matériau (chargé ou rechargé à
@@ -1597,6 +1889,7 @@ impl Scene3d {
             material: None,
             morph_weights: None,
             flesh: None,
+            living: None,
         }));
         out.into()
     }
@@ -1726,37 +2019,42 @@ impl Scene3d {
             .enumerate()
             .filter_map(|(i, (_, camera))| {
                 let instances = instances.get(i).or_else(|| instances.first())?;
-                Some(se_render::Frame3d {
-                    light: self.light,
-                    post: self.space_exposure(settings.post.clone()),
-                    dt: settings.dt,
-                    continuous: settings.continuous,
-                    joint_palette: &self.joint_palette,
-                    flesh: self.flesh.cells(),
-                    morph_weights: &self.morph_weights,
-                    sky: self.sky,
-                    clouds: self.clouds.as_ref(),
-                    wind_map: self.wind_map.as_ref(),
-                    water: &self.water,
-                    tanks: &self.tanks,
-                    grass: &self.grass,
-                    crowd: agents,
-                    movers,
-                    point_lights: &self.point_lights,
-                    reflection_probe: self.reflection_probe,
-                    // Dans la fenêtre, les effets avancent entre deux ticks.
-                    time: self.time + settings.ahead,
-                    particles: &self.particles,
-                    volumes: &self.volumes,
-                    obstacles: &self.obstacles,
-                    grounds: &self.grounds,
-                    decals: &self.decals,
-                    style: self.style,
-                    upscaling: settings.upscaling,
-                    origin: self.origin,
-                    panels: panels.get(i).map_or(&[], Vec::as_slice),
-                    ..se_render::Frame3d::new(*camera, instances)
-                })
+                Some(
+                    se_render::Frame3d {
+                        light: self.light,
+                        post: self.space_exposure(settings.post.clone()),
+                        dt: settings.dt,
+                        continuous: settings.continuous,
+                        joint_palette: &self.joint_palette,
+                        flesh: self.flesh.cells(),
+                        morph_weights: &self.morph_weights,
+                        living: &self.people,
+                        sky: self.sky,
+                        clouds: self.clouds.as_ref(),
+                        wind_map: self.wind_map.as_ref(),
+                        water: &self.water,
+                        tanks: &self.tanks,
+                        grass: &self.grass,
+                        crowd: agents,
+                        swarms: &self.swarms,
+                        movers,
+                        point_lights: &self.point_lights,
+                        reflection_probe: self.reflection_probe,
+                        // Dans la fenêtre, les effets avancent entre deux ticks.
+                        time: self.time + settings.ahead,
+                        particles: &self.particles,
+                        volumes: &self.volumes,
+                        obstacles: &self.obstacles,
+                        grounds: &self.grounds,
+                        decals: &self.decals,
+                        style: self.style,
+                        upscaling: settings.upscaling,
+                        origin: self.origin,
+                        panels: panels.get(i).map_or(&[], Vec::as_slice),
+                        ..se_render::Frame3d::new(*camera, instances)
+                    }
+                    .in_light_scale(),
+                )
             })
             .collect()
     }
@@ -1784,7 +2082,10 @@ pub fn has_3d(world: &mut World) -> bool {
                 se_ecs::query::With<se_ecs::Planting>,
             )>,
             se_ecs::query::With<se_ecs::ParticleEmitter>,
-            se_ecs::query::With<se_ecs::SmokeFire>,
+            se_ecs::query::Or<(
+                se_ecs::query::With<se_ecs::SmokeFire>,
+                se_ecs::query::With<se_ecs::LooseDebris>,
+            )>,
             se_ecs::query::With<se_ecs::Decal3d>,
             se_ecs::query::Or<(
                 se_ecs::query::With<se_destruction::Breakable>,
@@ -1868,6 +2169,7 @@ where
     let origin = models.origin;
     let mut scene = Scene3d {
         camera: None,
+        photo: None,
         views: Vec::new(),
         light: DirectionalLight::default(),
         instances: Vec::new(),
@@ -1879,8 +2181,10 @@ where
         crowd_bounds: None,
         origin,
         characters: Vec::new(),
+        people: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
+        part_labels: Vec::new(),
         car_lamps: Vec::new(),
         morph_weights: Vec::new(),
         flesh: crate::flesh_view::FleshFrame::default(),
@@ -1892,6 +2196,7 @@ where
         water: Vec::new(),
         tanks: Vec::new(),
         grass: Vec::new(),
+        swarms: Vec::new(),
         time: 0.0,
         shader_requests: Vec::new(),
         profile_requests: Vec::new(),
@@ -1908,6 +2213,7 @@ where
         wind_map: None,
         flags: Vec::new(),
         instant: 0.0,
+        alpha,
         revision: 0,
     };
     let step = world
@@ -1990,6 +2296,7 @@ where
                 Option<&'static se_physics::Collider3d>,
             )>,
             Option<&'static se_ecs::CrowdLook>,
+            Option<&'static crate::wear_view::WornLook>,
         );
         let mut still = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
         let mut animated = world.query_filtered::<Row, se_ecs::query::With<Animator>>();
@@ -2013,6 +2320,7 @@ where
             animator,
             heat,
             look,
+            worn,
         ) in listed.chain(animated.iter(world))
         {
             if hidden == Some(entity) {
@@ -2051,20 +2359,28 @@ where
                     Some(id) => *id,
                     None => {
                         if models.arriving(&model.model) {
-                            continue;
+                            // Un arbre entaillé garde son ancienne forme le temps que la
+                            // nouvelle pousse.
+                            let Some(id) = models.trees.meanwhile(entity) else {
+                                continue;
+                            };
+                            id
+                        } else {
+                            let id = models.get_or_load(&model.model, load)?;
+                            ids.insert(model.model.as_str(), id);
+                            id
                         }
-                        let id = models.get_or_load(&model.model, load)?;
-                        ids.insert(model.model.as_str(), id);
-                        id
                     }
                 },
             };
             let heat = heat.and_then(|(heat, collider)| {
                 crate::effects3d::heat_look(&transform, collider, heat)
             });
-            let extra = if material.is_some() || animator.is_some() || heat.is_some() {
+            let worn = worn.map(|w| w.skin);
+            let some = material.is_some() || heat.is_some() || worn.is_some();
+            let extra = if some || animator.is_some() {
                 extras.push(ModelExtras {
-                    material: crate::effects3d::hot_material(material, heat),
+                    material: crate::effects3d::hot_material(material, heat, worn),
                     animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
                 });
                 (extras.len() - 1) as u32
@@ -2110,6 +2426,10 @@ where
             (r.0, place)
         })
         .collect();
+    // Phase 199 : les bêtes posent leurs pas d'après la place qu'elles ont à cette image.
+    let watcher =
+        (models.watched_from.map(|p| p.as_dvec3() + origin)).or_else(|| scene_eye(world, alpha));
+    se_anim::beast::step_beasts(world, &posed, watcher, scene.instant);
     let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
     for (_, row) in order {
         let (entity, id, transform, tint, extra) = rows[row as usize];
@@ -2151,6 +2471,7 @@ where
             material,
             morph_weights: None,
             flesh: None,
+            living: None,
         });
         scene.entities.push(entity);
         // Sans palette CPU, le GPU échantillonne l'`Animator`.
@@ -2168,6 +2489,7 @@ where
         // Un shader change l'image sans changer de composant.
         let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
         models.kept.remember(still, moving, reusable);
+        models.trees.refresh();
     }
     scene.revision = models.kept.revision();
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
@@ -2178,7 +2500,10 @@ where
         let transform = interpolated_transform3d(&entity, alpha).unwrap_or_default();
         if let Some(camera) = entity.get::<se_ecs::Camera3d>() {
             let camera = to_render_camera(&transform, camera, origin);
-            scene.camera.get_or_insert(camera);
+            if scene.camera.is_none() {
+                scene.camera = Some(camera);
+                scene.photo = entity.get().cloned();
+            }
             scene.views.push((view.rect, camera));
         }
     }
@@ -2192,6 +2517,10 @@ where
             ..ModelInstance::new(id, seen_matrix(extra.transform, origin))
         });
         scene.entities.push(Entity::PLACEHOLDER);
+    }
+    if let Some(eye) = models.eye.or_else(|| scene_eye(world, alpha)) {
+        let eye = (eye - origin).as_vec3();
+        models.trees.animate(&mut scene, &mut models.kept, eye);
     }
     // Phase 155 : une lampe éclaire selon sa tension.
     for (entity, part) in crate::electric_view::lamps(world) {
@@ -2216,6 +2545,7 @@ where
         }
     }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
+    let real = real_light(world, &models.asset_root);
     let rare = rare_entities(world, registry);
     let (mut waters, mut tanks) = (Vec::new(), Vec::new());
     for entity in rare {
@@ -2234,18 +2564,27 @@ where
             let Some(catalog) = models.catalog_or_missing() else {
                 continue;
             };
+            let asset_root = models.asset_root.clone();
             let mut load_part = |path: &str| models.get_or_load(path, load);
+            let character = match entity_ref.get::<se_ecs::Clothes>() {
+                Some(clothes) => std::borrow::Cow::Owned(undressed(character, clothes)),
+                None => std::borrow::Cow::Borrowed(character),
+            };
             let mut slot = crate::character_view::push_character(
                 &mut scene.instances,
                 &catalog,
-                character,
+                &character,
                 (scene.wind.as_ref())
                     .and_then(|w| {
                         se_anim::gale::character_lean(w, &entity_ref, &transform.matrix(), origin)
                     })
                     .unwrap_or(glam::Mat4::IDENTITY)
                     * transform.matrix(),
-                entity_ref.get::<se_character::LipSync>(),
+                (
+                    entity_ref.get::<se_character::Figure>(),
+                    entity_ref.get::<se_character::LipSync>(),
+                ),
+                (&mut scene.people, &asset_root),
                 &mut load_part,
             )?;
             scene.moving.insert(entity);
@@ -2282,6 +2621,7 @@ where
             && let Some(camera) = entity_ref.get::<se_ecs::Camera3d>()
         {
             scene.camera = Some(to_render_camera(&place, camera, origin));
+            scene.photo = entity_ref.get().cloned();
         }
         if scene.settings.is_none()
             && let Some(settings) = entity_ref.get::<RenderSettings>()
@@ -2339,7 +2679,7 @@ where
             let ice = entity_ref
                 .get::<se_ecs::IceCover>()
                 .map_or(0.0, |i| i.thickness);
-            waters.push((water.clone(), transform.translation, ice));
+            waters.push((entity, water.clone(), transform.translation, ice));
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((entity, tank.clone(), transform.translation));
@@ -2352,12 +2692,17 @@ where
             });
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
-            scene
-                .grass
-                .push(se_look::grass_patch(transform.translation, grass));
+            let mut patch = se_look::grass_patch(transform.translation, grass);
+            patch.ground = models.grass_map(grass);
+            // Carte absente ou abîmée : pas d'herbe plutôt qu'une nappe plate sur la route.
+            if patch.ground.is_some() == grass.ground.is_some() {
+                scene.grass.push(patch);
+            }
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
             let mut lamp = crate::lamp_view::lamp(light, &transform);
+            let flux = if real { se_look::flux_kept(light) } else { 1.0 };
+            lamp.intensity *= flux;
             // Phase 155 : une lampe branchée éclaire selon sa tension.
             if let Some(part) = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get())
             {
@@ -2369,7 +2714,7 @@ where
                     .push(crate::lamp_view::ProfileRequest {
                         light: scene.point_lights.len(),
                         path: light.ies.clone(),
-                        lumens: light.lumens,
+                        lumens: light.lumens.map(|l| l * flux),
                     });
             }
             // Ampoule, boule, lanterne : la lumière part du dedans de l'objet lumineux, qui ne lui
@@ -2408,6 +2753,27 @@ where
             scene.light = se_look::sun(light);
         }
     }
+    if !scene.characters.is_empty() {
+        let online = world.contains_resource::<crate::flag_view::DisplayClock>();
+        let targets = crate::face_view::looked_at(world, &scene.characters, origin, online);
+        let bodies: Vec<glam::Mat4> = (scene.characters.iter())
+            .map(|s| {
+                scene
+                    .instances
+                    .get(s.first)
+                    .map_or(glam::Mat4::IDENTITY, |i| i.transform)
+            })
+            .collect();
+        let moment = crate::face_view::Moment {
+            now: scene.instant,
+            ahead: alpha.clamp(0.0, 1.0) * step,
+            eye: (models.watched_from).or(scene.camera.map(|c| c.position)),
+            online,
+        };
+        models
+            .faces
+            .animate(world, (&mut scene.characters, &bodies), &targets, moment);
+    }
     // L'œil n'est connu qu'une fois la caméra trouvée, sauf si une capture impose le sien.
     let eye = (models.watched_from)
         .or(scene.camera.map(|c| c.position))
@@ -2437,11 +2803,59 @@ where
             .entities
             .resize(scene.instances.len(), Entity::PLACEHOLDER);
     }
+    if crate::flock_view::any(world) {
+        (models.flocks).draw(world, (eye, scene.origin), scene.instant, &mut scene.swarms);
+    }
+    if crate::machine_view::any(world) {
+        let mut views = std::mem::take(&mut models.machines);
+        let mut piece = |name: &str| models.get_or_load(name, load);
+        let pieces = crate::machine_view::Pieces {
+            cord: piece("@cordon")?,
+            link: piece("@maillon")?,
+            cube: piece("@cube")?,
+        };
+        let moving = views.draw(
+            world,
+            (eye, scene.origin),
+            alpha,
+            pieces,
+            &mut piece,
+            &mut scene.instances,
+            &mut scene.entities,
+        );
+        models.machines = views;
+        for entity in moving? {
+            scene.moving.insert(entity);
+        }
+    }
     crate::tyre_view::show(world, &mut scene, eye, alpha);
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
+    let clock = crate::liquid_view::ViewClock {
+        alpha,
+        seconds: scene.instant,
+        image: scene.time,
+    };
     (scene.water, scene.tanks) =
-        crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
+        crate::liquid_view::surfaces(world, waters, tanks, clock, flows, &mut scene.point_lights);
+    if scene.water.iter().any(|w| w.sea.is_some()) {
+        let mut spray = world
+            .remove_resource::<crate::spray_view::Spray>()
+            .unwrap_or_default();
+        let wind = scene.wind.as_ref();
+        // Un casque ou un écran partagé regarde de plusieurs côtés à la fois.
+        let alone = models.watched_from.is_none() && scene.views.is_empty();
+        let gaze = (scene.camera.filter(|_| alone))
+            .and_then(|c| crate::spray_view::Gaze::new(c.target - c.position, c.fov_y));
+        spray.show(
+            &scene.water,
+            (eye, origin, gaze),
+            |at| wind.map_or(Vec3::ZERO, |w| w.at(at)),
+            scene.instant,
+            &mut scene.particles,
+        );
+        world.insert_resource(spray);
+    }
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
@@ -2567,6 +2981,25 @@ fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
     se_liquid::LiquidDetail::Full { cells, live: true }
 }
 
+/// Échelle de lumière du projet (phase 186), lue une fois dans ses assets.
+pub(crate) fn project_light(
+    world: &mut World,
+    asset_root: &Path,
+) -> Option<se_ecs::LightScaleMode> {
+    let path = se_core::asset_path(asset_root, se_ecs::RENDER_FILE);
+    se_ecs::ProjectRender::load(world, &path).light_scale
+}
+
+/// La scène à dessiner suit-elle la vraie échelle de lumière (phase 186) ?
+fn real_light(world: &mut World, asset_root: &Path) -> bool {
+    let scene = world.query::<&RenderSettings>().iter(world).next();
+    let scale = match scene.and_then(|s| s.light_scale) {
+        None => project_light(world, asset_root),
+        own => own,
+    };
+    scale == Some(se_ecs::LightScaleMode::Real)
+}
+
 /// Réglages effectifs : préréglage (`auto` → `detected`) puis surcharges du composant.
 ///
 /// # Errors
@@ -2580,6 +3013,11 @@ pub fn resolve_post(
     let Some(settings) = settings else {
         return Ok(preset);
     };
+    let preset = if settings.light_scale == Some(se_ecs::LightScaleMode::Real) {
+        preset.for_real_light()
+    } else {
+        preset
+    };
     let mut base = serde_json::to_value(&preset).map_err(|e| e.to_string())?;
     let mut over = serde_json::to_value(settings).map_err(|e| e.to_string())?;
     if let Some(map) = over.as_object_mut() {
@@ -2589,13 +3027,31 @@ pub fn resolve_post(
     serde_json::from_value(base).map_err(|e| format!("réglages de rendu invalides : {e}"))
 }
 
+/// Lignes calculées en 3D sur un téléphone, avant agrandissement. Un écran de 15 cm en a 1080 ou
+/// plus : la différence s'y voit à peine, et le calcul est divisé par deux.
+const PHONE_LINES: f32 = 720.0;
+/// Temps d'image visé sur un téléphone (40 FPS) : 30 FPS restent tenus quand il chauffe.
+const PHONE_FRAME_MS: f32 = 25.0;
+/// Échelle la plus basse de la qualité automatique : 486 lignes sur 1080.
+const PHONE_LEAST_SCALE: f32 = 0.45;
+
 /// Réglages d'une scène sur un téléphone (phase 147) : le préréglage choisi pour un PC devient
-/// « bas » ; les effets réglés un à un par le créateur restent.
-fn phone_settings(settings: &RenderSettings) -> RenderSettings {
-    RenderSettings {
+/// « bas » ; les effets réglés un à un par le créateur restent. La 3D se calcule sur
+/// [`PHONE_LINES`] lignes au plus, l'interface sur toutes celles de l'écran (`screen`), et la
+/// qualité baisse toute seule si le téléphone ne suit pas, ou chauffe.
+fn phone_settings(settings: &RenderSettings, screen: (u32, u32)) -> RenderSettings {
+    let mut out = RenderSettings {
         quality: Some(RenderQuality::Low),
         ..settings.clone()
-    }
+    };
+    let lines = screen.0.min(screen.1).max(1) as f32;
+    out.render_scale
+        .get_or_insert((PHONE_LINES / lines).min(1.0));
+    let budget = out.budget.get_or_insert_default();
+    budget.enabled.get_or_insert(true);
+    budget.target_ms.get_or_insert(PHONE_FRAME_MS);
+    budget.min_render_scale.get_or_insert(PHONE_LEAST_SCALE);
+    out
 }
 
 fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
@@ -2622,6 +3078,7 @@ pub(crate) fn prepare_post(
     three: &mut Renderer3d,
     asset_root: &Path,
     (settings, quality): (Option<&RenderSettings>, Option<&se_ecs::AdvancedRendering>),
+    screen: (u32, u32),
 ) -> PostSettings {
     let on_phone = world
         .get_resource::<se_platform::Platform>()
@@ -2632,18 +3089,36 @@ pub(crate) fn prepare_post(
         three.detected_quality()
     };
     let mut error = None;
-    let for_phone = settings.filter(|_| on_phone).map(phone_settings);
+    let for_phone =
+        on_phone.then(|| phone_settings(settings.unwrap_or(&RenderSettings::default()), screen));
     let settings = for_phone.as_ref().or(settings);
     // Le préréglage choisi par le joueur passe devant celui du jeu ; ses effets réglés un à un
-    // restent.
-    let chosen = world
+    // restent. L'éditeur peut imposer le sien à sa vue.
+    let view = world.get_resource::<ViewQuality>().copied();
+    let walking = view.is_some_and(|v| !v.playing);
+    let player = world
         .get_resource::<crate::player_options::PlayerOptions>()
-        .and_then(crate::player_options::PlayerOptions::quality)
-        .map(|quality| RenderSettings {
-            quality: Some(quality),
+        .and_then(crate::player_options::PlayerOptions::quality);
+    let chosen = match view {
+        Some(view) if walking => Some(view_quality::to_walk(settings, view.quality)),
+        _ => player
+            .or(view.map(|v| v.quality))
+            .map(|quality| view_quality::as_player(settings, quality))
+            // Phase 175 : réglages trouvés en mesurant cette machine.
+            .or_else(|| {
+                let creator = settings.cloned().unwrap_or_default();
+                crate::auto_tune::settings(world)
+                    .map(|tuned| crate::auto_tune::knobs::over(&creator, tuned))
+            }),
+    };
+    let settings = chosen.as_ref().or(settings);
+    let scaled = project_light(world, asset_root)
+        .filter(|_| settings.is_none_or(|s| s.light_scale.is_none()))
+        .map(|scale| RenderSettings {
+            light_scale: Some(scale),
             ..settings.cloned().unwrap_or_default()
         });
-    let settings = chosen.as_ref().or(settings);
+    let settings = scaled.as_ref().or(settings);
     let detail = liquid_detail(quality_of(settings, detected));
     if let Some(mut own) = world.get_resource_mut::<se_liquid::LiquidDetail>() {
         own.set_if_neq(detail);
@@ -2652,8 +3127,11 @@ pub(crate) fn prepare_post(
         error = Some(e);
         PostSettings::preset(detected)
     });
-    apply_ray_tracing_mode(&mut post, quality);
-    if let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>() {
+    if !walking || quality.is_some_and(|q| q.raytracing == se_ecs::RayTracing::Off) {
+        apply_ray_tracing_mode(&mut post, quality);
+    }
+    if !walking && let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>()
+    {
         options.adjust(&mut post);
     }
     let wanted = post.color_grading.lut.clone();
@@ -2673,20 +3151,13 @@ pub(crate) fn prepare_post(
     } else if wanted.is_some() && three.lut_key().is_none() {
         post.color_grading.lut = None;
     }
-    // Flou voulu par la caméra du joueur, par-dessus les réglages de la scène.
-    if let Some(se_ecs::CameraBlur(blur)) = world.get_resource().copied() {
-        post.motion_blur.enabled = blur > 0.0;
-        post.motion_blur.intensity = blur;
-    }
+    player_blur(world)(&mut post);
     // Phase 144 : accessibilité du joueur, par-dessus les réglages du jeu.
-    let access = crate::accessibility::current(world);
-    post.color_matrix = access.color_matrix();
-    if access.reduced_motion {
-        post.motion_blur.enabled = false;
-    }
+    post.color_matrix = crate::accessibility::current(world).color_matrix();
     let info = RenderInfo {
         gpu: gpu.adapter_summary(),
         detected_quality: detected.name().to_owned(),
+        editor_quality: view.map(|_| post.quality.name().to_owned()),
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
         lueur: three.lueur_stats().to_json(),
@@ -2703,6 +3174,20 @@ pub(crate) fn prepare_post(
         world.insert_resource(info);
     }
     post
+}
+
+/// Flou voulu par la caméra du joueur, par-dessus les réglages de la scène ; aucun si le joueur a
+/// demandé moins de mouvement (phase 144).
+pub(crate) fn player_blur(world: &World) -> impl Fn(&mut PostSettings) + use<> {
+    let camera = world.get_resource::<se_ecs::CameraBlur>().copied();
+    let reduced = crate::accessibility::current(world).reduced_motion;
+    move |post| {
+        if let Some(se_ecs::CameraBlur(blur)) = camera {
+            post.motion_blur.enabled = blur > 0.0;
+            post.motion_blur.intensity = blur;
+        }
+        post.motion_blur.enabled &= !reduced;
+    }
 }
 
 /// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
@@ -2730,7 +3215,10 @@ pub(crate) fn publish_lueur(world: &mut World, gpu: &se_render::GpuContext, thre
 
 /// Phase 104 : le mode de ray tracing d'`AdvancedRendering` (outil `set_raytracing`) passe
 /// devant le préréglage ; `auto` (défaut) laisse le préréglage et les surcharges décider.
-fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::AdvancedRendering>) {
+pub(crate) fn apply_ray_tracing_mode(
+    post: &mut PostSettings,
+    quality: Option<&se_ecs::AdvancedRendering>,
+) {
     use se_ecs::RayTracing;
     let rt = &mut post.ray_tracing;
     match quality.map_or(RayTracing::Auto, |q| q.raytracing) {
@@ -2761,7 +3249,7 @@ fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::Adva
 fn window_loader(
     renderer: &mut WindowRenderer,
 ) -> impl FnMut(&Path) -> Result<ModelId, se_render::RenderError> + '_ {
-    |path| load_model_data(path).and_then(|model| renderer.load_model(&model))
+    |path| load_scene_model(path).and_then(|model| renderer.load_model(&model))
 }
 
 /// Dessine la scène 3D du monde dans la fenêtre.
@@ -2879,25 +3367,17 @@ impl WindowFrame {
         })
     }
 
-    /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre, ou tout
-    /// (`everything`). `drawing` est appelée une fois les shaders prêts, avant de dessiner. Renvoie le temps de compilation.
+    /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre. `drawing`
+    /// est appelée une fois les shaders prêts, avant de dessiner. Renvoie le temps de compilation.
     pub(crate) fn warm_up(
         &self,
         gpu: &GpuContext,
         three: &mut Renderer3d,
         size: (u32, u32),
-        everything: bool,
         drawing: impl Fn(),
     ) -> Result<std::time::Duration, se_render::RenderError> {
         self.with_frames(|frames| match frames.first() {
-            Some(frame) => {
-                let start = std::time::Instant::now();
-                if everything {
-                    three.prepare_pipelines(gpu, &frame.post);
-                }
-                let before = start.elapsed();
-                Ok(before + three.warm_up_with(gpu, size, frame, &drawing)?)
-            }
+            Some(frame) => three.warm_up_with(gpu, size, frame, &drawing),
             None => Ok(std::time::Duration::ZERO),
         })
     }
@@ -2970,6 +3450,7 @@ impl WindowFrame {
             .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
+        next.dress_people(world, gpu, three, false);
         models.flesh.look_ahead(&next, world, three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         self.blend = crate::frame_blend::Blend3d::new(
@@ -3110,11 +3591,18 @@ pub fn extract_window(
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(world, gpu, three, false);
+    scene.dress_people(world, gpu, three, false);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
-    let camera = scene.camera_or_framing(three, aspect);
+    let mut camera = scene.camera_or_framing(three, aspect);
+    let look = Look {
+        asset_root: &models.asset_root,
+        camera,
+        height: h,
+        capture: false,
+    };
+    scene.simulate_cloth(world, gpu, three, look);
     scene.map_wind(world, camera.position);
     let mut post = prepare_post(
         world,
@@ -3122,7 +3610,15 @@ pub fn extract_window(
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
+        (w, h),
     );
+    // En écran partagé, chaque joueur garde une image nette.
+    if scene.views.is_empty()
+        && let Some(photo) = crate::photo_camera::chosen(world, &scene, true)
+    {
+        let lens = (&mut camera, aspect);
+        crate::photo_camera::apply(world, three, &scene, &photo, lens, &mut post);
+    }
     crate::detail_budget::follow(world, &mut post, three.profile());
     let settings = FrameSettings {
         post,
@@ -3148,11 +3644,18 @@ pub fn extract_window(
         renderer.gpu_and_renderer_3d()?,
         (&cameras, (w, h), dt),
     )?;
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
@@ -3214,32 +3717,69 @@ pub fn render_offscreen(
     models: &mut SceneModels,
     view: (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(
-        renderer,
-        size,
-        engine,
-        models,
-        view,
-        (true, false),
-        |r, rects, f| match f {
-            [frame] if frame.post.anti_aliasing == se_render::AntiAliasing::Taa => {
-                r.draw_3d(frame)?;
-                // Seule, une image n'a qu'un point par pixel : un joint de tôle devenait une ligne
-                // de points. Le temps et les objets restent figés pendant la suite.
-                let mut next = frame.clone();
-                next.continuous = true;
-                next.dt = 0.0;
-                next.movers = &[];
-                for _ in 2..CAPTURE_FRAMES {
-                    r.draw_3d(&next)?;
-                    r.gpu().wait_idle()?;
-                }
-                r.render_3d(&next)
+    // Phase 210 : une pose dure. La photo d'un objet qui bouge a besoin de deux instants : la
+    // scène au tick d'avant, affinée, puis une image au tick en cours.
+    let blurred = {
+        let world = &mut engine.world;
+        let scene = world.query::<&se_ecs::PhotoCamera>().iter(world).next();
+        let scene = scene.filter(|_| view.0.is_none());
+        let asked = world
+            .get_resource::<se_ecs::PhotoRequest>()
+            .map(|r| &r.camera);
+        asked.or(scene).is_some_and(|c| c.enabled && c.motion_blur)
+    };
+    let shot = Shot {
+        moment: blurred.then_some(0.0),
+        ..Shot::ISOLATED
+    };
+    let mut image = offscreen_frame(renderer, size, engine, models, view, shot, settled)?;
+    if blurred {
+        let shot = Shot {
+            moment: Some(1.0),
+            ..Shot::GAME
+        };
+        image = offscreen_frame(
+            renderer,
+            size,
+            engine,
+            models,
+            view,
+            shot,
+            |r, rects, f| match f {
+                [frame] => r.render_3d(frame),
+                frames => r.render_split_3d(rects, frames),
+            },
+        )?;
+    }
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    crate::photo_camera::publish(&mut engine.world, gpu, three);
+    Ok(image)
+}
+
+/// Image isolée ; avec l'anticrénelage temporel, affinée comme devant un joueur immobile.
+fn settled(
+    r: &mut OffscreenRenderer,
+    rects: &[se_render::ViewRect],
+    frames: &[se_render::Frame3d<'_>],
+) -> Result<se_render::ImageData, se_render::RenderError> {
+    match frames {
+        [frame] if frame.post.anti_aliasing == se_render::AntiAliasing::Taa => {
+            r.draw_3d(frame)?;
+            // Seule, une image n'a qu'un point par pixel : un joint de tôle devenait une ligne de
+            // points. Le temps et les objets restent figés pendant la suite.
+            let mut next = frame.clone();
+            next.continuous = true;
+            next.dt = 0.0;
+            next.movers = &[];
+            for _ in 2..CAPTURE_FRAMES {
+                r.draw_3d(&next)?;
+                r.gpu().wait_idle()?;
             }
-            [frame] => r.render_3d(frame),
-            frames => r.render_split_3d(rects, frames),
-        },
-    )
+            r.render_3d(&next)
+        }
+        [frame] => r.render_3d(frame),
+        frames => r.render_split_3d(rects, frames),
+    }
 }
 
 /// Comme [`render_offscreen`], en path tracing (phase 24 ; GPU à ray tracing matériel).
@@ -3260,7 +3800,7 @@ pub fn render_offscreen_path_traced(
         engine,
         models,
         view,
-        (true, false),
+        Shot::ISOLATED,
         |r, _, f| r.render_3d_path_traced(&f[0], settings),
     )
 }
@@ -3288,7 +3828,7 @@ pub fn compare_offscreen(
         engine,
         models,
         view,
-        (true, false),
+        Shot::ISOLATED,
         |r, _, f| r.compare_with_reference(&f[0], settings, compare),
     )
 }
@@ -3311,7 +3851,7 @@ pub fn draw_offscreen(
         engine,
         models,
         view,
-        (true, true),
+        Shot::GAME,
         |r, _, f| r.draw_3d(&f[0]),
     )
 }
@@ -3331,14 +3871,28 @@ pub fn with_offscreen_frame<T>(
         &se_render::Frame3d<'_>,
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
-    let view = (None, None);
+    with_offscreen_view(renderer, size, engine, models, (None, None), run)
+}
+
+/// Comme [`with_offscreen_frame`], vue de `eye` vers `look_at` s'ils sont donnés.
+pub(crate) fn with_offscreen_view<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    view: (Option<Vec3>, Option<Vec3>),
+    run: impl FnOnce(
+        &mut OffscreenRenderer,
+        &se_render::Frame3d<'_>,
+    ) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
     offscreen_frame(
         renderer,
         size,
         engine,
         models,
         view,
-        (true, true),
+        Shot::GAME,
         |r, _, f| run(r, &f[0]),
     )
 }
@@ -3414,7 +3968,10 @@ pub fn draw_stereo(
         engine,
         models,
         view,
-        (false, true),
+        Shot {
+            strict: false,
+            ..Shot::GAME
+        },
         |r, _, f| {
             let near = |c: Camera3d| c.moved((-f[0].origin).as_vec3());
             let (cameras, center) = (cameras.map(near), near(center));
@@ -3446,21 +4003,53 @@ pub fn draw_stereo(
     )
 }
 
-/// `strict` : une animation ou un shader fautif arrête la capture au lieu d'être ignoré.
+/// Façon de dessiner une image hors écran.
+#[derive(Debug, Clone, Copy)]
+struct Shot {
+    /// Une animation ou un shader fautif arrête la capture au lieu d'être ignoré.
+    strict: bool,
+    /// Suite de l'image précédente.
+    continuous: bool,
+    /// Phase 210 : instant entre les deux derniers ticks (0 à 1), pour dessiner le mouvement
+    /// d'un tick entier. `None` : l'instant du moteur.
+    moment: Option<f32>,
+}
+
+impl Shot {
+    const ISOLATED: Self = Self {
+        strict: true,
+        continuous: false,
+        moment: None,
+    };
+    const GAME: Self = Self {
+        continuous: true,
+        ..Self::ISOLATED
+    };
+}
+
 fn offscreen_frame<T>(
     renderer: &mut OffscreenRenderer,
     size: (u32, u32),
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
     (eye, look_at): (Option<Vec3>, Option<Vec3>),
-    (strict, continuous): (bool, bool),
+    shot: Shot,
     render: impl FnOnce(
         &mut OffscreenRenderer,
         &[se_render::ViewRect],
         &[se_render::Frame3d<'_>],
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
-    let alpha = engine.alpha();
+    let Shot {
+        strict,
+        continuous,
+        moment,
+    } = shot;
+    let alpha = moment.unwrap_or_else(|| engine.alpha());
+    let dt = match moment {
+        None => 1.0 / 60.0,
+        Some(_) => (engine.world.get_resource::<se_core::FixedStep>()).map_or(0.05, |s| s.0),
+    };
     // Un point de vue à bord est vu depuis le vaisseau (phase 170).
     let mut seen = |p: Vec3| se_space::view::free_view(&mut engine.world, p.as_dvec3(), alpha);
     let (eye, look_at) = (eye.map(&mut seen), look_at.map(&mut seen));
@@ -3478,7 +4067,7 @@ fn offscreen_frame<T>(
         sync_maille(&mut engine.world, models, gpu, three)?;
     }
     let mut load =
-        |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
+        |path: &Path| load_scene_model(path).and_then(|model| renderer.load_model(&model));
     models.watched_from = eye;
     let scene = collect_3d(
         &mut engine.world,
@@ -3522,15 +4111,25 @@ fn offscreen_frame<T>(
         animated?;
     }
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(&mut engine.world, gpu, three, strict);
+    scene.dress_people(&mut engine.world, gpu, three, true);
+    for (entity, found) in &mut models.boxes {
+        let parts = se_ecs::descendants_of(&engine.world, *entity);
+        let mine = |e: &Entity| e == entity || parts.contains(e);
+        let drawn: Vec<_> = (scene.instances.iter().zip(&scene.entities))
+            .filter(|(_, e)| mine(e))
+            .map(|(i, _)| *i)
+            .collect();
+        *found = three.scene_bounds(&drawn);
+    }
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
-    let post = prepare_post(
+    let mut post = prepare_post(
         &mut engine.world,
         gpu,
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
+        size,
     );
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
@@ -3555,10 +4154,24 @@ fn offscreen_frame<T>(
         // Point de vue libre : une seule vue.
         scene.views.clear();
     }
+    if scene.views.is_empty()
+        && let Some(photo) = crate::photo_camera::chosen(&engine.world, &scene, eye.is_none())
+    {
+        let (world, lens) = (&mut engine.world, (&mut camera, aspect));
+        crate::photo_camera::apply(world, three, &scene, &photo, lens, &mut post);
+    }
+    let look = Look {
+        asset_root: &models.asset_root,
+        camera,
+        height: size.1,
+        capture: strict,
+    };
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.simulate_cloth(&mut engine.world, gpu, three, look);
     scene.map_wind(&mut engine.world, camera.position);
     let frame = FrameSettings {
         post,
-        dt: 1.0 / 60.0,
+        dt,
         continuous,
         ahead: 0.0,
         // Capture : échelle fixe (pas de résolution dynamique hors écran).
@@ -3600,11 +4213,18 @@ fn offscreen_frame<T>(
     if eye.is_none() {
         watch_liquids(&mut engine.world, &cameras, scene.origin, size);
     }
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         &mut engine.world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        &engine.world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
@@ -3733,8 +4353,22 @@ mod tests {
     fn a_phone_starts_from_the_low_preset() {
         let scene: RenderSettings =
             serde_json::from_str(r#"{"quality": "ultra", "bloom": {"intensity": 0.5}}"#).unwrap();
-        let post = resolve_post(Some(&phone_settings(&scene)), Quality::Low).unwrap();
-        assert!(!post.ssao.enabled);
-        assert_eq!(post.bloom.intensity, 0.5);
+        let post = |scene: &RenderSettings, screen| {
+            resolve_post(Some(&phone_settings(scene, screen)), Quality::Low).unwrap()
+        };
+        let full = post(&scene, (2340, 1080));
+        assert!(!full.ssao.enabled);
+        assert_eq!(full.bloom.intensity, 0.5);
+        assert!((full.render_scale - 720.0 / 1080.0).abs() < 1e-3);
+        assert!(full.budget.enabled);
+        // Téléphone tenu droit, puis petit écran.
+        assert_eq!(post(&scene, (1080, 2340)).render_scale, full.render_scale);
+        assert_eq!(post(&scene, (1280, 720)).render_scale, 1.0);
+        // Le créateur a le dernier mot.
+        let own: RenderSettings =
+            serde_json::from_str(r#"{"render_scale": 0.9, "budget": {"enabled": false}}"#).unwrap();
+        let own = post(&own, (2340, 1080));
+        assert_eq!(own.render_scale, 0.9);
+        assert!(!own.budget.enabled);
     }
 }

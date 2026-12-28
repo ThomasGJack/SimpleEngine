@@ -147,6 +147,30 @@ fn a_beginner_builds_tunes_and_drives_a_car() {
     assert!(desk.ui.workshop.trial.as_ref().unwrap().passed());
     assert!(!desk.ui.workshop.trial.as_ref().unwrap().curves.is_empty());
 
+    // Un moteur d'une phrase : celle proposée suffit.
+    let quiet = car.clone();
+    desk.click("Poser le moteur");
+    assert!(desk.sees("V8 6,2 L"), "{}", desk.ui.workshop.message);
+    let strong = desk.vehicle().0;
+    assert_ne!(strong, quiet, "{}", desk.ui.workshop.message);
+    desk.click("Double sortie");
+    assert!(desk.sees("V8 6,2 L"), "{}", desk.ui.workshop.message);
+    let car = desk.vehicle().0;
+
+    // Un klaxon d'une phrase : celle proposée suffit.
+    let horn = |desk: &mut Desk| {
+        let id = desk.ui.workshop.shown.unwrap();
+        let world = &mut desk.bench.state.engine.world;
+        let car = entity_by_id(world, id).unwrap();
+        world.get::<se_audio::Horn>(car).cloned()
+    };
+    desk.click("Poser l'avertisseur");
+    let fitted = horn(&mut desk).expect("avertisseur posé");
+    assert_eq!(fitted.kind, se_audio::HornKind::Air);
+    assert!(desk.sees("Sur mesure"), "{:?}", desk.texts);
+    desk.click("Remettre celui d'usine");
+    assert_eq!(horn(&mut desk), None);
+
     // Une pièce de plus, puis de moins.
     desk.click("Ajouter la pièce");
     assert_ne!(desk.vehicle().0, car, "{}", desk.ui.workshop.message);
@@ -225,4 +249,33 @@ fn a_beginner_sees_how_a_submarine_floats_and_pierces_it() {
     assert!(desk.sees("Boucher"));
     desk.click("Vider l'eau");
     assert_eq!(desk.vehicle().1.machine.breach, [0; 6]);
+}
+
+/// Phase 187 : sans aucun réglage, une voiture construite d'une phrase passe un essai de choc,
+/// montre ses courbes, se cabosse et se répare.
+#[test]
+fn a_beginner_throws_a_car_at_a_wall_and_reads_the_curves() {
+    let Ok(gpu) = GpuContext::new_headless() else {
+        assert!(std::env::var("SE_REQUIRE_GPU").is_err(), "pas de GPU");
+        return;
+    };
+    let mut desk = Desk::new(&gpu);
+    desk.click("Construire");
+    desk.frame();
+    desk.click("Mur à 50 km/h");
+    assert!(desk.sees("comme de vraies voitures"));
+    assert!(desk.sees("Décélération (g)"));
+    assert!(desk.sees("Enfoncement (cm)"));
+    // L'essai n'a rien abîmé.
+    assert!(!desk.sees("Boîte noire"));
+
+    desk.click("Cabosser la voiture");
+    desk.frame();
+    assert!(desk.sees("Boîte noire (1)"));
+    let shown: Vec<&str> = desk.texts.iter().map(|(t, _)| t.as_str()).collect();
+    println!("{shown:?}");
+
+    desk.click("Réparer");
+    desk.frame();
+    assert!(!desk.sees("Boîte noire"));
 }

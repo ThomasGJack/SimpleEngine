@@ -12,12 +12,15 @@ use se_net::MoveInput;
 use super::corner::{Body, Grip, Held, Motor, center, corners, finest, paces, suspension};
 use super::engine::{FUEL_DENSITY, shift, shift_by_hand, total_ratio};
 use super::params::{AIR_DENSITY, RealCarParams};
+use super::rubber::{Effort, End};
 use super::state::{AIR_TEMPERATURE, CarState, ENGINE_CUT, WHEELS};
 use super::tyre::{BURST_TEMPERATURE, heat_and_wear, leak, over_inflated};
 use crate::controls::BUTTON_HANDBRAKE;
 use crate::ground::{Ground, water_depth};
 use crate::land::trailer::{Convoy, Pull, Trailer};
+use crate::mechanics::{HEAVY_STEERING, LOOSE_MOUNT, STOPPED};
 use crate::physics::{GRAVITY, wrap_angle};
+use crate::soft;
 use crate::state::{FLAG_AIDS_OFF, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
 /// Chaleur massique de la fonte (J/kg/K).
@@ -90,7 +93,13 @@ fn driver(
     } else {
         (gas, brake, reverse)
     };
-    car.gas = approach(car.gas, gas, PEDAL_RATE);
+    // Sur un silentbloc mort, le moteur bascule avant de pousser.
+    let soft = if car.health.has(LOOSE_MOUNT) {
+        0.35
+    } else {
+        1.0
+    };
+    car.gas = approach(car.gas, gas, PEDAL_RATE * soft);
     car.brake = approach(car.brake, brake, PEDAL_RATE);
     if manual {
         shift_by_hand(p, car, forward, dt);
@@ -125,7 +134,13 @@ fn driver(
     let free = wish * p.max_steer;
     let target =
         (free + (helped - free) * p.steer_help.clamp(0.0, 1.0)).clamp(-p.max_steer, p.max_steer);
-    n.steer = approach(n.steer, target, p.steer_rate);
+    // Sans assistance, le volant est lourd, surtout à l'arrêt.
+    let light = if n.car.health.has(HEAVY_STEERING) {
+        0.3 + 0.5 * (forward.abs() / 20.0).min(1.0)
+    } else {
+        1.0
+    };
+    n.steer = approach(n.steer, target, p.steer_rate * light);
 
     // Correcteur de trajectoire : freine une roue et réduit les gaz quand la voiture tourne
     // trop, pas assez, ou que l'arrière dérive au-delà de son maximum.
@@ -168,24 +183,41 @@ struct Spent {
     brake: [f32; WHEELS],
     /// Travail du moteur.
     work: f32,
+    /// Pneus mesurés : ce que chacun a subi.
+    efforts: [Effort; WHEELS],
 }
 
 impl Spent {
     /// Températures, usure, carburant.
     fn age(&self, p: &RealCarParams, car: &mut CarState, speed: f32, dt: f32) {
         for i in 0..WHEELS {
-            let state = (car.tyre_temp[i], car.tyre_wear[i]);
-            let (temp, wear) = heat_and_wear(
-                p,
-                state,
-                self.slip[i] / dt,
-                self.roll[i] / dt,
-                speed,
-                car.wet,
-                dt,
-            );
-            car.tyre_temp[i] = temp;
-            car.tyre_wear[i] = wear;
+            let measured = p.has_measured_tyres();
+            let (temp, ends) = if measured {
+                let effort = Effort {
+                    speed,
+                    wet: car.wet,
+                    ..self.efforts[i]
+                };
+                let before = (car.tyre_temp[i], car.tyre_air[i], car.is_burst(i));
+                let (skin, end) = car.rubber.age(p, i, before, &effort, dt);
+                car.tyre_temp[i] = skin;
+                car.tyre_wear[i] = car.rubber.wear(i);
+                (car.rubber.air[i], end == End::Burst)
+            } else {
+                let state = (car.tyre_temp[i], car.tyre_wear[i]);
+                let (temp, wear) = heat_and_wear(
+                    p,
+                    state,
+                    self.slip[i] / dt,
+                    self.roll[i] / dt,
+                    speed,
+                    car.wet,
+                    dt,
+                );
+                car.tyre_temp[i] = temp;
+                car.tyre_wear[i] = wear;
+                (temp, temp > BURST_TEMPERATURE || wear >= 1.0)
+            };
             car.tyre_air[i] = leak(
                 p,
                 car.tyre_air[i],
@@ -193,7 +225,7 @@ impl Spent {
                 temp,
                 dt,
             );
-            if temp > BURST_TEMPERATURE || wear >= 1.0 || over_inflated(p, car.tyre_air[i], temp) {
+            if ends || over_inflated(p, car.tyre_air[i], temp) {
                 car.burst |= 1 << i;
             }
             let drum = i >= 2 && p.drum_rear > 0.5;
@@ -307,6 +339,12 @@ fn advance(
         let across = point(1) + point(3) - point(0) - point(2);
         across.cross(along).normalize_or(Vec3::Y)
     };
+    let belly = (corners.iter().any(|c| c.mire > 0.0) || ground.soft(s.position).is_some())
+        .then(|| {
+            let low = CLEARANCE - p.ride_height;
+            soft::Belly::read(ground, (s.position, q), low, (p.width, p.length))
+        })
+        .flatten();
     let depth = water_depth(ground, s.position.x, s.position.z);
     let drowned = depth > p.max_wade_depth;
     let wind = ground.wind(s.position + Vec3::Y);
@@ -328,7 +366,7 @@ fn advance(
 
     let inertia = inertia(p, mass);
     let ratio = total_ratio(p, car.gear);
-    let engine_health = 1.0 - 0.7 * car.damage[0];
+    let engine_health = (1.0 - 0.7 * car.damage[0]) * car.health.power();
     let empty = car.fuel_used >= p.fuel_capacity;
 
     let body = Body {
@@ -355,8 +393,13 @@ fn advance(
     let mut roll_energy = [0.0f32; WHEELS];
     let mut brake_energy = [0.0f32; WHEELS];
     let mut work = 0.0f32;
+    let measured = p.has_measured_tyres();
+    let mut efforts: [Effort; WHEELS] = std::array::from_fn(|i| Effort {
+        rest: corners[i].rest,
+        ..Effort::default()
+    });
     let mut loaded = false;
-    let powered_now = !drowned && !empty && car.asked != ENGINE_CUT;
+    let powered_now = !drowned && !empty && car.asked != ENGINE_CUT && !car.health.has(STOPPED);
     let mut motor = Motor::default();
     let mut held = [Held::default(); WHEELS];
     for beat in Beat::over(fastest) {
@@ -390,6 +433,7 @@ fn advance(
         let mut moment = Vec3::ZERO;
         for (i, c) in corners.iter().enumerate() {
             let load = hang.load[i];
+            efforts[i].peak = efforts[i].peak.max(load);
             let contact = hang.arm[i] + up * hang.squash[i].max(0.0);
             if beat.starts(pace[i]) {
                 let h = dt / pace[i].steps() as f32;
@@ -398,7 +442,8 @@ fn advance(
                 let radius = p.wheel_radius;
                 let (tyre, base) = (&c.tyre, g.base);
                 let wheel = car.wheel_speed[i];
-                let f = tyre.force(g.ratio, g.angle, load, g.lean);
+                let bears = tyre.under(load);
+                let f = bears.force(g.ratio, g.angle, g.lean);
                 // Roue : effort du pneu linéarisé, donc stable quel que soit le sous-pas.
                 let gain = f.stiffness * radius / base;
                 let inertia = p.wheel_inertia + motor.carried * c.drive + h * radius * gain;
@@ -418,8 +463,8 @@ fn advance(
                 if locked {
                     brake += 1.5 * load * radius;
                 }
-                let share = (g.angle / tyre.peak_angle).clamp(-0.95, 0.95);
-                let room = tyre.peak_ratio * (1.0 - share * share).sqrt() * base;
+                let share = (g.angle / bears.angle).clamp(-0.95, 0.95);
+                let room = bears.ratio * (1.0 - share * share).sqrt() * base;
                 let free = next;
                 next -= (h * brake / inertia).min(next.abs()).copysign(next);
                 if p.abs > 0.5 && !locked && g.long.abs() > 1.0 {
@@ -440,18 +485,34 @@ fn advance(
                     }
                 }
                 car.wheel_speed[i] = next;
-                let most = tyre.grip_at(load) * load;
+                let most = bears.most;
                 let long = (f.long + gain * (next - wheel)).clamp(-most, most);
                 // L'effort en travers suit la vitesse que la roue vient de prendre : avec celle
                 // d'avant, une voiture qui accélère dériverait selon la longueur du pas.
                 let ratio = (next * radius - g.long) / base;
-                let lat = tyre.force(ratio, g.angle, load, g.lean).lat;
-                slip_energy[i] +=
-                    ((long * (next * radius - g.long)).abs() + (lat * g.lat).abs()) * h;
+                let lat = bears.force(ratio, g.angle, g.lean).lat;
+                let slipped = ((long * (next * radius - g.long)).abs() + (lat * g.lat).abs()) * h;
+                slip_energy[i] += slipped;
+                if measured {
+                    // Vers le bord extérieur : la roue penche dehors, ou pousse vers la caisse.
+                    let out = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
+                    let e = &mut efforts[i];
+                    e.slip += slipped;
+                    e.flex += tyre.flex * load * g.long.abs() * h;
+                    e.tilt += slipped * out * (4.0 * g.lean - 0.5 * lat / load.max(1.0));
+                    if next.abs() * radius < 0.1 * g.long.abs() && g.long.abs() > 1.0 {
+                        e.locked += slipped;
+                    }
+                }
                 roll_energy[i] += tyre.rolling * load * g.long.abs() * h;
                 held[i] = Held::new(load, g.ahead * long + g.right * lat);
             }
-            let push = normal * load + held[i].at(load);
+            let mut push = normal * load + held[i].at(load);
+            if c.mire > 0.0 {
+                let slide = velocity + omega.cross(contact);
+                let most = c.mire * (load / c.rest).min(1.5);
+                push += soft::resist(slide, normal, most, 0.25 * mass / h);
+            }
             force += push;
             moment += contact.cross(push);
         }
@@ -482,6 +543,12 @@ fn advance(
             &mut moment,
         );
 
+        if let Some(belly) = &belly {
+            let (push, turned) = belly.press((q, origin, com), (velocity, omega), mass, h);
+            force += push;
+            moment += turned;
+        }
+
         if let Some((convoy, hook)) = &mut convoy {
             let pull = Pull {
                 com,
@@ -511,6 +578,10 @@ fn advance(
         roll: roll_energy,
         brake: brake_energy,
         work,
+        efforts: efforts.map(|e| Effort {
+            tilt: if e.slip > 0.0 { e.tilt / e.slip } else { 0.0 },
+            ..e
+        }),
     };
     spent.age(p, car, speed, dt);
 
@@ -564,6 +635,9 @@ fn advance(
     n
 }
 
+/// Garde au sol sous le ventre d'une voiture (m).
+const CLEARANCE: f32 = 0.18;
+
 /// Carrosserie qui touche le sol (tonneau, bosse) : huit coins retenus par un ressort.
 fn hull(
     (p, wheel_lost): (&RealCarParams, bool),
@@ -580,7 +654,7 @@ fn hull(
     {
         return;
     }
-    let bottom = 0.18 - p.ride_height;
+    let bottom = CLEARANCE - p.ride_height;
     let top = p.height - p.ride_height;
     let stiff = p.mass * 60.0;
     for i in 0..8 {
@@ -624,27 +698,30 @@ pub fn yaw_inertia(p: &RealCarParams, mass: f32) -> f32 {
     inertia(p, mass).y
 }
 
-/// Dégâts d'un choc : `change` est le changement de vitesse subi (m/s, à plat, dans le
-/// monde). Rien sous 2 m/s (pare-chocs) ; un choc de 20 m/s détruit le côté touché.
-pub fn damage(p: &RealCarParams, state: &mut VehicleState, change: Vec2) {
-    let hit = change.length();
-    let amount = p.damage_rate * ((hit - 2.0) / 18.0).max(0.0);
-    if amount <= 0.0 {
+/// Enfoncement (m) d'un flanc qui détruit ce qu'il porte.
+const SIDE_LOST: f32 = 0.4;
+
+/// Dégâts de conduite d'une tôle poussée vers `push` (à plat, unitaire, dans le monde), qui
+/// s'enfonce de `depth` m de plus. L'avant et l'arrière perdent d'autant de leur longueur
+/// ([`crate::damage::crushed`]).
+pub fn dent(p: &RealCarParams, state: &mut VehicleState, push: Vec2, depth: f32) {
+    if depth <= 0.0 {
         return;
     }
     let (sin, cos) = state.yaw.sin_cos();
     let ahead = Vec2::new(-sin, -cos);
     let right = Vec2::new(cos, -sin);
-    let direction = change / hit;
+    let ends = depth / (crate::damage::MOST_CRUSHED * p.length);
+    let sides = depth / SIDE_LOST;
     // Poussée vers l'arrière : choc à l'avant. Poussée vers la droite : choc à gauche.
     let parts = [
-        -direction.dot(ahead),
-        direction.dot(ahead),
-        direction.dot(right),
-        -direction.dot(right),
+        -push.dot(ahead) * ends,
+        push.dot(ahead) * ends,
+        push.dot(right) * sides,
+        -push.dot(right) * sides,
     ];
     for (d, part) in state.car.damage.iter_mut().zip(parts) {
-        *d = (*d + amount * part.max(0.0)).min(1.0);
+        *d = (*d + part.max(0.0)).min(1.0);
     }
     // Une roue écrasée perd son pneu.
     for (wheel, side) in [(0, 2), (2, 2), (1, 3), (3, 3)] {

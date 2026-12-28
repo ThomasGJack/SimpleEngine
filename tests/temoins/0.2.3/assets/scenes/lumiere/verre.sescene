@@ -1,0 +1,343 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "réglages de rendu",
+        "RenderSettings": {
+          "quality": "high"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.5,
+            -1,
+            -0.5
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "table",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.1,
+            0
+          ],
+          "scale": [
+            12,
+            0.2,
+            12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.7,
+            0.68,
+            0.64,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "pattern": "checker",
+          "pattern_color": [
+            0.12,
+            0.12,
+            0.14
+          ],
+          "pattern_scale": 1.0,
+          "pattern_amount": 1.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            -2.6
+          ],
+          "scale": [
+            12,
+            3,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.75,
+            0.75,
+            0.72,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "colonne 1",
+        "Transform3d": {
+          "translation": [
+            -1.6500000000000001,
+            0.75,
+            -1.7
+          ],
+          "scale": [
+            0.45,
+            1.5,
+            0.45
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.1,
+            0.06,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "colonne 2",
+        "Transform3d": {
+          "translation": [
+            -0.55,
+            0.75,
+            -1.7
+          ],
+          "scale": [
+            0.45,
+            1.5,
+            0.45
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.9,
+            0.6,
+            0.05,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "colonne 3",
+        "Transform3d": {
+          "translation": [
+            0.55,
+            0.75,
+            -1.7
+          ],
+          "scale": [
+            0.45,
+            1.5,
+            0.45
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.08,
+            0.5,
+            0.12,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "colonne 4",
+        "Transform3d": {
+          "translation": [
+            1.6500000000000001,
+            0.75,
+            -1.7
+          ],
+          "scale": [
+            0.45,
+            1.5,
+            0.45
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.07,
+            0.2,
+            0.7,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "boule de verre",
+        "Transform3d": {
+          "translation": [
+            -0.95,
+            0.6,
+            0.2
+          ],
+          "scale": [
+            1.2,
+            1.2,
+            1.2
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            1,
+            1,
+            1,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.0,
+          "shading": "glass",
+          "opacity": 0.0,
+          "ior": 1.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vitre teintée",
+        "Transform3d": {
+          "translation": [
+            0.75,
+            0.7,
+            -0.2
+          ],
+          "scale": [
+            1.1,
+            1.4,
+            0.03
+          ],
+          "rotation": [
+            0,
+            -12,
+            0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.55,
+            0.85,
+            0.75,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.0,
+          "shading": "glass",
+          "opacity": 0.05,
+          "ior": 1.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vitre claire",
+        "Transform3d": {
+          "translation": [
+            1.9,
+            0.7,
+            0.3
+          ],
+          "scale": [
+            1.0,
+            1.4,
+            0.03
+          ],
+          "rotation": [
+            0,
+            -25,
+            0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            1,
+            1,
+            1,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.0,
+          "shading": "glass",
+          "opacity": 0.0,
+          "ior": 1.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            0.2,
+            1.5,
+            4.2
+          ]
+        },
+        "Camera3d": {
+          "fov": 42,
+          "target": [
+            0.3,
+            0.6,
+            -0.5
+          ]
+        }
+      }
+    }
+  ]
+}

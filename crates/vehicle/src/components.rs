@@ -12,7 +12,7 @@ use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
 use crate::cabin::Cabin;
-use crate::damage::{VehicleDamage, VehicleDebris, VehicleShell};
+use crate::damage::{BlackBox, VehicleDamage, VehicleDebris, VehicleShell};
 use crate::error::VehicleError;
 use crate::hull::VehicleHull;
 use crate::land::rail::RailTrack;
@@ -158,13 +158,17 @@ pub struct VehicleControls {
     pub throttle: i8,
     /// Boutons (bits de [`crate::controls`]).
     pub buttons: u8,
+    /// Avertisseur tenu.
+    pub horn: bool,
 }
 
 impl VehicleControls {
     /// Entrée réseau équivalente.
     #[must_use]
     pub fn input(self) -> MoveInput {
-        MoveInput::new(self.steer, self.throttle).with_buttons(self.buttons)
+        MoveInput::new(self.steer, self.throttle)
+            .with_buttons(self.buttons)
+            .with_horn(self.horn)
     }
 }
 
@@ -248,8 +252,9 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
 
 /// Enregistre les composants « Vehicle », « VehicleState », « Seats », « Seated »,
 /// « VehicleControls », « VehicleAi », « VehicleRigging », « VehicleLights »,
-/// « VehicleEquipment »,
-/// « VehicleHull », « VehicleDamage », « VehicleShell », « VehicleDebris » et « RailTrack ». Sans effet s'ils le sont déjà.
+/// « VehicleEquipment », « VehicleMechanics », « VehicleGears », « EngineHeat »,
+/// « VehicleHull », « VehicleDamage », « VehicleShell », « VehicleDebris », « BlackBox » et
+/// « RailTrack ». Sans effet s'ils le sont déjà.
 ///
 /// # Errors
 /// Nom déjà pris par un autre composant.
@@ -271,9 +276,12 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     });
     registry.register::<VehicleControls>("VehicleControls")?;
     registry.register::<VehicleAi>("VehicleAi")?;
+    registry.register::<crate::EngineHeat>("EngineHeat")?;
     registry.register::<Rigging>("VehicleRigging")?;
     registry.register::<crate::lights::VehicleLights>("VehicleLights")?;
     registry.register::<crate::equipment::VehicleEquipment>("VehicleEquipment")?;
+    registry.register::<crate::mechanics::VehicleMechanics>("VehicleMechanics")?;
+    registry.register::<crate::mechanics::VehicleGears>("VehicleGears")?;
     registry.register::<VehicleHull>("VehicleHull")?;
     registry.register::<VehicleDamage>("VehicleDamage")?;
     registry.register::<VehicleShell>("VehicleShell")?;
@@ -281,6 +289,7 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.link_entities("VehicleDebris", |v, map| {
         se_ecs::link_id(v.get_mut("owner"), map);
     });
+    registry.register::<BlackBox>("BlackBox")?;
     registry.register::<RailTrack>("RailTrack")?;
     registry.register::<crate::skid::TyreEffects>("TyreEffects")?;
     Ok(())

@@ -10,8 +10,9 @@ use se_core::Engine;
 use se_ecs::Transform3d;
 use se_ecs::entity::Entity;
 use se_nav::{
-    CoverState, CrowdSettings, NavAgent, NavConfig, NavCover, NavGroup, NavObstacle, NavQueue,
-    NavQueueTicket, NavState, NavWorld, ObstacleShape, build_nav_world, install_nav,
+    CoverState, CrowdBodies, CrowdBody, CrowdSettings, NavAgent, NavConfig, NavCover, NavGroup,
+    NavObstacle, NavQueue, NavQueueTicket, NavState, NavWorld, ObstacleShape, build_nav_world,
+    install_nav,
 };
 use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig, install_physics3d};
 
@@ -453,6 +454,33 @@ fn people_standing_step_aside_for_someone_stuck() {
     );
 }
 
+/// Un joueur debout parmi des gens arrêtés n'est pas un agent : on le contourne, sans plus.
+#[test]
+fn a_player_among_people_who_step_aside_is_only_an_obstacle() {
+    let mut engine = street(40.0, 8.0);
+    // La même rangée de badauds, un joueur glissé entre deux d'entre eux.
+    for i in 0..9 {
+        engine
+            .world
+            .spawn((at(0.0, -3.6 + i as f32 * 0.9), NavAgent::default()));
+    }
+    walker(
+        &mut engine,
+        Vec2::new(-10.0, 0.1),
+        Vec2::new(10.0, 0.0),
+        1.4,
+    );
+    engine.world.insert_resource(CrowdBodies(vec![CrowdBody {
+        id: 900,
+        position: Vec3::new(0.0, 0.0, 0.45),
+        velocity: Vec2::ZERO,
+        radius: 0.25,
+    }]));
+    assign_ids(&mut engine.world, &engine.registry);
+    let (time, ..) = cross(&mut engine, 1, 40);
+    assert!(time < 25.0, "{time} s");
+}
+
 #[test]
 fn a_wall_known_only_by_physics_is_a_cover() {
     let mut engine = street(60.0, 60.0);
@@ -472,4 +500,39 @@ fn a_wall_known_only_by_physics_is_a_cover() {
     let found = se_nav::find_cover(physics, &nav.mesh, from, &[enemy], 20.0, &[]).unwrap();
     assert!(found.position.x < -14.3 && !found.low, "{found:?}");
     assert!(found.peek.is_some());
+}
+
+/// Ceux qui arrivent restent sur place, au milieu du passage de ceux qui viennent d'en face.
+#[test]
+fn a_crowd_that_stays_where_it_arrives_lets_the_others_through() {
+    let mut engine = street(200.0, 12.0);
+    let mut seed = 12_345_u64;
+    let mut between = move |a: f32, b: f32| {
+        seed =
+            (seed.wrapping_mul(6_364_136_223_846_793_005)).wrapping_add(1_442_695_040_888_963_407);
+        a + (b - a) * ((seed >> 40) as f32 / (1_u64 << 24) as f32)
+    };
+    for side in [-1.0_f32, 1.0] {
+        for _ in 0..500 {
+            let from = Vec2::new(side * between(8.0, 60.0), between(-5.0, 5.0));
+            let to = Vec2::new(-side * 75.0 + between(-22.0, 22.0), between(-5.0, 5.0));
+            walker(&mut engine, from, to, between(1.2, 1.6));
+        }
+    }
+    assign_ids(&mut engine.world, &engine.registry);
+    let mut seconds = 0;
+    while seconds < 300 && engine.world.resource::<NavWorld>().stats.arrivals < 1000 {
+        engine.run_ticks(20);
+        seconds += 1;
+    }
+    let stats = engine.world.resource::<NavWorld>().stats;
+    let min = closest(&spots(&mut engine));
+    println!(
+        "{} arrivés en {seconds} s, {} abandons, écart {min:.3} m",
+        stats.arrivals, stats.gave_up
+    );
+    assert_eq!(stats.arrivals, 1000, "tout le monde arrive");
+    // Plus de cent quand personne ne s'écartait.
+    assert!(stats.gave_up < 20, "{} blocages de 10 s", stats.gave_up);
+    assert!(min > TOUCH, "chevauchement : {min} m");
 }

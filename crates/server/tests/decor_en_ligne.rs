@@ -38,11 +38,20 @@ fn decor() -> Vec<(&'static str, Value)> {
         ("PlayerCamera", json!({"distance": 4.0})),
         ("PointLight", json!({"intensity": 40.0, "range": 12.0})),
         ("ReflectionProbe", json!({})),
+        (
+            "SoilBench",
+            json!({"trial": "step", "soil": "snow", "at": 0.3}),
+        ),
         ("RenderSettings", json!({})),
         ("RenderStyle", json!({"style": "toon"})),
         (
             "ReverbZone",
             json!({"size": [8.0, 4.0, 8.0], "preset": "hall"}),
+        ),
+        ("BeastGait", json!({})),
+        (
+            "Flock",
+            json!({"species": "starling", "count": 200, "radius": 90.0}),
         ),
         ("SmokeFire", json!({"power": 100.0})),
         ("Stride", json!({})),
@@ -400,6 +409,7 @@ const SERVER_ONLY: &[&str] = &[
     "BrainOutput",
     "BrainVars",
     "BuildPiece",
+    "Burden",
     "Camera2d",
     "Camera3d",
     "CameraFollow",
@@ -412,7 +422,10 @@ const SERVER_ONLY: &[&str] = &[
     "Crafting",
     "CraftingStation",
     "Creature",
+    "CreatureBody",
+    "CreatureLife",
     "CreatureSpawner",
+    "CreatureWalk",
     "CriminalRecord",
     "Crop",
     "CrowdGait",
@@ -430,6 +443,8 @@ const SERVER_ONLY: &[&str] = &[
     "Environment",
     "Estate",
     "Fallen",
+    // L'arbre coupé se voit par son modèle, la neige par ses particules.
+    "FallingSnow",
     "Furniture",
     "GaitProbe",
     "GasBlast",
@@ -437,6 +452,8 @@ const SERVER_ONLY: &[&str] = &[
     "GasPiston",
     "GasVolume",
     "GroundEdit",
+    "GrownTree",
+    "Hands",
     "HeatSource",
     "HeatState",
     "HelmKeys",
@@ -460,15 +477,19 @@ const SERVER_ONLY: &[&str] = &[
     "LivingPart",
     "LivingPlace",
     "LivingSky",
+    "MachineState",
     "Monster",
     "Mood",
     "NavAgent",
+    "NavAlarm",
     "NavCover",
     "NavCrowd",
     "NavElevator",
+    "NavExit",
     "NavGroup",
     "NavLink",
     "NavObstacle",
+    "NavPress",
     "NavQueue",
     "NavQueueTicket",
     "NavSurface",
@@ -483,6 +504,7 @@ const SERVER_ONLY: &[&str] = &[
     "NpcMemory",
     "NpcObserver",
     "NpcPlace",
+    "OpenVessel",
     "Party",
     "Perception",
     "Phone",
@@ -492,6 +514,7 @@ const SERVER_ONLY: &[&str] = &[
     "PlantLife",
     "Player",
     "PlayerView",
+    "PrefabLink",
     "Pulley",
     "Property",
     "QuestLog",
@@ -536,6 +559,7 @@ const SERVER_ONLY: &[&str] = &[
     "TrailPlayback",
     "TrailRecorder",
     "Tree",
+    "Trek",
     "Vegetation",
     "VehicleAi",
     "VehicleControls",
@@ -546,15 +570,16 @@ const SERVER_ONLY: &[&str] = &[
     "Wildfire",
     "WorldObject",
     "Zone",
-    // Lèvres et visage capturés : rien ne les fait encore parler sur un serveur.
+    // Le visage filmé d'un joueur ne quitte jamais sa machine.
     "FaceCapture",
-    "LipSync",
     // Eau, gouttes et terrain creusé : envoyés par leur propre flux (`se_liquid::stream`).
     "FlowField",
+    "GroundBed",
     "LiquidDrops",
     "LiquidFlow",
     "LiquidGate",
     "LiquidSource",
+    "LiquidSurge",
     "TerrainWear",
 ];
 
@@ -602,6 +627,53 @@ fn feet_and_falling_bodies_find_the_real_floor_online() {
     };
     let found = online.until(10, |o| floor(o).is_some_and(|y| (y - 2.25).abs() < 0.01));
     assert!(found, "{:?}", floor(&mut online));
+}
+
+/// Une créature marche au serveur ; le joueur la voit avancer et bouger ses pattes, sans rien
+/// calculer.
+#[test]
+fn a_creature_walks_in_front_of_a_player_online() {
+    let plan = se_creature::describe("un crabe").unwrap().plan;
+    let height = plan.stand_height();
+    let mut online = Online::start(
+        "creature",
+        &[
+            json!({"components": {
+                "Name": "sol",
+                "Transform3d": {"translation": [0.0, -0.5, 0.0], "scale": [60.0, 1.0, 60.0]},
+                "Collider3d": {"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}},
+            }}),
+            json!({"components": {
+                "Transform3d": {"translation": [2.0, height, -2.0]},
+                "Model3d": {"model": "models/caisse.glb"},
+                "CreatureBody": {"plan": plan},
+                "CreatureWalk": {"goal": [2.0, 0.0, -20.0]},
+            }}),
+        ],
+    );
+    let seen = |o: &mut Online| {
+        let world = &mut o.player.engine.world;
+        let mut query = world.query::<(&se_ecs::CreaturePose, &Transform3d)>();
+        query
+            .iter(world)
+            .next()
+            .map(|(p, t)| (p.tick, p.turns(), t.translation))
+    };
+    assert!(online.until(20, |o| seen(o).is_some()), "jamais vue");
+    let (tick, turns, start) = seen(&mut online).unwrap();
+    assert_eq!(turns.len(), 16, "deux os par patte");
+    let walked = online.until(20, |o| {
+        seen(o).is_some_and(|(_, _, at)| start.z - at.z > 0.5)
+    });
+    let (later, moved, at) = seen(&mut online).unwrap();
+    assert!(walked, "partie de {start}, arrivée en {at}");
+    assert!(later > tick);
+    let widest = turns
+        .iter()
+        .zip(&moved)
+        .map(|(a, b)| a.angle_between(*b))
+        .fold(0.0, f32::max);
+    assert!(widest > 0.02, "ses pattes ne bougent pas : {widest}");
 }
 
 /// Un éclair ne dure que 0,4 s et tombe souvent à des kilomètres : chacun le voit pendant qu'il
@@ -683,6 +755,64 @@ fn things_placed_during_the_game_are_seen_too() {
             "{name} jamais vu"
         );
     }
+}
+
+/// Deux joueurs voient le même troupeau, à la même place, fuir du même côté.
+#[test]
+fn two_players_see_the_same_herd_flee_the_same_way() {
+    let mut online = Online::start(
+        "troupeau",
+        &[at(
+            90.0,
+            json!({"Herd": {"species": "deer", "ages": [2, 3, 3], "home": [90.0, 0.0], "range": 20.0}}),
+        )],
+    );
+    let address = online.game.net.local_addr().unwrap().to_string();
+    let args = ["--connect".to_owned(), address, "--headless".to_owned()];
+    let mut options = NetOptions::parse(args.to_vec()).unwrap();
+    options.assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut other = NetSession::new(options).unwrap();
+    let mut last = Instant::now();
+    fn herd(world: &mut se_ecs::world::World) -> Vec<Vec3> {
+        let mut query = world.query::<(&se_anim::beast::BeastGait, &Transform3d)>();
+        query.iter(world).map(|(_, t)| t.translation).collect()
+    }
+    let middle = |all: &[Vec3]| all.iter().sum::<Vec3>() / all.len().max(1) as f32;
+    let ready = online.until(25, |o| {
+        other.advance(last.elapsed(), MoveInput::default());
+        last = Instant::now();
+        herd(&mut o.player.engine.world).len() == 8 && herd(&mut other.engine.world).len() == 8
+    });
+    assert!(ready, "le troupeau n'est pas arrivé chez les deux joueurs");
+    let start = middle(&herd(&mut online.game.engine.world));
+    // Un coup de feu à côté d'eux.
+    let from = start + Vec3::new(-14.0, 0.0, 5.0);
+    let noise = se_command::Noise {
+        position: from,
+        loudness: 130.0,
+        kind: "shot".into(),
+        source: None,
+        flat: false,
+    };
+    (online
+        .game
+        .engine
+        .world
+        .resource_mut::<se_command::Noises>())
+    .push(noise);
+    let fled = online.until(12, |o| {
+        other.advance(last.elapsed(), MoveInput::default());
+        last = Instant::now();
+        middle(&herd(&mut o.game.engine.world)).distance(start) > 14.0
+    });
+    assert!(fled, "ils ne se sont pas enfuis");
+    let (a, b) = (
+        middle(&herd(&mut online.player.engine.world)) - start,
+        middle(&herd(&mut other.engine.world)) - start,
+    );
+    assert!(a.normalize().dot(b.normalize()) > 0.99, "{a} et {b}");
+    assert!(a.distance(b) < 2.0, "{a} et {b}");
+    assert!(a.normalize().dot((start - from).normalize()) > 0.7, "{a}");
 }
 
 /// Un incendie de prairie est vu des joueurs, même loin, et disparaît quand il est éteint.

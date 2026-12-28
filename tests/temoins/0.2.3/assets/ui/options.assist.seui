@@ -1,0 +1,378 @@
+{
+  "version": 1,
+  "name": "options.assist",
+  "focus": "options.assist.one_hand",
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "start",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1216,
+        "height": 624,
+        "children": [
+          {
+            "type": "panel",
+            "width": 282,
+            "padding": [
+              24,
+              16,
+              24,
+              16
+            ],
+            "gap": 6,
+            "background": "panel_header",
+            "radius": 16,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "padding": [
+                  0,
+                  0,
+                  12,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Options",
+                    "size": 26
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "LB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "options.assist.tab.graphics",
+                "text": "Graphismes",
+                "action": "replace:options.graphics",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.assist.tab.audio",
+                "text": "Audio",
+                "action": "replace:options.audio",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.assist.tab.controls",
+                "text": "Contrôles",
+                "action": "replace:options.controls",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.assist.tab.accessibility",
+                "text": "Accessibilité",
+                "variant": "tab",
+                "active": true,
+                "width": 250,
+                "action": "back"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "grow": 1,
+            "padding": [
+              24,
+              28,
+              24,
+              28
+            ],
+            "gap": 4,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Commandes adaptées",
+                    "size": 22
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 13,
+                    "color": "warn",
+                    "id": "options.assist.pending"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "MAINS",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Jouer avec",
+                "control": {
+                  "type": "choice",
+                  "id": "options.assist.one_hand",
+                  "options": [
+                    "Les deux mains",
+                    "La main gauche",
+                    "La main droite"
+                  ],
+                  "value": "Les deux mains"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Un appui au lieu de maintenir",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.assist.toggle",
+                  "value": false
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Répéter tant que le bouton est tenu",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.assist.repeat",
+                  "value": false
+                }
+              },
+              {
+                "type": "text",
+                "text": "APPUIS",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Durée d'appui avant de compter",
+                "control": {
+                  "type": "slider",
+                  "id": "options.assist.hold_delay",
+                  "value": 0,
+                  "min": 0,
+                  "max": 1000,
+                  "step": 100,
+                  "suffix": " ms"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Ignorer les appuis en double",
+                "control": {
+                  "type": "slider",
+                  "id": "options.assist.ignore_repeat",
+                  "value": 0,
+                  "min": 0,
+                  "max": 1000,
+                  "step": 100,
+                  "suffix": " ms"
+                }
+              },
+              {
+                "type": "text",
+                "text": "JEU",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Aide à la visée",
+                "control": {
+                  "type": "slider",
+                  "id": "options.assist.aim",
+                  "value": 0,
+                  "min": 0,
+                  "max": 100,
+                  "step": 10,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Vitesse du jeu (solo)",
+                "control": {
+                  "type": "slider",
+                  "id": "options.assist.speed",
+                  "value": 100,
+                  "min": 30,
+                  "max": 100,
+                  "step": 10,
+                  "suffix": " %"
+                }
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "width": 310,
+            "padding": [
+              24,
+              20,
+              24,
+              20
+            ],
+            "gap": 10,
+            "border": "border",
+            "children": [
+              {
+                "type": "text",
+                "text": "À PROPOS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Jouer avec",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "Avec une seule main, les actions hors de portée sont replacées autour d'elle. Quand il n'y a plus de place, une touche fait passer à un second jeu de commandes, affiché en bas de l'écran.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "options.assist.defaults",
+                "text": "Rétablir par défaut",
+                "action": "defaults",
+                "width": 270,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "options.assist.apply",
+                "text": "Appliquer",
+                "action": "apply",
+                "variant": "primary",
+                "width": 270,
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Modifier"
+          ],
+          [
+            "X",
+            "Par défaut"
+          ],
+          [
+            "Y",
+            "Appliquer"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

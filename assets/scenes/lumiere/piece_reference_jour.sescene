@@ -1,0 +1,2248 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "components": {
+    "Name": "réglages de rendu",
+    "RenderSettings": {
+     "quality": "high",
+     "light_scale": "real",
+     "exposure": {
+      "auto": false,
+      "compensation": -4.3219
+     },
+     "bloom": {
+      "enabled": false
+     },
+     "color_grading": {
+      "enabled": false
+     },
+     "vignette": {
+      "enabled": false
+     },
+     "grain": {
+      "enabled": false
+     },
+     "chromatic_aberration": {
+      "enabled": false
+     },
+     "depth_of_field": {
+      "enabled": false
+     },
+     "motion_blur": {
+      "enabled": false
+     }
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "soleil",
+    "DirectionalLight": {
+     "direction": [
+      0.258819,
+      -0.672267,
+      -0.693592
+     ],
+     "color": [
+      1.027994,
+      0.997155,
+      0.945755
+     ],
+     "lux": 80000.0,
+     "ambient": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "shadows": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "caméra",
+    "Transform3d": {
+     "translation": [
+      -2.02,
+      1.62,
+      -1.58
+     ]
+    },
+    "Camera3d": {
+     "fov": 62.0,
+     "target": [
+      0.85,
+      0.8,
+      0.7
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "terrain",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      -0.7,
+      0.0
+     ],
+     "scale": [
+      400.0,
+      1.0,
+      400.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.13,
+      0.19,
+      0.07,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 1.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "sol",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      -0.1,
+      0.0
+     ],
+     "scale": [
+      4.9,
+      0.2,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.42,
+      0.27,
+      0.15,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.4
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "plafond",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      2.6,
+      0.0
+     ],
+     "scale": [
+      4.9,
+      0.2,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.84,
+      0.84,
+      0.83,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mur ouest",
+    "Transform3d": {
+     "translation": [
+      -2.35,
+      1.25,
+      0.0
+     ],
+     "scale": [
+      0.2,
+      2.5,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.76,
+      0.74,
+      0.7,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mur est",
+    "Transform3d": {
+     "translation": [
+      2.35,
+      1.25,
+      0.0
+     ],
+     "scale": [
+      0.2,
+      2.5,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.34,
+      0.47,
+      0.46,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mur nord",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      1.25,
+      -1.9
+     ],
+     "scale": [
+      4.5,
+      2.5,
+      0.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.76,
+      0.74,
+      0.7,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mur sud, sous la fenêtre",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      0.45,
+      1.9
+     ],
+     "scale": [
+      4.5,
+      0.9,
+      0.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.76,
+      0.74,
+      0.7,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mur sud, au-dessus",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      2.3,
+      1.9
+     ],
+     "scale": [
+      4.5,
+      0.4,
+      0.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.76,
+      0.74,
+      0.7,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mur sud, à l'ouest",
+    "Transform3d": {
+     "translation": [
+      -1.475,
+      1.5,
+      1.9
+     ],
+     "scale": [
+      1.55,
+      1.2,
+      0.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.76,
+      0.74,
+      0.7,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mur sud, à l'est",
+    "Transform3d": {
+     "translation": [
+      1.475,
+      1.5,
+      1.9
+     ],
+     "scale": [
+      1.55,
+      1.2,
+      0.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.76,
+      0.74,
+      0.7,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "cadre bas",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      0.92,
+      1.905
+     ],
+     "scale": [
+      1.42,
+      0.06,
+      0.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "cadre haut",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      2.08,
+      1.905
+     ],
+     "scale": [
+      1.42,
+      0.06,
+      0.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "cadre ouest",
+    "Transform3d": {
+     "translation": [
+      -0.68,
+      1.5,
+      1.905
+     ],
+     "scale": [
+      0.06,
+      1.16,
+      0.046
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "cadre est",
+    "Transform3d": {
+     "translation": [
+      0.68,
+      1.5,
+      1.905
+     ],
+     "scale": [
+      0.06,
+      1.16,
+      0.046
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "montant",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      1.5,
+      1.905
+     ],
+     "scale": [
+      0.05,
+      1.16,
+      0.046
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "tablette",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      0.892,
+      1.79
+     ],
+     "scale": [
+      1.52,
+      0.024,
+      0.16
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "rideau ouest",
+    "Transform3d": {
+     "translation": [
+      -0.93,
+      1.17,
+      1.725
+     ],
+     "scale": [
+      0.38,
+      2.22,
+      0.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.5,
+      0.42,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.95
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "rideau est",
+    "Transform3d": {
+     "translation": [
+      0.93,
+      1.17,
+      1.725
+     ],
+     "scale": [
+      0.38,
+      2.22,
+      0.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.5,
+      0.42,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.95
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "tringle",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      2.2825,
+      1.725
+     ],
+     "scale": [
+      2.5,
+      0.025,
+      0.025
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "radiateur",
+    "Transform3d": {
+     "translation": [
+      0.0,
+      0.43,
+      1.72
+     ],
+     "scale": [
+      1.1,
+      0.58,
+      0.1
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "plinthe est",
+    "Transform3d": {
+     "translation": [
+      2.2475,
+      0.035,
+      0.0
+     ],
+     "scale": [
+      0.025,
+      0.09,
+      3.62
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "plinthe nord",
+    "Transform3d": {
+     "translation": [
+      -0.011,
+      0.0345,
+      -1.7975
+     ],
+     "scale": [
+      4.498,
+      0.089,
+      0.025
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "plinthe sud",
+    "Transform3d": {
+     "translation": [
+      -0.011,
+      0.0345,
+      1.7975
+     ],
+     "scale": [
+      4.498,
+      0.089,
+      0.025
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "tapis",
+    "Transform3d": {
+     "translation": [
+      0.1,
+      0.001,
+      0.15
+     ],
+     "scale": [
+      1.7,
+      0.022,
+      1.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.3,
+      0.32,
+      0.36,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 1.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "plateau",
+    "Transform3d": {
+     "translation": [
+      0.2,
+      0.725,
+      -1.175
+     ],
+     "scale": [
+      1.3,
+      0.03,
+      0.75
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.25,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.45
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied 1",
+    "Transform3d": {
+     "translation": [
+      -0.39,
+      0.3575,
+      -1.49
+     ],
+     "scale": [
+      0.04,
+      0.725,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied 2",
+    "Transform3d": {
+     "translation": [
+      0.79,
+      0.3575,
+      -1.49
+     ],
+     "scale": [
+      0.04,
+      0.725,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied 3",
+    "Transform3d": {
+     "translation": [
+      -0.39,
+      0.3575,
+      -0.86
+     ],
+     "scale": [
+      0.04,
+      0.725,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied 4",
+    "Transform3d": {
+     "translation": [
+      0.79,
+      0.3575,
+      -0.86
+     ],
+     "scale": [
+      0.04,
+      0.725,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "feuille A4",
+    "Transform3d": {
+     "translation": [
+      0.055,
+      0.73825,
+      -1.05
+     ],
+     "rotation": [
+      0.0,
+      78.0,
+      0.0
+     ],
+     "scale": [
+      0.21,
+      0.0065,
+      0.297
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.795732,
+      0.795732,
+      0.795732,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 1.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "charte grise",
+    "Transform3d": {
+     "translation": [
+      0.4,
+      0.739,
+      -1.02
+     ],
+     "rotation": [
+      0.0,
+      80.0,
+      0.0
+     ],
+     "scale": [
+      0.15,
+      0.008,
+      0.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.162502,
+      0.162502,
+      0.162502,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 1.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "cube terre cuite",
+    "Transform3d": {
+     "translation": [
+      0.62,
+      0.799,
+      -1.3
+     ],
+     "rotation": [
+      0.0,
+      28.0,
+      0.0
+     ],
+     "scale": [
+      0.12,
+      0.12,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.6,
+      0.17,
+      0.08,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 1.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "assise",
+    "Transform3d": {
+     "translation": [
+      0.22,
+      0.45,
+      -0.74
+     ],
+     "scale": [
+      0.44,
+      0.04,
+      0.42
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.16,
+      0.28,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "dossier",
+    "Transform3d": {
+     "translation": [
+      0.22,
+      0.75,
+      -0.54
+     ],
+     "scale": [
+      0.42,
+      0.3,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.16,
+      0.28,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied chaise 1",
+    "Transform3d": {
+     "translation": [
+      0.035,
+      0.2175,
+      -0.915
+     ],
+     "scale": [
+      0.03,
+      0.445,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied chaise 2",
+    "Transform3d": {
+     "translation": [
+      0.405,
+      0.2175,
+      -0.915
+     ],
+     "scale": [
+      0.03,
+      0.445,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied chaise 3",
+    "Transform3d": {
+     "translation": [
+      0.035,
+      0.4375,
+      -0.55
+     ],
+     "scale": [
+      0.03,
+      0.885,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "pied chaise 4",
+    "Transform3d": {
+     "translation": [
+      0.405,
+      0.4375,
+      -0.55
+     ],
+     "scale": [
+      0.03,
+      0.885,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "planche 1",
+    "Transform3d": {
+     "translation": [
+      2.099,
+      0.08,
+      -1.0
+     ],
+     "scale": [
+      0.298,
+      0.02,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "planche 2",
+    "Transform3d": {
+     "translation": [
+      2.099,
+      0.5,
+      -1.0
+     ],
+     "scale": [
+      0.298,
+      0.02,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "planche 3",
+    "Transform3d": {
+     "translation": [
+      2.099,
+      0.92,
+      -1.0
+     ],
+     "scale": [
+      0.298,
+      0.02,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "planche 4",
+    "Transform3d": {
+     "translation": [
+      2.099,
+      1.32,
+      -1.0
+     ],
+     "scale": [
+      0.298,
+      0.02,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "joue nord",
+    "Transform3d": {
+     "translation": [
+      2.1,
+      0.66,
+      -1.458
+     ],
+     "scale": [
+      0.296,
+      1.33,
+      0.02
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "joue sud",
+    "Transform3d": {
+     "translation": [
+      2.1,
+      0.66,
+      -0.542
+     ],
+     "scale": [
+      0.296,
+      1.33,
+      0.02
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "fond",
+    "Transform3d": {
+     "translation": [
+      2.2435,
+      0.685,
+      -1.0
+     ],
+     "scale": [
+      0.011,
+      1.23,
+      0.92
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "livre 1",
+    "Transform3d": {
+     "translation": [
+      2.094,
+      1.0475,
+      -1.3975
+     ],
+     "scale": [
+      0.188,
+      0.245,
+      0.045
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.06,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "livre 2",
+    "Transform3d": {
+     "translation": [
+      2.094,
+      1.0375,
+      -1.3535
+     ],
+     "scale": [
+      0.188,
+      0.225,
+      0.035
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.07,
+      0.2,
+      0.09,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "livre 3",
+    "Transform3d": {
+     "translation": [
+      2.094,
+      1.0575,
+      -1.307
+     ],
+     "scale": [
+      0.188,
+      0.265,
+      0.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.2,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "livre 4",
+    "Transform3d": {
+     "translation": [
+      2.094,
+      1.0325,
+      -1.263
+     ],
+     "scale": [
+      0.188,
+      0.215,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.16,
+      0.28,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "livre 5",
+    "Transform3d": {
+     "translation": [
+      2.094,
+      1.0525,
+      -1.224
+     ],
+     "scale": [
+      0.188,
+      0.255,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.06,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "livre 6",
+    "Transform3d": {
+     "translation": [
+      2.094,
+      1.0425,
+      -1.18
+     ],
+     "scale": [
+      0.188,
+      0.235,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.76,
+      0.74,
+      0.7,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "livre 7",
+    "Transform3d": {
+     "translation": [
+      2.094,
+      1.0475,
+      -1.131
+     ],
+     "scale": [
+      0.188,
+      0.245,
+      0.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.07,
+      0.2,
+      0.09,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "boîte de rangement",
+    "Transform3d": {
+     "translation": [
+      2.099,
+      0.6275,
+      -1.1
+     ],
+     "scale": [
+      0.238,
+      0.245,
+      0.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.5,
+      0.42,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.95
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "tableau, cadre",
+    "Transform3d": {
+     "translation": [
+      2.24,
+      1.55,
+      0.31
+     ],
+     "scale": [
+      0.03,
+      0.6,
+      0.82
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.05,
+      0.05,
+      0.05,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "tableau, image",
+    "Transform3d": {
+     "translation": [
+      2.2315,
+      1.55,
+      0.31
+     ],
+     "scale": [
+      0.017,
+      0.52,
+      0.74
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.2,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 0-1 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.05,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.8,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 1-2 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.15,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.03,
+      0.03,
+      0.03,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 2-3 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.25,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.8,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 3-4 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.35,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.03,
+      0.03,
+      0.03,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 4-5 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.45,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.8,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 5-6 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.55,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.03,
+      0.03,
+      0.03,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 6-7 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.65,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.8,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 7-8 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.75,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.03,
+      0.03,
+      0.03,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 8-9 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.85,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.8,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "mire 9-10 dm",
+    "Transform3d": {
+     "translation": [
+      2.0,
+      0.95,
+      -0.3
+     ],
+     "scale": [
+      0.04,
+      0.1,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.03,
+      0.03,
+      0.03,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "plafonnier 60 x 60 cm, boîtier",
+    "Transform3d": {
+     "translation": [
+      0.55,
+      2.474,
+      0.15
+     ],
+     "rotation": [
+      -90.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      0.62,
+      0.62,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.8,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "plafonnier 60 x 60 cm, éteint",
+    "Transform3d": {
+     "translation": [
+      0.55,
+      2.4555,
+      0.15
+     ],
+     "rotation": [
+      -90.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      0.6,
+      0.6,
+      0.001
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "applique 40 x 20 cm, boîtier",
+    "Transform3d": {
+     "translation": [
+      2.224,
+      1.62,
+      1.12
+     ],
+     "rotation": [
+      0.0,
+      90.0,
+      0.0
+     ],
+     "scale": [
+      0.42,
+      0.22,
+      0.03
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.8,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "applique 40 x 20 cm, éteint",
+    "Transform3d": {
+     "translation": [
+      2.2055,
+      1.62,
+      1.12
+     ],
+     "rotation": [
+      0.0,
+      90.0,
+      0.0
+     ],
+     "scale": [
+      0.4,
+      0.2,
+      0.001
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.8,
+      0.78,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "boule chromée",
+    "Transform3d": {
+     "translation": [
+      0.25,
+      0.82,
+      -1.32
+     ],
+     "scale": [
+      0.16,
+      0.16,
+      0.16
+     ]
+    },
+    "Model3d": {
+     "model": "@sphere"
+    },
+    "Material3d": {
+     "base_color": [
+      0.549,
+      0.556,
+      0.554,
+      1.0
+     ],
+     "metallic": 1,
+     "roughness": 0.04
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "ballon mat",
+    "Transform3d": {
+     "translation": [
+      1.12,
+      0.13,
+      0.42
+     ],
+     "scale": [
+      0.26,
+      0.26,
+      0.26
+     ]
+    },
+    "Model3d": {
+     "model": "@sphere"
+    },
+    "Material3d": {
+     "base_color": [
+      0.75,
+      0.3,
+      0.04,
+      1.0
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  }
+ ]
+}
