@@ -93,10 +93,12 @@ fn the_driver_holds_the_horn_of_the_vehicle() {
     assert!(s.listen(0.2) < 1e-5, "disparu : plus aucun son");
 }
 
-/// Mesure : `cargo test -p se_audio --release --test klaxons -- --ignored --nocapture`.
+/// Limite de 1 ms par image, tenue sur le PC fixe :
+/// `cargo test -p se_audio --release --test klaxons -- --ignored --nocapture`.
 #[test]
 #[ignore = "mesure, à lancer en version optimisée"]
 fn cost_of_eight_close_horns() {
+    let mut slow = Vec::new();
     for name in ["voiture", "camion", "train", "paquebot"] {
         let mut s = Stage::new();
         for i in 0..8 {
@@ -113,5 +115,7 @@ fn cost_of_eight_close_horns() {
         // Images de 1/60 s ; le son en couvre 6 × 128 échantillons, à 48 kHz, soit 16 ms.
         let frame = start.elapsed().as_secs_f64() * 1000.0 / 240.0;
         println!("huit avertisseurs « {name} » : {frame:.3} ms par image");
+        slow.extend((frame >= 1.0).then_some(name));
     }
+    assert!(slow.is_empty(), "plus de 1 ms par image : {slow:?}");
 }

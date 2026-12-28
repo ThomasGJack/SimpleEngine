@@ -581,6 +581,10 @@ Près du sol, la distance seule ne distingue pas un sabot de l'herbe : à 15 m, 
 
 Coût, RTX 5070 Ti, 1080p, « ultra », 100 cerfs proches (`banc_animaux_image`, deux passages alternés de 300 images) : 7,45 ms de carte avant, 7,52 après, soit +0,08 ms. La même prairie vide ne change pas (4,83 et 4,84 ms). Côté processeur, l'écart (+0,11 ms) est plus petit que celui de deux passages de la même version.
 
+Le marquage des surfaces ajoute 0,05 ms à la même scène (7,52 puis 7,57 ms, deux passages alternés) et 0,03 ms à la prairie vide. Sur les images des cerfs, les sabots et les museaux sont revenus, près comme loin.
+
+Reste à corriger : un liseré clair d'un pixel entre certains corps et leur ombre, et des ombres un peu hachées au loin, absents en « haute ».
+
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
