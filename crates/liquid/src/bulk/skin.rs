@@ -157,7 +157,8 @@ impl Bulk {
                 let far = n as f32 * STRIDE;
                 let c = grid.index_of((place - normal * far).floor().as_ivec3());
                 if c < BLOCK || soft[c] >= 0.0 {
-                    through = c < BLOCK || grid.wall_at_center(c) > 0.0;
+                    // Contre une paroi, ce n'est pas un filet : elle est mouillée juste derrière.
+                    through = c < BLOCK || grid.wall_at_center(c) > cell;
                     // Sortie entre deux relevés : arrêtée à une cellule entière, l'épaisseur
                     // sauterait d'un point à l'autre et rayerait une lame mince.
                     thick = (far - 2.0 * STRIDE).max(THIN);

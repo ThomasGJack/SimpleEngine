@@ -92,8 +92,8 @@ impl OpenLip {
         (a < self.rank) != (b < self.rank) && within(near) && within(far)
     }
 
-    /// Où la nappe rejoint la chute, depuis le coin `corner` de la case `cell` (X, Z) : la lame
-    /// commence un peu après le bord, et la pierre se verrait entre les deux. `None` ailleurs.
+    /// De combien la nappe avance sur la chute, au coin `corner` de la case `cell` (X, Z) : elle
+    /// recouvre la naissance de la lame. `None` ailleurs qu'au bord.
     #[must_use]
     pub fn joins(&self, cell: (i64, i64), corner: (i64, i64)) -> Option<Vec2> {
         let turned = |(x, z): (i64, i64)| if self.axis == 0 { (x, z) } else { (z, x) };
@@ -394,7 +394,8 @@ fn spill_of(
     } else {
         Vec2::X
     };
-    let middle = (edge + 0.5 + along * (first + last) as f32 / 2.0) * cell + way * radius;
+    // Elle naît au ras du bord, sous la nappe : plus loin, la pierre se verrait nue entre les deux.
+    let middle = (edge + 0.5 + along * (first + last) as f32 / 2.0) * cell;
     let at = water.origin() + Vec3::new(middle.x, top + radius, middle.y);
     let half = along * (wide / 2.0 - radius).max(0.0);
     let pixels = eye.pixels(at.as_dvec3(), wide / 2.0, wide.min(drop));
