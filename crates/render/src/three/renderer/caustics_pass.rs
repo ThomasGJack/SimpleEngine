@@ -32,8 +32,9 @@ pub(super) enum CausticUse {
 }
 
 /// Forme du maillage `mesh` de `instance`, s'il concentre la lumière qui le traverse ou s'y reflète.
-/// `exact` (image de référence) : aussi un cube aplati en vitre, dont le reflet éclaire ce qui est devant.
-fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, exact: bool) -> Option<Bender> {
+/// `flat` : un cube aplati en vitre compte aussi ; il ne concentre rien, mais son reflet éclaire ce qui est
+/// devant. « Ultra » le calcule sans photon (`three::panes`).
+fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, flat: bool) -> Option<Bender> {
     let shape = mesh.bend.filter(|_| !mesh.open)?;
     let own = (instance.material.as_ref()).filter(|m| !m.keep_model_color);
     let glass = own.or(mesh.glass.as_deref());
@@ -46,8 +47,8 @@ fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, exact: bool) -> Option<
         return None;
     }
     let scale = instance.transform.to_scale_rotation_translation().0;
-    let (radius, share) =
-        (shape.stretched(scale)).or_else(|| exact.then(|| (shape.reach(scale), 1.0)))?;
+    let whole = || flat.then(|| (shape.reach(scale), 1.0));
+    let (radius, share) = shape.stretched(scale).or_else(whole)?;
     let sphere = Sphere {
         center: instance.transform.transform_point3(shape.center),
         radius,
@@ -73,7 +74,7 @@ impl Renderer3d {
         (view_proj, msaa): (Mat4, u32),
     ) -> CausticPlan {
         let models = &self.models;
-        let exact = used == CausticUse::World;
+        let flat = used != CausticUse::Ultra;
         let surfaces: Vec<_> = par_chunks(order, |part, start| {
             let mut found = Vec::new();
             for (k, instance) in part.iter().enumerate() {
@@ -84,7 +85,7 @@ impl Renderer3d {
                     continue;
                 }
                 for (m, mesh) in model.meshes.iter().enumerate() {
-                    found.extend(bends_light(instance, mesh, exact).map(|b| Bender {
+                    found.extend(bends_light(instance, mesh, flat).map(|b| Bender {
                         key: ((start + k) as u32, m),
                         ..b
                     }));

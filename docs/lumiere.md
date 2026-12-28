@@ -107,7 +107,7 @@ Une piscine au soleil, un verre plein ou une bague concentrent la lumière sans 
 
 **Le calcul.** Des photons partent du soleil et des lampes, seulement vers les surfaces qui concentrent et que l'on peut voir. Ils se plient selon Snell, se partagent selon Fresnel, s'affaiblissent dans l'eau et le verre teinté, et se posent sur les surfaces mates. Chacun a sa longueur d'onde : l'indice du verre change avec elle (loi de Cauchy, d'après l'indice et la dispersion des verres courants), ce qui donne l'arc-en-ciel du prisme. L'image de référence les range dans une grille du monde ; le temps réel les compte par pixel, en fait la moyenne d'une image à l'autre et les lisse. Pour l'eau, en temps réel, chaque photon part blanc et seul, et le lissage du fond couvre l'écart entre deux photons (environ un centimètre dans une piscine de 8 m) : le grain reste le même dans une grande image. Rien ne part si aucune de ces surfaces n'est visible.
 
-**Le coût suit ce qui se voit.** Une vitre plate ne lance rien, même faite d'un cube aplati. D'un éclat de vitre, seule la tranche compte : de loin, il ne lance rien non plus. Un objet reçoit au plus deux photons par pixel de sa tache, donc bien moins à 4 m que de près. L'heure du jour qui avance ne relance plus le lissage : une scène immobile s'en passe après une demi-seconde.
+**Le coût suit ce qui se voit.** Une vitre faite d'un cube aplati lance des photons pour le soleil qu'elle renvoie devant elle. D'un éclat de vitre, seule la tranche compte : de loin, il ne lance rien non plus. Un objet reçoit au plus deux photons par pixel de sa tache, donc bien moins à 4 m que de près. L'heure du jour qui avance ne relance plus le lissage : une scène immobile s'en passe après une demi-seconde.
 
 **Le soleil renvoyé par une vitre.** Une façade au soleil éclaire le trottoir d'en face. En « ultra », chaque point cherche l'image du soleil dans les 16 plus grandes vitres plates à l'écran : deux rayons de plus, seulement là où une vitre le renvoie. Ni photon ni grain. Un essai le compare à la loi de Fresnel. En haute, ce reflet manque encore.
 
@@ -160,7 +160,7 @@ Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit 6
 - La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.
 - Concentrent : l'eau, les cuves, le verre et le métal poli de moins de 1,5 m de rayon, sur des modèles immobiles ou déplacés d'un bloc. Pas les personnages, les objets déformés, ni les parois trop fines pour dévier la lumière.
 - Lampes : 8 au plus en référence et en ultra, 2 en haute. Au-delà, aucune ne concentre.
-- Le soleil renvoyé par une vitre plate sur le sol devant elle (10 % à 45°) manque en haute. « Ultra » et l'image de référence le montrent pour une vitre faite d'un cube aplati, pas pour un modèle déjà plat.
+- Le soleil renvoyé par une vitre plate sur le sol devant elle (10 % à 45°) se voit pour une vitre faite d'un cube aplati, pas pour un modèle déjà plat. « Ultra » le calcule directement pour les 16 plus grandes vitres à l'écran ; la haute et l'image de référence lancent des photons.
 - Un verre posé dans l'eau, ou un liquide dans un verre, n'emboîte pas les deux indices ; dans une cuve, seul le liquide du dessus plie la lumière.
 - Les vagues sont une hauteur : une vague qui se brise ne concentre pas comme la vraie.
 - Une mer réelle (phase 196) n'envoie pas de photons : la lumière qui danse sur son fond est dessinée, comme sans ray tracing.

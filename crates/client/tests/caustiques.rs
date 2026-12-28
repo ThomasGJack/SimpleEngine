@@ -305,9 +305,9 @@ fn a_pane_sends_sunlight_back_in_the_reference() {
     follow(&pane_reflection(&mut r).unwrap(), 0.01);
 }
 
-/// En temps réel, un cube aplati en vitre ne lance rien ; un verre à la même place, si.
+/// En temps réel aussi, une vitre faite d'un cube aplati renvoie le soleil devant elle, comme un verre.
 #[test]
-fn a_flat_pane_costs_nothing() {
+fn a_flat_pane_sends_light_back_in_real_time() {
     let Some(mut r) = renderer((160, 90)) else {
         return;
     };
@@ -315,7 +315,7 @@ fn a_flat_pane_costs_nothing() {
     let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
     let cup = r.load_model(&tumbler()).unwrap();
     let pane = Mat4::from_translation(Vec3::Y * 0.8) * Mat4::from_scale(Vec3::new(1.2, 1.4, 0.006));
-    for (model, place, expected) in [(cube, pane, false), (cup, Mat4::IDENTITY, true)] {
+    for (model, place) in [(cube, pane), (cup, Mat4::IDENTITY)] {
         let all = [
             ModelInstance::new(ground, Mat4::IDENTITY),
             ModelInstance {
@@ -329,8 +329,7 @@ fn a_flat_pane_costs_nothing() {
         f.light.shadows = true;
         f.ray_traced_shadows = true;
         r.render_3d(&f).unwrap();
-        let seen = r.renderer_3d().unwrap().ray_tracing_stats().caustics;
-        assert_eq!(seen, expected);
+        assert!(r.renderer_3d().unwrap().ray_tracing_stats().caustics);
     }
 }
 
