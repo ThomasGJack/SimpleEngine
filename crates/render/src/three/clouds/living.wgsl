@@ -260,6 +260,8 @@ fn on_ray(ro: vec3<f32>, rd: vec3<f32>, far: f32) -> vec3<f32> {
 // Pas dans la pluie qui se partagent un calcul de lumière. Sous un nuage, elle ne change que sur des
 // centaines de mètres, et la chercher coûte plus de vingt lectures du ciel.
 const RAIN_SHARE: u32 = 4u;
+// Longueur d'un pas sous les nuages, en pas ordinaires.
+const RAIN_STRIDE: f32 = 2.0;
 
 // Marche dans les nuages depuis `ro` vers `rd`, jusqu'à `limit` mètres, avec `steps` pas.
 fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f32) -> CloudLight {
@@ -281,6 +283,8 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     // presque plus du décalage de chaque pixel, donc pas de grain.
     let fineness = 72.0 / steps;
     let sun_steps = sun_steps_of(steps);
+    // Sous cette hauteur, pas une goutte de nuage.
+    let lowest = min(cloud_data.near_map.w - 60.0, select(1e6, cloud_data.stratus.y, cloud_data.stratus.x > 0.003));
     var t = t0;
     var weight = 0.0;
     var inside = false;
@@ -296,6 +300,10 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         var dt = open * select(1.0, 0.5, crowded);
         if inside {
             dt = min(min(stride, open * 0.5), max(OPAQUE_STEP / last, 5.0));
+        }
+        // Là où il n'y a que de la pluie, aucun bord à trouver : des pas deux fois plus longs.
+        if !inside && on_ray(ro, rd, t).y < lowest && on_ray(ro, rd, t + open * RAIN_STRIDE).y < lowest {
+            dt = open * RAIN_STRIDE;
         }
         let here = t + dt * jitter;
         let p = on_ray(ro, rd, here);
@@ -350,7 +358,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
             var q = p;
             var over = map;
             if !cloudy {
-                q = on_ray(ro, rd, min(here + 0.5 * f32(RAIN_SHARE - 1u) * open, t1));
+                q = on_ray(ro, rd, min(here + 0.5 * f32(RAIN_SHARE - 1u) * dt, t1));
                 over = cloud_map(q.xz);
             }
             let tau = sun_depth(q, sun, select(6.0, sun_steps, cloudy));
