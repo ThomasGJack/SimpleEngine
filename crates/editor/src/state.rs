@@ -774,6 +774,8 @@ impl EditorState {
     pub fn open_scene(&mut self, path: &Path) {
         self.stop();
         self.live_leave();
+        // La scène partagée reste aux autres : celle qui s'ouvre n'est qu'à cet éditeur.
+        self.collab_leave();
         match self.engine.load_scene(path) {
             Ok(count) => {
                 assign_ids(&mut self.engine.world, &self.engine.registry);
@@ -851,6 +853,8 @@ impl EditorState {
     pub fn new_scene(&mut self) {
         self.stop();
         self.live_leave();
+        // La scène partagée reste aux autres : celle qui s'ouvre n'est qu'à cet éditeur.
+        self.collab_leave();
         let path = self.assets_root.join("scenes/empty.sescene");
         let loaded = if path.exists() {
             self.engine.load_scene(&path)
@@ -1161,8 +1165,17 @@ impl EditorState {
     /// la scène ouverte. La scène reste « non enregistrée » jusqu'au prochain Ctrl+S.
     ///
     /// # Errors
-    /// Aucune sauvegarde proposée, ou fichier illisible : la scène ouverte et le fichier restent.
+    /// Aucune sauvegarde proposée, scène partagée avec d'autres éditeurs, ou fichier illisible :
+    /// la scène ouverte et le fichier restent.
     pub fn restore_autosave(&mut self) -> Result<(), String> {
+        if self.collab.is_some() && self.autosave_offer.is_some() {
+            // Les autres garderaient leur scène, sans savoir que celle-ci a changé.
+            let text = "cette scène est partagée avec d'autres éditeurs : quitte la session \
+                        (collab_leave) avant de restaurer la sauvegarde automatique, qui reste \
+                        proposée";
+            self.say(Severity::Warn, text);
+            return Err(text.to_owned());
+        }
         let Some(path) = self.autosave_offer.take() else {
             return Err("aucune sauvegarde automatique à restaurer".to_owned());
         };

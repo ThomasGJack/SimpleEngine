@@ -9,7 +9,7 @@ use se_ecs::{EntityId, UiLabel};
 use se_script::Data;
 use serde_json::Value;
 
-use crate::game::Game;
+use crate::game::{Game, first_id};
 
 /// Une valeur retenue par le jeu.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -78,6 +78,7 @@ impl Progress {
         let mut out = Self::default();
         let mut data = world.query::<(&EntityId, &Data)>();
         for (id, data) in data.iter(world) {
+            let id = first_id(world, *id);
             for (field, value) in &data.0 {
                 let fact = match value {
                     Value::Bool(b) => Fact::Flag(*b),
@@ -91,13 +92,13 @@ impl Progress {
                     Value::String(s) if s.len() <= 40 => Fact::Word(s.clone()),
                     _ => continue,
                 };
-                out.facts.insert((id.0, field.clone()), fact);
+                out.facts.insert((id, field.clone()), fact);
             }
         }
         let mut labels = world.query::<(&EntityId, &UiLabel)>();
         for (id, label) in labels.iter(world) {
             if label.visible {
-                tallies(id.0, &label.text, &mut out.tallies);
+                tallies(first_id(world, *id), &label.text, &mut out.tallies);
             }
         }
         out.tallies.sort_by_key(|t| t.label);

@@ -1478,6 +1478,8 @@ fn fs_tank(in: TankOut) -> TankPixel {
     let surface = select(lo.y, liquid.layers[max(count, 1u) - 1u].x, count > 0u);
     let light = illumination(in.world);
     let glass = liquid.flow.w > 0.5;
+    // « Ultra » : la lumière a déjà traversé le liquide jusqu'à ce qu'elle éclaire.
+    let down = select(1.0, 0.0, liquid.size.w > 0.5);
 
     let entry = max(ray_box(eye, dir, lo, hi).x, 0.0);
     var p = eye + dir * entry;
@@ -1577,7 +1579,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
             if medium < count {
                 let layer = liquid.layers[medium];
                 seen_color *= soaking(at, seen_color, light);
-                seen_color = seen_color * transmission(layer, hit.distance + max(surface - at.y, 0.0))
+                seen_color = seen_color * transmission(layer, hit.distance + down * max(surface - at.y, 0.0))
                     + glow(layer, hit.distance) * light;
             }
             color += through * seen_color;
@@ -1629,7 +1631,11 @@ fn fs_tank(in: TankOut) -> TankPixel {
             if contact.found {
                 var lit = vec3<f32>(1.0);
                 if medium < count {
-                    lit = transmission(liquid.layers[medium], max(surface - p.y, 0.0));
+                    lit = transmission(liquid.layers[medium], down * max(surface - p.y, 0.0));
+                    if !glass {
+                        // Le liquide mouille ce qu'il touche ; sous une cuve de verre, il reste de l'air.
+                        lit *= soaking(p, contact.color, light);
+                    }
                 }
                 color += through * contact.color * lit;
                 break;

@@ -402,8 +402,8 @@ pub fn bad_restart(
         game.play(if tick < 2 { restart } else { 0 }, None);
     }
     let after = Progress::read(game);
-    let name = |game: &mut Game<'_>, id: u64| {
-        se_ecs::find_entity(&mut game.engine.world, se_ecs::EntityId(id)).map_or_else(
+    let name = |game: &Game<'_>, id: u64| {
+        crate::game::entity(&game.engine.world, id).map_or_else(
             || format!("objet {id}"),
             |e| crate::game::name_of(&game.engine.world, e),
         )
@@ -430,7 +430,7 @@ pub fn bad_restart(
         .iter()
         .filter(|t| t.invites())
         .map(|t| t.id)
-        .filter(|id| se_ecs::find_entity(&mut game.engine.world, se_ecs::EntityId(*id)).is_none())
+        .filter(|id| crate::game::entity(&game.engine.world, *id).is_none())
         .collect();
     if left.is_empty() && gone.is_empty() {
         return Ok(None);

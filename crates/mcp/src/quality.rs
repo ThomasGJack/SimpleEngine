@@ -73,7 +73,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_frame_pacing",
-            description: "Rythme des images à l'écran (phase 97) : `fps_limit` (0 = aucune limite, sinon 10-1000 ; limiteur à échéances fixes, sans rafale), `present` vsync (pas de déchirure), fast (mailbox : pas de déchirure, moins de latence ; repli vsync) ou immediate (latence minimale, déchirure possible ; repli fast puis vsync), `frame_latency` 1-3 (images en attente d'affichage : 1 = latence minimale, 2 = défaut, 3 = débit maximal), `render_thread` (phase 122, défaut true : pendant un tick long, le rendu continue sur son propre fil avec des images interpolées ; false : tout sur un fil). Seuls les champs donnés changent ; `present` à null revient au réglage du joueur. Résultat mesuré par get_render_profile (champ cadence : médiane, 99ᵉ centile, saccades). Annulable.",
+            description: "Rythme des images à l'écran : `fps_limit` (0 = aucune limite, sinon 10-1000 ; limiteur à échéances fixes, sans rafale), `present` vsync (pas de déchirure), fast (mailbox : pas de déchirure, moins de latence ; repli vsync) ou immediate (latence minimale, déchirure possible ; repli fast puis vsync), `frame_latency` 1-3 (images en attente d'affichage : 1 = latence minimale, 2 = défaut, 3 = débit maximal), `render_thread` (défaut true : pendant un tick long, le rendu continue sur son propre fil avec des images interpolées ; false : tout sur un fil). Seuls les champs donnés changent ; `present` à null revient au réglage du joueur. Résultat mesuré par get_render_profile (champ cadence : médiane, 99ᵉ centile, saccades). Annulable.",
             schema: object(
                 json!({
                     "fps_limit": { "type": "number", "minimum": 0, "maximum": 1000 },
@@ -88,7 +88,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_hdr_output",
-            description: "Sortie HDR de la fenêtre du jeu (phase 124) : hautes lumières plus fortes que le blanc sur un écran HDR ; l'interface et les tons moyens ne changent pas. `mode` : off (défaut), auto (HDR si le système dit que l'écran est en mode HDR), on (même s'il ne dit rien). `paper_white` : luminance du blanc de l'interface en cd/m² (0 = réglage du système, sinon 80-1000). `peak` : luminance la plus forte (0 = celle de l'écran, sinon 100-10000). Seuls les champs donnés changent. La fenêtre rouvre son rendu en changeant de mode (moins d'une seconde). Les captures restent en sRGB. Vérifier avec get_hdr_output. Annulable.",
+            description: "Sortie HDR de la fenêtre du jeu : hautes lumières plus fortes que le blanc sur un écran HDR ; l'interface et les tons moyens ne changent pas. `mode` : off (défaut), auto (HDR si le système dit que l'écran est en mode HDR), on (même s'il ne dit rien). `paper_white` : luminance du blanc de l'interface en cd/m² (0 = réglage du système, sinon 80-1000). `peak` : luminance la plus forte (0 = celle de l'écran, sinon 100-10000). Seuls les champs donnés changent. La fenêtre rouvre son rendu en changeant de mode (moins d'une seconde). Les captures restent en sRGB. Vérifier avec get_hdr_output. Annulable.",
             schema: object(
                 json!({
                     "mode": { "type": "string", "enum": HdrMode::ALL.iter().map(|m| m.name()).collect::<Vec<_>>() },
@@ -102,7 +102,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_hdr_output",
-            description: "État de la sortie HDR de la fenêtre (phase 124) : active ou non et pourquoi, blanc de l'interface et pointe en cd/m², marge des hautes lumières (multiple du blanc), pointe annoncée par l'écran, réglage de la scène. L'état suit un changement en moins d'une seconde.",
+            description: "État de la sortie HDR de la fenêtre : active ou non et pourquoi, blanc de l'interface et pointe en cd/m², marge des hautes lumières (multiple du blanc), pointe annoncée par l'écran, réglage de la scène. L'état suit un changement en moins d'une seconde.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
             hints: ToolHints::READ,

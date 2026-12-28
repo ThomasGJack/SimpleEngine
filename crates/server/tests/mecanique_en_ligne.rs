@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use client::net_game::{NetOptions, NetSession};
 use glam::Vec3;
-use se_audio::{EngineDrive, EngineSound};
+use se_audio::{EngineDrive, EngineSound, Horn, HornDrive};
 use se_command::EntityId;
 use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
@@ -35,7 +35,11 @@ struct Table {
 
 impl Table {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("se_mecanique_net_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "se_mecanique_net_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("sol.sescene"),
@@ -221,4 +225,63 @@ fn two_players_share_the_gear_and_the_fault() {
         assert!(heard.warmth < 0.9, "écran {i} : {}", heard.warmth);
         assert!((heard.rpm / truth.car.rpm - 1.0).abs() < 0.12, "écran {i}");
     }
+}
+
+#[test]
+fn a_horn_is_heard_by_the_other_players() {
+    let mut table = Table::new();
+    table.join();
+    table.join();
+    table.live(2.0, MoveInput::default());
+    let state = VehicleState {
+        position: Vec3::new(6.0, 0.5, 0.0),
+        ..VehicleState::default()
+    };
+    let car = table.game.engine.world.spawn((
+        EntityId(9001),
+        Vehicle::new(VehicleKind::Car),
+        Model3d::new("@cube"),
+        state.transform(&Transform3d::IDENTITY),
+        state,
+    ));
+    let car = car.id();
+    let avatar = table.screens[0].net.player().unwrap();
+    let avatar = table.game.net.entity_of(avatar).unwrap();
+    enter_vehicle(&mut table.game.engine.world, avatar, car, Some(0)).unwrap();
+    table.live(1.0, MoveInput::default());
+    let net = table.game.engine.world.get::<NetId>(car).unwrap().0;
+    let heard = |table: &Table| -> Vec<Option<HornDrive>> {
+        let drive = |s: &NetSession| {
+            let seen = s.net.mirror_entity(net).unwrap();
+            s.engine.world.get::<HornDrive>(seen).cloned()
+        };
+        table.screens.iter().map(drive).collect()
+    };
+    let held = |table: &Table| -> Vec<bool> {
+        let drives = heard(table);
+        drives
+            .iter()
+            .map(|d| d.as_ref().is_some_and(|d| d.held))
+            .collect()
+    };
+    assert_eq!(held(&table), [false, false]);
+    let honk = MoveInput::default().with_horn(true);
+    table.live(1.0, honk);
+    assert_eq!(held(&table), [true, true]);
+    table.live(1.0, MoveInput::default());
+    assert_eq!(held(&table), [false, false]);
+
+    // Un autre avertisseur posé par le jeu : tout le monde entend celui-là.
+    let ship = Horn::preset("paquebot").unwrap();
+    table.game.engine.world.entity_mut(car).insert(ship.clone());
+    table.live(1.0, honk);
+    for (i, drive) in heard(&table).into_iter().enumerate() {
+        assert_eq!(*drive.unwrap().design, ship, "écran {i}");
+    }
+
+    // Descendu sans relâcher : il s'arrête.
+    let world = &mut table.game.engine.world;
+    se_vehicle::exit_vehicle(world, avatar, true).unwrap();
+    table.live(1.5, MoveInput::default());
+    assert_eq!(held(&table), [false, false]);
 }

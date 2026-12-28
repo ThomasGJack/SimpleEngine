@@ -9,7 +9,7 @@ use web_time::Instant;
 
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
-use se_ecs::world::World;
+use se_ecs::world::{EntityRef, World};
 use se_ecs::{Environment, LivingSky};
 use se_sky::{SkyNow, THUNDER_RATE};
 use serde::Serialize;
@@ -22,6 +22,7 @@ use crate::components::{
     AudioEmitter, MusicTrigger, entity_pose_from, holders, local_listener, refresh_acoustics_from,
 };
 use crate::contact::{self, ContactVoices, WorldSounds};
+use crate::horn::{self, Honk, Horn, HornDrive, HornVoices};
 use crate::mixer::MixDirector;
 use crate::motor::{EngineDrive, EngineVoices, MotorState, heard};
 use crate::music::{MUSIC_CONFIG_FILE, MusicChange, MusicConfig, MusicDirector};
@@ -76,6 +77,8 @@ const DETOUR_MOVE: f32 = 0.25;
 /// Sources les plus proches qui ont droit à leurs premiers échos.
 const ECHO_SOURCES: usize = 4;
 const ECHOES: usize = 4;
+/// Distance (m) sous laquelle un avertisseur silencieux est accordé d'avance.
+const PREPARED: f32 = 400.0;
 /// La pièce est mesurée de nouveau après ce déplacement (m), au plus à cet intervalle (s).
 const ROOM_MOVE: f32 = 0.5;
 const ROOM_SECS: f32 = 0.2;
@@ -114,6 +117,8 @@ pub struct SpatialAudio {
     contacts: ContactVoices,
     /// Moteurs calculés en direct.
     engines: EngineVoices,
+    /// Avertisseurs calculés en direct (phase 227).
+    horns: HornVoices,
     /// Oreille imposée, à la place de l'auditeur du monde.
     ear: Option<Listener>,
 }
@@ -337,6 +342,12 @@ impl SpatialAudio {
         sources.sort_by(|a, b| away(a.3).total_cmp(&away(b.3)).then(a.0.cmp(&b.0)));
         let refresh_before = self.oldest_detours();
         let running = self.engine_sources(world, (origin, ear, &listener), refresh_before, dt);
+        let horns = self.horn_sources(
+            world,
+            (origin, ear, &listener),
+            (refresh_before, engine.is_offline()),
+            dt,
+        );
         let mut wanted = BTreeMap::new();
         for (rank, (entity, emitter, bus, pos)) in sources.into_iter().enumerate() {
             let options = HearOptions {
@@ -351,10 +362,12 @@ impl SpatialAudio {
             let hearing = self.hear(entity, &listener, &source, &options, refresh_before);
             wanted.insert(entity, (emitter, bus, hearing));
         }
-        let used = |e: &Entity| wanted.contains_key(e) || running.contains_key(e);
+        let used =
+            |e: &Entity| wanted.contains_key(e) || running.contains_key(e) || horns.contains_key(e);
         self.detours.retain(|e, _| used(e));
         self.motions.retain(|e, _| used(e));
         self.sync_engines(engine, running, dt, &mut warnings);
+        self.sync_horns(engine, horns, dt, &mut warnings);
 
         // Voix devenues inutiles : entité supprimée, source coupée, son, bus ou boucle changé.
         let stale: Vec<Entity> = self
@@ -545,6 +558,108 @@ impl SpatialAudio {
                         .add(entity, id, shared, &drive, (hearing.distance, coarse));
                 }
                 Err(err) => warnings.push(format!("moteur {entity:?} : {err}")),
+            }
+        }
+    }
+
+    /// Avertisseurs qui sonnent ou dont la traîne s'entend encore, et ce que l'auditeur en reçoit.
+    fn horn_sources(
+        &mut self,
+        world: &World,
+        (origin, ear, listener): (DVec3, Option<Entity>, &Listener),
+        (refresh_before, wait): (u64, bool),
+        dt: f32,
+    ) -> BTreeMap<Entity, (Honk, Hearing)> {
+        let mut honks = BTreeMap::new();
+        let mut add = |e: &EntityRef<'_>, design: &Horn, held: bool| {
+            if let Some((position, _)) = entity_pose_from(e, origin) {
+                let honk = Honk {
+                    design: design.safe(),
+                    held,
+                    position,
+                    velocity: Vec3::ZERO,
+                };
+                honks.insert(e.id(), honk);
+            }
+        };
+        for e in holders::<Horn>(world) {
+            if let (Some(horn), None) = (e.get::<Horn>(), e.get::<HornDrive>()) {
+                add(&e, horn, horn.sounding);
+            }
+        }
+        for e in holders::<HornDrive>(world) {
+            if let Some(drive) = e.get::<HornDrive>() {
+                add(&e, &drive.design, drive.held);
+            }
+        }
+        let mut out = BTreeMap::new();
+        for (entity, mut honk) in honks {
+            if !honk.held && !self.horns.lingers(entity) {
+                // Assez près pour qu'on l'entende bientôt : accordé d'avance.
+                if honk.position.distance(listener.position) < PREPARED {
+                    self.horns.prepare(&honk.design);
+                }
+                continue;
+            }
+            // Le moteur du même véhicule a peut-être déjà fait suivre sa position.
+            honk.velocity = match self.motions.get(&entity) {
+                Some((at, velocity)) if *at == honk.position => *velocity,
+                _ => self.follow(entity, honk.position, dt),
+            };
+            let Some(level) = self.horns.level_db(&honk.design, wait) else {
+                continue;
+            };
+            let options = HearOptions {
+                ignore: [Some(entity), ear].map(|e| e.map(|e| root_of(world, e))),
+                reflections: ECHOES,
+                ..HearOptions::default()
+            };
+            let source = horn::source(&honk, level);
+            let hearing = self.hear(entity, listener, &source, &options, refresh_before);
+            out.insert(entity, (honk, hearing));
+        }
+        out
+    }
+
+    /// Lance, relâche et arrête les voix des avertisseurs.
+    fn sync_horns(
+        &mut self,
+        engine: &mut AudioEngine,
+        mut honks: BTreeMap<Entity, (Honk, Hearing)>,
+        dt: f32,
+        warnings: &mut Vec<String>,
+    ) {
+        let distances: Vec<(Entity, f32)> = honks.iter().map(|(e, h)| (*e, h.1.distance)).collect();
+        let nearest = self.horns.nearest(&distances);
+        honks.retain(|e, _| nearest.contains(e));
+        self.horns.voices.retain(|e, v| {
+            let keep = honks.get(e).is_some_and(|(h, _)| v.plays(&h.design));
+            if !keep {
+                engine.stop_voice(v.id);
+            }
+            keep
+        });
+        for (entity, (honk, hearing)) in honks {
+            let state = (honk.held, honk.design.volume);
+            if let Some(v) = self.horns.voices.get_mut(&entity) {
+                let jump = (hearing.distance - v.distance).abs() > 2.0 + 300.0 * dt;
+                v.distance = hearing.distance;
+                v.shared.set(state.0, state.1);
+                engine.move_voice(v.id, &hearing, dt, jump);
+                continue;
+            }
+            if !honk.held {
+                continue;
+            }
+            let Some(synth) = self.horns.synth(&honk.design, true) else {
+                continue;
+            };
+            match engine.place_horn(Bus::Effects, synth, state, &hearing) {
+                Ok(voice) => {
+                    self.horns
+                        .add(entity, voice, &honk.design, hearing.distance);
+                }
+                Err(err) => warnings.push(format!("avertisseur {entity:?} : {err}")),
             }
         }
     }
@@ -783,7 +898,10 @@ impl SpatialAudio {
     /// `true` si des voix placées dans le monde sont en cours.
     #[must_use]
     pub fn has_voices(&self) -> bool {
-        !self.voices.is_empty() || !self.contacts.is_empty() || !self.engines.voices.is_empty()
+        !self.voices.is_empty()
+            || !self.contacts.is_empty()
+            || !self.engines.voices.is_empty()
+            || !self.horns.voices.is_empty()
     }
 
     /// Arrête toutes les voix (changement de scène, arrêt du jeu).
@@ -793,6 +911,9 @@ impl SpatialAudio {
         }
         self.contacts.stop_all(engine);
         for (_, v) in std::mem::take(&mut self.engines.voices) {
+            engine.stop_voice(v.id);
+        }
+        for (_, v) in std::mem::take(&mut self.horns.voices) {
             engine.stop_voice(v.id);
         }
         self.played_once.clear();

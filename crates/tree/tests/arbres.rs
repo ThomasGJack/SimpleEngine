@@ -1,6 +1,6 @@
 //! Ce qu'un arbre demandé en une phrase doit respecter (phase 178).
 
-use se_tree::{Detail, Habit, Piece, Recipe, STEPS, Shape, TREES, TreeMesh};
+use se_tree::{DISTANT_STEPS, Detail, Habit, Piece, Recipe, STEPS, Shape, TREES, TreeMesh};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
@@ -357,4 +357,45 @@ fn a_model_name_is_enough_to_draw_the_piece_again() -> Outcome {
             .is_err_and(|e| e.to_string().contains("piece.at"))
     );
     Ok(())
+}
+
+/// Tout au loin, un tronc plus fin qu'un pixel disparaît au lissage entre images (vu en qualité
+/// haute : un pin sans tronc à 300 m). Quand un niveau commence, son écart annoncé fait un pixel :
+/// le tronc en couvre assez, du pied à la couronne,
+/// pour en faire encore un entier quand le niveau suivant prend la suite, sans dépasser cet écart de
+/// chaque côté.
+#[test]
+fn a_distant_trunk_never_gets_thinner_than_a_pixel() {
+    for phrase in ["un pin", "un hêtre", "un bouleau", "un palmier", "un sapin"] {
+        let growth = Recipe::from_phrase(phrase, Some(3))
+            .unwrap()
+            .grow()
+            .unwrap();
+        for step in 1..=DISTANT_STEPS {
+            let detail = Detail::Distant(step);
+            let pixel = growth.height * detail.far_error();
+            let mesh = growth.mesh(detail);
+            let wood = &mesh.parts[0].vertices;
+            // Chaque rangée du tronc, du pied au bas de la couronne.
+            let bare = (growth.crown[0] * 0.9).min(growth.height * 0.8);
+            let rows: Vec<_> = (wood.chunks(4).take_while(|r| r[0].at.y < bare)).collect();
+            assert!(!rows.is_empty(), "{phrase} : pas de tronc");
+            for foot in rows {
+                let wide = |side: fn(&glam::Vec3) -> f32| {
+                    let (lo, hi) = (foot.iter()).fold((f32::MAX, f32::MIN), |(lo, hi), v| {
+                        (lo.min(side(&v.at)), hi.max(side(&v.at)))
+                    });
+                    hi - lo
+                };
+                // 1,5 pixel pour un tronc droit ; celui du palmier penche.
+                for width in [wide(|v| v.x), wide(|v| v.z)] {
+                    assert!(
+                        width >= pixel * 2f32.sqrt()
+                            && width <= (pixel * 2.01).max(growth.trunk * 2.0 + pixel),
+                        "{phrase}, niveau {step} : tronc de {width} m pour un pixel de {pixel} m"
+                    );
+                }
+            }
+        }
+    }
 }

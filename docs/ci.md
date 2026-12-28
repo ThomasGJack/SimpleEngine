@@ -200,6 +200,9 @@ encore 60 Go (`SE_TARGET_MAX_GB` dans `ci.yml`, suite interrompue par exemple), 
 nouveau, et le vide en entier si les dépendances pèsent à elles seules 30 Go. Prévoir 100 Go libres
 par runner pendant une suite.
 
+Sur une machine de GitHub, les programmes de test sont compilés sans leurs symboles (un tiers de
+moins) : une suite complète n'y tenait plus. L'étape « Place restante » dit ce qui reste.
+
 ### Ajouter un runner
 
 1. Settings → Actions → Runners → New self-hosted runner (ou

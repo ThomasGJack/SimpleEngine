@@ -199,6 +199,7 @@ pub fn update_vehicle_sounds(world: &mut World, dt: f32, own: Option<(Entity, Ve
     let dt = dt.clamp(1e-3, 0.25);
     update_tyres(world, dt, own.as_ref());
     let hush = GamePaused::is_on(world) || world.get_resource::<VehicleHush>().is_some_and(|h| h.0);
+    crate::horn::update_horns(world, hush);
     let vehicles: Vec<Entity> = world
         .query_filtered::<Entity, (
             se_ecs::query::With<Vehicle>,

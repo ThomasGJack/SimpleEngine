@@ -373,7 +373,7 @@ impl ToolContext<'_> {
     fn audio_status(&self) -> Out {
         let Some(monitor) = self.engine.world.get_resource::<AudioMonitor>() else {
             return Err(
-                "aucun son joué pour l'instant : la sortie audio s'ouvre au premier son du jeu (lancez-le avec play) ; pour vérifier sans jouer : audio_mix_check"
+                "aucun son joué pour l'instant : la sortie audio s'ouvre au premier son du jeu (lancez-le avec run) ; pour vérifier sans jouer : audio_mix_check"
                     .to_owned(),
             );
         };
@@ -397,7 +397,7 @@ impl ToolContext<'_> {
         let limit = usize::try_from(limit.clamp(1, 64)).unwrap_or(64);
         let Some(sounds) = self.engine.world.get_resource::<WorldSounds>() else {
             return Err(
-                "les sons du monde démarrent avec le jeu : lancez-le avec play ; pour vérifier sans jouer : world_sound_check"
+                "les sons du monde démarrent avec le jeu : lancez-le avec run ; pour vérifier sans jouer : world_sound_check"
                     .to_owned(),
             );
         };

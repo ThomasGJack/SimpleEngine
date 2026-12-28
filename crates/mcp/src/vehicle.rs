@@ -131,7 +131,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_equip",
-            description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : auto (au capteur de pluie, par défaut), off, pause, slow, fast ; `rear_wiper` ; `parking_brake` ; `aids: false` coupe les aides à la conduite (antiblocage, antipatinage, correcteur de trajectoire, volant retenu au clavier ; en jeu, touche G). `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur. `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
+            description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : auto (au capteur de pluie, par défaut), off, pause, slow, fast ; `rear_wiper` ; `parking_brake` ; `aids: false` coupe les aides à la conduite (antiblocage, antipatinage, correcteur de trajectoire, volant retenu au clavier ; en jeu, touche G). `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur ; `horn` : true klaxonne jusqu'à false (le choisir : horn_sound). `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -146,6 +146,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                     "gearbox": { "type": "string", "enum": ["automatic", "manual"] },
                     "gear": { "type": "integer", "minimum": -1, "maximum": 8 },
                     "engine": { "type": "boolean" },
+                    "horn": { "type": "boolean" },
                     "switches": { "type": "object" },
                     "knobs": { "type": "object" },
                     "press": { "type": "string" },
@@ -229,14 +230,15 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_drive",
             description: leak(format!(
-                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Aéronef : throttle_up / throttle_down règlent les gaz ou le collectif (montgolfière : brûleur), yaw_left / yaw_right le palonnier ; `config` (un appui) change volets et train ou ouvre le parachute, `engine` (un appui) coupe ou relance le moteur : relâcher le bouton entre deux appuis. Voiture retournée et arrêtée : `righting` tenu 1 s la remet sur ses roues. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
+                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Aéronef : throttle_up / throttle_down règlent les gaz ou le collectif (montgolfière : brûleur), yaw_left / yaw_right le palonnier ; `config` (un appui) change volets et train ou ouvre le parachute, `engine` (un appui) coupe ou relance le moteur : relâcher le bouton entre deux appuis. `horn: true` klaxonne. Voiture retournée et arrêtée : `righting` tenu 1 s la remet sur ses roues. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
             )),
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
                     "throttle": { "type": "integer", "minimum": -1, "maximum": 1 },
                     "steer": { "type": "integer", "minimum": -1, "maximum": 1 },
-                    "buttons": { "type": "array", "items": { "type": "string" } }
+                    "buttons": { "type": "array", "items": { "type": "string" } },
+                    "horn": { "type": "boolean" }
                 }),
                 &["id"],
             ),
@@ -1249,6 +1251,7 @@ impl ToolContext<'_> {
             steer: axis(args, "steer")?,
             throttle: axis(args, "throttle")?,
             buttons,
+            horn: args.get("horn").and_then(Value::as_bool) == Some(true),
         };
         let mut commands = vec![Command::SetComponent {
             id,

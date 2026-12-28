@@ -47,6 +47,14 @@ fn options(stop: &AtomicBool) -> Options<'_> {
     }
 }
 
+/// Un programme présent sur toute machine, à la place du serveur de jeu : il s'arrête aussitôt.
+fn some_program() -> String {
+    match std::env::var("SystemRoot") {
+        Ok(windows) => format!("{windows}\\System32\\where.exe"),
+        Err(_) => "/bin/sh".to_owned(),
+    }
+}
+
 /// Un jeu en ligne, partagé dans le projet « jeu ».
 fn game(admin: &TeamClient, online: bool) -> (Dir, Shared) {
     let dir = Dir(commun::folder("jeu"));
@@ -86,7 +94,7 @@ fn bug(text: &str, more: Value) -> Vec<u8> {
 
 #[test]
 fn une_demo_se_publie_par_une_personne_seulement() {
-    let (lab, thomas) = Lab::with_game("publier", "/bin/sh");
+    let (lab, thomas) = Lab::with_game("publier", &some_program());
     let (_dir, _shared) = game(&thomas, true);
     let made = post(
         &thomas.for_ai(),
@@ -145,7 +153,7 @@ fn une_demo_se_publie_par_une_personne_seulement() {
 
 #[test]
 fn un_inconnu_ne_voit_que_la_demo() {
-    let (lab, thomas) = Lab::with_game("inconnu", "/bin/sh");
+    let (lab, thomas) = Lab::with_game("inconnu", &some_program());
     let (dir, shared) = game(&thomas, true);
     web_client(&lab);
     dir.write("captures/a.png", PNG);
@@ -224,7 +232,7 @@ fn un_inconnu_ne_voit_que_la_demo() {
 
 #[test]
 fn un_testeur_signale_et_l_equipe_reprend() {
-    let (lab, thomas) = Lab::with_game("signaler", "/bin/sh");
+    let (lab, thomas) = Lab::with_game("signaler", &some_program());
     let (dir, shared) = game(&thomas, true);
     web_client(&lab);
     let n = post(
@@ -323,7 +331,7 @@ fn un_testeur_signale_et_l_equipe_reprend() {
 
 #[test]
 fn un_jeu_seul_se_telecharge() {
-    let (lab, thomas) = Lab::with_game("seul", "/bin/sh");
+    let (lab, thomas) = Lab::with_game("seul", &some_program());
     let (dir, shared) = game(&thomas, false);
     let e = post(&thomas, "/projects/jeu/demos", json!({ "title": "Solo" })).unwrap_err();
     assert!(e.to_string().contains("ne marche pas dans une page"), "{e}");

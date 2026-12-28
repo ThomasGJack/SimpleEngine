@@ -6,7 +6,7 @@ use crate::bark;
 use crate::cut::{Cut, Notch, rings};
 use crate::foliage;
 use crate::grow::{Growth, Node, ROOT};
-use crate::math::{TAU, across, cos, fractal, sin, smooth, unit};
+use crate::math::{TAU, across, cos, fractal, pow, sin, smooth, unit};
 use crate::recipe::Season;
 use crate::snow;
 use crate::species::{Habit, Leaf};
@@ -29,7 +29,14 @@ pub enum Detail {
     Mass,
     /// Le même, plus loin : quelques centaines de triangles.
     MassFar,
+    /// Tout au loin (1 à [`DISTANT_STEPS`]) : l'arbre ne fait plus que quelques dizaines de pixels et
+    /// son tronc moins d'un. Il est épaissi, sinon le lissage entre images l'efface et la couronne
+    /// flotte.
+    Distant(u8),
 }
+
+/// Niveaux au-delà de [`Detail::MassFar`].
+pub const DISTANT_STEPS: u8 = 5;
 
 /// Niveaux entre l'arbre complet et le plus simple.
 pub const STEPS: u8 = 3;
@@ -39,7 +46,12 @@ impl Detail {
     pub(crate) fn step(self) -> u8 {
         match self {
             Self::Step(n) => n.min(STEPS),
-            Self::Near | Self::Stand | Self::StandFar | Self::Mass | Self::MassFar => 0,
+            Self::Near
+            | Self::Stand
+            | Self::StandFar
+            | Self::Mass
+            | Self::MassFar
+            | Self::Distant(_) => 0,
         }
     }
 
@@ -47,13 +59,34 @@ impl Detail {
     pub(crate) fn seeded(self) -> bool {
         matches!(
             self,
-            Self::Stand | Self::StandFar | Self::Mass | Self::MassFar
+            Self::Stand | Self::StandFar | Self::Mass | Self::MassFar | Self::Distant(_)
         )
     }
 
     /// Arbre semé vu de loin : peu de branches.
     pub(crate) fn sparse(self) -> bool {
-        matches!(self, Self::StandFar | Self::MassFar)
+        matches!(self, Self::StandFar | Self::MassFar | Self::Distant(_))
+    }
+
+    /// Écart avec l'arbre complet, en part de sa hauteur, d'un arbre semé vu de loin : l'arbre ne se
+    /// montre ainsi que si cet écart tient dans un pixel environ.
+    #[must_use]
+    pub fn far_error(self) -> f32 {
+        match self {
+            Self::StandFar | Self::MassFar => 0.02,
+            Self::Distant(n) => 0.02 * pow(2.0, f32::from(n.min(DISTANT_STEPS)) * 0.5),
+            _ => 0.0,
+        }
+    }
+
+    /// Rayon en dessous duquel le tronc, ou une palme, ne descend pas : l'écart que le niveau annonce. Vu de côté,
+    /// ce tronc à trois faces fait 1,5 pixel quand le niveau commence, et un pixel quand le suivant
+    /// prend la suite. Manqué une image sur trois, il s'effacerait déjà.
+    pub(crate) fn thinnest(self, height: f32) -> f32 {
+        match self {
+            Self::Distant(_) => self.far_error() * height,
+            _ => 0.0,
+        }
     }
 
     /// Un rameau gardé sur combien ; `slender` : hauteur de l'arbre en longueurs de rameau. Sur un
@@ -411,7 +444,7 @@ impl Growth {
             }
             let skip = match detail {
                 Detail::Stand | Detail::Mass => 4,
-                Detail::StandFar | Detail::MassFar => 12,
+                Detail::StandFar | Detail::MassFar | Detail::Distant(_) => 12,
                 _ => [1, 2, 3, 4][step],
             };
             let last = chain.len() - 1;
@@ -507,6 +540,13 @@ impl Growth {
                 let a = k as f32 / sides as f32 * TAU;
                 let out = side * cos(a) + other * sin(a);
                 let mut radius = own;
+                if node.trunk {
+                    // Dans la couronne, plus fin en montant, comme le vrai. Celle d'un palmier est
+                    // au-dessus du tronc.
+                    let base = self.crown[0].min(self.height * 0.9);
+                    let inside = smooth(base, self.height, node.at.y);
+                    radius = radius.max(detail.thinnest(self.height) * (1.0 - 0.8 * inside));
+                }
                 if near && node.trunk && bark != Habit::Palm {
                     // Un vrai tronc n'est pas rond : côtes en bas, là où partent les racines.
                     let lobe = fractal(

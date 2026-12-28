@@ -44,9 +44,11 @@ pub struct Scenery {
     pub high: Vec3,
     /// Jeu en 2D.
     pub flat: bool,
+    /// Étendues d'eau : leur milieu et leur demi-taille (X, Z). On y nage, ce n'est pas le vide.
+    pub waters: Vec<(Vec3, Vec3)>,
 }
 
-fn vector(value: Option<&Value>) -> Option<Vec3> {
+pub(crate) fn vector(value: Option<&Value>) -> Option<Vec3> {
     let list = value?.as_array()?;
     let at = |i: usize| list.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
     Some(Vec3::new(at(0), at(1), at(2)))
@@ -154,12 +156,34 @@ impl Scenery {
         if low.x > high.x {
             (low, high) = (Vec3::splat(-50.0), Vec3::splat(50.0));
         }
+        let waters = entities
+            .iter()
+            .filter_map(|e| {
+                let size = e.components.get("Water")?.get("size")?.as_array()?;
+                let side = |i: usize| size.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                let place = vector(e.components.get("Transform3d")?.get("translation"));
+                Some((
+                    place.unwrap_or_default(),
+                    Vec3::new(side(0), 0.0, side(1)) * 0.5,
+                ))
+            })
+            .collect();
         Self {
             things,
             low,
             high,
             flat,
+            waters,
         }
+    }
+
+    /// Ce point est-il au-dessus ou dans une étendue d'eau ?
+    #[must_use]
+    pub fn over_water(&self, point: Vec3) -> bool {
+        self.waters.iter().any(|(middle, half)| {
+            let gap = (point - *middle).abs() - *half;
+            gap.x < 0.0 && gap.z < 0.0
+        })
     }
 
     /// Objet par son numéro.
@@ -244,6 +268,33 @@ mod tests {
                 serde_json::json!({ "shape": { "box": { "half_extents": [2.0, 0.5] } } });
         }
         entity(id, parts)
+    }
+
+    #[test]
+    fn the_sea_is_not_the_void() {
+        let scenery = Scenery::read(&[
+            entity(
+                1,
+                serde_json::json!({
+                    "Name": "ile",
+                    "Transform3d": { "translation": [0.0, 0.0, 0.0], "scale": [20.0, 1.0, 20.0] },
+                    "Model3d": { "model": "@cube" },
+                }),
+            ),
+            entity(
+                2,
+                serde_json::json!({
+                    "Name": "mer",
+                    "Transform3d": { "translation": [0.0, -0.6, 0.0] },
+                    "Water": { "size": [400.0, 100.0] },
+                }),
+            ),
+        ]);
+        // La mer ne change pas la taille du monde à explorer.
+        assert!(scenery.high.x < 11.0);
+        assert!(scenery.over_water(Vec3::new(150.0, -0.6, 0.0)));
+        assert!(!scenery.over_water(Vec3::new(150.0, -0.6, 60.0)));
+        assert!(!scenery.over_water(Vec3::new(210.0, -0.6, 0.0)));
     }
 
     #[test]

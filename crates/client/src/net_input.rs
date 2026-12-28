@@ -70,7 +70,7 @@ const KEYS: [KeyCode; 26] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 40] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 41] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -92,6 +92,7 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 40] = [
     (KeyCode::KeyX, "Moteur", [0.77, 0.12]),
     (KeyCode::KeyC, "Phares", [0.59, 0.12]),
     (KeyCode::KeyG, "Aides", [0.50, 0.12]),
+    (KeyCode::KeyH, "Klaxon", [0.41, 0.12]),
     (KeyCode::KeyR, "Redresser", [0.945, 0.40]),
     (KeyCode::KeyQ, "Clignotant <", [0.68, 0.12]),
     (KeyCode::KeyE, "Clignotant >", [0.77, 0.12]),
@@ -158,6 +159,8 @@ pub fn player_input(session: &NetSession, pressed: &HashSet<KeyCode>) -> MoveInp
             input.buttons |= BUTTON_AIDS;
         }
     }
+    input.horn = pressed.contains(&KeyCode::KeyH)
+        && driven(session).is_some_and(|v| se_vehicle::horn_name(v).is_some());
     if session.piloted_ship().is_some() {
         input.buttons &= !(BUTTON_SPRINT | BUTTON_SLOW);
         for (code, bit) in [(KeyCode::KeyO, BUTTON_SPRINT), (KeyCode::KeyG, BUTTON_SLOW)] {
@@ -203,19 +206,23 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
             .params
             .built()
             .is_some_and(|b| matches!(&b.core, Core::Machine(m) if m.power > 0.0 && m.has_sails()));
-        (v.params.kind(), sails, v.params.real_car().is_some())
+        let horn = se_vehicle::horn_name(v).is_some();
+        (v.params.kind(), sails, v.params.real_car().is_some(), horn)
     });
     let state = session.vehicles.predicted_state();
     let overturned = state
         .zip(self::driven(session))
         .is_some_and(|(s, v)| is_overturned(&v.params, &s));
     let world = &mut session.engine.world;
-    if let Some((kind, sails, realistic)) = driven {
+    if let Some((kind, sails, realistic, horn)) = driven {
         let mut useful = vec![(KeyF, "Descendre")];
         if overturned {
             useful.push((KeyR, "Redresser"));
         } else if realistic {
             useful.push((KeyG, "Aides"));
+        }
+        if horn {
+            useful.push((KeyH, "Klaxon"));
         }
         useful.extend_from_slice(match kind {
             VehicleKind::Car | VehicleKind::Moto if session.city.decor().is_some() => {

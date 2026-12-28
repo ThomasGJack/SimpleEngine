@@ -119,6 +119,7 @@ impl VehicleEquipment {
                     Wipers::Fast => Wipers::Off,
                 };
             }
+            "horn" => self.horn = !self.horn,
             "rear_wiper" => self.rear_wiper = !self.rear_wiper,
             "aids" | "esp" => self.aids = !self.aids,
             "handbrake" => self.parking_brake = !self.parking_brake,

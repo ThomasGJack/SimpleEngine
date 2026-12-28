@@ -35,7 +35,7 @@ use crate::state::{
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
-pub const ACTIONS: [&str; 15] = [
+pub const ACTIONS: [&str; 16] = [
     "race_left",
     "race_right",
     "race_throttle",
@@ -45,6 +45,7 @@ pub const ACTIONS: [&str; 15] = [
     "race_camera",
     "race_lights",
     "race_aids",
+    "race_horn",
     "race_indicator_left",
     "race_indicator_right",
     "camera_look_left",
@@ -434,6 +435,7 @@ fn player_controls(world: &World) -> Option<VehicleControls> {
         steer: held("race_right") - held("race_left"),
         throttle: held("race_throttle") - held("race_brake"),
         buttons: buttons(|name| actions.pressed(name)),
+        horn: actions.pressed("race_horn"),
     })
 }
 
@@ -568,6 +570,7 @@ fn race_before(world: &mut World) {
                 steer: input.x,
                 throttle: input.y,
                 buttons: input.buttons,
+                horn: input.horn,
             }
         } else {
             VehicleControls::default()

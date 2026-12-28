@@ -52,7 +52,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "spawn_builders",
-            description: "Phase 29 : ajoute `n` bots bâtisseurs. Chacun reçoit une parcelle (3 × 3 cases de 3 m, propriétaire = le bot) et un arbre, puis construit sa maison action par action, validée par le serveur comme pour un joueur : fondations, murs, porte, fenêtres, étage, toit, escalier, meubles, semis, trou, arbre abattu, colocataire, porte verrouillée et clé donnée au voisin. Suivre l'avancement avec server_metrics (champ building) et building_list.",
+            description: "Ajoute `n` bots bâtisseurs. Chacun reçoit une parcelle (3 × 3 cases de 3 m, propriétaire = le bot) et un arbre, puis construit sa maison action par action, validée par le serveur comme pour un joueur : fondations, murs, porte, fenêtres, étage, toit, escalier, meubles, semis, trou, arbre abattu, colocataire, porte verrouillée et clé donnée au voisin. Suivre l'avancement avec server_metrics (champ building) et building_list.",
             schema: object(
                 json!({ "n": { "type": "integer", "minimum": 1, "maximum": MAX_BOTS_PER_CALL } }),
                 &["n"],
@@ -69,7 +69,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "bandwidth_report",
-            description: "Bande passante par client sur la dernière seconde (phases 35 et 100) : octets/s envoyés (après zstd, surcoût UDP compris) et avant compression, taux de compression, entités mises à jour par seconde, octets par entité, budget (octets/s), apparitions en attente ; phase 100 : part instantanés / messages fiables, mises à jour par couche d'intérêt (near = proche, visible, audible, peripheral = derrière et silencieux), octets économisés par le delta par champ des instantanés et par les correctifs de composants (`patch`), mises à jour retenues pour regroupement, facteur de congestion (1 = budget entier, baisse quand le client perd des paquets) et pertes mesurées. Moyenne / max / budget global, mode (`optimized` ou `legacy` phase 9). `bots: false` masque les bots ; trié du plus servi au moins servi, `limit` lignes (défaut 20).",
+            description: "Bande passante par client sur la dernière seconde : octets/s envoyés (après zstd, surcoût UDP compris) et avant compression, taux de compression, entités mises à jour par seconde, octets par entité, budget (octets/s), apparitions en attente ; part instantanés / messages fiables, mises à jour par couche d'intérêt (near = proche, visible, audible, peripheral = derrière et silencieux), octets économisés par le delta par champ des instantanés et par les correctifs de composants (`patch`), mises à jour retenues pour regroupement, facteur de congestion (1 = budget entier, baisse quand le client perd des paquets) et pertes mesurées. Moyenne / max / budget global, mode (`optimized` ou `legacy`). `bots: false` masque les bots ; trié du plus servi au moins servi, `limit` lignes (défaut 20).",
             schema: object(
                 json!({ "bots": { "type": "boolean" }, "limit": { "type": "integer", "minimum": 1, "maximum": 500 } }),
                 &[],
@@ -81,7 +81,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             name: "set_bandwidth_budget",
             description: "Change le budget d'envoi (octets/s, 2000 à 1000000) d'un joueur / bot (`id` = ID d'entité) ou de tous et des suivants (sans `id`). Quand le budget est atteint, les entités les plus importantes passent d'abord (joueurs > PNJ > décor, proches, beaucoup bougé, pas envoyées depuis longtemps). Lire bandwidth_report quelques secondes après.",
             schema: object(
-                json!({ "bytes_per_sec": { "type": "integer", "minimum": 2000, "maximum": 1000000 }, "id": { "type": "integer", "minimum": 1 } }),
+                json!({ "bytes_per_sec": { "type": "integer", "description": "Octets par seconde et par client", "minimum": 2000, "maximum": 1000000 }, "id": { "type": "integer", "minimum": 1 } }),
                 &["bytes_per_sec"],
             ),
             permission: Permission::Run,
@@ -89,7 +89,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "combat_stats",
-            description: "Statistiques du combat validé par le serveur (phase 35) : tirs, touches, ratés, bloqués (ligne de vue), refus par raison (cooldown = cadence trichée, out_of_range = portée, bad_tick = rembobinage au-delà du plafond, no_ammo…), morts, rembobinage moyen / max (ms), plafond de rembobinage, et les `last` derniers tirs (défaut 10) avec la partie du corps touchée, la position rembobinée de la cible et sa position actuelle.",
+            description: "Statistiques du combat validé par le serveur : tirs, touches, ratés, bloqués (ligne de vue), refus par raison (cooldown = cadence trichée, out_of_range = portée, bad_tick = rembobinage au-delà du plafond, no_ammo…), morts, rembobinage moyen / max (ms), plafond de rembobinage, et les `last` derniers tirs (défaut 10) avec la partie du corps touchée, la position rembobinée de la cible et sa position actuelle.",
             schema: object(
                 json!({ "last": { "type": "integer", "minimum": 0, "maximum": 256 } }),
                 &[],
