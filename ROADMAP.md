@@ -17,7 +17,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 4 | 6 | 0 |
+| C. Matières, météo et voitures | 5 | 5 | 0 |
 | D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 4 | 1 | 2 |
@@ -27,7 +27,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 | Phase | Ce qui reste |
 |---|---|
-| [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
 | [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
@@ -915,7 +914,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** une voiture du catalogue lancée contre un mur se plie et ralentit selon ces valeurs, sans rien régler ;
   - par MCP, « lance cette voiture contre un mur à 50 km/h » rend le tableau et une capture ; en ligne, deux joueurs voient les mêmes bosses.
 
-### [ ] Phase 188 — Sable, neige et boue comparés aux mesures
+### [x] Phase 188 — Sable, neige et boue comparés aux mesures
 - **Vague :** feuille de route 3 (après la phase 176, qui crée la matière)
 - **Pourquoi :** la phase 176 vérifie l'angle d'un tas et la masse. Un pas, une roue et une coulée de boue demandent aussi des forces et des vitesses justes.
 - **Référence :** fiche [`13_sable_neige_boue.md`](docs/references-calculees/docs/13_sable_neige_boue.md).

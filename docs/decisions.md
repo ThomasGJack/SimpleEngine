@@ -3316,7 +3316,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Où est le banc | `se_grains::laws`, douze essais, lus par la sonde `grains` du tableau de fidélité | Une seule mesure pour les essais automatiques, le tableau et l'outil MCP `fidelity_check` |
+| Où est le banc | `se_grains::laws`, treize essais, lus par la sonde `grains` du tableau de fidélité | Une seule mesure pour les essais automatiques, le tableau et l'outil MCP `fidelity_check` |
 | Adhérence d'une pâte | Elle colle au décor par défaut, et tient en traction jusqu'à trois fois son seuil | Une boue mouille le sol. Sans traction, un cylindre se vidait par le milieu et s'affaissait de 65 % |
 | Seuil d'une pâte | Plus grand cisaillement (Tresca), pas la moyenne de von Mises | La loi de Pashias est écrite ainsi ; une coulée sur une pente donne le même résultat avec les deux |
 | Paroi qui colle | La matière y est prolongée par son reflet, en sens inverse | Le noyau coupé au bord pesait 14 % de trop sur une cellule et demie : la boue épaisse partait jusqu'à quatre fois trop vite |
@@ -3332,7 +3332,27 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Boue sur la carte graphique | Mêmes garde-fous que le calcul exact : vitesse propre bornée contre un fond qui colle, dilatation bornée, grain ramené à la surface d'un pied ou d'une paroi ; zone élargie de 6 cellules | Sans eux, la boue pincée sous le pied jaillissait à 50 cm. Écart restant : la pointe qui sort soulève la boue à 15 cm en direct, 23 cm au calcul exact |
 | Force du sol pendant la partie | Celle du sol déformable de la phase 176, relevée à chaque pas de jeu ; au pied, le poids et 1,15 fois le poids quand il se pose | Assez léger pour tous les personnages. La courbe exacte d'un pas vient du banc |
 
-**Écart gardé en rouge : l'affaissement du cylindre de boue.** Le calcul donne 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près. Il ne bouge pas avec la finesse de la grille, et un moule soulevé lentement donne 48 à 49 %. La loi suppose que chaque tranche reste plate et glisse sans frotter, ce que ses auteurs appellent une simplification. Chamberlain et al. trouvent le même sens d'écart par un calcul en milieu continu. Ni le seuil, ni la durée de l'essai, ni la tolérance ne sont retouchés pour faire passer la ligne.
+**L'affaissement du cylindre de boue, repris le 2026-12-28.** Le calcul donnait 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près, et il ne s'arrêtait pas : 58 % au bout de 40 s. Trois erreurs de calcul en étaient la cause, et aucune propriété de la boue n'a changé.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Reflet de la matière sous un sol qui colle | Chaque grain le pose lui-même, à l'image exacte de chaque nœud | Lu entre les nœuds, il pesait 4 % de trop dès que le sol passait entre deux nœuds : la boue au repos était poussée sans fin. 6 % de temps de calcul en plus |
+| Place d'un grain de pâte | Le terme qui la corrigeait par la densité mesurée est retiré | Il compensait l'erreur du reflet. Sans elle, il accélérait la coulée épaisse |
+| Volume et grille d'une pâte | La densité mesurée ne corrige que ce qui se déforme (0,1 de déformation), et la grille ne se déplace que pour ce qui coule | Le volume ne dérive qu'en coulant. À l'arrêt, chaque déplacement de la grille secouait la boue et la faisait avancer un peu |
+| Largeur des coulées d'essai | 8 cellules entre les deux plans de reflet, au lieu de 4 | Partie de l'arrêt, la coulée épaisse finissait à 0,88 m/s sur 4 cellules, et à 0,75 sur 8, 12 et 16 |
+| Seconde référence du cylindre | Éléments finis (`tools/boue/affaissement.py`), même seuil et même viscosité, sans aucun code du moteur | La loi suppose des tranches qui restent plates. Ce calcul ne le suppose pas |
+
+| Essai | Avant | Maintenant | Référence |
+|---|---|---|---|
+| Cylindre après 8 s | 45 % | 43,2 % | loi 39,7 ± 4 ; éléments finis 43,0 |
+| Cylindre après 24 s | 51 % | 48,3 % | éléments finis 47,1 |
+| Boue de 38 Pa sur 10° | 0,845 m/s | 0,829 m/s | solution exacte 0,845 ± 0,042 |
+| Boue de 200 Pa sur 15°, déjà lancée, 3 s | 0,748 m/s | 0,741 m/s | solution exacte 0,754 ± 0,075 |
+| La même partie de l'arrêt, 20 s | non relevé | 0,724 m/s | solution exacte 0,754 ± 0,075 |
+
+**Ce que la ligne de la loi ne dit pas.** Elle est juste à la durée de l'essai, 8 s, inchangée. La boue s'affaisse encore un peu ensuite, dans les deux calculs : à 24 s, tous deux sortent des 10 % de la loi. C'est la loi qui est approchée, pas le moteur. Les deux lignes ajoutées au tableau comparent donc le moteur au second calcul, à 8 et à 24 s. Il reste un glissement très lent, de l'ordre de deux points d'écart au bout de 40 s.
+
+**Pas repris sur la carte graphique.** Elle lit toujours le reflet entre les nœuds. Les grains n'y vivent qu'une fraction de seconde autour d'un pied ou d'une roue, ou le temps d'un tour de banc.
 
 ## Lumière ultra moins chère (phase 173) — 2026-12-26
 
