@@ -111,10 +111,10 @@ The goal of the current roadmap is realism within a beginner's reach: every syst
 |---|:-:|:-:|:-:|
 | A. Measure and share the time budget | 2 | 2 | 0 |
 | B. Foundations of realism | 4 | 3 | 0 |
-| C. Materials, weather and cars | 6 | 4 | 0 |
+| C. Materials, weather and cars | 8 | 2 | 0 |
 | D. Nature, gestures and machines | 14 | 0 | 1 |
 | E. A small AI that lightens the work | 1 | 0 | 0 |
-| Help for beginners | 5 | 1 | 2 |
+| Help for beginners | 8 | 0 | 0 |
 | Creating as a team | 5 | 0 | 0 |
 <!-- /avancement -->
 

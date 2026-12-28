@@ -1597,9 +1597,11 @@ impl Scene3d {
 
     /// Avance la chair des personnages d'une scène dessinée aussitôt lue. `fresh` : image isolée.
     pub(crate) fn advance_flesh(&mut self, dt: f32, fresh: bool) {
+        use crate::flesh_view::Places;
         let mut list = [&mut self.instances];
+        let places = if fresh { Places::Alone } else { Places::AsRead };
         self.flesh
-            .advance(&mut list, &self.joint_palette, self.origin, dt, fresh);
+            .advance(&mut list, &self.joint_palette, self.origin, dt, places);
     }
 
     /// Boîte englobante des instances et des personnages de foule.
@@ -3494,9 +3496,10 @@ impl WindowFrame {
     fn move_flesh(&mut self, dt: f32) {
         let mut lists: Vec<&mut Vec<ModelInstance>> = self.instances.iter_mut().collect();
         let scene = &mut self.scene;
+        let places = crate::flesh_view::Places::Between;
         scene
             .flesh
-            .advance(&mut lists, &scene.joint_palette, scene.origin, dt, false);
+            .advance(&mut lists, &scene.joint_palette, scene.origin, dt, places);
     }
 
     fn send_flesh(&self, renderer: &mut WindowRenderer) -> Result<(), se_render::RenderError> {

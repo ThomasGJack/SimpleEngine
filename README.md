@@ -108,10 +108,10 @@ Le but de la feuille de route en cours : le réalisme à la portée d'un débuta
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 6 | 4 | 0 |
+| C. Matières, météo et voitures | 8 | 2 | 0 |
 | D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 5 | 1 | 2 |
+| Aides pour les débutants | 8 | 0 | 0 |
 | Créer en équipe | 5 | 0 | 0 |
 <!-- /avancement -->
 
