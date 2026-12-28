@@ -2297,7 +2297,13 @@ impl App {
                     .context("jeu introuvable")
                     .and_then(|game| crate::net_game::phone_options(game, ready.args))
                     .and_then(crate::net_game::NetSession::behind_screen)
-                    .map(|session| self.online = Some(Box::new(session)))
+                    .map(|session| {
+                        self.online = Some(Box::new(session));
+                        // Le clavier du téléphone resterait ouvert devant la partie.
+                        if let Some(window) = self.window.as_deref() {
+                            self.ime.update(window, None);
+                        }
+                    })
             } else {
                 let window = self.window.as_deref();
                 let window = window.map(crate::net_game::window_args);
