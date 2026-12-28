@@ -796,8 +796,10 @@ fn region(bulk: &Bulk, extent: Extent, dt: f32) -> (Vec3, Vec3) {
         ..
     } = extent;
     for n in &bulk.nozzles {
-        low = low.min(n.at);
-        high = high.max(n.at);
+        // Une fente va d'un mur à l'autre : sans ses bouts, les murs manqueraient au premier tick.
+        let wide = n.half.abs() + n.radius;
+        low = low.min(n.at - wide);
+        high = high.max(n.at + wide);
         pace = pace.max(n.velocity.length());
     }
     let margin = (pace + 10.0 * dt) * dt + (REACH + 8.0) * bulk.cell();
@@ -880,4 +882,33 @@ fn around(solids: &[NearSolid], p: Vec3, back: f32, cell: f32) -> (f32, Vec3) {
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sans les murs à ses bouts, une chute neuve jetait des gouttes au travers.
+    #[test]
+    fn a_new_slot_reads_the_walls_at_its_ends() {
+        let water = Liquid {
+            density: 998.0,
+            thickness: crate::bulk::Thickness::Constant(1e-3),
+            yield_stress: 0.0,
+            tension: 0.072,
+            contact: 0.8,
+            kelvin: 293.15,
+            cooling: None,
+        };
+        let mut bulk = Bulk::new(water, 0.006);
+        bulk.nozzles.push(Nozzle {
+            velocity: Vec3::new(0.6, 0.0, 0.0),
+            radius: 0.007,
+            open: true,
+            half: Vec3::new(0.0, 0.0, 0.5),
+            ..Nozzle::default()
+        });
+        let (low, high) = region(&bulk, Extent::of(&bulk.parcels), 1.0 / 60.0);
+        assert!(low.z < -0.55 && high.z > 0.55, "{low} {high}");
+    }
 }
