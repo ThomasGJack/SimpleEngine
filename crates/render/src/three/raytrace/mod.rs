@@ -496,11 +496,14 @@ impl RayTracer {
         self.first_of.remove(&key);
     }
 
-    /// Les sommets d'un maillage ont changé (phase 119) : sa BLAS est à refaire.
+    /// Les sommets d'un maillage ont changé (phase 119) : sa BLAS est à refaire, et la TLAS qui le
+    /// contient aussi. Une TLAS plus ancienne que sa BLAS fait refuser l'image entière.
     pub fn mesh_changed(&mut self, key: (u32, usize)) {
         self.alone(key);
         if let Some(mesh) = self.blas.get_mut(&key) {
             mesh.built = false;
+            self.meshes_added += 1;
+            mesh.version = self.meshes_added;
         }
     }
 
@@ -526,8 +529,8 @@ impl RayTracer {
         self.first_of.contains_key(&key)
     }
 
-    /// Maillages de la BLAS dont `key` est le premier, et sa version, différente à chaque ajout ou
-    /// remplacement ; `None` pour les autres maillages.
+    /// Maillages de la BLAS dont `key` est le premier, et sa version, différente à chaque ajout,
+    /// remplacement ou déformation ; `None` pour les autres maillages.
     pub fn group(&self, key: (u32, usize)) -> Option<(impl Iterator<Item = usize> + '_, u64)> {
         let blas = self.blas.get(&key)?;
         Some((blas.parts.iter().map(|(mesh, _)| *mesh), blas.version))
@@ -755,7 +758,7 @@ impl RayTracer {
         self.marks = marks;
     }
 
-    /// Change quand un maillage est ajouté ou remplacé.
+    /// Change quand un maillage est ajouté, remplacé ou déformé.
     pub fn revision(&self) -> u64 {
         self.meshes_added
     }

@@ -524,6 +524,63 @@ fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image()
     );
 }
 
+/// Un objet mou se déforme sans que son repère bouge : les rayons suivent sa nouvelle forme. Sa
+/// structure refaite sans celle qui la contient, l'image entière était refusée par le pilote.
+#[test]
+fn an_object_reshaped_in_place_keeps_its_rays() {
+    let cube = ModelData::cube(1.0, [0.9, 0.1, 0.1, 1.0]);
+    let mut flat = cube.clone();
+    for v in &mut flat.meshes[0].vertices {
+        v.position[1] *= 0.3;
+    }
+    let build = |model: &ModelData| {
+        let mut renderer = OffscreenRenderer::new(W, H).ok()?;
+        let mut instances = scene(&mut renderer).instances;
+        let soft = renderer.load_model(model).unwrap();
+        instances.push(ModelInstance::new(
+            soft,
+            Mat4::from_translation(Vec3::new(1.6, 0.5, 1.5)),
+        ));
+        Some((renderer, instances, soft))
+    };
+    let (Some((mut bent, instances, soft)), Some((mut known, _, _))) = (build(&cube), build(&flat))
+    else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !bent.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    let post = settings(true);
+    for squash in [1.0, 0.8, 0.5, 0.3] {
+        let mut vertices = cube.meshes[0].vertices.clone();
+        for v in &mut vertices {
+            v.position[1] *= squash;
+        }
+        let (gpu, three) = bent.gpu_and_renderer_3d().unwrap();
+        three.update_mesh_vertices(gpu, soft, 0, &vertices).unwrap();
+        bent.draw_3d(&frame(&instances, post.clone(), camera()))
+            .unwrap();
+        known
+            .draw_3d(&frame(&instances, post.clone(), camera()))
+            .unwrap();
+    }
+    let report = bent.gpu().health.report();
+    assert_eq!(report.validation_errors, 0, "{:?}", report.last_error);
+    let capture = Frame3d {
+        continuous: false,
+        ..frame(&instances, post, camera())
+    };
+    let (a, b) = (
+        bent.render_3d(&capture).unwrap(),
+        known.render_3d(&capture).unwrap(),
+    );
+    save("deforme_sur_place", &a);
+    let off = a.rgba().iter().zip(b.rgba()).filter(|(x, y)| x != y);
+    assert_eq!(off.count(), 0, "l'image garde l'ancienne forme");
+}
+
 /// Phase 105 : dès la première image d'une grande scène, les objets lointains qui vont être
 /// fusionnés attendent hors de la structure des rayons ; ceux d'un carré qui bouge y restent.
 #[test]
