@@ -1069,15 +1069,15 @@ impl LiquidRenderer {
         }
     }
 
-    /// Pipelines de toutes les sortes de liquides, pour un seul MSAA.
+    /// Pipelines des liquides qu'un jeu peut montrer sans prévenir, pour un seul MSAA. Ceux de la
+    /// mer, les plus longs de tous à compiler, n'y sont pas : une scène qui en a une les demande
+    /// ([`Self::plan_kinds`], [`Self::slots`]), et les préparer « au cas où » figeait les autres.
     pub(crate) fn plan_samples(&self, samples: u32, jobs: &mut Vec<Job>) {
         for (_, p) in self.pipelines.iter().filter(|(n, _)| *n == samples) {
             p.water.plan(jobs);
             p.flow.plan(jobs);
             p.tank.plan(jobs);
             p.inside.plan(jobs);
-            p.sea.slots().iter().for_each(|slot| slot.plan(jobs));
-            self.sea.slots().iter().for_each(|slot| slot.plan(jobs));
         }
     }
 
