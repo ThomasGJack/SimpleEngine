@@ -316,6 +316,75 @@ fn a_flat_pane_sends_the_sun_back() {
     }
 }
 
+/// En haute, le sol devant une vitre plate reçoit le soleil une seconde fois, renvoyé par elle : la
+/// même image que sans vitre, sous un soleil plus fort de la part de Fresnel. Sans photon ni grain.
+#[test]
+fn a_flat_pane_sends_the_sun_back_in_high() {
+    let Some(mut r) = renderer((240, 136)) else {
+        return;
+    };
+    let ground = r.load_model(&ModelData::plane(8.0, [1.0; 4])).unwrap();
+    let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+    let toward = Vec3::new(0.6, -0.7, -0.39).normalize();
+    // Part renvoyée par les deux faces, lumière sans polarisation.
+    let cos = -toward.z;
+    let inside = (1.0 - (1.0 - cos * cos) / (CROWN * CROWN)).sqrt();
+    let across = (cos - CROWN * inside) / (cos + CROWN * inside);
+    let along = (CROWN * cos - inside) / (CROWN * cos + inside);
+    let face = (across * across + along * along) / 2.0;
+    let sent = 2.0 * face / (1.0 + face);
+    let floor = ModelInstance {
+        material: Some(white(0.5)),
+        ..ModelInstance::new(ground, Mat4::IDENTITY)
+    };
+    let pane = ModelInstance {
+        material: Some(glass(CROWN)),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::Y * 0.5) * Mat4::from_scale(Vec3::new(4.0, 1.0, 0.006)),
+        )
+    };
+    // Le reflet couvre le sol de 0 à 0,55 m devant la vitre. Vue de côté : un sol rugueux renvoie un peu
+    // plus vers la source, ici autant pour le soleil que pour son reflet.
+    let view = camera(Vec3::new(0.5, 1.0, 0.28), Vec3::new(0.0, 0.0, 0.28));
+    let mut shot = |all: &[ModelInstance], power: f32| {
+        let mut f = frame(all, view, 0.0);
+        f.light = sun(toward, power);
+        f.light.shadows = true;
+        f.ray_traced_shadows = true;
+        let image = r.render_3d(&f).unwrap();
+        let thrown = r.renderer_3d().unwrap().ray_tracing_stats().caustics;
+        assert!(!thrown, "une vitre plate ne lance aucun photon");
+        image
+    };
+    let level = |image: &ImageData, y: u32| {
+        let row: Vec<f32> = (100..140)
+            .map(|x| f32::from(image.rgba()[((y * image.width() + x) * 4 + 1) as usize]))
+            .collect();
+        let mean = row.iter().sum::<f32>() / row.len() as f32;
+        let grain = row
+            .windows(3)
+            .map(|v| (v[1] - (v[0] + v[2]) / 2.0).abs())
+            .fold(0.0, f32::max);
+        (mean, grain)
+    };
+    let mut wrong = Vec::new();
+    let lit = shot(&[floor, pane], 4.0);
+    let plain = shot(std::slice::from_ref(&floor), 4.0);
+    let stronger = shot(std::slice::from_ref(&floor), 4.0 * (1.0 + sent));
+    save("vitre_soleil_haute", &lit);
+    for y in [55, 68, 80] {
+        let (seen, grain) = level(&lit, y);
+        let (low, high) = (level(&plain, y).0, level(&stronger, y).0);
+        println!("rangée {y} : {seen:.1}, loi {high:.1}, sans vitre {low:.1}, grain {grain:.1}");
+        assert!(high - low > 8.0);
+        if (seen - high).abs() > 0.05 * (high - low) || grain > 4.0 {
+            wrong.push((y, seen, high, grain));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 /// L'image de référence garde le soleil renvoyé par une vitre sur le sol.
 #[test]
 fn a_pane_sends_sunlight_back_in_the_reference() {
@@ -325,9 +394,9 @@ fn a_pane_sends_sunlight_back_in_the_reference() {
     follow(&pane_reflection(&mut r).unwrap(), 0.01);
 }
 
-/// En temps réel aussi, une vitre faite d'un cube aplati renvoie le soleil devant elle, comme un verre.
+/// En temps réel, un cube aplati en vitre ne lance rien ; un verre à la même place, si.
 #[test]
-fn a_flat_pane_sends_light_back_in_real_time() {
+fn a_flat_pane_throws_no_photon() {
     let Some(mut r) = renderer((160, 90)) else {
         return;
     };
@@ -335,7 +404,7 @@ fn a_flat_pane_sends_light_back_in_real_time() {
     let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
     let cup = r.load_model(&tumbler()).unwrap();
     let pane = Mat4::from_translation(Vec3::Y * 0.8) * Mat4::from_scale(Vec3::new(1.2, 1.4, 0.006));
-    for (model, place) in [(cube, pane), (cup, Mat4::IDENTITY)] {
+    for (model, place, expected) in [(cube, pane, false), (cup, Mat4::IDENTITY, true)] {
         let all = [
             ModelInstance::new(ground, Mat4::IDENTITY),
             ModelInstance {
@@ -349,7 +418,8 @@ fn a_flat_pane_sends_light_back_in_real_time() {
         f.light.shadows = true;
         f.ray_traced_shadows = true;
         r.render_3d(&f).unwrap();
-        assert!(r.renderer_3d().unwrap().ray_tracing_stats().caustics);
+        let seen = r.renderer_3d().unwrap().ray_tracing_stats().caustics;
+        assert_eq!(seen, expected);
     }
 }
 

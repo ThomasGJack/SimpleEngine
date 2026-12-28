@@ -6,6 +6,7 @@ use crate::three::caustics::{
     Bender, CausticPlan, CausticScreen, Launch, PlanInput, REALTIME_LAMPS, REFERENCE_LAMPS,
     ScreenInput, pools as smoothed_pools,
 };
+use crate::three::panes::{PaneChoice, PaneRaw};
 use crate::three::pipelines::Job;
 use crate::three::raytrace::TraceInstance;
 use crate::three::reference::{CausticLight, hash_words};
@@ -32,9 +33,9 @@ pub(super) enum CausticUse {
 }
 
 /// Forme du maillage `mesh` de `instance`, s'il concentre la lumière qui le traverse ou s'y reflète.
-/// `flat` : un cube aplati en vitre compte aussi ; il ne concentre rien, mais son reflet éclaire ce qui est
-/// devant. « Ultra » le calcule sans photon (`three::panes`).
-fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, flat: bool) -> Option<Bender> {
+/// `exact` (image de référence) : aussi un cube aplati en vitre, dont le reflet éclaire ce qui est
+/// devant ; le temps réel le calcule sans photon (`panes.rs`).
+fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, exact: bool) -> Option<Bender> {
     let shape = mesh.bend.filter(|_| !mesh.open)?;
     let own = (instance.material.as_ref()).filter(|m| !m.keep_model_color);
     let glass = own.or(mesh.glass.as_deref());
@@ -47,8 +48,8 @@ fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, flat: bool) -> Option<B
         return None;
     }
     let scale = instance.transform.to_scale_rotation_translation().0;
-    let whole = || flat.then(|| (shape.reach(scale), 1.0));
-    let (radius, share) = shape.stretched(scale).or_else(whole)?;
+    let (radius, share) =
+        (shape.stretched(scale)).or_else(|| exact.then(|| (shape.reach(scale), 1.0)))?;
     let sphere = Sphere {
         center: instance.transform.transform_point3(shape.center),
         radius,
@@ -63,6 +64,31 @@ fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, flat: bool) -> Option<B
 }
 
 impl Renderer3d {
+    /// Lot 33 : vitres plates dont le reflet du soleil est calculé pour chaque surface dessinée.
+    pub(super) fn sun_panes(&self, eye: Vec3, order: &[&ModelInstance]) -> Vec<PaneRaw> {
+        let mut panes = PaneChoice::new(eye);
+        for instance in order {
+            let own = (instance.material.as_ref()).filter(|m| !m.keep_model_color);
+            if own.is_some_and(|m| m.shading != ShadingModel::Glass) {
+                continue;
+            }
+            let Some(model) = (self.models.get(instance.model.0 as usize))
+                .filter(|m| m.bends && !m.is_animated() && !m.reshaped)
+            else {
+                continue;
+            };
+            for mesh in &model.meshes {
+                if let (Some(shape), Some(glass)) = (
+                    mesh.bend.filter(|_| !mesh.open),
+                    own.or(mesh.glass.as_deref()),
+                ) {
+                    panes.add(&shape, glass, (instance.transform, instance.tint));
+                }
+            }
+        }
+        panes.rows()
+    }
+
     /// Surfaces qui concentrent la lumière à cette image. Vide tant que leurs programmes se
     /// compilent : la lumière traverse alors tout droit.
     pub(super) fn plan_caustics(
@@ -74,7 +100,7 @@ impl Renderer3d {
         (view_proj, msaa): (Mat4, u32),
     ) -> CausticPlan {
         let models = &self.models;
-        let flat = used != CausticUse::Ultra;
+        let exact = used == CausticUse::World;
         let surfaces: Vec<_> = par_chunks(order, |part, start| {
             let mut found = Vec::new();
             for (k, instance) in part.iter().enumerate() {
@@ -85,7 +111,7 @@ impl Renderer3d {
                     continue;
                 }
                 for (m, mesh) in model.meshes.iter().enumerate() {
-                    found.extend(bends_light(instance, mesh, flat).map(|b| Bender {
+                    found.extend(bends_light(instance, mesh, exact).map(|b| Bender {
                         key: ((start + k) as u32, m),
                         ..b
                     }));

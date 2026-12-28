@@ -51,10 +51,11 @@ fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) ->
         emission = emission.map(|e| -e.max(1e-6));
     }
     // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
-    let through = own
-        .or(look.glass.as_deref())
-        .or(over)
-        .and_then(|m| m.let_through(t));
+    let clear = own.or(look.glass.as_deref()).or(over);
+    let through = clear.and_then(|m| m.let_through(t));
+    let glass = (look.flat.zip(clear))
+        .filter(|(_, m)| through.is_some() && m.shading == ShadingModel::Glass)
+        .map(|(flat, m)| (flat, m.ior));
     TraceInstance {
         model: instance.model.0,
         mesh,
@@ -65,7 +66,7 @@ fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) ->
             emission,
             roughness,
             through: through.unwrap_or_default(),
-            pad: 0.0,
+            flags: glass.map_or(0, |(flat, ior)| flat.flags(ior)),
         },
         through: through.is_some(),
         lamp,
@@ -85,7 +86,7 @@ fn traced_maille(model: u32, transform: Mat4, color: [f32; 3]) -> TraceInstance 
             emission: [0.0; 3],
             roughness: 1.0,
             through: [0.0; 3],
-            pad: 0.0,
+            flags: 0,
         },
         through: false,
         lamp: false,

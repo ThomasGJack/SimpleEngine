@@ -59,8 +59,11 @@ pub(crate) struct HitMaterial {
     pub roughness: f32,
     /// Part de lumière laissée par chaque face d'un objet transparent.
     pub through: [f32; 3],
-    /// Phase 212 : lumières lancées en photons, écrites par [`RayTracer::mark`] seulement.
-    pub pad: f32,
+    /// Bits 0 et 1 : lumières lancées en photons (phase 212), écrites par [`RayTracer::mark`]
+    /// seulement. Les autres : sens des faces du verre plat ([`FlatGlass::flags`]).
+    ///
+    /// [`FlatGlass::flags`]: crate::three::maps::FlatGlass::flags
+    pub flags: u32,
 }
 
 /// Une instance de la TLAS : maillage (modèle, n°), transformation, matériau.
@@ -739,10 +742,11 @@ impl RayTracer {
         else {
             return;
         };
-        let at = std::mem::offset_of!(HitMaterial, pad);
+        let at = std::mem::offset_of!(HitMaterial, flags);
         let clean = self.marks.iter().map(|(k, _)| (*k, 0));
         for (k, flags) in clean.chain(marks.iter().copied()) {
-            if (k as usize) < self.materials.len() {
+            if let Some(material) = self.materials.get(k as usize) {
+                let flags = material.flags | flags;
                 let place = k as usize * std::mem::size_of::<HitMaterial>() + at;
                 gpu.queue
                     .write_buffer(buffer, place as u64, bytemuck::bytes_of(&flags));
@@ -816,7 +820,7 @@ mod tests {
                 emission: [0.0; 3],
                 roughness: 1.0,
                 through: [0.0; 3],
-                pad: 0.0,
+                flags: 0,
             },
             through: false,
             lamp: false,
