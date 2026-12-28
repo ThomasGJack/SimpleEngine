@@ -60,7 +60,7 @@ def cards(on_board=()):
         why = re.search(r"^- \*\*Pourquoi :\*\* (.+)$", body, flags=re.M)
         # Une phase validée sans tous ses essais le dit sur sa carte.
         untested = re.search(r"^- \*\*Validée par décision du mainteneur[^*]*:\*\* (.+)$", body, flags=re.M)
-        left = now["reste"] if now else f"Validée sans tous les essais. {untested[1]}" if done and untested else ""
+        left = now["reste"] if now else f"Validée sans tous les essais. {untested[1][0].upper()}{untested[1][1:]}" if done and untested else ""
         heading = f"[x] Phase {number} — {title}" if done else f"[ ] Phase {number} — {title}"
         anchor = re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
         found.append({
