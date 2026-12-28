@@ -3537,7 +3537,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Fréquence de la carte | Avant chaque série de la vérification, 0,4 s de travail lourd ; la série la plus rapide compte, dès que deux sur trois se confirment à 3 % | Le même réglage passait de 4 à 6 ms d'une recherche à l'autre. Une carte peu occupée peut ralentir ; ce n'est pas prouvé ici |
 | Shaders préparés pendant la recherche | Ce temps est rendu à la recherche, jusqu'à 105 s avant la vérification (60 s pour une recherche de 30 s) | Une première recherche en forêt n'a fait que 11 essais, la carte presque inactive pendant 80 s |
 | Images aussi belles (écarts à 1 % près) | La moins chère est gardée | Sinon le hasard des mesures choisit entre elles |
-| Réglages qui vont ensemble | Avant de changer un réglage à la fois, la recherche essaie la lumière par rayons avec chaque finesse de calcul, puis les rayons de « high » au plus léger | Seule, la lumière par rayons est trop chère, et une image plus petite n'aide que si elle est allumée : une recherche sur trois la manquait dans la pièce à fenêtre en 1440p |
+| Réglages qui vont ensemble | Avant de changer un réglage à la fois, la recherche essaie la lumière par rayons dans l'image la plus petite, puis plus grande tant qu'elle tient, et les rayons de « high » au plus léger | Seule, la lumière par rayons est trop chère, et une image plus petite n'aide que si elle est allumée : une recherche sur trois la manquait dans la pièce à fenêtre en 1440p |
 | Relancer la recherche | Les réglages en place restent s'ils tiennent et si rien n'est plus fidèle d'au moins 10 % | Le jeu ne change pas d'allure ni de cadence pour un gain à peine visible |
 | MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
 | Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
@@ -3545,19 +3545,19 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
 | Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
 
-**Mesures du 2026-12-28**, RTX 5070 Ti, pilote 621.40, commit `40ad4d30c`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), écart en moins par rapport au meilleur préréglage qui tient, puis différence de temps entre deux recherches : la même relancée, et une autre qui ne sait rien de la première.
+**Mesures du 2026-12-28**, RTX 5070 Ti, pilote 621.40, `banc_reglage`, un processus neuf par scène. Commit `ff6d6c287` pour les trois lignes marquées †, `40ad4d30c` pour les autres, pas remesurées depuis. Temps vérifié, écart à l'ultra (0 : la même image), écart en moins par rapport au meilleur préréglage qui tient, puis différence de temps entre deux recherches : la même relancée, et une autre qui ne sait rien de la première.
 
 | Scène | 60 i/s en 4K (16,67 ms) | 144 i/s en 1440p (6,94 ms) |
 |---|---|---|
 | monde3d | 5,37 ms, 0 (l'ultra tient) ; 0,0 et 0,0 % | 2,40 ms, 0 (l'ultra tient) ; 1,0 et 0,7 % |
 | forêt | 7,79 ms, 0,015, −47 % ; 1,8 et 1,5 % | 4,39 ms, 0,013, −51 % ; 0,8 et 1,1 % |
 | rue mouillée de nuit | 14,33 ms, 0,078, −70 % ; 1,6 et 1,0 % | 4,91 ms, 0,085, −67 % ; 4,5 et 4,3 % |
-| marché de nuit | 10,83 ms, 0,058, **−18 %** ; 1,2 et **22,1 %** | 5,88 ms, 0,061, −47 % ; 4,2 et **11,4 %** |
-| pièce à fenêtre | 13,10 ms, 0,046, −74 % ; 1,2 et 0,9 % | 5,43 ms, 0,044, −74 % ; 2,2 et 1,4 % |
+| marché de nuit | † 13,96 ms, 0,057, −20,3 % ; 2,0 et 2,3 % | † 5,23 ms, 0,061, −46 % ; 0,4 et 3,2 % |
+| pièce à fenêtre | 13,10 ms, 0,046, −74 % ; 1,2 et 0,9 % | † 5,65 ms, 0,043, −75 % ; 0,6 et 0,8 % |
 
 - **Cadence :** tenue 10 fois sur 10. **Durée :** 8 à 98 s.
-- **Image :** au moins 20 % plus proche de l'ultra dans 7 cas sur 8 où l'ultra ne tient pas. **Manqué :** le marché de nuit en 4K, à 18 %. La recherche y essaie des rayons chers à plusieurs tailles et il ne lui reste que 64 essais, au lieu de 92 au passage précédent (−21 %).
-- **Deux recherches à 5 % près :** 10 fois sur 10 quand on relance le réglage, comme le fait un joueur ; 8 fois sur 10 quand la seconde repart de rien. C'est la première lecture qui est retenue pour le critère. La stabilité vient en partie de ce que la relance garde les réglages en place, sauf gain net.
+- **Image :** au moins 20 % plus proche de l'ultra dans les 8 cas où l'ultra ne tient pas, de justesse au marché de nuit en 4K. Il s'arrêtait à 18 % en `40ad4d30c` : la recherche gaspillait des essais sur des rayons trop chers. Elle s'arrête maintenant à la première taille d'image qui dépasse.
+- **Deux recherches à 5 % près :** 10 fois sur 10 quand on relance le réglage, comme le fait un joueur, et aussi quand la seconde repart de rien. La relance garde les réglages en place, sauf gain net. En `40ad4d30c`, le marché de nuit s'écartait encore de 22,1 % en 4K et de 11,4 % en 1440p en repartant de rien.
 - **Non vérifié :** la Radeon 780M.
 
 Passages précédents, avec deux recherches qui s'ignorent : `e5b4e0e95`, cadence 10 sur 10, accord 5 sur 10 ; `18b69a822`, cadence 9 sur 10, accord 8 sur 10. `bcfd0e5ec` : cadence 10 sur 10, accord 7 sur 10 à la relance, avant l'essai conjoint des rayons et de la taille de l'image. Une première recherche juste après une compilation est restée 80 s avec la carte presque inactive ; la préparation des shaders est la cause probable, pas prouvée. La carte restait vers 2 850 MHz pendant qu'elle travaillait : sa fréquence n'explique pas les écarts d'une recherche à l'autre. L'ultra coûte jusqu'à deux fois plus pendant la recherche qu'à la vérification (98 contre 52 ms au marché de nuit) ; cause non trouvée.
