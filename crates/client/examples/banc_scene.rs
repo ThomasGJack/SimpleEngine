@@ -3,12 +3,14 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
-//!     [--seconds 8] [--mode cost|double|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--seconds 8] [--mode cost|double|surge|camera|tick] [--budget 16.6] [--png dossier]
 //! ```
 //!
 //! - `cost` : la scène entière, puis sans chaque système : la différence est son prix ; puis sans
 //!   aucun de ceux qui se servent du détail variable, qui doivent tenir ensemble en 4 ms ;
 //! - `double` : chaque système à son tour en double, et ce que la cadence y perd ;
+//! - `surge` : toute la scène double d'un coup en pleine partie, sous le budget donné ou, sans lui,
+//!   celui qu'elle tenait juste avant : durée du retour sous le budget et image la plus longue ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
@@ -17,6 +19,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use client::detail_budget::follow;
 use client::view3d::{SceneModels, with_offscreen_frame};
 use glam::{DVec3, Vec2, Vec3};
 use se_anim::flesh::Flesh;
@@ -26,6 +29,7 @@ use se_core::Engine;
 use se_destruction::SoftBody;
 use se_detail::{Detail, DetailSettings, Pool};
 use se_ecs::prelude::With;
+use se_ecs::world::World;
 use se_ecs::{
     Camera3d, DirectionalLight, LiquidSource, Model3d, RenderQuality, RenderSettings, SmokeFire,
     Transform3d, WindCloth,
@@ -134,7 +138,6 @@ fn scene(
     se_destruction::install_physics_with_destruction(&mut engine, Physics3dConfig::default());
     se_anim::install_anim(&mut engine, assets.to_path_buf(), true)?;
     se_detail::install_detail(&mut engine);
-    let [people, cars, pours, cloths, fires, softs, flesh] = *counts;
     let world = &mut engine.world;
     // Sinon la finesse des liquides suivrait la carte détectée, pas la qualité demandée.
     world.spawn(RenderSettings {
@@ -152,7 +155,18 @@ fn scene(
         direction: Vec3::new(-0.5, -1.0, -0.4),
         ..DirectionalLight::default()
     });
-    let mut id = 100;
+    fill(world, &[0; SYSTEMS.len()], counts)?;
+    world.spawn((Camera3d::default(), Transform3d::default()));
+    aim(&mut engine, NEAR);
+    Ok(engine)
+}
+
+/// Pose ce qui manque pour passer de `from` à `to` de chaque système.
+fn fill(world: &mut World, from: &Counts, to: &Counts) -> Result<()> {
+    let [people, cars, pours, cloths, fires, softs, _] =
+        std::array::from_fn(|k| from[k]..to[k].max(from[k]));
+    let flesh = to[FLESH];
+    let mut id = 100 + u64::from(from.iter().sum::<u32>());
     let mut next = || {
         id += 1;
         EntityId(id)
@@ -165,7 +179,7 @@ fn scene(
         )
     };
     let fall = ReferenceFall::Flat.scene();
-    for i in 0..people {
+    for i in people {
         let set = fall.staged(row(i, 5, 2.2).as_dvec3(), i as f32 * 67.0, "", None)?;
         let mut body = world.spawn((
             next(),
@@ -183,7 +197,7 @@ fn scene(
     }
     let params =
         VehicleParams::RealCar(RealCarParams::preset("berline").map_err(anyhow::Error::msg)?);
-    for i in 0..cars {
+    for i in cars {
         let at = Vec2::new(row(i, 10, 5.0).x, -22.0 + row(i, 10, 8.0).z);
         let state = initial_state(&params, &SimpleGround::flat(), at, None, 0.0);
         let mut vehicle = Vehicle::new(params.kind());
@@ -198,7 +212,7 @@ fn scene(
             VehicleAi::new(i.into(), Vec2::new(-50.0, -55.0), Vec2::new(50.0, -14.0)),
         ));
     }
-    for i in 0..pours {
+    for i in pours {
         let at = row(i, 4, 0.5) + Vec3::new(0.0, 0.5, 3.0);
         world.spawn(cube(at - Vec3::Y * 0.3, Vec3::new(0.4, 0.4, 0.4)));
         let radius = 0.01;
@@ -214,7 +228,7 @@ fn scene(
             },
         ));
     }
-    for i in 0..cloths {
+    for i in cloths {
         let at = row(i, 8, 1.8) + Vec3::new(0.0, 3.0, -9.0);
         world.spawn((
             next(),
@@ -222,7 +236,7 @@ fn scene(
             WindCloth::default(),
         ));
     }
-    for i in 0..fires {
+    for i in fires {
         let at = row(i, 4, 3.0) + Vec3::new(7.5, 0.0, -4.0);
         world.spawn((
             next(),
@@ -230,7 +244,7 @@ fn scene(
             SmokeFire::fire(100.0),
         ));
     }
-    for i in 0..softs {
+    for i in softs {
         let at = row(i, 4, 1.0) + Vec3::new(-7.0, 1.5 + i as f32 * 0.1, -1.0);
         world.spawn((
             next(),
@@ -243,9 +257,7 @@ fn scene(
             },
         ));
     }
-    world.spawn((Camera3d::default(), Transform3d::default()));
-    aim(&mut engine, NEAR);
-    Ok(engine)
+    Ok(())
 }
 
 /// Recul de la caméra dans les mesures de coût.
@@ -326,6 +338,9 @@ impl Game {
         read: bool,
     ) -> Result<Option<ImageData>> {
         let time = self.frame as f32 / FPS as f32;
+        // Comme dans la fenêtre du jeu : la mesure de l'image d'avant règle celle-ci.
+        let last = renderer.renderer_3d()?.profile();
+        follow(&mut self.engine.world, &mut self.post, last);
         let post = &self.post;
         with_offscreen_frame(
             renderer,
@@ -547,6 +562,75 @@ fn double(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Images de la moyenne qui dit si le budget est tenu : un tick y tombe toujours autant de fois.
+const SMOOTH: usize = 6;
+/// Dépassement admis : celui que la qualité automatique laisse passer.
+const OVER: f64 = 1.05;
+
+/// La charge double d'un coup : la scène entière une fois, puis chaque système seul.
+fn surge(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
+    let all = SYSTEMS.map(|(_, n)| n);
+    blank(renderer, o)?;
+    let budget = match o.budget {
+        Some(ms) => ms,
+        None => play(renderer, o, &all)?.mean(|c| c.cpu.max(c.gpu)) as f32,
+    };
+    println!("budget : {budget:.2} ms par image");
+    let o = Options {
+        budget: Some(budget),
+        ..o.clone()
+    };
+    let mut cases = vec![("tout", all.map(|n| n * 2))];
+    for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(FLESH) {
+        let mut to = all;
+        to[k] *= 2;
+        if k == PEOPLE {
+            to[FLESH] *= 2;
+        }
+        cases.push((name, to));
+    }
+    for (name, to) in cases {
+        let mut game = Game::new(&o, &all, false)?;
+        for _ in 0..WARMUP {
+            game.draw(renderer, o.size, false)?;
+        }
+        renderer.gpu().wait_idle()?;
+        renderer.renderer_3d()?.finish_pipelines();
+        let mut times = Vec::new();
+        let (before, after) = (o.seconds * FPS, o.seconds * FPS);
+        for image in 0..before + after {
+            if image == before {
+                fill(&mut game.engine.world, &all, &to)?;
+            }
+            let start = Instant::now();
+            game.advance();
+            game.draw(renderer, o.size, false)?;
+            let cpu = start.elapsed().as_secs_f64() * 1e3;
+            renderer.gpu().wait_idle()?;
+            let gpu = f64::from(renderer.renderer_3d()?.profile().gpu_ms);
+            times.push(cpu.max(gpu));
+        }
+        let limit = f64::from(budget);
+        let after = &times[before as usize..];
+        let mean = |t: &[f64]| t.iter().sum::<f64>() / t.len().max(1) as f64;
+        let late = (after.windows(SMOOTH)).rposition(|w| mean(w) > limit * OVER);
+        let back = late.map_or(0, |i| i + SMOOTH);
+        let back = if back < after.len() {
+            format!("de retour après {:.2} s", back as f64 / f64::from(FPS))
+        } else {
+            format!("pas de retour en {} s", o.seconds)
+        };
+        let worst = after.iter().copied().fold(0.0, f64::max);
+        println!(
+            "{name:<12} doublé d'un coup : {:.2} puis {:.2} ms par image ; {back} (but : 0,25 s) ; image la plus longue {worst:.2} ms, {:.1} fois le budget (but : 2)",
+            mean(&times[..before as usize]),
+            mean(after),
+            worst / limit
+        );
+    }
+    Ok(())
+}
+
 /// Écart moyen (0 à 255) entre deux images, et part (%) des pixels à plus de `SEEN`.
 fn gap(a: &[u8], b: &[u8]) -> (f64, f64) {
     /// Écart d'un canal qui se voit d'une image à l'autre.
@@ -687,7 +771,8 @@ fn main() -> Result<()> {
     match o.mode.as_str() {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
+        "surge" => surge(&mut renderer, &o),
         "camera" => camera(&mut renderer, &o),
-        other => bail!("mode « {other} » inconnu ; modes : cost, double, camera, tick"),
+        other => bail!("mode « {other} » inconnu ; modes : cost, double, surge, camera, tick"),
     }
 }
