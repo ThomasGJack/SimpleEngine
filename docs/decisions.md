@@ -4294,3 +4294,15 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
 | Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
 | Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |
+
+## Phases validées sans tous leurs essais (28 décembre 2026)
+
+Le mainteneur a validé ces cinq phases le 28 décembre 2026 sans attendre les essais qui demandaient son matériel ou des personnes. Le code ne change pas ; ce tableau garde ce qui n'est pas prouvé.
+
+| Phase | Pas vérifié | Défaut connu |
+|---|---|---|
+| 175, réglage automatique | La Radeon 780M du PC portable : seule la RTX 5070 Ti est mesurée | |
+| 195, sons de référence | Dix objets réels enregistrés, un moteur à régime connu, l'essai à l'aveugle | Les notes durent trop longtemps : écart moyen de 50 % pour le verre à pied, 132 % pour la plaque pendue, 356 % pour la plaque de duralumin tenue par des élastiques, pour 25 % permis |
+| 214, publier en un clic | Les trois jeux ouverts sur un vrai téléphone Android, le parcours chronométré d'une personne qui débute | |
+| 215, jouer entre amis | La partie à quatre appareils, avec un vrai téléphone Android | |
+| 216, une photo devient un objet | Des objets réels photographiés et pesés | Dans le studio simulé, volume à 10 % pour 7 objets sur 20 ; avec une seule photo, les trois dimensions à 10 % pour 5 objets sur 20 |

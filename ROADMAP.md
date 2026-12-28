@@ -17,17 +17,16 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 7 | 3 | 0 |
+| C. Matières, météo et voitures | 8 | 2 | 0 |
 | D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 5 | 1 | 2 |
+| Aides pour les débutants | 8 | 0 | 0 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
 
 | Phase | Ce qui reste |
 |---|---|
-| [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
 **Codé, reste une mesure ou un essai**
 
@@ -44,7 +43,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
-| [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | L'essai sur Android. Windows, Linux et navigateur ont joué 30 minutes ensemble par le vrai relais. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 <!-- /avancement -->
 
@@ -573,12 +571,13 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** solveur maison en Rust branché sur la détection de contacts de `rapier`, au choix par monde à côté du solveur actuel ; version processeur multicœur et déterministe, qui fait foi sur le serveur ; version carte graphique pour les débris et objets de décor qui ne décident de rien ; rigides, articulations et corps souples ensemble ; réglage et comparaison des deux solveurs par MCP.
 - **Validé si :** le banc `banc_physique` (20 000 corps dont 5 000 actifs) passe sous 5 ms sur le PC fixe, avec la même empreinte de 1 à 16 fils ; tous les essais de la phase 150 passent avec les mêmes seuils ; un bloc de 1 000 kg posé sur une pile de 5 caisses de 1 kg reste immobile 60 s, avec moins de 5 mm de pénétration ; 50 000 débris tombent et s'empilent sur la carte graphique en moins de 6 ms par image, détection comprise.
 
-### [ ] Phase 175 — Réglage automatique par la mesure
+### [x] Phase 175 — Réglage automatique par la mesure
 - **Vague :** 5
 - **Pourquoi :** les quatre préréglages sont les mêmes pour tous les jeux et choisis d'après le seul type de carte graphique (intégrée ou dédiée). Or SE sait déjà mesurer le temps de chaque passe et l'écart d'une image à une référence : il peut chercher seul où chaque milliseconde se voit le plus.
 - **Livrables :** essai, sur les scènes du jeu et la machine présente, de chaque réglage de rendu ; mesure de son gain en temps et de sa perte à l'image, à l'arrêt et en mouvement ; choix de la meilleure image qui tient la cadence demandée ; résultat gardé par machine dans un fichier lisible, refait quand le jeu ou le pilote change ; explication en clair (« les ombres lointaines coûtaient 1,2 ms pour un écart invisible ») ; bouton chez le joueur, dans l'éditeur, et outil MCP « fais tourner mon jeu à 60 images par seconde ».
 - **Validé si :** sur 5 scènes et sur les deux machines d'essai (RTX 5070 Ti et Radeon 780M), le réglage trouvé tient la cadence demandée quand un préréglage la tient, avec un écart à l'image « ultra » plus faible d'au moins 20 % que celui du meilleur préréglage qui la tient aussi ; la recherche dure moins de 2 minutes ; deux recherches de suite donnent la même cadence à 5 % près.
-- **État (2026-12-28) :** livré. Les critères sont remplis sur RTX 5070 Ti : cadence tenue 10 fois sur 10, recherche de moins de deux minutes, deux recherches à 5 % près, image au moins 20 % plus proche de l'ultra partout où l'ultra ne tient pas (20,3 % au plus juste). La Radeon 780M n'est pas vérifiée : la phase reste ouverte. Tableau dans `docs/decisions.md`.
+- **État (2026-12-28) :** livré. Les critères sont remplis sur RTX 5070 Ti : cadence tenue 10 fois sur 10, recherche de moins de deux minutes, deux recherches à 5 % près, image au moins 20 % plus proche de l'ultra partout où l'ultra ne tient pas (20,3 % au plus juste). La Radeon 780M n'est pas vérifiée. Tableau dans `docs/decisions.md`.
+- **Validée par décision du mainteneur le 28 décembre 2026, sans tous les essais :** Radeon 780M (PC portable) non essayée : le critère n'est prouvé que sur RTX 5070 Ti.
 
 ### [x] Phase 176 — Sable, neige et boue en volume
 - **Vague :** 5 (après la phase 174)
@@ -1146,7 +1145,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « fais pleuvoir » ou le bouton orage donne la scène entière, du premier bruit au séchage, sans régler ni taille de goutte ni rugosité ;
   - par MCP, « fais tomber 10 mm/h pendant dix minutes sur cette route puis laisse sécher » rend le tableau, une vidéo courte et l'adhérence mesurée ; deux joueurs voient les mêmes flaques et les mêmes éclairs.
 
-### [ ] Phase 195 — Sons de référence
+### [x] Phase 195 — Sons de référence
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** les sons d'impact, de pas et de moteur sont calculés d'après la matière, et vérifiés par des formules seulement. Aucun n'a été comparé à un vrai enregistrement.
 - **Référence :**
@@ -1172,6 +1171,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un objet posé dans la scène avec sa matière a le bon son sans fichier audio à chercher ;
   - par MCP, « compare le bruit de ce verre à la référence » rend l'écart, les deux spectres et les deux sons.
 - **État (25 décembre 2026) :** tout est codé, sauf la preuve par de vrais enregistrements. RealImpact ne porte pas de licence sur ses données : rien n'en a été repris. Le calcul est jugé contre six objets mesurés en laboratoire, dont quatre n'ont pas réglé le calcul (`docs/decisions.md`). Reste à faire : dix objets enregistrés, un moteur à régime connu, l'essai à l'aveugle, et la durée des notes, encore trop longue pour un verre à pied et une plaque pendue. Coût tenu sur le PC fixe : 0,95 ms au pire.
+- **Validée par décision du mainteneur le 28 décembre 2026, sans tous les essais :** non vérifiés : dix objets réels enregistrés, un moteur à régime connu et l'essai à l'aveugle. Défaut connu, toujours là : la durée des notes sort de la limite de 25 % pour trois objets de laboratoire (verre à pied 50 %, plaque pendue 132 %, duralumin tenu par des élastiques 356 %).
 
 ## Bloc AW — Nature vérifiée
 
@@ -1722,7 +1722,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc BC — Créer et partager sans rien connaître
 
-### [ ] Phase 214 — Publier en un clic
+### [x] Phase 214 — Publier en un clic
 - **Vague :** feuille de route 3 (peut avancer à part du réalisme)
 - **Pourquoi :** l'éditeur exporte déjà un jeu Windows, Linux ou navigateur en un clic. Ensuite, le débutant se retrouve avec un dossier, sans savoir où le mettre ni comment le partager.
 - **Référence :** pas de mesure physique ici : on chronomètre le parcours entier, avec une personne qui débute.
@@ -1747,8 +1747,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** une personne sans connaissance publie et envoie son lien sans aide ni compte technique à créer ;
   - par MCP, « publie mon jeu en lien privé » prépare tout, attend le « oui », puis rend le lien et la vérification.
 - **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne et un service en ligne sur le serveur du mainteneur (liens privés ouverts, jeux publics relus). Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s simulés, deux passages), première image après le clic : 2D en 3,0 et 3,2 s, collecte 3D en 9,3 et 9,4 s, voiture en 9,6 et 9,8 s ; aux visites suivantes 0,9 s, 7,5 s et 7,2 s au plus. Les trois tournent à 180 images par seconde, le plafond de l'écran. La limite de 10 s est tenue, avec peu de marge en 3D : une carte plus lente à préparer les programmes de dessin peut la dépasser. Depuis leur lien en ligne, ouverts d'un autre réseau avec le même PC et une connexion non limitée : voiture en 7,5 s, collecte 3D en 8,1 s, 2D en 1,1 s. **Reste :** l'ouverture des trois jeux sur un vrai téléphone Android, et l'essai d'une personne qui débute.
+- **Validée par décision du mainteneur le 28 décembre 2026, sans tous les essais :** non vérifiés : les trois jeux ouverts sur un vrai téléphone Android, et le parcours chronométré d'une personne qui débute.
 
-### [ ] Phase 215 — Jouer entre amis par un code
+### [x] Phase 215 — Jouer entre amis par un code
 - **Vague :** feuille de route 3 (peut avancer à part du réalisme ; utile avec la phase 214)
 - **Pourquoi :** jouer à deux demande aujourd'hui une adresse, un port ouvert ou Steam. Un débutant veut lire un code à son ami.
 - **Référence :** [mesure à grande échelle des connexions directes](https://arxiv.org/abs/2510.27500v1) (4,4 millions d'essais, 167 pays) : 70 % réussissent, à 7,1 points près. Environ trois connexions sur dix ont donc besoin d'un relais.
@@ -1772,8 +1773,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Fait (27 décembre 2026) :** tout est codé. Essais sur une seule machine Linux : sur chacun des huit réseaux simulés, la partie s'ouvre 100 fois sur 100 ; un million de codes au hasard n'ouvrent rien. Du code tapé à la partie, environ 1 s. L'hôte coupé net, elle reprend chez un ami en 5,6 s avec les scores (0,7 s s'il quitte), et une page dans Chromium la retrouve en 4,7 s. Le modèle d'arène et les jeux passés en ligne ont le bouton dès leur création ; `invite_open` rend le code et la liste des joueurs.
 - **Partie de 30 minutes par le vrai relais (27 décembre 2026) :** trois joueurs Windows et une page dans Chromium sur le PC fixe en Wi-Fi, un joueur Linux sur le serveur dédié pendant 18 minutes. Environ 1 Ko/s de jeu reçu par joueur ; 31 ms d'aller-retour par le relais contre 4 ms en direct, soit 27 ms de plus ; au relais, 7,3 Ko/s en tout pour les deux joueurs relayés. L'hôte coupé au milieu, les joueurs rejouent en 3,9 s et la page en 5,8 s, scores gardés ; aucune autre interruption. Relais tenu sur le serveur dédié du projet.
 - **Reste :** Android, qui n'a pas été essayé, puis la même partie avec les quatre appareils ensemble.
+- **Validée par décision du mainteneur le 28 décembre 2026, sans tous les essais :** non vérifiée : la partie à quatre appareils avec un vrai téléphone Android.
 
-### [ ] Phase 216 — Une photo devient un objet du jeu
+### [x] Phase 216 — Une photo devient un objet du jeu
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** `generate_model_from_image` existe, mais il découpe la silhouette et l'épaissit : une chaise photographiée devient une plaque en forme de chaise.
 - **Référence :** l'objet lui-même, mesuré à la règle. Point de départ publié : [TripoSR](https://github.com/VAST-AI-Research/TripoSR), sources et poids sous licence MIT, une image vers un modèle 3D, environ 6 Go de mémoire graphique ; il est en Python.
@@ -1795,7 +1797,8 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** moins de 30 s pour une photo et 3 minutes pour vingt, sur le PC fixe ; l'objet final respecte le budget de triangles du projet et ne coûte pas plus qu'un objet du catalogue ;
   - **débutant :** glisser une photo dans l'éditeur suffit ; l'objet tombe, sonne et se prend en main comme il faut ;
   - par MCP, « fais-en un objet, il mesure 80 cm » rend l'objet posé, ses mesures et une capture ; annulable.
-- **État (27 décembre 2026) :** codé, case vide. Sur vingt objets jamais vus, photographiés dans un studio simulé : dimensions à 3 % pour 18, volume à 10 % pour 7 (les creux et les dessous que rien ne montre sont devinés), matière juste pour 18. Temps tenus sur le PC fixe : 8 s pour une photo, moins d'une minute pour vingt. Avec une seule photo, les dimensions ne sont à 10 % que pour 5 objets sur 20. Restent ce point, le poids et la prise de vue sur de vrais objets, la courte vidéo (à exporter en images) et les portes ou tiroirs séparés. Détails dans `docs/decisions.md`.
+- **État (27 décembre 2026) :** codé. Sur vingt objets jamais vus, photographiés dans un studio simulé : dimensions à 3 % pour 18, volume à 10 % pour 7 (les creux et les dessous que rien ne montre sont devinés), matière juste pour 18. Temps tenus sur le PC fixe : 8 s pour une photo, moins d'une minute pour vingt. Avec une seule photo, les dimensions ne sont à 10 % que pour 5 objets sur 20. Restent ce point, le poids et la prise de vue sur de vrais objets, la courte vidéo (à exporter en images) et les portes ou tiroirs séparés. Détails dans `docs/decisions.md`.
+- **Validée par décision du mainteneur le 28 décembre 2026, sans tous les essais :** aucun objet réel n'a été photographié ni pesé. Critères non tenus dans le studio simulé : volume à 10 % pour 7 objets sur 20 seulement ; avec une seule photo, les trois dimensions à 10 % pour 5 objets sur 20. Le poids n'est pas vérifié.
 
 ### [x] Phase 217 — Testeur IA qui joue à votre jeu
 - **Vague :** feuille de route 3 (après la phase 192 ; utile avant la 214)

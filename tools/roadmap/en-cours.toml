@@ -42,10 +42,6 @@ reste = "Mesurer le feu allégé, de près et par dix."
 etat = "mesure"
 reste = "Mesurer le coût d'une averse complète."
 
-[195]
-etat = "cours"
-reste = "Enregistrer dix vrais objets, puis faire une écoute à l'aveugle."
-
 [204]
 etat = "mesure"
 reste = "Mesurer une vitre qui casse : moins de 2 ms."
@@ -53,7 +49,3 @@ reste = "Mesurer une vitre qui casse : moins de 2 ms."
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
-
-[215]
-etat = "mesure"
-reste = "L'essai sur Android. Windows, Linux et navigateur ont joué 30 minutes ensemble par le vrai relais."
