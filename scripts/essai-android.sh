@@ -84,16 +84,19 @@ for apk in "$apks"/*.apk; do
   # Le jeu est couché : la largeur est le grand côté.
   l=${taille#*x} h=${taille%x*}
   # Un doigt sur chaque moitié, l'un après l'autre.
-  adb shell input swipe $((l / 5)) $((h * 6 / 10)) $((l / 5)) $((h * 3 / 10)) 1500 &
-  sleep 1
-  adb exec-out screencap -p >"$out/$nom-2-doigt.png"
-  wait $!
-  adb shell input tap $((l / 2)) $((h / 2))
-  sleep 1
-  if [ "$nom" = Course ]; then
+  doigts() {
+    adb shell input swipe $((l / 5)) $((h * 6 / 10)) $((l / 5)) $((h * 3 / 10)) 1500 &
+    sleep 1
+    adb exec-out screencap -p >"$out/$nom-2-doigt.png"
+    wait $!
+    adb shell input tap $((l / 2)) $((h / 2))
+    sleep 1
+  }
+  # Course s'ouvre sur un menu : ses boutons sont sous ces doigts, qui attendent la partie.
+  if [ "$nom" != Course ]; then doigts; else
     # Le menu du jeu ouvre « Jouer entre amis », dont un bouton mène au serveur du jeu : la partie
     # en ligne prend la même fenêtre.
-    adb shell input tap $((h * 450 / 720)) $((h * 452 / 720))
+    adb shell input tap $((h * 250 / 720)) $((h * 452 / 720))
     sleep 4
     adb exec-out screencap -p >"$out/$nom-5-entre-amis.png"
     # Le code d'un ami : le clavier couvre le bas de l'écran, et la ligne tapée se lit au-dessus.
@@ -103,7 +106,7 @@ for apk in "$apks"/*.apk; do
     sleep 3
     for lettre in "795 680" "95 500" "895 590" "450 680"; do touche $lettre; done
     adb exec-out screencap -p >"$out/$nom-6-saisie.png"
-    adb shell dumpsys input_method | grep -oE "mInputShown=\w+|mIsInputViewShown=\w+|mFullscreenMode=\w+" | sort -u
+    adb shell dumpsys input_method | grep -oE "mInputShown=\w+|mIsInputViewShown=\w+|mFullscreenMode=\w+" | sort -u || true
     touche 924 770
     adb exec-out screencap -p >"$out/$nom-7-corrige.png"
     adb shell input keyevent KEYCODE_BACK
@@ -114,7 +117,10 @@ for apk in "$apks"/*.apk; do
       adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break
       sleep 2
     done
+    # Le temps que les boutons trouvent leur place à côté du classement et du compteur.
+    sleep 8
     adb exec-out screencap -p >"$out/$nom-4-en-ligne.png"
+    doigts
   fi
   if [ "$nom" = Arene ]; then
     # Phase 132 : téléphone couché qui tourne vers la droite, un doigt posé sur la zone de visée.
