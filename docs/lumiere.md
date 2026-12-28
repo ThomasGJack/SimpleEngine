@@ -591,7 +591,18 @@ Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », n
 
 ### Rebonds calculés pour rien (28 décembre 2026)
 
-Quand les rayons couvrent toute la scène, l'éclairage ordinaire est coupé (`path_skip_covered`). Les rebonds par pixel de la qualité haute (`bounce_light`), ajoutés plus tard, ne l'étaient pas : ils se calculaient en pleine résolution, puis la lumière « ultra » les recouvrait. Le chronomètre les comptait dans l'anticrénelage (0,95 ms en ultra, 0,13 en haut). Ils sont coupés aussi, et cette passe a maintenant son nom dans le profil : « rayons : reflets, occlusion et rebonds ».
+Quand les rayons couvrent toute la scène, l'éclairage ordinaire est coupé (`path_skip_covered`). Les rebonds par pixel de la qualité haute (`bounce_light`), ajoutés plus tard, ne l'étaient pas : ils se calculaient en pleine résolution, puis la lumière « ultra » les recouvrait. Le chronomètre les comptait dans l'anticrénelage (0,95 ms en ultra, 0,13 en haut). Ils sont coupés aussi, et cette passe a maintenant son nom dans le profil : « rayons : reflets, occlusion et rebonds ». L'image est identique au pixel près.
+
+RTX 5070 Ti, 1080p, « ultra », scène « casse » avant le choc, trois passages alternés :
+
+| | Lot 32, avant | Soleil corrigé | Rebonds coupés aussi |
+|---|---|---|---|
+| Carte graphique | 5,83 ms | 4,84 ms | 4,00 ms |
+| dont rayons | 2,43 ms | 1,53 ms | 1,52 ms |
+| dont ligne « TAA » | 0,95 ms | 0,94 ms | 0,11 ms |
+| Image complète | 7,63 ms | 6,36 ms | 5,37 ms |
+
+La même scène prenait 6,11 ms le 25 décembre.
 
 ### Vue fixe sous un soleil qui avance (28 décembre 2026)
 
@@ -610,8 +621,6 @@ Essai `ultra_stays_steady_under_a_moving_sun`, 320 × 180, conteneur (niveaux su
 | Temps des rayons (rendu logiciel) | 22,5 ms | 16,0 ms |
 
 Les surfaces unies gardent un peu plus de grain, faute de tirages : 0,13 niveau, invisible à l'œil.
-
-Sur la RTX 5070 Ti (1080p, scène « casse », quatre passages alternés), les rayons passent de 2,43 à 1,52 ms et l'image entière de 5,81 à 4,82 ms de carte graphique.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 
