@@ -132,6 +132,12 @@ impl Floors {
         })
     }
 
+    /// Trop étroit pour servir de sol tant qu'il n'est pas agrandi ([`Self::above_in_world`]).
+    pub(crate) fn is_too_narrow(model: &ModelData) -> bool {
+        let bounds = model.bounds();
+        bounds.is_none_or(|(lo, hi)| (hi.x - lo.x).min(hi.z - lo.z) < 0.99 * SMALLEST_FLOOR)
+    }
+
     /// Première surface au-dessus de `p` (repère du modèle), entre les quatre nœuds voisins.
     fn above(&self, p: Vec3) -> Option<Above> {
         let at = [
