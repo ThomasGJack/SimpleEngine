@@ -982,6 +982,9 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Couture entre nappe et chute | La nappe est coupée au bord d'une chute ouverte ; le sol vu sous l'eau s'assombrit par la même loi partout (Lekner et Dorf, 1988), une seule fois quand deux eaux se recouvrent ; un film se voit dès 0,5 mm au lieu de 2 | Un rideau doublait la chute, et le sol changeait de teinte d'un calcul à l'autre |
 | Bord d'une chute | Épaisseur de 0,715 fois la hauteur critique (Rouse, 1936) quand l'eau arrive calme | La dernière case de la nappe donnait une lame trop mince, et la chute ne s'ouvrait pas |
 | Verser sans réglage | Un liquide nommé, sans jet, tombe en filet droit dont le débit suit la grosseur. Sur un sol sec, un verre ou un liquide épais garde le calcul complet au lieu d'une nappe de cases de 10 cm. Un autre liquide versé là où l'étendue est sèche a sa propre étendue | « Verse du miel sur la table puis inonde la rue » : avant, le miel devenait une nappe grossière et l'eau était refusée |
+| Bilan de coût | `banc_ecoulement --check 3` joue chaque scène sans puis avec ses liquides et juge la différence ; la cascade, elle, est jugée sur l'image entière en 1080p | Le décor varie d'un moteur à l'autre et d'un passage à l'autre : seule la différence dit le prix des liquides |
+| « Tout calculer » | Les liquides versés y perdent aussi leurs gros grains au cœur | C'est la référence des comparaisons : rien ne doit y être allégé |
+| Lame d'une chute | Là où elle est plus mince que deux cellules, sa surface n'est pas lissée ; son épaisseur est lue entre les cellules, elle naît au ras du bord et la nappe avance d'une demi-épaisseur dessus ; l'arête qu'elle touche est dessinée mouillée | Le lissage perçait la lame là où elle s'amincit ; l'épaisseur sautait de 2 mm d'un point à l'autre (0,35 mm maintenant) |
 | Masse sur une heure | Essai à part (`an_hour_of_falls_that_open_and_close_loses_nothing`, un quart d'heure de calcul) : 180 passages entre nappe et chute, 0,0007 % d'écart au pire | Trop long pour la suite habituelle ; à relancer quand `drops/falls.rs` ou `drops/full.rs` change |
 | Seau posé dans une flaque | Une goutte ne rejoint la nappe que si aucun objet mobile ne la sépare du sol de cette nappe | L'eau d'un seau, plus basse que la flaque autour, passait dans la flaque à travers le fond : le seau se vidait tout seul |
 | Vidéo de référence | Pas encore reçue : les lois publiées servent de juge. Elle permettra de régler le grain de la surface, la mousse, la teinte et la vitesse des filets | Les lois donnent le mouvement, pas le goût de l'image |
@@ -1015,7 +1018,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Flamme | 24 à 34 kW/m² reçus par la surface en feu, extinction sous 26 kW/m² dégagés ou sous 14 % d'oxygène | Mesures publiées sur de petites flammes de paroi |
 | Propagation | Rayonnement et contact des flammes, puis avance de proche en proche ; aucune probabilité | Le même monde donne le même incendie |
 | Vent sur le feu | Vent moyen du lieu (phase 158), un mètre au-dessus de l'objet ; dans une pièce (`RoomAir`), seules les sources locales soufflent | Une flamme à l'abri d'un mur monte droit, un ventilateur la couche même dedans |
-| Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 8 volumes au plus suffisent à un incendie |
+| Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 12 volumes au plus suffisent à un incendie |
 | Rupture à chaud | La destruction (phase 119) multiplie la résistance d'un objet par `Heat.strength`, sans modifier le réglage `Breakable.strength` ; les débris gardent la chaleur et le combustible de l'objet | Un acier refroidi retrouve sa tenue, un bois brûlé non, et un mur renforcé par le créateur du jeu reste renforcé |
 | Calcul | Seuls les objets chauds, en feu ou chauffés sont calculés ; les échanges entre objets, tous les 4 ticks | 1000 tables froides : 0,01 ms par tick ; 50 en feu : 1,65 ms ; 1000 en feu : 24 ms |
 | Réseau | Seul `Heat`, arrondi, part chez les clients, 2 fois par seconde au plus | 10 clients, 6 objets en feu : 2,4 Ko/s par joueur en moyenne, 3,3 au pire |
@@ -2842,7 +2845,9 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
 | Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Avec la hanche de la phase 190 : 13. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Peau calculée une fois | Un calcul GPU range la peau finie de chaque corps à la suite des os ; ombres, image et vitesse la relisent | Chaque passe refaisait le calcul pour chaque sommet : 10 ms pour cent corps sur RTX 5070 Ti, pour 4 permises. Même image, sauf quelques bords d'un pixel (0,03 %) : la peau est rangée sur 16 octets par sommet. Sans shader de calcul, ou au-delà de 128 Mo de peaux, l'ancien chemin reste |
-| Corps immobile | Ni sa chair, ni ses muscles, ni sa peau, ni son ombre ne sont refaits ; décor, muscles et finesse sont revérifiés toutes les 120 images, ou dès que sa pose change | Un objet qui touche un corps le fait bouger, ce qui le réveille aussitôt. Un décor qui s'approche sans le toucher peut attendre deux secondes |
+| Corps immobile | Ni sa chair, ni ses muscles, ni sa peau, ni son ombre ne sont refaits ; décor, muscles et finesse sont revérifiés toutes les 240 images, ou dès que sa pose change | Un objet qui touche un corps le fait bouger, ce qui le réveille aussitôt. Un décor qui s'approche sans le toucher peut attendre quatre secondes |
+| Corps immobile sans chair visible | Il garde une clé, comme les autres, et donc son ombre | Sur cent corps au repos, cinq n'ont rien d'écrasé à montrer : le moteur les croyait en mouvement et redessinait toutes les ombres à chaque image |
+| Coût sur RTX 5070 Ti, 1080p haute, 28 décembre 2026 (avec moins sans chair, toutes les ombres redessinées des deux côtés) | Dix corps en chute : 0,21 à 0,29 ms de processeur, 0,05 ms de carte graphique au plus ; cent : 2,05 à 2,12 et 0,31 au plus ; au repos, rien de mesurable avec le dessin, et 0,04 à 0,08 ms de processeur sans dessin pour cent corps | Permis : 2, 4 et 0,1 ms. Garder les ombres d'un côté seulement flatterait la chair. La marge au repos est mince : `banc_chair -- --bodies 100 --draw no` la remesure |
 | Membre enfoncé dans un petit meuble qui bouge | Le corps et le meuble s'écartent, chacun selon son poids | Le bras devait plier le coude à l'envers pour en sortir : la butée l'y ramenait, et le poignet restait 2 cm dans un tabouret pendant trois ticks. Balayages de 1 200 chutes : 3 et 1 défauts au lieu de 5 et 4 |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
@@ -2949,7 +2954,10 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Largeur d'une fissure | Dessinée environ dix fois plus large qu'une fissure naissante | Elle doit prévenir le joueur avant la rupture |
 | Bois et verre sous charge lente | Pas de fissure visible avant de céder | La courbe calculée n'en montre pas ; l'usure par des coups répétés, elle, se voit |
 | Usure | Règle de Miner, coup par coup | Assez pour « il finit par casser », sans suivre chaque cycle |
-| Essais ConcreteTBF | Pas encore comparés | Site de données bloqué au moment du travail ; les poutres de Hoover et Bažant et de García-Álvarez servent de référence |
+| Poutre de béton entaillée | Fissure cohésive dans une barre élastique (`lab::cohesive`) : facteurs d'intensité de Guinea et al. (1998) et de Tada, même loi d'ouverture qu'avant. La charnière fissurée reste pour les barres sans entaille, armées, en bois ou en métal | La charnière ne voit pas l'entaille concentrer l'effort : une grande poutre portait jusqu'à 1,7 fois ce que permet son énergie de fissuration |
+| Essais ConcreteTBF | Comparés le 2026-12-28 aux 330 lignes du tableau (A. El-Tohfa et H. Aljamaan, 2024, [Mendeley Data](https://data.mendeley.com/datasets/d3f74x9yry), CC BY 4.0 d'après leur page ; l'archive elle-même ne porte ni licence ni auteurs) : 326 à moins de 15 %, écart médian 2,6 % (284 et 4,8 % avec la charnière) | Critère de la phase 204 |
+| Lignes ConcreteTBF gardées au tableau de fidélité | 24 sur 330 : celles dont le module d'Young ne sort pas d'une formule, moins 16 où seule une propriété varie autour de la même poutre, moins deux hors tolérance | 288 lignes ont un module égal à 14,86·√ft et 201 une force à plus de six décimales : elles semblent calculées, pas mesurées. L'archive ne dit pas lesquelles viennent d'un vrai essai, même parmi les 24 |
+| Les deux lignes ConcreteTBF écartées | Hauteur 200 mm, entaille 60 mm, 3,9 kN (nous : 5,9) ; hauteur 150 mm, entaille 90 mm, 0,9 kN (nous : 0,75) | La première porte deux fois moins qu'une poutre du même béton un peu plus haute, ce qui ressemble à une faute de saisie ; la seconde n'a qu'un chiffre significatif. Écartées après avoir vu l'écart : à revoir si les essais d'origine sont retrouvés |
 | Morceau poussé puis reposé | Sa place est renvoyée si elle a changé de plus de 2 cm | Reposé avant l'envoi suivant, il restait 11 cm trop loin chez les joueurs |
 | Fissures d'un bâtiment | Envoyées par huitièmes de profondeur | Un effondrement dépassait 20 Ko/s par joueur |
 | Poteau de béton heurté par une voiture | Elle garde au moins 0,7 de sa vitesse (0,8 avant) | Le test passait parce que la limite de 800 débris effaçait le poteau avant le contact ; il pèse 780 kg |
@@ -2957,7 +2965,10 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Gravats qui glissent encore | Comparés à part des morceaux posés dans le test en ligne (30 cm contre 5 cm) | Déjà vrai dans le lot 23 seul : quelques morceaux coincés bougent encore après 40 s, six fois sur huit |
 | Voisins touchés par un effondrement | Les tests admettent jusqu'à trois chaînages ou dalles de la file B, heurtés par les gravats | Sur 140 départs, un voisin est touché 48 fois avant l'allégement de la casse et 34 fois après : c'est le hasard des gravats, pas une erreur nouvelle |
 | Coût d'une casse | Formes d'un morceau tirées des faces de sa découpe au lieu d'une enveloppe recherchée, coupes sans effet non recalculées, plus de travail par cœur, un seul matériau pour tous les morceaux à l'image | Même solide (masse et centre comparés sur 6 400 morceaux, 8 refermés par l'ancienne méthode) ; sur le PC fixe, 2,24 ms au tick de la casse contre 2,62 (2,02 à 2,59 sur six passages) et 0,03 ms au repos contre 0,09. L'objectif de 2 ms n'est pas encore tenu, ni sur la première image (environ 2 ms de plus). L'essentiel restant est le premier pas de physique des morceaux qui se touchent |
-| Boîte et masse d'un morceau | Gardées par le collisionneur au lieu d'être refaites pour chaque voisin et chaque sous-pas ; masse calculée avec la forme, sur plusieurs cœurs ; découpe sans demande de mémoire par face | Mêmes positions et vitesses au bit près pendant 500 ticks. Sur la machine d'essai : 7 % de moins au tick de la casse, 11 % de moins pendant la chute. À mesurer sur le PC fixe |
+| Boîte et masse d'un morceau | Gardées par le collisionneur au lieu d'être refaites pour chaque voisin et chaque sous-pas ; masse calculée avec la forme, sur plusieurs cœurs ; découpe sans demande de mémoire par face | Mêmes positions et vitesses au bit près pendant 500 ticks. Sur la machine d'essai : 7 % de moins au tick de la casse, 11 % de moins pendant la chute. Sur le PC fixe, 2,10 ms contre 2,24 |
+| Découpe d'un objet | Tampons réutilisés ; découpe du calcul reprise par l'affichage au lieu d'être refaite | Mêmes morceaux au bit près sur 233 760, moins de travail |
+| Casse et petits mondes physiques sur un seul cœur | Essayé, retiré | Sur le PC fixe, le tick de casse passait de 2,22 à 1,98 ms sans affichage, mais de 2,29 à 2,51 ms dans la scène affichée, la chute de 0,54 à 0,68 ms et la première image de 7,41 à 8,34 ms : dans un vrai jeu, les autres cœurs sont sans doute déjà éveillés |
+| Morceaux envoyés ensemble à la carte graphique | Essayé, non gardé | Pas de gain sûr sur le PC fixe : 7,74 ms contre 8,30 en « high », 9,52 contre 9,21 en « ultra », avec des valeurs qui se chevauchent |
 | Gravats posés | Un corps rendu fixe quitte la liste des corps éveillés de Rapier | Il y restait pour toujours : le coût au repos passe de 0,15 à 0,07 ms, contre 0,05 avant la casse |
 | Détail variable (phase 184) | Aucun lien pour l'instant | Un objet fissuré est un seul solide et un trait : il n'y a pas de détail à réduire |
 | Mur frappé très fort | L'énergie qui traverse un mur de béton, de pierre ou de brique l'écrase : loi CEA-EDF (Berriaud, 1978). 1 % de cette énergie ouvre des fissures | Une demi-tonne à 90 km/h ne laissait que 12 pans de 1 m² ; elle en fait maintenant 203. La loi est mesurée sur du béton armé, de 20 à 200 m/s : la brique, la pierre et les chocs plus lents la prolongent. Le 1 % est une valeur choisie. Rien ne change pour le verre et le bois, ni pour la vitesse gardée par ce qui frappe |
@@ -3080,6 +3091,39 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Feu comparé aux lois (phase 191) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Hauteur d'un feu | Là où la flamme est visible une image sur deux, lue tous les 5 cm | C'est la définition de la loi de Heskestad ; l'ancienne mesure (90 % de la chaleur) ne lui était pas comparable |
+| Battement | Fréquence dominante de la vitesse sur l'axe, à 0,1, 0,25 et 0,5 diamètre du sol | Les mesures de Cetegen sont prises au pied du feu ; plus haut, les bouffées fusionnent |
+| Maillage | Cellules cubiques dans la flamme, de plus en plus larges vers les bords et vers le haut | Même nombre de cellules, flamme deux fois plus fine ; un feu garde sa finesse à toutes les tailles |
+| Finesse par qualité | 6, 7, 8 et 10 cellules par longueur de feu (D*), 4 au loin | À 8, le feu de 60 kW tient toutes les lois ; plus fin coûte deux fois plus cher |
+| Réglages numériques | Deux forces de tourbillons (flamme et panache) et une vitesse de mélange, calées sur les panaches de McCaffrey | La grille ne montre pas les petits tourbillons : il faut les remplacer. Aucune grandeur physique (chaleur, part rayonnée, air) n'a été changée pour cela |
+| Fumées seules et explosions | Gardent les réglages de mélange d'avant | Aucune loi de cette phase ne les concerne ; l'explosion éclaire comme avant à 1 % près |
+| Échange entre cellules | Calculé avant les corrections de masse, comme le voient les voisines | Il créait du combustible : tous les feux dégageaient 5 % de chaleur de trop |
+| Torche et foyers étroits | Force dans la flamme plus grande de 20 % au plus quand la flamme est haute pour son foyer | Une flamme haute et étroite tient sur moins de cellules en largeur |
+| Tout suit la taille du feu | Pas de temps, tourbillons et bouffées varient comme la racine de la longueur du feu | Les mêmes réglages servent de la torche au brasier |
+| Vent | Donné à 2 m, profil logarithmique, sol de rugosité 5 cm ; égal partout quand le feu n'est pas au sol | Un vent presque nul au ras du sol couche la pointe de la flamme, pas son pied |
+| Langues de flamme | Dessinées sous la taille d'une cellule par un bruit que le gaz emporte, de moyenne 1 | Image seulement : la chaleur, la hauteur et les mesures n'en dépendent pas |
+| Couleurs vives éblouissantes | Avec la courbe ACES, une lumière très colorée au-delà du blanc pâlit de 20 % au plus | Une flamme orange devenait jaune citron. Les gris et les couleurs qui n'éblouissent pas ne changent pas |
+| Essai d'un feu | Brûlé à part, seul, dans l'air calme, 30 s simulées par défaut ; il ne touche ni à la scène ni à la partie | Les lois décrivent un feu isolé ; le résultat ne dépend pas du décor |
+| Chaleur reçue par les objets | Reste celle de `se_heat`, sur le serveur | Le détail de l'image ne doit rien décider en jeu |
+| Limite de volumes | 12 au lieu de 8 | Dix feux à la fois, avec leurs fumées |
+| Qualités basse et moyenne | Hauteur, température dans la flamme et vitesse au pied et à 1,50 m promises partout ; battement, vitesse de 0,60 à 1,20 m et température au-dessus de la flamme promis à partir de « haute » | En basse, cellules de 5 cm : les bouffées sont trop lentes d'un tiers. En moyenne, l'axe est trop chaud de 23 à 31 % et trop rapide de 15 à 19 % entre 0,60 et 1,50 m. Le critère de la phase porte sur « haute » |
+| Qualité ultra | Réglée à part au-delà de 8 cellules par longueur de feu ; tout est promis, sauf la vitesse au point le plus haut (1,50 m à 60 kW, 2,86 m à 300 kW) | Les deux feux y tiennent onze critères sur douze ; à ce point, le gaz monte 17 % trop lentement pour 15 % admis. Corriger ce point fait sortir la température juste au-dessus de la flamme de sa tolérance |
+| Feu lointain | Hauteur gardée à 12 % près avec quatre fois moins de cellules, 45 pas par seconde au lieu de 60 et deux fois moins d'itérations de pression ; ses bouffées sont plus lentes. Les pas de plusieurs feux se répartissent entre les images | De loin, seules la hauteur, la lumière et la chaleur se voient |
+| Air vide autour d'un feu | Marqué par une lumière nulle dans la grille d'éclairage de la fumée ; l'affichage y lit une texture au lieu de cinq | La plus grande part de la zone d'un feu est vide. Image identique à 0,06 % des pixels près |
+| Dessin d'un feu | Un rayon pour quatre pixels, mélangés ensuite ; au bord des objets, chaque pixel garde son rayon. Le rayon ne parcourt que ce que contiennent seize tranches de hauteur, bornées à chaque calcul de lumière | Une flamme n'a pas de détail plus fin que ses cellules. Dessin 2,5 à 3 fois plus léger sans carte graphique, écart moyen de moins d'un niveau sur 255 |
+| Plusieurs feux dans l'image | Dessinés du plus loin au plus proche quand leurs zones ne se chevauchent pas, triés pixel par pixel sinon | Le tri par pixel ne servait à rien entre des feux séparés. **Limite :** avec du verre ou des étincelles dans l'image, le feu passe encore par ce tri, un rayon par pixel, et coûte plus cher. La phrase « feu de camp » n'ajoute pas d'étincelles |
+| Pas de l'affichage | Jamais plus courts que 0,6 cellule fine ; la qualité n'en donne plus que le nombre le plus grand | Des pas plus courts relisaient les mêmes cellules |
+| Coût d'un feu | Le profil de l'image compte aussi le calcul du gaz (« feux et fumées (calcul) ») | Ce calcul part avant l'image : la mesure l'oubliait |
+| Air calme | Là où il n'y a ni chaleur ni suie à deux cellules à la ronde, le gaz se déplace par l'interpolation de la carte graphique, un seul trajet par cellule | Le transport pesait 80 % du calcul. Plus près de la flamme, ce raccourci ralentissait les battements d'un tiers : la marge de deux cellules les rend |
+| Densités et tourbillons | Calculés une fois par pas et gardés dans un tampon déjà là | Chaque cellule les recalculait jusqu'à 48 fois. Avec l'air calme, le calcul du gaz est 1,9 fois plus léger pour un feu et 2,6 fois pour dix, mesuré sans carte graphique |
+| Lumière dans la fumée | Recalculée à chaque pas du feu, ou à chaque image quand l'horloge est arrêtée | Entre deux pas, la fumée n'a pas changé |
+| Coût mesuré le 28 décembre | RTX 5070 Ti, 1080p, « haute » : 0,95 ms pour un feu proche (1,65 avant l'allègement du dessin), 2,6 ms pour dix feux au détail partagé (3,86 avant), 3,3 ms si tous sont au plus fin, 0,25 ms par feu au plus grossier | Critère : moins de 1 ms et moins de 3 ms. La marge d'un feu proche est mince |
+| Précision des relevés | Un relevé de 30 s varie de 3 à 5 points d'un essai à l'autre | La flamme est turbulente : un écart d'un point sur la loi ne veut rien dire |
 
 ## Mécanique visible (phase 183) — 2026-12-25
 
@@ -3321,7 +3365,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Où est le banc | `se_grains::laws`, douze essais, lus par la sonde `grains` du tableau de fidélité | Une seule mesure pour les essais automatiques, le tableau et l'outil MCP `fidelity_check` |
+| Où est le banc | `se_grains::laws`, treize essais, lus par la sonde `grains` du tableau de fidélité | Une seule mesure pour les essais automatiques, le tableau et l'outil MCP `fidelity_check` |
 | Adhérence d'une pâte | Elle colle au décor par défaut, et tient en traction jusqu'à trois fois son seuil | Une boue mouille le sol. Sans traction, un cylindre se vidait par le milieu et s'affaissait de 65 % |
 | Seuil d'une pâte | Plus grand cisaillement (Tresca), pas la moyenne de von Mises | La loi de Pashias est écrite ainsi ; une coulée sur une pente donne le même résultat avec les deux |
 | Paroi qui colle | La matière y est prolongée par son reflet, en sens inverse | Le noyau coupé au bord pesait 14 % de trop sur une cellule et demie : la boue épaisse partait jusqu'à quatre fois trop vite |
@@ -3337,7 +3381,27 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Boue sur la carte graphique | Mêmes garde-fous que le calcul exact : vitesse propre bornée contre un fond qui colle, dilatation bornée, grain ramené à la surface d'un pied ou d'une paroi ; zone élargie de 6 cellules | Sans eux, la boue pincée sous le pied jaillissait à 50 cm. Écart restant : la pointe qui sort soulève la boue à 15 cm en direct, 23 cm au calcul exact |
 | Force du sol pendant la partie | Celle du sol déformable de la phase 176, relevée à chaque pas de jeu ; au pied, le poids et 1,15 fois le poids quand il se pose | Assez léger pour tous les personnages. La courbe exacte d'un pas vient du banc |
 
-**Écart gardé en rouge : l'affaissement du cylindre de boue.** Le calcul donne 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près. Il ne bouge pas avec la finesse de la grille, et un moule soulevé lentement donne 48 à 49 %. La loi suppose que chaque tranche reste plate et glisse sans frotter, ce que ses auteurs appellent une simplification. Chamberlain et al. trouvent le même sens d'écart par un calcul en milieu continu. Ni le seuil, ni la durée de l'essai, ni la tolérance ne sont retouchés pour faire passer la ligne.
+**L'affaissement du cylindre de boue, repris le 2026-12-28.** Le calcul donnait 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près, et il ne s'arrêtait pas : 58 % au bout de 40 s. Trois erreurs de calcul en étaient la cause, et aucune propriété de la boue n'a changé.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Reflet de la matière sous un sol qui colle | Chaque grain le pose lui-même, à l'image exacte de chaque nœud | Lu entre les nœuds, il pesait 4 % de trop dès que le sol passait entre deux nœuds : la boue au repos était poussée sans fin. 6 % de temps de calcul en plus |
+| Place d'un grain de pâte | Le terme qui la corrigeait par la densité mesurée est retiré | Il compensait l'erreur du reflet. Sans elle, il accélérait la coulée épaisse |
+| Volume et grille d'une pâte | La densité mesurée ne corrige que ce qui se déforme (0,1 de déformation), et la grille ne se déplace que pour ce qui coule | Le volume ne dérive qu'en coulant. À l'arrêt, chaque déplacement de la grille secouait la boue et la faisait avancer un peu |
+| Largeur des coulées d'essai | 8 cellules entre les deux plans de reflet, au lieu de 4 | Partie de l'arrêt, la coulée épaisse finissait à 0,88 m/s sur 4 cellules, et à 0,75 sur 8, 12 et 16 |
+| Seconde référence du cylindre | Éléments finis (`tools/boue/affaissement.py`), même seuil et même viscosité, sans aucun code du moteur | La loi suppose des tranches qui restent plates. Ce calcul ne le suppose pas |
+
+| Essai | Avant | Maintenant | Référence |
+|---|---|---|---|
+| Cylindre après 8 s | 45 % | 43,2 % | loi 39,7 ± 4 ; éléments finis 43,0 |
+| Cylindre après 24 s | 51 % | 48,3 % | éléments finis 47,1 |
+| Boue de 38 Pa sur 10° | 0,845 m/s | 0,829 m/s | solution exacte 0,845 ± 0,042 |
+| Boue de 200 Pa sur 15°, déjà lancée, 3 s | 0,748 m/s | 0,741 m/s | solution exacte 0,754 ± 0,075 |
+| La même partie de l'arrêt, 20 s | non relevé | 0,724 m/s | solution exacte 0,754 ± 0,075 |
+
+**Ce que la ligne de la loi ne dit pas.** Elle est juste à la durée de l'essai, 8 s, inchangée. La boue s'affaisse encore un peu ensuite, dans les deux calculs : à 24 s, tous deux sortent des 10 % de la loi. C'est la loi qui est approchée, pas le moteur. Les deux lignes ajoutées au tableau comparent donc le moteur au second calcul, à 8 et à 24 s. Il reste un glissement très lent, de l'ordre de deux points d'écart au bout de 40 s.
+
+**Pas repris sur la carte graphique.** Elle lit toujours le reflet entre les nœuds. Les grains n'y vivent qu'une fraction de seconde autour d'un pied ou d'une roue, ou le temps d'un tour de banc.
 
 ## Lumière ultra moins chère (phase 173) — 2026-12-26
 
@@ -3601,6 +3665,7 @@ Passages précédents, avec deux recherches qui s'ignorent : `e5b4e0e95`, cadenc
 | Falaise d'une phrase | Tournée vers l'est quand la phrase ne dit rien | Le soleil du matin l'éclaire ; vers le sud, elle restait à l'ombre toute la journée dans le ciel ordinaire du moteur |
 | Paroi | Triangles posés sur les pentes de plus de 45° environ, par carrés de 512 m, avec le grain du sol ; le détail baisse avec la distance comme tout modèle | Une grille de hauteurs étire une paroi ; `Maille` n'a pas encore le grain du sol |
 | Sol sous une paroi | Retiré du dessin là où la peau le cache en entier | Il était dessiné et fouillé par les rayons pour rien. À 5 km, une crête change sur 0,04 % des pixels ; à 100 m, l'image est la même |
+| Reflet de la roche, en haute | Au-delà de 0,8 de rugosité et sous 10 % de force, il se tire des rayons des rebonds, pesés par la loi GGX, au lieu de rayons à lui | Au fond d'une gorge, chaque pixel est de la roche et lance ses rayons. Sur un cas simple calculé à part, l'écart avec la loi passe de 13 à 54 % à 1 à 18 % : l'ancien tirage renvoyait vers le miroir tout ce qui partait sous la surface |
 | Orgues | Colonnes à six pans de 1,1 m (Goehring et Morris 2008) | Taille ordinaire des colonnes de coulées |
 | Blocs | Solides convexes tombés avec la physique du moteur ; ceux qui bougent encore sont retirés, et l'essai recommence à zéro jusqu'à ce que tous dorment sans avoir bougé de plus de 8 mm. Autour d'un bloc retiré, ses voisins seuls sont d'abord réessayés | Un seuil de distance seul laissait passer un bloc qui glissait d'un millimètre par seconde. Le surplus au-delà de `blocks` part avant les vérifications : retiré après, il laissait tomber ses voisins. Aucun ne flotte ni ne tremble, et rien n'est calculé en jeu |
 | Cailloux de moins de 0,5 m | Dessinés, pas solides | Un joueur les enjambe ; ils coûteraient plus que tout le reste |
@@ -4250,6 +4315,11 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Corps animé tout près du sol | L'image dessinée marque les surfaces que les rayons connaissent ; les autres ne sont jamais remplacées | Resserrer la distance aurait laissé des taches là où les niveaux de détail diffèrent. Une surface oubliée garde son image, au lieu de prendre celle du sol. |
 | Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |
 
+## Vue fixe sous un soleil qui avance, en « ultra » (28 décembre 2026)
+
+- **Une scène ne passe pour immobile qu'après 24 images sans changement.** Le soleil avance par ticks : deux images identiques de suite ne prouvent rien. Conséquence acceptée : après le passage d'un objet, l'affinage de l'image à l'arrêt commence une demi-seconde plus tard.
+- **L'anticrénelage distingue « rien ne bouge » de « seule la lumière change ».** Chiffres dans `docs/lumiere.md`.
+
 ## Forge à sons (phase 227) — 2026-12-27
 
 | Sujet | Décision | Raison |
@@ -4278,3 +4348,15 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
 | Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
 | Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |
+
+## Phases validées sans tous leurs essais (28 décembre 2026)
+
+Le mainteneur a validé ces cinq phases le 28 décembre 2026 sans attendre les essais qui demandaient son matériel ou des personnes. Le code ne change pas ; ce tableau garde ce qui n'est pas prouvé.
+
+| Phase | Pas vérifié | Défaut connu |
+|---|---|---|
+| 175, réglage automatique | La Radeon 780M du PC portable : seule la RTX 5070 Ti est mesurée | |
+| 195, sons de référence | Dix objets réels enregistrés, un moteur à régime connu, l'essai à l'aveugle | Les notes durent trop longtemps : écart moyen de 50 % pour le verre à pied, 132 % pour la plaque pendue, 356 % pour la plaque de duralumin tenue par des élastiques, pour 25 % permis |
+| 214, publier en un clic | Les trois jeux ouverts sur un vrai téléphone Android, le parcours chronométré d'une personne qui débute | |
+| 215, jouer entre amis | La partie à quatre appareils, avec un vrai téléphone Android | |
+| 216, une photo devient un objet | Des objets réels photographiés et pesés | Dans le studio simulé, volume à 10 % pour 7 objets sur 20 ; avec une seule photo, les trois dimensions à 10 % pour 5 objets sur 20 |

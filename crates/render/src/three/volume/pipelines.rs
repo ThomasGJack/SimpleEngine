@@ -8,7 +8,7 @@ use crate::GpuContext;
 use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 
 /// Taille d'un emplacement d'uniforme (un pas de simulation).
-pub(super) const SLOT: u64 = 256;
+pub(super) const SLOT: u64 = 512;
 
 /// `ViewParams` de `draw.wgsl`.
 #[repr(C)]
@@ -25,6 +25,8 @@ pub(crate) struct ViewUniform {
 /// Étapes de la simulation.
 pub(super) struct SimPipelines {
     pub(super) init: ComputePipeline,
+    pub(super) inherit: ComputePipeline,
+    pub(super) settle: ComputePipeline,
     pub(super) obstacles: ComputePipeline,
     pub(super) force: ComputePipeline,
     pub(super) divergence: ComputePipeline,
@@ -42,6 +44,8 @@ pub(super) struct SimPipelines {
 
 pub(super) struct Pipelines {
     pub(super) sim: SimPipelines,
+    /// Module du relevé d'un feu, compilé au premier essai.
+    profile_module: wgpu::ShaderModule,
     pub(super) data_layout: wgpu::BindGroupLayout,
     pub(super) grid_layout: wgpu::BindGroupLayout,
     pub(super) light_layout: wgpu::BindGroupLayout,
@@ -49,7 +53,12 @@ pub(super) struct Pipelines {
     depth_layout: wgpu::BindGroupLayout,
     draw_module: wgpu::ShaderModule,
     draw_pipeline_layout: wgpu::PipelineLayout,
-    direct: Vec<(u32, RenderPipeline)>,
+    /// Volumes parcourus en demi-résolution, sans verre ni particules dans l'image.
+    pub(super) half: RenderPipeline,
+    pub(super) half_target: Option<HalfTarget>,
+    join_layout: wgpu::BindGroupLayout,
+    join_pipeline_layout: wgpu::PipelineLayout,
+    direct: Vec<(u32, Direct)>,
     pub(super) oit: RenderPipeline,
     pub(super) depth_group: Option<wgpu::BindGroup>,
     pub(super) view: wgpu::Buffer,
@@ -58,8 +67,36 @@ pub(super) struct Pipelines {
     pub(super) shadow: wgpu::Sampler,
 }
 
+/// Image des volumes en demi-résolution.
+pub(super) struct HalfTarget {
+    pub(super) view: wgpu::TextureView,
+    size: (u32, u32),
+    /// Profondeur de la scène et cette image, lues pour la remettre à la taille de l'image.
+    pub(super) group: wgpu::BindGroup,
+}
+
+/// Pose de l'image en demi-résolution sur la scène.
+pub(super) struct Direct {
+    pub(super) join: RenderPipeline,
+    /// Rayons des pixels au bord des objets.
+    pub(super) edge: RenderPipeline,
+}
+
+/// Couleur déjà multipliée par l'opacité.
+fn over() -> wgpu::BlendState {
+    let premultiplied = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: premultiplied,
+        alpha: premultiplied,
+    }
+}
+
 /// Sources WGSL des volumes (validées hors GPU par un test).
-pub(crate) fn sources() -> [(&'static str, String); 3] {
+pub(crate) fn sources() -> [(&'static str, String); 4] {
     let common = include_str!("common.wgsl");
     let emission = include_str!("emission.wgsl");
     let sim = include_str!("sim.wgsl").replacen(
@@ -76,6 +113,13 @@ pub(crate) fn sources() -> [(&'static str, String); 3] {
                 "{common}\n{sim}\n{emission}\n{}\n{}",
                 super::super::effects::lights_source(),
                 include_str!("light.wgsl")
+            ),
+        ),
+        (
+            "volume_profile",
+            format!(
+                "{common}\n{sim}\n{emission}\n{}",
+                include_str!("profile.wgsl")
             ),
         ),
         (
@@ -142,7 +186,7 @@ impl Pipelines {
     pub(super) fn new(gpu: &GpuContext, glass_layout: &wgpu::BindGroupLayout) -> Self {
         use wgpu::ShaderStages as S;
         let device = &gpu.device;
-        let [sim, light, draw] = sources().map(|(name, source)| {
+        let [sim, light, profile, draw] = sources().map(|(name, source)| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(name),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -200,6 +244,7 @@ impl Pipelines {
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 ),
                 entry(4, S::COMPUTE, storage_3d()),
+                entry(5, S::COMPUTE, storage(false)),
             ],
         );
         let draw_layout = layout(
@@ -212,7 +257,7 @@ impl Pipelines {
                 entry(4, S::FRAGMENT, volume),
                 entry(5, S::FRAGMENT, volume),
                 entry(6, S::FRAGMENT, volume),
-                entry(7, S::VERTEX, storage(true)),
+                entry(7, S::VERTEX_FRAGMENT, storage(true)),
             ],
         );
         let depth_layout = layout(
@@ -225,6 +270,19 @@ impl Pipelines {
                     wgpu::TextureViewDimension::D2,
                 ),
             )],
+        );
+        let flat = |filterable| {
+            texture(
+                wgpu::TextureSampleType::Float { filterable },
+                wgpu::TextureViewDimension::D2,
+            )
+        };
+        let join_layout = layout(
+            "se_render.volume_join",
+            &[
+                entry(0, S::FRAGMENT, flat(false)),
+                entry(1, S::FRAGMENT, flat(true)),
+            ],
         );
         let pipeline_layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -244,6 +302,21 @@ impl Pipelines {
         let draw_pipeline_layout = pipeline_layout(
             "se_render.volume_draw",
             &[Some(&draw_layout), Some(&depth_layout)],
+        );
+        let join_pipeline_layout = pipeline_layout(
+            "se_render.volume_join",
+            &[Some(&draw_layout), Some(&join_layout)],
+        );
+        let half = effect_pipeline(
+            device,
+            ("se_render.volume_half", &draw_pipeline_layout),
+            (&draw, "vs_volume", "fs_volume_half"),
+            None,
+            Some(over()),
+            // Faces arrière : le volume reste visible quand la caméra est dedans.
+            Some(wgpu::Face::Front),
+            super::super::post::HDR_FORMAT,
+            None,
         );
         let oit_layout = pipeline_layout(
             "se_render.volume_oit",
@@ -265,6 +338,8 @@ impl Pipelines {
         let step = |entry: &str| compute(&sim, &sim_layout, entry);
         let sim_pipelines = SimPipelines {
             init: step("cs_init"),
+            inherit: step("cs_inherit"),
+            settle: step("cs_settle"),
             obstacles: step("cs_obstacles"),
             force: step("cs_force"),
             divergence: step("cs_divergence"),
@@ -284,7 +359,6 @@ impl Pipelines {
             "se_render.volume_oit",
             &oit_layout,
             (&draw, "vs_volume", "fs_volume_oit"),
-            // Faces arrière : le volume reste visible quand la caméra est dedans.
             Some(wgpu::Face::Front),
         );
         let planck = gas::planck_table();
@@ -308,6 +382,7 @@ impl Pipelines {
         let shadow = super::super::effects::medium_shadow_sampler(device);
         let mut out = Self {
             sim: sim_pipelines,
+            profile_module: profile,
             data_layout,
             grid_layout,
             light_layout,
@@ -315,6 +390,10 @@ impl Pipelines {
             depth_layout,
             draw_module: draw,
             draw_pipeline_layout,
+            half,
+            half_target: None,
+            join_layout,
+            join_pipeline_layout,
             direct: Vec::new(),
             oit,
             depth_group: None,
@@ -330,34 +409,107 @@ impl Pipelines {
         out
     }
 
+    /// Relevé d'un feu : son calcul, et le groupe qui range les lignes dans `trace`.
+    pub(super) fn profile(
+        &self,
+        gpu: &GpuContext,
+        trace: &wgpu::Buffer,
+    ) -> (ComputePipeline, wgpu::BindGroup) {
+        let device = &gpu.device;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.volume_profile"),
+            entries: &[entry(0, wgpu::ShaderStages::COMPUTE, storage(false))],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.volume_profile"),
+            bind_group_layouts: &[
+                Some(&self.data_layout),
+                Some(&self.grid_layout),
+                Some(&layout),
+            ],
+            immediate_size: 0,
+        });
+        let pipeline = pipelines::compute(
+            device,
+            &wgpu::ComputePipelineDescriptor {
+                label: Some("cs_profile"),
+                layout: Some(&pipeline_layout),
+                module: &self.profile_module,
+                entry_point: Some("cs_profile"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            },
+        );
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_profile"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: trace.as_entire_binding(),
+            }],
+        });
+        (pipeline, group)
+    }
+
+    /// Textures lues et écrites par une étape de la simulation.
+    pub(super) fn grid_group(
+        &self,
+        gpu: &GpuContext,
+        views: [&wgpu::TextureView; 6],
+    ) -> wgpu::BindGroup {
+        let entries: Vec<_> = views
+            .iter()
+            .enumerate()
+            .map(|(i, v)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource: wgpu::BindingResource::TextureView(v),
+            })
+            .collect();
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_grid"),
+            layout: &self.grid_layout,
+            entries: &entries,
+        })
+    }
+
     pub(super) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
         if self.direct.iter().any(|(s, _)| *s == samples) {
             return;
         }
-        let premultiplied = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
+        let pipeline = |label: &str, layout, vs, fs, cull| {
+            effect_pipeline(
+                device,
+                (label, layout),
+                (&self.draw_module, vs, fs),
+                Some(super::super::effects::read_depth(
+                    wgpu::CompareFunction::Always,
+                )),
+                Some(over()),
+                cull,
+                super::super::post::HDR_FORMAT,
+                Some(samples),
+            )
         };
-        let pipeline = effect_pipeline(
-            device,
-            ("se_render.volume", &self.draw_pipeline_layout),
-            (&self.draw_module, "vs_volume", "fs_volume"),
-            Some(super::super::effects::read_depth(
-                wgpu::CompareFunction::Always,
-            )),
-            Some(wgpu::BlendState {
-                color: premultiplied,
-                alpha: premultiplied,
-            }),
-            Some(wgpu::Face::Front),
-            super::super::post::HDR_FORMAT,
-            Some(samples),
-        );
-        self.direct.push((samples, pipeline));
+        let direct = Direct {
+            join: pipeline(
+                "se_render.volume_join",
+                &self.join_pipeline_layout,
+                "vs_join",
+                "fs_join",
+                None,
+            ),
+            edge: pipeline(
+                "se_render.volume_edge",
+                &self.draw_pipeline_layout,
+                "vs_volume",
+                "fs_volume_edge",
+                Some(wgpu::Face::Front),
+            ),
+        };
+        self.direct.push((samples, direct));
     }
 
-    pub(super) fn direct(&self, samples: u32) -> Option<&RenderPipeline> {
+    pub(super) fn direct(&self, samples: u32) -> Option<&Direct> {
         self.direct
             .iter()
             .find(|(s, _)| *s == samples)
@@ -369,6 +521,7 @@ impl Pipelines {
         gpu: &GpuContext,
         view: &ViewUniform,
         depth: &wgpu::TextureView,
+        size: (u32, u32),
     ) {
         gpu.queue
             .write_buffer(&self.view, 0, bytemuck::bytes_of(view));
@@ -380,5 +533,46 @@ impl Pipelines {
                 resource: wgpu::BindingResource::TextureView(depth),
             }],
         }));
+        let half = (size.0.div_ceil(2), size.1.div_ceil(2));
+        let view = match self.half_target.take() {
+            Some(target) if target.size == half => target.view,
+            _ => gpu
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("se_render.volume_half"),
+                    size: wgpu::Extent3d {
+                        width: half.0,
+                        height: half.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: super::super::post::HDR_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+        };
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_join"),
+            layout: &self.join_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+            ],
+        });
+        self.half_target = Some(HalfTarget {
+            view,
+            size: half,
+            group,
+        });
     }
 }
