@@ -3545,21 +3545,22 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
 | Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
 
-**Mesures du 2026-12-27**, RTX 5070 Ti, pilote 621.40, commit `18b69a822`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), écart en moins par rapport au meilleur préréglage qui tient, et différence de temps entre deux recherches de suite.
+**Mesures du 2026-12-28**, RTX 5070 Ti, pilote 621.40, commit `40ad4d30c`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), écart en moins par rapport au meilleur préréglage qui tient, puis différence de temps entre deux recherches : la même relancée, et une autre qui ne sait rien de la première.
 
 | Scène | 60 i/s en 4K (16,67 ms) | 144 i/s en 1440p (6,94 ms) |
 |---|---|---|
-| monde3d | 5,23 ms, 0 (l'ultra tient), 1,3 % | 2,76 ms, 0 (l'ultra tient), 0,2 % |
-| forêt | 7,85 ms, 0,015, −47 %, 2,7 % | 4,10 ms, 0,027, **0 %**, **5,2 %** |
-| rue mouillée de nuit | 15,78 ms, 0,081, −69 %, 0,2 % | 5,03 ms, 0,085, −67 %, 3,0 % |
-| marché de nuit | 13,92 ms, 0,056, −21 %, 0,5 % | **7,03 ms**, 0,058, −49 %, **20,7 %** |
-| pièce à fenêtre | 12,58 ms, 0,047, −74 %, 2,0 % | 5,75 ms, 0,044, −74 %, 0,5 % |
+| monde3d | 5,37 ms, 0 (l'ultra tient) ; 0,0 et 0,0 % | 2,40 ms, 0 (l'ultra tient) ; 1,0 et 0,7 % |
+| forêt | 7,79 ms, 0,015, −47 % ; 1,8 et 1,5 % | 4,39 ms, 0,013, −51 % ; 0,8 et 1,1 % |
+| rue mouillée de nuit | 14,33 ms, 0,078, −70 % ; 1,6 et 1,0 % | 4,91 ms, 0,085, −67 % ; 4,5 et 4,3 % |
+| marché de nuit | 10,83 ms, 0,058, **−18 %** ; 1,2 et **22,1 %** | 5,88 ms, 0,061, −47 % ; 4,2 et **11,4 %** |
+| pièce à fenêtre | 13,10 ms, 0,046, −74 % ; 1,2 et 0,9 % | 5,43 ms, 0,044, −74 % ; 2,2 et 1,4 % |
 
-La recherche dure 7 à 97 s. **Critères manqués :** le marché de nuit en 1440p dépasse la cadence de 0,09 ms ; la forêt en 1440p garde « high », faute d'essais (11 au lieu de 54 à la recherche suivante) ; deux recherches de suite s'accordent à 5 % près 8 fois sur 10. Au passage précédent (`e5b4e0e95`), sans les séries confirmées, la cadence tenait 10 fois sur 10 et l'accord 5 fois sur 10.
+- **Cadence :** tenue 10 fois sur 10. **Durée :** 8 à 98 s.
+- **Image :** au moins 20 % plus proche de l'ultra dans 7 cas sur 8 où l'ultra ne tient pas. **Manqué :** le marché de nuit en 4K, à 18 %. La recherche y essaie des rayons chers à plusieurs tailles et il ne lui reste que 64 essais, au lieu de 92 au passage précédent (−21 %).
+- **Deux recherches à 5 % près :** 10 fois sur 10 quand on relance le réglage, comme le fait un joueur ; 8 fois sur 10 quand la seconde repart de rien. C'est la première lecture qui est retenue pour le critère. La stabilité vient en partie de ce que la relance garde les réglages en place, sauf gain net.
+- **Non vérifié :** la Radeon 780M.
 
-La carte est restée vers 2 850 MHz pendant qu'elle travaillait, dans les mesures relevées : sa fréquence n'explique pas le marché de nuit. En forêt, elle était presque inactive pendant 80 s ; la compilation des shaders au premier lancement est la cause probable, pas prouvée.
-
-La marge de 10 et 7 % (elle était de 7 et 3 %) et le temps rendu après une compilation de shaders répondent aux deux premiers manques. Relancer la recherche garde aussi les réglages en place, sauf gain net. Cela stabilise le bouton pressé deux fois, pas deux recherches qui s'ignorent : sur une carte imaginaire, ces dernières s'écartent encore de plus de 5 % de temps en temps. Le banc mesure désormais les deux cas (`same` et `same_blind`) ; les chiffres du tableau sont ceux du cas sévère. **Rien de tout cela n'est encore mesuré sur la carte.** Une marge plus large peut coûter un peu de fidélité, surtout au marché de nuit en 4K, à 21 % pour 20 demandés. **Non vérifié :** la Radeon 780M.
+Passages précédents, avec deux recherches qui s'ignorent : `e5b4e0e95`, cadence 10 sur 10, accord 5 sur 10 ; `18b69a822`, cadence 9 sur 10, accord 8 sur 10. `bcfd0e5ec` : cadence 10 sur 10, accord 7 sur 10 à la relance, avant l'essai conjoint des rayons et de la taille de l'image. Une première recherche juste après une compilation est restée 80 s avec la carte presque inactive ; la préparation des shaders est la cause probable, pas prouvée. La carte restait vers 2 850 MHz pendant qu'elle travaillait : sa fréquence n'explique pas les écarts d'une recherche à l'autre. L'ultra coûte jusqu'à deux fois plus pendant la recherche qu'à la vérification (98 contre 52 ms au marché de nuit) ; cause non trouvée.
 
 **Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.
 
