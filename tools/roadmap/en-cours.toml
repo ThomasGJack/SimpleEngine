@@ -54,10 +54,6 @@ reste = "Enregistrer dix vrais objets, puis faire une écoute à l'aveugle."
 etat = "mesure"
 reste = "Mesurer une vitre qui casse : moins de 2 ms."
 
-[205]
-etat = "mesure"
-reste = "Mesurer cent cordes actives et le pont de 200 m."
-
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."

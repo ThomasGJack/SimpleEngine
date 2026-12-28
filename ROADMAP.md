@@ -45,7 +45,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
-| [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | L'essai sur Android. Windows, Linux et navigateur ont joué 30 minutes ensemble par le vrai relais. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 <!-- /avancement -->
@@ -1425,7 +1424,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un objet dont on a choisi la matière casse de la bonne façon, sans dessiner de morceaux ;
   - par MCP, « casse cette planche au banc et montre la courbe » rend la courbe, l'écart et une capture ; deux joueurs voient les mêmes morceaux.
 
-### [ ] Phase 205 — Cordes, câbles, chaînes et ponts suspendus
+### [x] Phase 205 — Cordes, câbles, chaînes et ponts suspendus
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** la corde du moteur est un lien entre deux points qui ne s'éloignent pas trop. Elle ne s'enroule pas sur une poulie, ne frotte pas, et un pont suspendu est une suite de planches liées.
 - **Référence :** lois exactes : chaînette, [frottement d'une corde enroulée](https://en.wikipedia.org/wiki/Capstan_equation), [fréquence d'un câble tendu](https://www.fhwa.dot.gov/publications/research/infrastructure/bridge/05083/appendg.cfm) (FHWA). Ponts et cordes de montagne : mesures à choisir au début de la phase.
