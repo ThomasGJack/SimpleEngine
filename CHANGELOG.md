@@ -242,6 +242,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Ombres gardées pour de bon.** Un objet immobile à la taille quelconque (un sol de 14,2 m) tremblait au dernier chiffre entre deux images, et toutes les ombres autour étaient redessinées pour rien.
 - **La mer se dessine aussi sur une carte graphique simulée**, comme celle de l'émulateur Android : son calcul y était refusé en entier, et l'eau manquait.
 - **Le clavier du téléphone se ferme quand la partie en ligne s'ouvre.** Resté ouvert après la saisie d'un code, il cachait le jeu.
 - **Le serveur du jeu est de nouveau à portée du menu.** Depuis l'écran « Jouer entre amis », un jeu de course en ligne ne disait plus comment rejoindre son propre serveur : l'écran a un bouton « Rejoindre le serveur du jeu » quand le jeu en a un. Action d'écran `server`, pour un menu fait à la main.
