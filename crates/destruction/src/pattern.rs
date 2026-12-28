@@ -1,5 +1,7 @@
 //! Découpe d'un objet en morceaux (diagramme de Voronoï), identique sur toutes les machines.
 
+use std::cell::RefCell;
+
 use glam::Vec3;
 use se_physics::ColliderShape3d;
 
@@ -287,6 +289,11 @@ fn cube_root(x: f32) -> f32 {
 /// qu'il ne fait gagner.
 const CELLS_PER_TASK: usize = 16;
 
+thread_local! {
+    /// Tampons d'une découpe, gardés d'un morceau et d'une casse à l'autre.
+    static CARVING: RefCell<(Vec<(f32, u32)>, Scratch)> = RefCell::default();
+}
+
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
 fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
     let reach = |cell: &Convex, site: Vec3| {
@@ -297,18 +304,19 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             .fold(0.0, f32::max)
             .sqrt()
     };
-    se_core::par_map(sites, CELLS_PER_TASK, |i, &site| {
-        let mut order: Vec<(f32, u32)> = sites
-            .iter()
-            .enumerate()
-            .filter(|(j, _)| *j != i)
-            .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32))
-            .collect();
+    let cell_of = |i: usize, site: Vec3, order: &mut Vec<(f32, u32)>, scratch: &mut Scratch| {
+        order.clear();
+        order.extend(
+            sites
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != i)
+                .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32)),
+        );
         order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut cell = solid.clone();
-        let mut scratch = Scratch::default();
+        let mut cell = solid.to_carve();
         let mut radius = reach(&cell, site);
-        for &(d2, j) in &order {
+        for &(d2, j) in &*order {
             // Plus loin que deux rayons, un germe ne coupe plus rien.
             if d2 > 4.0 * radius * radius {
                 break;
@@ -316,11 +324,14 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             let other = sites[j as usize];
             let normal = (other - site) * metric * metric;
             let offset = normal.dot((other + site) * 0.5);
-            if cell.clip_with(normal, offset, first + j, &mut scratch) {
+            if cell.clip_with(normal, offset, first + j, scratch) {
                 radius = reach(&cell, site);
             }
         }
         cell
+    };
+    se_core::par_map(sites, CELLS_PER_TASK, |i, &site| {
+        CARVING.with_borrow_mut(|(order, scratch)| cell_of(i, site, order, scratch))
     })
 }
 
