@@ -268,6 +268,35 @@ struct Slide {
     valid: bool,
 };
 
+// Le même endroit sur un miroir plat et immobile, sans rien chercher : le point vu y a une image,
+// de l'autre côté du plan, que l'image précédente montrait là où son regard perçait le miroir.
+fn slide_flat(src: vec2<i32>, here: Spot, seen: vec3<f32>) -> Slide {
+    var out: Slide;
+    let eye = params.prev_camera.xyz;
+    let high = dot(eye - here.world, here.n);
+    let deep = dot(seen - here.world, here.n);
+    if high <= 1e-4 || deep <= 1e-4 {
+        return out;
+    }
+    out.there = mix(eye, seen - 2.0 * deep * here.n, high / (high + deep));
+    let clip = params.view_proj * vec4<f32>(out.there, 1.0);
+    let uv = vec2<f32>(0.5, -0.5) * clip.xy / max(clip.w, 1e-4) + 0.5;
+    out.by = uv * vec2<f32>(params.full.xy) - 0.5 - vec2<f32>(src);
+    out.valid = clip.w > 0.0 && length(out.by) <= SLIDE_MAX;
+    return out;
+}
+
+// Vrai si la surface est plate autour du pixel, à `BEND_STEP` pixels de chaque côté.
+fn is_flat(src: vec2<i32>, n: vec3<f32>) -> bool {
+    var least = 1.0;
+    for (var k = 0; k < 4; k++) {
+        let o = select(vec2<i32>(0, BEND_STEP), vec2<i32>(BEND_STEP, 0), k < 2) * (1 - 2 * (k & 1));
+        let q = clamp(src + o, vec2<i32>(0), vec2<i32>(params.full.xy) - 1);
+        least = min(least, dot(textureLoad(normal_tex, q, 0).xyz, n));
+    }
+    return least > 0.99999;
+}
+
 // Glissement d'un reflet sur sa surface : l'endroit qui montrait le point `seen` à l'image
 // précédente, vu du pixel actuel. Des pas de Newton sur les positions et les normales voisines
 // tiennent compte de la courbure, du mouvement de l'objet et de celui de la caméra.
@@ -376,10 +405,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let ao = textureLoad(ao_in, p, 0).rg;
     var bounce = textureLoad(bounce_in, p, 0);
     let src = source_pixel(p);
-    let refl = without_specks(p, textureLoad(refl_in, p, 0), textureLoad(normal_tex, src, 0).w);
     let d = textureLoad(depth_tex, src, 0).r;
     if d >= 1.0 || left_out(src) {
-        textureStore(refl_out, p, refl);
+        textureStore(refl_out, p, textureLoad(refl_in, p, 0));
         textureStore(ao_out, p, vec4<f32>(ao, 0.0, 0.0));
         textureStore(meta_out, p, vec4<f32>(-1.0, 0.0, 0.0, 0.0));
         textureStore(bounce_out, p, bounce);
@@ -389,6 +417,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let z = (params.view_proj * vec4<f32>(world, 1.0)).w;
     let nr = textureLoad(normal_tex, src, 0);
     let n = normalize(nr.xyz);
+    let refl = without_specks(p, textureLoad(refl_in, p, 0), nr.w);
     var count = 1.0;
     var out_refl = refl;
     var out_ao = ao;
@@ -417,7 +446,13 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
             if nr.w < MIRROR_END && out_ao.g > 0.0 && params.prev_camera.w > 0.5 {
                 let far = select(out_ao.g, ao.g, ao.g > 0.0);
                 let point = world + reflect(normalize(world - params.camera.xyz), n) * far;
-                let slid = slide(src, Spot(world, n, true), z, step, point);
+                let here = Spot(world, n, true);
+                var slid: Slide;
+                if all(step == vec3<f32>(0.0)) && is_flat(src, n) {
+                    slid = slide_flat(src, here, point);
+                } else {
+                    slid = slide(src, here, z, step, point);
+                }
                 if slid.valid {
                     let keep = 1.0 - smoothstep(0.3, MIRROR_END, nr.w);
                     let there = mix(world, slid.there, keep);
@@ -483,6 +518,13 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     let away = distance(world, params.camera.xyz);
     let lobe = alpha * center_ao.g / max(center_ao.g + away, 1e-3) / params.camera.w;
     let refl_spread = select(clamp(0.5 * lobe / params.tune.x, 0.0, 1.0), 1.0, path);
+    // Reflets seuls, et tache plus petite que le pas : les voisins ne diraient rien.
+    if params.full.w != 0u && !path && refl_spread < 0.02 {
+        textureStore(refl_out, p, center_refl);
+        textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
+        textureStore(bounce_out, p, center_bounce);
+        return;
+    }
     // Surface courbe : un voisin tourné de plus que cette tache voit autre chose.
     let turn = 1.25 * alpha + 0.02;
     let kernel = array<f32, 3>(0.25, 0.5, 0.25);
@@ -494,11 +536,20 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var j = -1; j <= 1; j++) {
         for (var i = -1; i <= 1; i++) {
             let q = clamp(p + vec2<i32>(i, j) * step, vec2<i32>(0), size - vec2<i32>(1));
-            let zq = view_depth(q);
+            // La passe précédente a rangé la profondeur et la normale de chaque pixel suivi.
+            var zq: f32;
+            var nq: vec3<f32>;
+            if path {
+                zq = view_depth(q);
+                nq = normalize(textureLoad(normal_tex, source_pixel(q), 0).xyz);
+            } else {
+                let kept = textureLoad(meta_hist, q, 0);
+                zq = kept.x;
+                nq = unfold(kept.zw);
+            }
             if zq < 0.0 {
                 continue;
             }
-            let nq = normalize(textureLoad(normal_tex, source_pixel(q), 0).xyz);
             let k = kernel[i + 1] * kernel[j + 1];
             let wd = exp(-abs(zq - z) / (0.02 * z + 0.02));
             let wn = pow(max(dot(n, nq), 0.0), 32.0);

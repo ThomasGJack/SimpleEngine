@@ -278,7 +278,8 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
         return hidden();
     }
     // Le grain s'étire le long de sa course pendant la pose, et pâlit d'autant.
-    let uv = corner(v) * 2.0 - 1.0;
+    // Le carré laisse le bord du disque, où il n'y a presque plus rien à voir.
+    let uv = (corner(v) * 2.0 - 1.0) * 0.92;
     let round = radius / pixel_at(clip.w);
     let tail = nature.view_proj * vec4<f32>(p - (velocity - rain.camera.xyz) * rain.field.y, 1.0);
     var along = (clip.xy / clip.w - tail.xy / max(tail.w, 0.3)) * rain.motion.zw * 0.5;

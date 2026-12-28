@@ -305,6 +305,8 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         if !inside && on_ray(ro, rd, t).y < lowest && on_ray(ro, rd, t + open * RAIN_STRIDE).y < lowest {
             dt = open * RAIN_STRIDE;
         }
+        // Le dernier pas s'arrête au décor : au-delà, la pluie ne cache rien.
+        dt = min(dt, t1 - t);
         let here = t + dt * jitter;
         let p = on_ray(ro, rd, here);
         crowded = false;

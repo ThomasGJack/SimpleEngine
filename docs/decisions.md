@@ -3263,6 +3263,10 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Lame d'eau des flaques | Des paquets de gouttes de deux centimètres, qui se défont en vieillissant (28 décembre) | De près, chaque grain ressemblait à une boule de coton, puis, plus gros, à de la mousse déchiquetée |
 | Gouttes hors de l'image | Écartées avant de chercher si un toit les abrite (28 décembre) | Même image, trois gouttes sur quatre en moins à calculer |
 | Pas de calcul sous les nuages | Deux fois plus longs là où il n'y a que de la pluie (28 décembre) | Aucun bord de nuage à y trouver. Rue sous l'averse : 3 niveaux d'écart sur 255 au plus |
+| Pluie devant un mur lointain | Le dernier pas s'arrête au mur (28 décembre) | Il le dépassait, et comptait de la pluie que le mur cache |
+| Lissage des reflets | Un voisin donne sa profondeur et sa normale en une lecture, déjà rangées par la passe d'avant ; un reflet plus net que le pas du filtre n'est pas lissé (28 décembre) | Neuf reconstructions de position par pixel et par passe en moins. Vaut pour toutes les scènes |
+| Reflet qui glisse sur une flaque | Sur un miroir plat et immobile, sa place à l'image d'avant se calcule d'un coup, au lieu de trois essais (28 décembre) | L'image d'un miroir plat est exacte : le point vu, de l'autre côté du plan |
+| Un rayon sur deux dans les flaques | Essayé en damier, abandonné (28 décembre) | Aucun gain mesurable sans carte graphique, et des reflets un peu différents |
 | Recherche des flaques | Des grands creux aux petits, arrêtée dès que les petits ne peuvent plus changer l'image (28 décembre) | Même eau, moins de calcul là où le sol est franchement sec ou franchement noyé |
 | Reflet des murs mouillés | À mi-résolution dès une rugosité de 0,24, au lieu de 0,4 (28 décembre). Le sol garde 0,4 | Un mur sous la pluie donne un reflet flou, sans détail à perdre. Au sol, la même limite durcissait le bord des flaques |
 
