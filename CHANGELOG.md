@@ -249,6 +249,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Le ciel des reflets n'est plus recalculé deux fois trop souvent** dans une scène avec des vitres.
 - **Une vitre ne ralentit plus l'image.** Une vitre plate ou ses éclats vus de loin étaient calculés comme un prisme, pour rien. Un petit verre au loin coûte aussi moins, et la lumière concentrée garde moins de grain quand l'heure du jour avance.
+- **Les vitres renvoient le soleil, sans grain, en ultra.** La lumière qu'une vitre ou un bac de verre renvoie sur le sol est calculée directement ; elle était granuleuse en grande image.
 - **Cent corps au sol ne ralentissent plus le jeu.** Un corps tombé que rien ne pousse s'endort et ne coûte plus rien ; un choc, une poussée ou la perte de son appui le réveille. Pendant la chute, les articulations et la lecture des appuis se calculent sur tous les cœurs, sans changer un seul mouvement.
 - **Un feu dégage exactement la puissance demandée** : le calcul des flammes créait un peu de combustible, soit 5 % de chaleur de trop.
 - **Flammes et fumées plus légères à l'image.** Un feu se dessine en ne parcourant que sa colonne de flammes et de fumée, et plusieurs feux séparés ne passent plus par le tri des transparents.

@@ -53,6 +53,32 @@ impl Bend {
             && 2.0 * self.volume * grown / area > THIN_SHELL * radius;
         bends.then(|| (radius, 1.0 - largest / area))
     }
+
+    /// Axes locaux de l'objet étiré de `scale`, s'il est une plaque rectangulaire : les deux longs, puis
+    /// l'épaisseur, chacun de la longueur du demi-côté.
+    pub fn plate(&self, scale: Vec3) -> Option<[Vec3; 3]> {
+        if self.curved {
+            return None;
+        }
+        let half = self.half * scale.abs();
+        let thin = if half.x <= half.y && half.x <= half.z {
+            0
+        } else if half.y <= half.z {
+            1
+        } else {
+            2
+        };
+        let (u, v) = ((thin + 1) % 3, (thin + 2) % 3);
+        // La plus grande face remplit la boîte : ni disque, ni triangle, ni cadre.
+        let face = 8.0 * self.half[u] * self.half[v];
+        let full = (self.faces.iter())
+            .any(|(n, own)| n[thin].abs() > 0.9998 && *own > 0.98 * face && *own < 1.02 * face);
+        let sides = 8.0 * (half[u] + half[v]) * half[thin];
+        let wide = 8.0 * half[u] * half[v];
+        let axis = |k: usize| Vec3::AXES[k] * self.half[k];
+        (full && wide > 0.0 && wide >= PANE_SHARE * (wide + sides))
+            .then(|| [axis(u), axis(v), axis(thin)])
+    }
 }
 
 /// Part de la surface qui doit être arrondie.
@@ -800,6 +826,9 @@ mod tests {
         let bend = cube.bend().unwrap();
         assert_eq!(bend.stretched(Vec3::new(1.2, 1.4, 0.006)), None);
         assert_eq!(bend.stretched(Vec3::new(0.006, -1.2, 1.4)), None);
+        let [u, v, thin] = bend.plate(Vec3::new(1.2, 1.4, 0.006)).unwrap();
+        assert_eq!((u, v, thin), (Vec3::X, Vec3::Y, Vec3::Z));
+        assert_eq!(bend.plate(Vec3::new(1.0, 1.0, 0.5)), None);
         let (radius, share) = bend.stretched(Vec3::new(1.0, 1.0, 0.5)).unwrap();
         assert!((radius - 1.5).abs() < 1e-4 && (share - 0.5).abs() < 1e-4);
         let ball = mesh(&ModelData::sphere(0.3, [1.0; 4])).bend().unwrap();

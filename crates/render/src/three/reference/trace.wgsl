@@ -44,6 +44,10 @@ struct Params {
     // monde (vers la droite et vers le bas de l'image), axe de visée. w : distance nette, lamelles,
     // 0. Ouverture nulle : sténopé.
     lens: array<vec4<f32>, 3>,
+    // Vitres plates qui renvoient le soleil (`pane_seen`) : nombre, puis quatre lignes chacune
+    // (`panes.rs`).
+    pane_count: vec4<u32>,
+    panes: array<vec4<f32>, 64>,
     brdf_table: array<vec4<u32>, 264>,
 };
 
@@ -1033,6 +1037,58 @@ fn split_light(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>, light: vec3<f3
 
 // --- Sources ------------------------------------------------------------------------------
 
+// Vitre plate où un point voit le soleil se refléter.
+struct PaneSun {
+    // Vers son image dans la vitre, et distance de la vitre (0 : aucune).
+    dir: vec3<f32>,
+    dist: f32,
+    // Côté de la vitre où est ce point.
+    side: vec3<f32>,
+    // Part du soleil qu'elle renvoie.
+    kept: vec3<f32>,
+};
+
+// Le soleil, vers `l`, renvoyé en `p` par une vitre plate. Une vitre est un miroir : son reflet se trouve
+// directement, sans photon ni grain. S'il y en a plusieurs, une est tirée au sort selon ce qu'elle renvoie.
+fn pane_seen(p: vec3<f32>, l: vec3<f32>) -> PaneSun {
+    var out: PaneSun;
+    var total = 0.0;
+    var chosen = 0.0;
+    for (var i = 0u; i < min(params.pane_count.x, 16u); i++) {
+        let center = params.panes[4u * i];
+        let u = params.panes[4u * i + 1u];
+        let v = params.panes[4u * i + 2u];
+        let n = normalize(cross(u.xyz, v.xyz));
+        let away = dot(center.xyz - p, n);
+        let falls = dot(l, n);
+        // Le soleil et le point sont du même côté ; la face qui renvoie est la plus proche.
+        let gap = abs(away) - center.w;
+        if away * falls >= 0.0 || gap <= 0.0 {
+            continue;
+        }
+        let dir = l - 2.0 * falls * n;
+        let t = gap / abs(falls);
+        let at = p + dir * t - center.xyz;
+        if abs(dot(at, u.xyz)) > dot(u.xyz, u.xyz) || abs(dot(at, v.xyz)) > dot(v.xyz, v.xyz) {
+            continue;
+        }
+        // Les deux faces, et ce qui rebondit entre elles.
+        let r = fresnel_dielectric(abs(falls), v.w);
+        let glass = params.panes[4u * i + 3u].rgb;
+        let kept = u.w * (r + (1.0 - r) * (1.0 - r) * r * glass / max(1.0 - r * r, 1e-3));
+        let weight = luminance(kept);
+        total += weight;
+        if weight > 0.0 && (chosen <= 0.0 || rand() * total < weight) {
+            chosen = weight;
+            out = PaneSun(dir, t, -sign(away) * n, kept);
+        }
+    }
+    if chosen > 0.0 {
+        out.kept *= total / chosen;
+    }
+    return out;
+}
+
 // Lumière directe du soleil et d'une lampe ponctuelle tirée au sort. Ces sources n'ont pas de
 // surface dans la scène : elles ne sont jamais touchées par un rayon.
 fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
@@ -1046,14 +1102,41 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let sin_t = sqrt(max(1.0 - cos_t * cos_t, 0.0));
         let phi = 2.0 * PI * u.y;
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
-        let f = material_eval(m, s, v, l) * params.sun_color.rgb;
-        if max(f.r, max(f.g, f.b)) > 0.0 {
-            // Une image en temps réel ne connaît les photons que sur ce que voit la caméra.
-            photon_bit = select(0u, 256u, HAS_CAUSTICS || spread_bounce == 0u);
-            let open = transmittance(fiber_leave(origin, s.position, l), l, FAR);
+        // Une image en temps réel ne connaît les photons que sur ce que voit la caméra.
+        photon_bit = select(0u, 256u, HAS_CAUSTICS || spread_bounce == 0u);
+        var f = material_eval(m, s, v, l) * params.sun_color.rgb;
+        var start = fiber_leave(origin, s.position, l);
+        var toward = l;
+        var reach = FAR;
+        var pane: PaneSun;
+        // Droit vers le soleil, puis vers une vitre qui le renvoie, puis d'elle au soleil. Une seule place
+        // dans le programme pour les trois : chaque copie de ce calcul coûte.
+        for (var leg = 0u; leg < select(1u, 3u, HAS_PANES); leg++) {
+            if leg == 1u {
+                pane = pane_seen(origin, l);
+                if pane.dist <= 0.0 {
+                    break;
+                }
+                f = material_eval(m, s, v, pane.dir) * params.sun_color.rgb * pane.kept;
+                start = fiber_leave(origin, s.position, pane.dir);
+                toward = pane.dir;
+                reach = max(pane.dist * 0.999 - 1e-4, 0.0);
+            } else if leg == 2u {
+                start = leave(origin + pane.dir * pane.dist, pane.side);
+                toward = l;
+                reach = FAR;
+            }
+            if max(f.r, max(f.g, f.b)) <= 0.0 {
+                continue;
+            }
+            let open = transmittance(start, toward, reach);
             let light = f * open;
-            sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
-            split_light(m, s, v, l, light, FAR * 0.5);
+            if leg == 1u {
+                f = light;
+                continue;
+            }
+            sun_reaches = sun_reaches || (leg == 0u && splitting && luminance(open) > 0.1);
+            split_light(m, s, v, select(pane.dir, l, leg == 0u), light, FAR * 0.5);
             sum += light;
         }
     }

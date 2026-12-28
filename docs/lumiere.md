@@ -109,6 +109,8 @@ Une piscine au soleil, un verre plein ou une bague concentrent la lumière sans 
 
 **Le coût suit ce qui se voit.** Une vitre plate ne lance rien, même faite d'un cube aplati. D'un éclat de vitre, seule la tranche compte : de loin, il ne lance rien non plus. Un objet reçoit au plus deux photons par pixel de sa tache, donc bien moins à 4 m que de près. L'heure du jour qui avance ne relance plus le lissage : une scène immobile s'en passe après une demi-seconde.
 
+**Le soleil renvoyé par une vitre.** Une façade au soleil éclaire le trottoir d'en face. En « ultra », chaque point cherche l'image du soleil dans les 16 plus grandes vitres plates à l'écran : deux rayons de plus, seulement là où une vitre le renvoie. Ni photon ni grain. Un essai le compare à la loi de Fresnel. En haute, ce reflet manque encore.
+
 **Sous l'eau**, le ciel tient dans un cercle de 48,6° et le reste de la surface est un miroir. La luminance d'un rayon est divisée par n² en quittant l'eau : un objet éclairé sous l'eau paraît 1,8 fois plus sombre qu'à sec, sauf la part que le dessous de la surface lui rend (un objet blanc reste presque blanc). L'eau suit une seule absorption par couleur, à l'aller du soleil comme au retour vers l'œil.
 
 **Les rebonds dans un bassin**, en haute, suivent la couleur moyenne de ses parois et de son fond, sa forme et l'absorption de son eau.

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::three::caustics::CausticPlan;
+use crate::three::panes::PaneChoice;
 
 /// Échantillons par pixel d'un envoi au GPU : assez peu pour qu'il réponde en moins d'une
 /// seconde (au-delà de 2 s, Windows réinitialise le pilote).
@@ -25,6 +26,7 @@ impl Renderer3d {
             return Err("ray tracing matériel absent".to_owned());
         };
         let mut list = Vec::with_capacity(rt.tracer.placed.len());
+        let mut panes = PaneChoice::new(frame.camera.position);
         for placed in &rt.tracer.placed {
             if placed.source == NO_SOURCE {
                 let Some((vertices, indices)) = self
@@ -81,6 +83,15 @@ impl Renderer3d {
                     placed.mesh, placed.model
                 ));
             };
+            if !world && frame.post.ray_tracing.caustics {
+                let own = (instance.material.as_ref()).filter(|m| !m.keep_model_color);
+                if let (Some(shape), Some(glass)) = (
+                    mesh.bend.filter(|_| !mesh.open),
+                    own.or(mesh.glass.as_deref()),
+                ) {
+                    panes.add(&shape, glass, (instance.transform, instance.tint));
+                }
+            }
             let mut surface = mesh.surface;
             if let Some(m) = instance.material.as_ref().filter(|m| m.keep_model_color) {
                 surface.emissive = surface.emissive.map(|e| e * m.glow.max(0.0));
@@ -180,6 +191,7 @@ impl Renderer3d {
             (&list, rt.tracer.revision()),
             SceneLight {
                 caustics: Self::caustic_light(caustics, &rt.tracer.placed, world),
+                panes: panes.rows(),
                 sun: frame.light,
                 sun_degrees,
                 points: frame.point_lights,

@@ -227,6 +227,75 @@ fn a_prism_in_real_time_follows_the_reference() {
     close_to_the_reference("prisme");
 }
 
+/// En « ultra », le sol devant une vitre plate reçoit le soleil une seconde fois, renvoyé par elle : la
+/// même image que sans vitre, sous un soleil plus fort de la part de Fresnel. Sans photon ni grain.
+#[test]
+fn a_flat_pane_sends_the_sun_back() {
+    let Some(mut r) = renderer((240, 136)) else {
+        return;
+    };
+    let ground = r.load_model(&ModelData::plane(8.0, [1.0; 4])).unwrap();
+    let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+    let toward = Vec3::new(0.6, -0.7, -0.39).normalize();
+    // Part renvoyée par les deux faces, lumière sans polarisation.
+    let cos = -toward.z;
+    let inside = (1.0 - (1.0 - cos * cos) / (CROWN * CROWN)).sqrt();
+    let across = (cos - CROWN * inside) / (cos + CROWN * inside);
+    let along = (CROWN * cos - inside) / (CROWN * cos + inside);
+    let face = (across * across + along * along) / 2.0;
+    let sent = 2.0 * face / (1.0 + face);
+    let floor = ModelInstance {
+        material: Some(white(0.5)),
+        ..ModelInstance::new(ground, Mat4::IDENTITY)
+    };
+    let pane = ModelInstance {
+        material: Some(glass(CROWN)),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::Y * 0.5) * Mat4::from_scale(Vec3::new(4.0, 1.0, 0.006)),
+        )
+    };
+    // Le reflet couvre le sol de 0 à 0,55 m devant la vitre.
+    let view = camera(Vec3::new(0.0, 1.0, 0.7), Vec3::new(0.0, 0.0, 0.28));
+    let mut shot = |all: &[ModelInstance], power: f32| {
+        let mut f = frame(all, view, 0.0);
+        f.light = sun(toward, power);
+        f.light.shadows = true;
+        f.ray_traced_shadows = true;
+        f.post.ray_tracing.path_lighting = true;
+        let image = r.render_3d(&f).unwrap();
+        let thrown = r.renderer_3d().unwrap().ray_tracing_stats().caustics;
+        assert!(!thrown, "une vitre plate ne lance aucun photon");
+        image
+    };
+    let level = |image: &ImageData, y: u32| {
+        let row: Vec<f32> = (100..140)
+            .map(|x| f32::from(image.rgba()[((y * image.width() + x) * 4 + 1) as usize]))
+            .collect();
+        let mean = row.iter().sum::<f32>() / row.len() as f32;
+        let grain = row
+            .windows(3)
+            .map(|v| (v[1] - (v[0] + v[2]) / 2.0).abs())
+            .fold(0.0, f32::max);
+        (mean, grain)
+    };
+    let lit = shot(&[floor.clone(), pane], 4.0);
+    let plain = shot(std::slice::from_ref(&floor), 4.0);
+    let stronger = shot(&[floor], 4.0 * (1.0 + sent));
+    save("vitre_soleil", &lit);
+    for y in [55, 68, 80] {
+        let (seen, grain) = level(&lit, y);
+        let (low, high) = (level(&plain, y).0, level(&stronger, y).0);
+        println!("rangée {y} : {seen:.1}, loi {high:.1}, sans vitre {low:.1}, grain {grain:.1}");
+        assert!(high - low > 8.0);
+        assert!(
+            (seen - high).abs() < 0.2 * (high - low),
+            "{seen} pour {high}"
+        );
+        assert!(grain < 4.0, "{grain}");
+    }
+}
+
 /// Un cube aplati en vitre ne concentre rien et ne lance rien ; un verre à la même place, si.
 #[test]
 fn a_flat_pane_costs_nothing() {
