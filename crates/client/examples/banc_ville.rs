@@ -43,7 +43,8 @@ const SIDE: f32 = 300.0;
 /// Systèmes doublés tour à tour, et combien de chacun (la pluie en mm/h).
 const SYSTEMS: [(&str, u32); 4] = [
     ("foule", 1500),
-    ("voitures", 400),
+    // Le double doit tenir dans les rues, qui en acceptent environ 750.
+    ("voitures", 350),
     ("pluie", 50),
     ("incendies", 4),
 ];

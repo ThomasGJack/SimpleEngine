@@ -749,7 +749,7 @@ struct Surge {
     budget: Option<f32>,
     cases: std::vec::IntoIter<(&'static str, Counts)>,
     case: Option<(&'static str, Counts)>,
-    before: f64,
+    before: Vec<f64>,
     /// Temps mis à ajouter les objets, compris dans l'image qui suit.
     added: Duration,
     error: Option<anyhow::Error>,
@@ -777,7 +777,7 @@ impl Surge {
             stage: Stage::Warm(0),
             cases: cases.into_iter(),
             case: None,
-            before: 0.0,
+            before: Vec::new(),
             added: Duration::ZERO,
             error: None,
         }
@@ -840,10 +840,9 @@ impl Surge {
                 self.stage = Stage::Warm(n - 1);
             }
             Stage::Before(since) if since.elapsed() >= length => {
-                self.before = mean(&live.times);
+                self.before = std::mem::take(&mut live.times);
                 match self.case {
                     Some((_, to)) => {
-                        live.times.clear();
                         live.beside = 0;
                         let started = Instant::now();
                         fill(&mut live.engine.world, &all, &to)?;
@@ -851,15 +850,16 @@ impl Surge {
                         self.stage = Stage::After(Instant::now());
                     }
                     None => {
-                        println!("budget : {:.2} ms par image", self.before);
-                        self.budget = Some(self.before as f32);
+                        let budget = mean(&self.before);
+                        println!("budget : {budget:.2} ms par image");
+                        self.budget = Some(budget as f32);
                         self.live = None;
                     }
                 }
             }
             Stage::After(since) if since.elapsed() >= length => {
                 if let (Some((name, _)), Some(budget)) = (self.case, self.budget) {
-                    report(name, f64::from(budget), self.before, &live.times);
+                    report(name, f64::from(budget), &self.before, &live.times);
                     println!(
                         "{:<12} {} images, dont {} montrées pendant un tick ; ajout des objets : {:.2} ms",
                         "",
@@ -877,7 +877,13 @@ impl Surge {
 }
 
 /// Retour sous le budget et image la plus longue après le double.
-fn report(name: &str, limit: f64, before: f64, after: &[f64]) {
+fn report(name: &str, limit: f64, before: &[f64], after: &[f64]) {
+    // Les à-coups d'avant le double : ce que la scène fait déjà sans lui.
+    let over = |times: &[f64]| {
+        let slow = times.windows(SMOOTH).filter(|w| mean(w) > limit * OVER);
+        100.0 * slow.count() as f64 / times.windows(SMOOTH).len().max(1) as f64
+    };
+    let longest = |times: &[f64]| times.iter().copied().fold(0.0, f64::max);
     let late = (after.windows(SMOOTH)).rposition(|w| mean(w) > limit * OVER);
     let back = late.map_or(0, |i| i + SMOOTH);
     let back = if after.len() < SMOOTH {
@@ -888,11 +894,19 @@ fn report(name: &str, limit: f64, before: f64, after: &[f64]) {
     } else {
         "pas de retour pendant l'essai".to_owned()
     };
-    let worst = after.iter().copied().fold(0.0, f64::max);
+    let worst = longest(after);
     println!(
-        "{name:<12} doublé d'un coup : {before:.2} puis {:.2} ms par image ; {back} (but : 0,25 s) ; image la plus longue {worst:.2} ms, {:.1} fois le budget (but : 2)",
+        "{name:<12} doublé d'un coup : {:.2} puis {:.2} ms par image ; {back} (but : 0,25 s) ; image la plus longue {worst:.2} ms, {:.1} fois le budget (but : 2)",
+        mean(before),
         mean(after),
         worst / limit
+    );
+    println!(
+        "{:<12} au-dessus du budget : {:.0} % du temps avant, {:.0} % après ; image la plus longue avant : {:.2} ms",
+        "",
+        over(before),
+        over(after),
+        longest(before)
     );
 }
 
