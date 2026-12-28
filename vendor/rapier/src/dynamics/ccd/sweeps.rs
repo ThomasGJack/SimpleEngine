@@ -708,7 +708,7 @@ pub(super) fn map_bodies_parallel<T: Send>(
     // Below a few dozen bodies the rayon fan-out (pool wake + join) costs more
     // than the sweeps themselves.
     let map_with = |hooks: &(dyn PhysicsHooks + Sync)| {
-        if handles.len() >= 64 && crate::utils::threads() > 1 {
+        if handles.len() >= 64 {
             use rayon::prelude::*;
             return handles.par_iter().map(|h| f(*h, hooks)).collect();
         }

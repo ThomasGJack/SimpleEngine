@@ -1,7 +1,5 @@
 //! Miscellaneous utilities.
 
-#[cfg(feature = "parallel")]
-mod alone;
 #[cfg(not(target_arch = "spirv"))]
 mod angular_inertia_ops;
 mod component_mul;
@@ -26,10 +24,6 @@ mod simd_select;
 #[cfg(not(target_arch = "spirv"))]
 mod solver_simd;
 
-#[cfg(feature = "parallel")]
-pub use alone::on_this_thread;
-#[cfg(feature = "parallel")]
-pub(crate) use alone::{min_len, threads};
 pub use component_mul::ComponentMul;
 pub use copysign::CopySign;
 pub use index_mut2::IndexMut2;

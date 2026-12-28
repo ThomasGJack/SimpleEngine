@@ -109,14 +109,6 @@ impl Workers {
         work: impl FnOnce() -> R + Send,
     ) -> (R, usize) {
         let count = Self::count(wanted, active, self.load);
-        if count == 1 {
-            // Ici même : réveiller un fil et y retrouver des caches froids coûtait de 0,1 à 0,2 ms
-            // par tick, plus que bien des petits mondes.
-            let started = std::time::Instant::now();
-            let done = rapier3d::utils::on_this_thread(work);
-            self.load = started.elapsed().as_secs_f32() * 1000.0;
-            return (done, 1);
-        }
         if self
             .pool
             .as_ref()

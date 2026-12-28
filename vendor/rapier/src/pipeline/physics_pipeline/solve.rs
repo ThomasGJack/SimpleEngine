@@ -88,7 +88,7 @@ impl PhysicsPipeline {
             // queue behind the `recv` waiting for it: deadlock. Hand those to the join
             // point instead, which runs them inline.
             #[cfg(feature = "parallel")]
-            if crate::utils::threads() > 1 {
+            if rayon::current_num_threads() > 1 {
                 let (tx, rx) = std::sync::mpsc::channel();
                 // A slot of its own: a late job of a previous step finds an empty one.
                 self.deferred_bvh_pending = std::sync::Arc::new(std::sync::Mutex::new(Some(task)));
@@ -131,22 +131,18 @@ impl PhysicsPipeline {
         // SimpleEngine: the broad phase records its pair changes while the narrow phase
         // registers the same pairs on its side; the two share no data.
         #[cfg(feature = "parallel")]
-        let split = crate::utils::threads() > 1;
+        rayon::in_place_scope(|scope| {
+            scope.spawn(|_| broad_phase.apply_pair_changes());
+            narrow_phase.register_pairs(
+                Some(islands),
+                colliders,
+                bodies,
+                &self.broad_phase_events,
+                events,
+            );
+        });
         #[cfg(not(feature = "parallel"))]
-        let split = false;
-        if split {
-            #[cfg(feature = "parallel")]
-            rayon::in_place_scope(|scope| {
-                scope.spawn(|_| broad_phase.apply_pair_changes());
-                narrow_phase.register_pairs(
-                    Some(islands),
-                    colliders,
-                    bodies,
-                    &self.broad_phase_events,
-                    events,
-                );
-            });
-        } else {
+        {
             broad_phase.apply_pair_changes();
             narrow_phase.register_pairs(
                 Some(islands),
@@ -298,7 +294,6 @@ impl PhysicsPipeline {
             let chunk_results: Vec<BodyUpdateChunkResult> = self
                 .active_body_handles
                 .par_chunks(256)
-                .with_min_len(crate::utils::min_len(1))
                 .map(|chunk| {
                     // SAFETY: every body handle is distinct, so the mutated bodies are disjoint.
                     let bodies =
@@ -409,7 +404,7 @@ impl PhysicsPipeline {
         // `num_threads` = 1 and it runs inline, skipping all cross-worker coordination.
         if let Some(island_id) = islands.awake_island {
             #[cfg(feature = "parallel")]
-            let num_threads = crate::utils::threads();
+            let num_threads = rayon::current_num_threads();
             #[cfg(not(feature = "parallel"))]
             let num_threads = 1;
 

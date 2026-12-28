@@ -175,7 +175,6 @@ impl PhysicsPipeline {
             let moved: Vec<ChunkResult> = self
                 .active_body_handles
                 .par_chunks(256)
-                .with_min_len(crate::utils::min_len(1))
                 .map(|chunk| {
                     // SAFETY: the body handles are distinct, and each collider has a
                     //         single parent, so all the mutated bodies and colliders

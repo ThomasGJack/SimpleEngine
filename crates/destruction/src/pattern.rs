@@ -283,20 +283,9 @@ fn cube_root(x: f32) -> f32 {
     r
 }
 
-/// Morceaux d'un objet à partir desquels plusieurs cœurs s'y mettent, et ce que chacun en prend
-/// d'affilée. Une vitre en 36 morceaux va plus vite sur un seul : réveiller les autres coûte plus
-/// qu'ils ne font gagner.
-const SHARED_FROM: usize = 96;
-const PER_TASK: usize = 16;
-
-/// Morceaux par cœur pour un objet qui en a `pieces`.
-pub(crate) fn per_task(pieces: usize) -> usize {
-    if pieces < SHARED_FROM {
-        pieces.max(1)
-    } else {
-        PER_TASK
-    }
-}
+/// Morceaux découpés d'affilée par un même cœur : en dessous, en réveiller un autre coûte plus
+/// qu'il ne fait gagner.
+const CELLS_PER_TASK: usize = 16;
 
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
 fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
@@ -308,7 +297,7 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             .fold(0.0, f32::max)
             .sqrt()
     };
-    se_core::par_map(sites, per_task(sites.len()), |i, &site| {
+    se_core::par_map(sites, CELLS_PER_TASK, |i, &site| {
         let mut order: Vec<(f32, u32)> = sites
             .iter()
             .enumerate()

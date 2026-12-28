@@ -157,7 +157,6 @@ impl BroadPhaseBvh {
             use rayon::prelude::*;
             let precomputed: Vec<Vec<_>> = modified_colliders
                 .par_chunks(1024)
-                .with_min_len(crate::utils::min_len(1))
                 .map(|chunk| chunk.iter().filter_map(compute_update).collect())
                 .collect();
             update_workspace.extend(precomputed.into_iter().flatten());
@@ -175,7 +174,7 @@ impl BroadPhaseBvh {
         // In-place leaf updates apply in parallel; the change-flag bookkeeping
         // below stays sequential (it's a cheap push per *changed* leaf).
         #[cfg(feature = "parallel")]
-        let parallel_leaf_updates = !use_reinsert && crate::utils::threads() > 1;
+        let parallel_leaf_updates = !use_reinsert;
         #[cfg(feature = "parallel")]
         if parallel_leaf_updates {
             self.update_batch_workspace.clear();
@@ -320,15 +319,9 @@ impl BroadPhaseBvh {
             must_full_refit || (run_optimizer && !defer_optimize) || partial_refit_too_expensive;
         if full_refit {
             #[cfg(feature = "parallel")]
-            let split = crate::utils::threads() > 1;
+            self.tree.refit_parallel(&mut self.workspace);
             #[cfg(not(feature = "parallel"))]
-            let split = false;
-            if split {
-                #[cfg(feature = "parallel")]
-                self.tree.refit_parallel(&mut self.workspace);
-            } else {
-                self.tree.refit(&mut self.workspace);
-            }
+            self.tree.refit(&mut self.workspace);
         } else {
             self.tree
                 .refit_partial(&self.prev_updated_leaves, &self.curr_updated_leaves);
@@ -347,32 +340,25 @@ impl BroadPhaseBvh {
         // with an integer compare) cannot run concurrently, and its map writes are part of
         // the serialized broad-phase state: keeping it would make the two builds' snapshots
         // differ even on an identical simulation.
-        let walk = |tree: &parry::partitioning::Bvh,
-                    workspace: &mut parry::partitioning::BvhWorkspace,
-                    mut candidates: Vec<(u32, u32)>| {
+        #[cfg(feature = "parallel")]
+        let candidates = self
+            .tree
+            .traverse_bvtt_single_tree_parallel::<{ Self::CHANGE_DETECTION_ENABLED }>();
+
+        #[cfg(not(feature = "parallel"))]
+        let candidates = {
             // Reused across steps: the sequential walk reports through a closure, so
             // collecting it into the same shape the parallel walk returns costs nothing
             // beyond the (amortized) buffer.
+            let mut candidates = core::mem::take(&mut self.candidates_workspace);
             candidates.clear();
-            tree.traverse_bvtt_single_tree::<{ Self::CHANGE_DETECTION_ENABLED }>(
-                workspace,
-                &mut |co1, co2| candidates.push((co1, co2)),
-            );
+            self.tree
+                .traverse_bvtt_single_tree::<{ Self::CHANGE_DETECTION_ENABLED }>(
+                    &mut self.workspace,
+                    &mut |co1, co2| candidates.push((co1, co2)),
+                );
             candidates
         };
-        #[cfg(feature = "parallel")]
-        let candidates = if crate::utils::threads() > 1 {
-            self.tree
-                .traverse_bvtt_single_tree_parallel::<{ Self::CHANGE_DETECTION_ENABLED }>()
-        } else {
-            walk(&self.tree, &mut self.workspace, Vec::new())
-        };
-        #[cfg(not(feature = "parallel"))]
-        let candidates = walk(
-            &self.tree,
-            &mut self.workspace,
-            core::mem::take(&mut self.candidates_workspace),
-        );
 
         {
             let filter_new =
@@ -449,7 +435,6 @@ impl BroadPhaseBvh {
                 use rayon::prelude::*;
                 candidates
                     .par_chunks(512)
-                    .with_min_len(crate::utils::min_len(1))
                     .flat_map_iter(|chunk| chunk.iter().filter_map(filter_new))
                     .collect()
             };
@@ -583,7 +568,7 @@ impl BroadPhaseBvh {
             {
                 use rayon::prelude::*;
                 let mut stale_pairs = core::mem::take(&mut self.stale_pairs);
-                stale_pairs.par_extend(self.updated_colliders.par_chunks(256).with_min_len(crate::utils::min_len(1)).flat_map_iter(
+                stale_pairs.par_extend(self.updated_colliders.par_chunks(256).flat_map_iter(
                     |chunk| {
                         // TODO(perf): avoid these Vec allocations?
                         let mut out = Vec::new();

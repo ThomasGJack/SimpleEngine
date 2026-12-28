@@ -162,6 +162,10 @@ struct Hulls {
 /// Morceaux découpés en un tick après lesquels le reste attend le suivant : une vitre.
 const CUT_PER_TICK: usize = 200;
 
+/// Morceaux dont un même cœur calcule les formes d'affilée : en dessous, réveiller un autre cœur
+/// coûte plus qu'il ne fait gagner.
+const HULLS_PER_TASK: usize = 16;
+
 /// Forme de collision d'un morceau. Ses faces sont connues depuis la découpe : l'enveloppe de ses
 /// sommets n'est cherchée que si l'arrondi les a mal refermées.
 fn hull(shape: &Convex) -> Option<rp::SharedShape> {
@@ -175,10 +179,9 @@ fn hull(shape: &Convex) -> Option<rp::SharedShape> {
     })
 }
 
-/// Les formes de tous les morceaux, réparties entre les cœurs s'il y en a beaucoup.
+/// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
 fn hulls(pattern: &Pattern) -> Vec<Hulls> {
-    let per_task = crate::pattern::per_task(pattern.shards.len());
-    se_core::par_map(&pattern.shards, per_task, |_, shard| {
+    se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
         let held = hull(&shard.shape);
         let loose = held.as_ref().and_then(|held| {
             let small = held.as_convex_polyhedron()?.clone();

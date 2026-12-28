@@ -75,11 +75,7 @@ impl SoftConstraintsSet {
         #[cfg(feature = "parallel")]
         {
             use rayon::prelude::*;
-            per_body
-                .par_iter_mut()
-                .enumerate()
-                .with_min_len(crate::utils::min_len(1))
-                .for_each(assemble_body);
+            per_body.par_iter_mut().enumerate().for_each(assemble_body);
         }
         #[cfg(not(feature = "parallel"))]
         per_body.iter_mut().enumerate().for_each(assemble_body);

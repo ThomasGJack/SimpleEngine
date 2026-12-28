@@ -734,7 +734,7 @@ impl NarrowPhase {
             use rayon::prelude::*;
             self.retired_pairs
                 .par_iter_mut()
-                .with_min_len(crate::utils::min_len(128))
+                .with_min_len(128)
                 .for_each(ContactPair::release);
         }
     }
@@ -747,7 +747,7 @@ impl NarrowPhase {
         use rayon::prelude::*;
 
         const MIN_EVENTS: usize = 64;
-        if events.len() < MIN_EVENTS || crate::utils::threads() < 2 {
+        if events.len() < MIN_EVENTS || rayon::current_num_threads() < 2 {
             return Vec::new();
         }
         let hint = |event: &BroadPhasePairEvent| {
@@ -767,7 +767,7 @@ impl NarrowPhase {
         };
         events
             .par_iter()
-            .with_min_len(crate::utils::min_len(MIN_EVENTS / 2))
+            .with_min_len(MIN_EVENTS / 2)
             .map(hint)
             .collect()
     }
