@@ -1,6 +1,7 @@
 //! Coût de la lumière concentrée (phase 212) : une piscine et dix objets de verre au bord, en
 //! « haute » 1080p, caustiques allumées puis coupées par tranches alternées dans la même partie. Même
-//! mesure en leur tournant le dos : la différence doit alors être nulle.
+//! mesure en leur tournant le dos, puis devant une vitre plate : la différence doit alors être nulle.
+//! Un seul verre, à 4 m, doit coûter bien moins que dix de près.
 //!
 //! ```text
 //! cargo run --release -p client --example banc_caustiques -- --size 1920x1080 --frames 60 --rounds 10
@@ -93,21 +94,40 @@ fn main() -> Result<()> {
     }
     let pools = [water(Vec3::ZERO, Vec2::splat(8.0), 2.5, 0.1, 0.05)];
     let eye = Vec3::new(0.0, 0.75, 5.6);
-    let views = [
+    let floor =
+        Mat4::from_translation(Vec3::Y * -0.5) * Mat4::from_scale(Vec3::new(30.0, 1.0, 30.0));
+    let pane = Mat4::from_translation(Vec3::Y * 0.8) * Mat4::from_scale(Vec3::new(1.2, 1.4, 0.006));
+    let ground = put(block, floor, white(0.5));
+    let one_pane = [ground, put(block, pane, glass(CROWN))];
+    let one_cup = [
+        ground,
+        put(cup, Mat4::from_translation(Vec3::Y * 5e-4), glass(CROWN)),
+    ];
+    let far = camera(Vec3::new(0.0, 1.6, 3.7), Vec3::new(0.0, 0.3, 0.0));
+    let views: [(_, _, &[_], &[_]); 4] = [
         (
             "piscine et dix verres",
             camera(eye, Vec3::new(0.0, -0.4, 3.0)),
+            &all,
+            &pools,
         ),
-        ("dos tourné", camera(eye, Vec3::new(0.0, 0.4, 9.0))),
+        (
+            "dos tourné",
+            camera(eye, Vec3::new(0.0, 0.4, 9.0)),
+            &all,
+            &pools,
+        ),
+        ("une vitre", far, &one_pane, &[]),
+        ("un verre à 4 m", far, &one_cup, &[]),
     ];
-    for (name, view) in views {
+    for (name, view, all, pools) in views {
         let mut f = Frame3d {
             light: sun(Vec3::new(0.3, -0.9, 0.1), 3.0),
-            water: &pools,
+            water: pools,
             continuous: true,
             ray_traced_shadows: true,
             post: PostSettings::preset(Quality::High),
-            ..Frame3d::new(view, &all)
+            ..Frame3d::new(view, all)
         };
         f.light.ambient = Vec3::splat(0.2);
         f.light.shadows = true;
