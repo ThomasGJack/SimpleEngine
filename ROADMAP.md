@@ -16,7 +16,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
-| B. Bases du réalisme | 4 | 3 | 0 |
+| B. Bases du réalisme | 5 | 2 | 0 |
 | C. Matières, météo et voitures | 8 | 2 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
@@ -37,7 +37,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
 | [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
-| [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
 | [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
@@ -688,7 +687,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AR — Corps en chair et en muscles
 
-### [ ] Phase 181 — Chair, muscles et chutes de référence
+### [x] Phase 181 — Chair, muscles et chutes de référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** un personnage du moteur tombe déjà avec de vraies masses, mais sa peau suit les os comme une coque rigide : rien ne s'écrase au sol et aucun muscle ne se voit. Rien ne dit non plus si la force d'un choc est juste.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), sept chutes filmées avec la vitesse du bassin et la force au sol.
@@ -715,6 +714,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - la déformation allégée reste à moins de 2 mm de la déformation complète pour un corps vu de près, et l'écart à l'écran sous un pixel de loin ;
   - **débutant :** un personnage neuf ou importé a sa chair, ses muscles et des chutes crédibles dès qu'il est posé, sans rien régler ;
   - par MCP, « fais tomber ce personnage dans l'escalier et montre ses muscles » donne la scène, les mesures et une capture ; en ligne, deux joueurs voient la même chute.
+- **Résultat :** sur le PC fixe (RTX 5070 Ti, 1080p, qualité haute), la chair et les muscles prennent au plus 0,3 ms de processeur et 0,05 ms de carte graphique par image pour dix corps en chute, 2,1 et 0,3 ms pour cent. Au repos, cent corps demandent 0,04 à 0,08 ms de processeur, et leurs ombres ne sont plus redessinées. Les écarts à la vidéo sont dans `docs/decisions.md`.
 
 ## Bloc AS — La voiture, dehors et dedans
 
