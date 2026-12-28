@@ -14,13 +14,14 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use client::view3d::{SceneModels, with_offscreen_frame};
-use glam::Vec3;
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::prelude::{Entity, With};
 use se_ecs::{Camera3d, LiquidFlow, Model3d, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
+use se_terrain::Terrain;
 use serde_json::{Value, json};
 
 /// Cube d'un mètre : le sol plat de comparaison.
@@ -205,6 +206,36 @@ fn river(mut b: Bench) -> Result<()> {
 }
 
 /// `only` : un mot de la phrase (« canyon »), vide pour les trois.
+/// Devant le plus gros bloc à moins de 250 m du pied de la paroi, même seul en plein relief :
+/// `rock_create` ne propose pas ce point de vue, mais un joueur s'y arrête.
+fn before_a_block(terrain: &Terrain, close: &Value) -> Result<Option<Value>> {
+    let point = |key: &str| -> Result<Vec2> {
+        let at: Vec3 = serde_json::from_value(close[key].clone())?;
+        Ok(at.xz())
+    };
+    // La vue de près se tient 5 m devant le pied et regarde 4 m derrière lui.
+    let foot = point("eye")?.lerp(point("look_at")?, 5.0 / 9.0);
+    let around = |at: Vec2| {
+        (terrain.rocks.iter())
+            .filter(|o| at.distance(o.at.xz()) < 12.0)
+            .map(|o| o.size)
+            .sum::<f32>()
+    };
+    let block = (terrain.rocks.iter())
+        .filter(|b| foot.distance(b.at.xz()) < 250.0)
+        .max_by(|a, b| (around(a.at.xz()) + a.size).total_cmp(&(around(b.at.xz()) + b.size)));
+    Ok(block.map(|b| {
+        let here = b.at.xz();
+        let down = (terrain.heights.normal_at(here.x, here.y).xz()).normalize_or(Vec2::Y);
+        let stand = here + down * (b.size + 6.0);
+        let ground = terrain.height_at(stand.x, stand.y).max(terrain.water_level);
+        json!({
+            "eye": [stand.x, ground + 1.7, stand.y],
+            "look_at": [b.at.x, b.at.y + 1.0, b.at.z],
+        })
+    }))
+}
+
 fn rocks(mut b: Bench, only: &str) -> Result<()> {
     for said in [
         "une vallée de montagne avec une falaise en strates",
@@ -224,8 +255,14 @@ fn rocks(mut b: Bench, only: &str) -> Result<()> {
             start.elapsed().as_secs_f64(),
             made["rock"]["blocks"]
         );
-        let views = [("de près", 0), ("à 100 m", 1), ("de loin", 2)]
-            .map(|(name, k)| (name, made["suggested_screenshots"][k].clone()));
+        let mut views = [("de près", 0), ("à 100 m", 1), ("de loin", 2)]
+            .map(|(name, k)| (name, made["suggested_screenshots"][k].clone()))
+            .to_vec();
+        let file = made["path"].as_str().context("pays sans chemin")?;
+        if let Some(view) = before_a_block(&Terrain::load(&b.root.join(file))?, &views[0].1)? {
+            println!("devant un bloc : {view}");
+            views.push(("devant un bloc", view));
+        }
         let mut full = Vec::new();
         for (name, view) in &views {
             full.push(b.draw(name, view, false)?);
@@ -240,7 +277,12 @@ fn rocks(mut b: Bench, only: &str) -> Result<()> {
         for (entity, _) in pieces.iter().filter(|(_, rock)| *rock) {
             world.despawn(*entity);
         }
-        b.draw("de près, sans parois ni blocs", &views[0].1, false)?;
+        for (name, view) in views
+            .iter()
+            .filter(|(name, _)| name.contains("près") || name.contains("bloc"))
+        {
+            b.draw(&format!("{name}, sans parois ni blocs"), view, false)?;
+        }
         let world = &mut b.engine.world;
         for (entity, _) in pieces.iter().filter(|(_, rock)| !rock) {
             world.despawn(*entity);
