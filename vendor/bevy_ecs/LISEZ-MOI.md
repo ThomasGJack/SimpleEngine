@@ -14,6 +14,7 @@ le temps de calcul change. Chaque endroit modifié porte un commentaire « Simpl
 |---|---|---|
 | `src/schedule/executor/multi_threaded.rs` | Chaque système devient une tâche confiée à un autre fil, même s'il ne dure rien ; le réveil de ce fil coûte bien plus que le système | Chaque fil prend lui-même le prochain système prêt. Le fil appelant suffit tant que les systèmes sont courts ; il demande de l'aide quand plusieurs systèmes longs (plus de 30 µs) peuvent tourner ensemble, ou quand les courts font assez de travail. La durée retenue est celle des derniers passages |
 | `src/world/entity_access/world_mut.rs`, `src/storage/prefetch.rs` et les `prefetch` de `storage`, `archetype` et `entity` | Supprimer un objet attend plusieurs lectures en mémoire, l'une après l'autre | Au-delà de 16 384 objets de même composition, ces lectures sont demandées ensemble, dès le début (processeurs x86-64 ; sans effet ailleurs) |
+| `src/storage/table/mod.rs` | Lire un composant par son entité passe par un appel de fonction | Ces quelques instructions sont mises sur place |
 | `src/schedule/executor/launch_cost.rs` | Rien ne dit ce que coûte l'ECS autour des systèmes | `measure_launch_cost` le mesure à la demande ; `get_tick_profile` (MCP) le rend |
 
 Ce que le nouveau répartiteur garde : un système attend ses prédécesseurs, deux systèmes en conflit
@@ -42,21 +43,31 @@ crates.io, sans changement.
 
 ## Mesures
 
-Machine de 4 cœurs dans le nuage, le 25 décembre 2026, passages alternés entre l'original et la
-copie. À refaire sur le PC fixe avant la livraison.
+PC fixe (Ryzen 7 9800X3D, Windows 11, 16 fils), le 28 décembre 2026, même commit (a700f6279) compilé
+avec l'original puis avec la copie, passages alternés :
 
 | Mesure | Original | Copie | Écart |
 |---|---|---|---|
-| 100 systèmes vides pendant 20 ticks, 2 fils | 10,8 ms | 0,34 ms | -97 % |
-| 100 systèmes vides pendant 20 ticks, 4 fils | 12,6 ms | 0,32 ms | -97 % |
-| Supprimer 1 000 000 d'objets dans le désordre | 433 ms | 349 ms | -19 % |
-| Supprimer 100 000 objets dans le désordre | 23,8 ms | 19,8 ms | -17 % |
-| Ville RP, 4 fils : ce qu'ajoute au tick le lancement en parallèle | 34 à 38 % | environ 1 % | |
-| Tick de Ville RP et de `banc_cpu`, réglage automatique | | | dans le bruit |
+| 100 systèmes vides pendant 20 ticks, 1 fil | 0,051 ms | 0,051 ms | +1 % |
+| 100 systèmes vides pendant 20 ticks, 4 fils | 1,34 ms | 0,21 ms | -84 % |
+| 100 systèmes vides pendant 20 ticks, 16 fils | 1,41 ms | 0,21 ms | -85 % |
+| Supprimer 1 000 000 d'objets dans le désordre | 142 ms | 127 ms | -11 % |
+| Écrire dans 1 000 000 d'objets, 1 fil | 1,95 ms | 1,74 ms | -10 % |
+| Lire 1 000 000 d'objets au hasard | 18,3 ms | 19,1 ms | +4 % |
+| `banc_cpu`, ville, 16 fils | 0,734 ms | 0,730 ms | -0,5 % |
+| `banc_cpu`, 20 000 piétons, 16 fils | 1,99 ms | 2,03 ms | +1,6 % |
+| Tick de Ville RP, 16 fils | 1,85 ms | 1,83 ms | -0,9 % |
+| Compilation complète du serveur et des bancs | 403 s | 402 s | -0,4 % |
 
-Les autres lignes de `banc_ecs` restent dans le bruit de mesure. Le tick de Ville RP ne raccourcit
-pas : ses systèmes les plus longs dépendent les uns des autres, et le réglage automatique les lançait
-déjà l'un après l'autre.
+Les autres lignes restent sous +2 %. Neuf parties et Ville RP donnent le même état à chaque tick, à
+1, 4 et 16 fils.
+
+La lecture au hasard dépasse la limite de 2 %. Sa durée change beaucoup d'un lancement à l'autre
+(médiane de 40 lancements, écart entre 0 et 8 % à 95 %), et la boucle mesurée a les mêmes
+instructions des deux côtés sous Linux : seule la place des données et du code change. La lecture se
+fait depuis sur place, sans appel ; cette ligne reste à mesurer de nouveau.
+
+Une ville ne va pas plus vite : son temps part dans les règles du jeu, pas dans l'ECS.
 
 ## Essayer
 

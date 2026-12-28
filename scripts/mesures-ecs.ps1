@@ -18,6 +18,9 @@ param(
     [string[]]$Etapes = @("preparer", "compiler", "vitesse", "rejeu"),
     # Tours de mesure ; une ligne trop lente en reçoit autant de plus, et tout compte.
     [int]$Tours = 5,
+    # Lancements par moteur pour confirmer une ligne de l'ECS trop lente. Sa durée change d'un
+    # lancement à l'autre selon la place des données en mémoire : cinq ne suffisent pas.
+    [int]$Confirmation = 40,
     # Petite taille, pour essayer le script : ses chiffres ne prouvent rien.
     [switch]$Essai,
     # Mesure même si la machine est occupée.
@@ -140,16 +143,14 @@ if ($Etapes -contains "compiler") {
 }
 
 # --- Vitesse ----------------------------------------------------------------------------------
-# Une ligne : une durée par tour et par moteur, à comparer. `mieux` : le passage le plus rapide
-# (petites opérations) ; sinon la médiane des tours.
+# Une ligne : une durée par tour et par moteur ; on compare les médianes. Pour l'ECS, la durée d'un
+# tour est celle de son passage le plus rapide.
 $lignes = [ordered]@{}
-function Noter([string]$Nom, [string]$Cote, [double]$Ms, [bool]$Mieux) {
-    if (-not $lignes.Contains($Nom)) { $lignes[$Nom] = @{ origine = @(); copie = @(); mieux = $Mieux } }
+function Noter([string]$Nom, [string]$Cote, [double]$Ms) {
+    if (-not $lignes.Contains($Nom)) { $lignes[$Nom] = @{ origine = @(); copie = @() } }
     $lignes[$Nom][$Cote] += $Ms
 }
-function Valeur($Ligne, [string]$Cote) {
-    if ($Ligne.mieux) { ($Ligne[$Cote] | Measure-Object -Minimum).Minimum } else { Mediane $Ligne[$Cote] }
-}
+function Valeur($Ligne, [string]$Cote) { Mediane $Ligne[$Cote] }
 function Ecart($Ligne) { 100 * ((Valeur $Ligne "copie") / (Valeur $Ligne "origine") - 1) }
 
 $ville = if ($Essai) { "--city 300 --props 20000 --walkers 500 --boxes 100 --ticks 30 --warmup 20" } else { "--props 1000000" }
@@ -161,6 +162,32 @@ $bancs = @(
 $filsTick = @(1, 16)
 $empreintes = @{}
 
+# Refait des lignes de l'ECS avec beaucoup de lancements courts, seuls jugés : la règle est la même
+# quel que soit le résultat.
+function Confirmer([string[]]$Noms) {
+    $groupes = @($Noms | ForEach-Object {
+            $m = [regex]::Match($_, ", (\d+) objets, (\d+) fils$")
+            "$($m.Groups[1].Value) $($m.Groups[2].Value)"
+        } | Select-Object -Unique)
+    foreach ($nom in $Noms) { $lignes[$nom].origine = @(); $lignes[$nom].copie = @() }
+    foreach ($groupe in $groupes) {
+        $objets, $fils = $groupe -split " "
+        # Les systèmes vides ne dépendent pas du nombre d'objets : le plus petit monde suffit.
+        $monde = if ($objets -eq "0") { "1000" } else { $objets }
+        for ($t = 0; $t -lt $Confirmation; $t++) {
+            foreach ($cote in Ordre $t) {
+                $rapport = "$sortie/journaux/confirmation-$objets-$fils-$cote-$t.json"
+                $null = Lancer (Exemple $cote "banc_ecs") @("--objets", $monde, "--fils", $fils, "--out", "`"$rapport`"") `
+                    "$Dossier/$cote" "confirmation-$cote"
+                foreach ($l in ([IO.File]::ReadAllText($rapport, $utf8) | ConvertFrom-Json).lines) {
+                    $nom = "ECS, $($l.name), $($l.objects) objets, $($l.threads) fils"
+                    if ($Noms -contains $nom) { Noter $nom $cote $l.best_ms }
+                }
+            }
+        }
+    }
+}
+
 function Mesurer([string]$Quoi, [int]$Tour) {
     foreach ($cote in Ordre $Tour) {
         $src = "$Dossier/$cote"
@@ -170,14 +197,14 @@ function Mesurer([string]$Quoi, [int]$Tour) {
             if ($Essai) { $a += @("--objets", "20000", "--fils", "1,4", "--passages", "3") }
             $null = Lancer (Exemple $cote "banc_ecs") $a $src "banc_ecs-$cote-$Tour"
             foreach ($l in ([IO.File]::ReadAllText($rapport, $utf8) | ConvertFrom-Json).lines) {
-                Noter "ECS, $($l.name), $($l.objects) objets, $($l.threads) fils" $cote $l.best_ms $true
+                Noter "ECS, $($l.name), $($l.objects) objets, $($l.threads) fils" $cote $l.best_ms
             }
         }
         elseif ($Quoi -eq "ville_rp") {
             $ticks = if ($Essai) { "40" } else { "400" }
             $texte = Lancer (Exemple $cote "rejeu") @("vitesse", "assets/ville_rp.seserver", $ticks, "16") $src "ville_rp-$cote-$Tour"
             if ($texte -notmatch "Auto\s+m\S+\s+([\d.]+) ms") { throw "rejeu vitesse : durée introuvable" }
-            Noter "Ville RP, tick, 16 fils" $cote ([double]::Parse($Matches[1], $culture)) $false
+            Noter "Ville RP, tick, 16 fils" $cote ([double]::Parse($Matches[1], $culture))
         }
         else {
             foreach ($banc in $bancs) {
@@ -189,7 +216,7 @@ function Mesurer([string]$Quoi, [int]$Tour) {
                     $a = ($banc.arguments -split " ") + @("--threads", "$fils", "--out", "`"$rapport`"")
                     $null = Lancer (Exemple $cote "banc_cpu") $a $src $journal
                     $r = [IO.File]::ReadAllText($rapport, $utf8) | ConvertFrom-Json
-                    Noter $nom $cote $r.tick_ms.mean $false
+                    Noter $nom $cote $r.tick_ms.mean
                     if (-not $empreintes[$banc.nom]) { $empreintes[$banc.nom] = @() }
                     $empreintes[$banc.nom] += "$($r.fingerprint)"
                 }
@@ -203,13 +230,16 @@ if ($Etapes -contains "vitesse") {
         foreach ($quoi in "banc_ecs", "banc_cpu", "ville_rp") { Mesurer $quoi $t }
         Write-Host "Vitesse, tour $($t + 1) sur $Tours"
     }
-    # Une ligne au-dessus de la limite reçoit autant de passages de plus. Tous comptent.
+    # Une ligne au-dessus de la limite est confirmée : l'ECS par beaucoup de lancements courts, le
+    # reste par autant de tours de plus, qui comptent avec les premiers.
     $lentes = @($lignes.Keys | Where-Object { (Ecart $lignes[$_]) -gt $limiteVitesse })
     if ($lentes) {
         Write-Host "Lignes à confirmer : $($lentes -join ' ; ')"
-        $encore = @($lentes | ForEach-Object {
-                if ($_ -like "ECS,*") { "banc_ecs" } elseif ($_ -like "Ville RP*") { "ville_rp" } else { $_ }
-            } | Select-Object -Unique)
+        $petites = @($lentes | Where-Object { $_ -like "ECS,*" })
+        if ($petites) { Confirmer $petites }
+        $encore = @($lentes | Where-Object { $_ -notlike "ECS,*" } | ForEach-Object {
+                if ($_ -like "Ville RP*") { "ville_rp" } else { $_ }
+            })
         for ($t = $Tours; $t -lt 2 * $Tours; $t++) { foreach ($quoi in $encore) { Mesurer $quoi $t } }
     }
     Garder "vitesse" @($lignes.Keys | ForEach-Object {
