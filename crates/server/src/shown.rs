@@ -77,6 +77,7 @@ pub const SHOWN: &[&str] = &[
     "AudioEmitter",
     "AudioOccluder",
     "EngineSound",
+    "Horn",
     "MusicTrigger",
     "ReverbZone",
 ];

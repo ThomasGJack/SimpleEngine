@@ -149,6 +149,7 @@ Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit 6
 
 **Limites.**
 
+- En qualités basse et moyenne, sans photons, le fond d'une cuve est trop clair : 0,94 du sol sec dans le bleu sous 15 cm d'eau en basse, pour 0,77 en référence.
 - Vu de sous l'eau, une bande claire suit la ligne d'eau sur les murs, plus large en haute ; la référence n'y montre qu'un trait fin.
 - En mouvement, du grain reste sur les murs, surtout au bord de l'image qui vient d'y entrer. Les lignes de lumière du fond sont un peu plus floues que dans la référence.
 - La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.
@@ -575,6 +576,8 @@ Les rayons de l'éclairage « ultra » ne contiennent ni les squelettes, ni les 
 Test `ultra_animated_bodies_cast_their_shadow` : l'ombre d'un corps animé vaut celle du même corps sans squelette, que les rayons voient (1,01 fois à l'arrêt, 1,00 pour une foule).
 
 Une vue ne passe pour immobile que si rien ne change non plus dans ce que les rayons ignorent (`settled_whole`) : poses, foules, fumée, particules, eau, panneaux, plantes au vent. Sinon la moyenne des images laissait des silhouettes fantômes.
+
+Près du sol, la distance seule ne distingue pas un sabot de l'herbe : à 15 m, l'écart accepté entre le rayon et l'image dessinée est de 32 cm, nécessaire aux niveaux de détail. L'image dessinée dit donc, pixel par pixel, si les rayons connaissent la surface (dernier bit de la part de reflet, `seen_by_rays` de `pbr.wgsl`). Sinon, le pixel reste tel quel. Test `ultra_keeps_animated_bodies_close_to_the_ground`.
 
 Coût, RTX 5070 Ti, 1080p, « ultra », 100 cerfs proches (`banc_animaux_image`, deux passages alternés de 300 images) : 7,45 ms de carte avant, 7,52 après, soit +0,08 ms. La même prairie vide ne change pas (4,83 et 4,84 ms). Côté processeur, l'écart (+0,11 ms) est plus petit que celui de deux passages de la même version.
 

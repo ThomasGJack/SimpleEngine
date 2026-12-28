@@ -49,6 +49,8 @@ struct Trip {
     still: u32,
     anchor: Vec3,
     deaths: u32,
+    /// La partie dit elle-même qu'elle est perdue.
+    lost: bool,
     /// Le retour est fini : ce qui arrive maintenant est nouveau.
     free: bool,
     /// Objets qui ont fait avancer cette partie, dans l'ordre.
@@ -82,6 +84,7 @@ impl<'a> Explorer<'a> {
             stage: None,
             still: 0,
             deaths: 0,
+            lost: false,
             free: true,
             used: Vec::new(),
             news: 0,
@@ -124,6 +127,15 @@ impl<'a> Explorer<'a> {
         }
         let progress = Progress::read(&mut self.game);
         local.learn(&progress, &mut self.restless, &self.game.moves, at);
+        // « Perdu » écrit par le jeu, sans que le héros ne disparaisse ni ne reparte.
+        let lost = progress.lost();
+        if lost && !trip.lost && trip.free && fate == Fate::Alive {
+            local.deaths += 1;
+            if let Some(zone) = zone {
+                local.zones.entry(zone).or_default().deaths += 1;
+            }
+        }
+        trip.lost = lost;
         let signature = progress.signature(&self.restless.ignored);
         let changed = trip.signature.is_some_and(|s| s != signature);
         if changed {
@@ -261,7 +273,7 @@ impl<'a> Explorer<'a> {
 
     fn aim(&self, pilot: &mut Pilot, id: u64) {
         let world = &self.game.engine.world;
-        let point = se_ecs::peek_entity(world, se_ecs::EntityId(id))
+        let point = crate::game::entity(world, id)
             .and_then(|e| crate::game::place(world, e))
             .or_else(|| self.lens.scenery.thing(id).map(|t| t.place));
         if let Some(point) = point {

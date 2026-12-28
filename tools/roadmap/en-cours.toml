@@ -2,6 +2,10 @@
 # Une phase absente d'ici est « Terminé » si ROADMAP.md la coche, « À venir » sinon.
 # etat : "cours" (on y travaille) ou "mesure" (codé, il reste une mesure ou un essai).
 
+[227]
+etat = "mesure"
+reste = "Mesurer le coût des klaxons sur le PC fixe."
+
 [109]
 etat = "mesure"
 reste = "Un débutant doit suivre le tutoriel jusqu'à un petit jeu, sans aide."
@@ -61,10 +65,6 @@ reste = "Mesurer une vitre qui casse : moins de 2 ms."
 [205]
 etat = "mesure"
 reste = "Mesurer cent cordes actives et le pont de 200 m."
-
-[217]
-etat = "mesure"
-reste = "Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones visitées."
 
 [218]
 etat = "mesure"

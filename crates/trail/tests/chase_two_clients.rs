@@ -65,6 +65,7 @@ fn record_chase() -> TrailFile {
             _ => 0,
         };
         engine.world.entity_mut(car).insert(VehicleControls {
+            horn: false,
             steer,
             throttle: 1,
             buttons: 0,

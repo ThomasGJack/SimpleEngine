@@ -26,6 +26,7 @@ mod device;
 mod engine;
 mod error;
 mod geometry;
+pub mod horn;
 mod hrtf;
 mod info;
 mod limiter;
@@ -74,6 +75,10 @@ pub use engine::{
 };
 pub use error::AudioError;
 pub use geometry::Block;
+pub use horn::{
+    AirParts, DescribedHorn, HORN_PRESETS, Horn, HornCheck, HornDrive, HornKind, HornNote,
+    HornSynth, check_horn, demo_horn, describe_horn,
+};
 pub use info::{DecodedSound, SoundInfo, decode_sound, sound_envelope, sound_info, sound_samples};
 pub use limiter::{LimiterConfig, LimiterMeter, gain_to_db};
 pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};

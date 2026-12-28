@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 227**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 228**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 3 | 2 | 2 |
+| Aides pour les débutants | 4 | 1 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
@@ -48,8 +48,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | L'essai sur Android. Windows, Linux et navigateur ont joué 30 minutes ensemble par le vrai relais. |
-| [217. Testeur IA qui joue à votre jeu](#--phase-217--testeur-ia-qui-joue-à-votre-jeu) | Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones visitées. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
+| [227. Forge à sons : klaxons, trompes et sirènes calculés](#--phase-227--forge-à-sons--klaxons-trompes-et-sirènes-calculés) | Mesurer le coût des klaxons sur le PC fixe. |
 <!-- /avancement -->
 
 ## Règles
@@ -1801,7 +1801,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « fais-en un objet, il mesure 80 cm » rend l'objet posé, ses mesures et une capture ; annulable.
 - **État (27 décembre 2026) :** codé, case vide. Sur vingt objets jamais vus, photographiés dans un studio simulé : dimensions à 3 % pour 18, volume à 10 % pour 7 (les creux et les dessous que rien ne montre sont devinés), matière juste pour 18. Temps tenus sur le PC fixe : 8 s pour une photo, moins d'une minute pour vingt. Avec une seule photo, les dimensions ne sont à 10 % que pour 5 objets sur 20. Restent ce point, le poids et la prise de vue sur de vrais objets, la courte vidéo (à exporter en images) et les portes ou tiroirs séparés. Détails dans `docs/decisions.md`.
 
-### [ ] Phase 217 — Testeur IA qui joue à votre jeu
+### [x] Phase 217 — Testeur IA qui joue à votre jeu
 - **Vague :** feuille de route 3 (après la phase 192 ; utile avant la 214)
 - **Pourquoi :** une IA branchée au moteur peut déjà voir, agir et écrire un rapport de partie, mais il faut la guider pas à pas. Un débutant n'a personne pour essayer son jeu cent fois.
 - **Référence :** joueurs artificiels poussés par la curiosité, [Gordillo et al. (2021)](https://arxiv.org/abs/2103.13798v2), qui explorent une carte 3D et montrent les endroits à problème ; et surtout des défauts placés exprès, dont on connaît la liste.
@@ -1823,6 +1823,8 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** dix minutes de recherche sur le PC fixe, à au moins dix fois la vitesse réelle, suffisent pour un petit jeu ; rien ne reste dans le jeu exporté ;
   - **débutant :** un clic, puis une liste en français simple, du plus grave au moins grave, avec « me montrer » et « corriger » ;
   - par MCP, « joue à mon jeu et dis-moi ce qui ne va pas » rend le rapport, les preuves et la carte.
+- **Mesuré le 27 décembre 2026 (PC fixe) :** 18 défauts sur 20 et aucune fausse alerte dans les trois jeux piégés ; 100 % des zones atteignables en 26 minutes pour les trois jeux ; 124 à 299 fois la vitesse réelle. Détail et limites : [`docs/testeur-ia.md`](docs/testeur-ia.md).
+- **Écart, écrit en clair :** les vingt défauts ont été choisis par l'auteur du testeur. Dans un autre niveau que la scène de départ, il ne reconnaît plus son héros : ce niveau se teste en l'ouvrant dans l'éditeur.
 
 ### [x] Phase 220 — Capture d'écran en un clic dans l'éditeur
 - **Vague :** feuille de route 3 (à venir ; sans dépendance)
@@ -1846,6 +1848,24 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - lac de montagne : 81 à 93 ms en « high », 78 à 86 ms en « ultra » ;
   - aucun tick perdu : la boucle n'en abandonne qu'au-delà de 250 ms, et un essai compte les mêmes avec et sans capture.
 - **Écart, écrit en clair :** au lac de montagne, l'image fait bien 3840 × 2160, mais elle est calculée à environ la moitié de cette largeur (0,41 à 0,55) puis agrandie, et l'aperçu le dit. Une vraie 4K de cette scène fige la vue 147 ms en « high » et 200 ms en « ultra » : la case « Toujours calculer tous les pixels » la donne, au prix de cette pause. Hors d'une partie, tous les pixels sont toujours calculés.
+
+### [ ] Phase 227 — Forge à sons : klaxons, trompes et sirènes calculés
+- **Vague :** feuille de route 3 (à tout moment)
+- **Pourquoi :** un son est une vibration. Le moteur calcule déjà les chocs, les pas, les pneus et les moteurs ; aucun véhicule n'avait de klaxon, et il aurait fallu des enregistrements.
+- **Déjà là, à réutiliser :** voix calculées en direct et leur placement (`crates/audio/src/motor/`, `spatial.rs`), équipement répliqué des véhicules (183), mesure et écriture d'un essai en `.wav`.
+- **Ce qui manque :** le modèle des avertisseurs, une touche, un outil qui part d'une phrase.
+- **Livrables :** « klaxon de camion très grave » donne un avertisseur qui sonne, simulé pièce par pièce, sans fichier.
+  - **modèle :** bobine, membrane et pavillon enroulé ou disque ; trompe à air ; roue dentée des années 1920 ; rebond sur la carrosserie et le sol, traîne dehors ;
+  - **véhicules :** chacun a le sien d'après ce qu'il est ; touche H, entendu par les autres joueurs ;
+  - **partout ailleurs :** composant `Horn` sur n'importe quel objet (port, chantier, porte) ;
+  - **outil :** `horn_sound` par MCP, et la même chose dans l'Atelier de l'éditeur.
+- **À respecter :** tout est simulé ; les enregistrements servent seulement de référence d'écoute.
+- **Validé si :**
+  - chaque avertisseur prêt sonne à moins de 2,5 % de sa note, au niveau d'un vrai (règlement 28 de l'ONU pour les voitures) ;
+  - un joueur klaxonne et un autre l'entend, puis plus rien une fois relâché, même s'il descend sans relâcher ;
+  - par MCP, une phrase fabrique un avertisseur, le pose, le règle, l'écrit en `.wav` et s'annule ;
+  - huit avertisseurs proches coûtent moins de 1 ms par image sur le PC fixe.
+- **Essais :** `crates/audio/tests/klaxons.rs`, `crates/server/tests/mecanique_en_ligne.rs`, `crates/mcp/tests/horn_tools.rs`, `crates/editor/tests/atelier.rs`. Reste le coût, à mesurer sur le PC fixe, et la comparaison des deux calculs de moteur de voiture.
 
 ### [x] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
 - **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)
@@ -1996,7 +2016,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
-| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220, 226 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220, 226, 227 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
 | Pour la version 0.3 | 221, 222, 223, 224, 225 | Serveur d'équipe : chaque phase s'appuie sur les précédentes ; 224 peut commencer dès la fin de 222 |
 
 ## Références que le mainteneur peut encore fournir

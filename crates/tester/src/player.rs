@@ -11,7 +11,7 @@ use crate::game::{Game, place};
 use crate::notes::{Notes, Zone};
 use crate::press::{Dice, Held};
 use crate::watch::Lens;
-use se_ecs::{EntityId, Transform, Transform3d, peek_entity};
+use se_ecs::{Transform, Transform3d};
 
 /// Caractère d'un joueur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -199,7 +199,7 @@ impl Pilot {
         goal.patience = goal.patience.saturating_sub(1);
         // Une cible qui bouge se suit des yeux.
         if let Some(about) = goal.about
-            && let Some(entity) = peek_entity(&game.engine.world, EntityId(about))
+            && let Some(entity) = crate::game::entity(&game.engine.world, about)
             && let Some(point) = place(&game.engine.world, entity)
         {
             goal.point = point;
@@ -333,7 +333,7 @@ impl Pilot {
         let world = &game.engine.world;
         let nose = bearings
             .hero
-            .and_then(|h| peek_entity(world, EntityId(h)))
+            .and_then(|h| crate::game::entity(world, h))
             .map_or(*heading, |entity| {
                 if let Some(t) = world.get::<Transform3d>(entity) {
                     glam::Quat::from_rotation_y(t.rotation.y.to_radians()) * *heading
@@ -416,7 +416,7 @@ impl Pilot {
             {
                 continue;
             }
-            let Some(point) = peek_entity(world, EntityId(thing.id)).and_then(|e| place(world, e))
+            let Some(point) = crate::game::entity(world, thing.id).and_then(|e| place(world, e))
             else {
                 continue;
             };

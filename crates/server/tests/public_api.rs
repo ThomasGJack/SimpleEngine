@@ -213,6 +213,10 @@ fn every_tool_says_what_it_can_do() {
                 tool.name
             ));
         }
+        // Ce que le logiciel d'une IA couperait, refuserait ou laisserait deviner.
+        for problem in se_mcp::problems(tool) {
+            wrong.push(format!("{} : {problem}", tool.name));
+        }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -1270,6 +1270,8 @@ impl NetSession {
         }
         self.net.update(dt, input);
         self.walk.take_back(&mut self.engine.world);
+        let own = self.own_vehicle().map(|(e, _)| e);
+        se_vehicle::foresee_horn(&mut self.engine.world, own, input.horn);
         for message in self.net.drain_extensions_of(se_net::roster::ROSTER_KIND) {
             if let Err(e) = self.roster.receive(message) {
                 eprintln!("liste des joueurs ignorée : {e}");
@@ -1384,14 +1386,17 @@ impl NetSession {
         }
     }
 
+    /// Véhicule conduit par ce joueur, et son état prédit.
+    fn own_vehicle(&self) -> Option<(se_ecs::entity::Entity, se_vehicle::VehicleState)> {
+        let state = self.vehicles.predicted_state()?;
+        let own = self.net.control()?.state.net_id;
+        Some((self.net.mirror_entity(own)?, state))
+    }
+
     /// Joue la voix reçue et les sons du monde (`audio` est créé au premier son).
     pub fn play_audio(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
         let voice = self.chat.voice_samples(dt.as_secs_f64());
-        let own = self
-            .vehicles
-            .predicted_state()
-            .zip(self.net.control())
-            .and_then(|(state, c)| Some((self.net.mirror_entity(c.state.net_id)?, state)));
+        let own = self.own_vehicle();
         let world = &mut self.engine.world;
         se_vehicle::update_vehicle_sounds(world, dt.as_secs_f32(), own);
         let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
@@ -1561,7 +1566,8 @@ impl NetSession {
             // volets).
             KeyCode::KeyV => self.view.next_view(),
             KeyCode::KeyC if self.vehicles.vehicle().is_none() => self.view.next_view(),
-            KeyCode::KeyH => self.city.toggle_help(),
+            // Au volant, H klaxonne.
+            KeyCode::KeyH if self.vehicles.vehicle().is_none() => self.city.toggle_help(),
             KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
             KeyCode::F4 => se_vehicle::WheelView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
@@ -2188,7 +2194,8 @@ impl NetApp {
             held("race_right") - held("race_left"),
             held("race_throttle") - held("race_brake"),
         )
-        .with_buttons(buttons);
+        .with_buttons(buttons)
+        .with_horn(held("race_horn") > 0);
         let value = |name: &str| actions.value(name);
         let look = (
             value("camera_look_right") - value("camera_look_left"),

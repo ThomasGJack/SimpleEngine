@@ -3619,6 +3619,7 @@ La marge de 10 et 7 % (elle était de 7 et 3 %) et le temps rendu après une com
 | Repli | Dessin de l'eau, à moyenne inchangée | Joli sans ray tracing, et la scène ne change pas de luminosité d'une machine à l'autre |
 | Shaders | Prêts avant la partie, ou compilés à côté : la lumière traverse tout droit en attendant | La première piscine ne doit pas figer l'image |
 | Image de référence et luxmètre | Programmes taillés pour les scènes déjà calculées, sans programme complet. Une scène qui apporte une partie nouvelle fait compiler un programme qui garde aussi les anciennes | Avec les photons, le programme complet prenait 12,4 Go à un pilote logiciel. « Donne-moi les lux sur la feuille », sans cache de shaders : 180 s et 5,5 Go avant la phase 212, 64 s et 1,8 Go maintenant, mêmes valeurs. Garder les anciennes parties borne le nombre de compilations |
+| Cuve posée sur le sol | Moins de 1 mm entre le liquide et une paroi : ils se touchent, sans air entre eux. Une cuve de verre garde un fond de 3 mm, donc de l'air sous elle | Les deux surfaces étaient confondues : l'arrondi mettait un point sur deux hors de l'eau, dans le jeu comme dans la référence. Sol sous 15 cm d'eau, part du sol sec : 0,68, 0,74 et 0,75 en haute ; 0,64, 0,74 et 0,77 en référence ; 0,68, 0,77 et 0,79 par un calcul à part |
 
 Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 
@@ -4235,4 +4236,34 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 |---|---|---|
 | Ombre du soleil des squelettes, formes et foules | Retirée de la lumière des rayons au moment de la poser sur l'image, d'après la carte d'ombre des seuls objets animés | Mettre ces corps dans la structure des rayons la referait à chaque image pour chacun. La carte existe déjà : « haute » s'en sert pour la même raison. |
 | Caméra immobile | La moyenne des images repart quand ce que les rayons ignorent change (`settled_whole`) | L'empreinte des rayons disait la vue posée : un corps qui marche y laissait des silhouettes. |
+| Corps animé tout près du sol | L'image dessinée marque les surfaces que les rayons connaissent ; les autres ne sont jamais remplacées | Resserrer la distance aurait laissé des taches là où les niveaux de détail diffèrent. Une surface oubliée garde son image, au lieu de prendre celle du sol. |
 | Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |
+
+## Forge à sons (phase 227) — 2026-12-27
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Origine du son | Pièces simulées à 48 kHz (bobine et rupteur, membrane, pavillon en guide d'ondes, air comprimé) | Une phrase ou un réglage change le son comme sur un vrai avertisseur, sans fichier à télécharger. |
+| Accord | La raideur de la membrane est cherchée en mesurant la note obtenue, sur un autre fil, dès qu'un avertisseur approche | Une membrane s'accroche à son pavillon : aucune formule simple ne donne la bonne note. La recherche prend 4 à 135 ms, trop pour une image. |
+| Avertisseur d'usine | Déduit de la sorte, du poids et de la longueur du véhicule ; un composant `Horn` le remplace | Tous les véhicules déjà faits klaxonnent sans rien changer aux scènes. |
+| Touche | H, et un bit à part dans les entrées | Les huit boutons ont tous un rôle selon l'engin. Le bit tient dans l'octet des axes : aucun octet de plus. |
+| Appui | Écrit par le serveur dans `VehicleEquipment::horn` ; le conducteur l'entend dès l'appui | Un script peut aussi le tenir. Un conducteur qui n'y touche pas ne coupe pas ce qu'un script a demandé. |
+| Nombre | Huit avertisseurs entendus à la fois, les plus proches | Objectif : 1 ms par image, placement compris (`cost_of_eight_close_horns`). Première version sur le PC fixe : voitures 0,92 ms, camions 1,05, paquebots 1,16, trains à cinq notes 2,16. |
+| Coût des trompes à air | Quatre membranes à la fois en simple précision, deux sous-pas au lieu de quatre, tranches de pavillon deux fois plus longues ; un avertisseur électrique garde son découpage | Dans le conteneur, huit trains passent de 2,95 à 1,28 ms, huit camions de 1,51 à 1,01, huit paquebots de 1,79 à 1,08 ; à remesurer sur le PC fixe. Écart moyen de timbre : 0,5 à 1 dB par tiers d'octave (4 dB au pire, sur un seul tiers du train), 0,06 dB pour la voiture. |
+| Niveau d'un avertisseur | Mesuré valve ouverte d'un coup | Avec une valve lente, la mesure finissait avant le son : deux réglages extrêmes sur 160 sortaient bien trop fort, jusqu'à mille fois. |
+| Moteurs de voiture | Le calcul des gaz de la page remplace les bouffées dessinées de la phase 219, réglé pour sonner comme la page, que Thomas préfère | Écart avec la page, sur 25 régimes de cinq moteurs : 3,1 dB en moyenne (`moteurs_page -- ecart`), contre 5,7 à la première version. Écart avec les trois vrais moteurs : V8 3,1 dB au lieu de 6,3, camion 9,8 au lieu de 11,6, berline 13,6 au lieu de 18,1 (la page : 3,6, 9,0 et 13,8 ; sa turbulence a été réglée sur ce même V8). Coût de dix moteurs proches, tout compris, sur le PC fixe : 0,89 ms par image en médiane, 0,92 au pire de cinq essais (limite 1 ms ; l'ancien calcul : 0,93). |
+| Pièces d'échappement devinées | Silencieux plus long et moins gros, peu de laine, résonateur réduit au tiers ; un catalyseur ne détend l'onde que sur 17 % de sa section (`CATALYST_OPEN`) ; tuyau élargi au-dessus de 7000 tr/min | Les anciennes chambres creusaient un trou de 10 à 20 dB entre 150 et 300 Hz et laissaient trop de grave : le son était creux. Un catalyseur est plein de canaux étroits, pas une chambre vide |
+| Bruits d'appoint | Claquements, admission, souffle et sifflement du turbo bien plus bas ; ils remontent avec l'usure, le froid et les pannes | Presque absents de la page. Le mouvement des gaz suffit |
+| Coût des gaz | Simple précision, quatre cylindres ou quatre tuyaux à la fois (`glam::Vec4`), gaz calculés un échantillon sur deux, sinus approchés au millième | Cinq à six fois moins cher que la page (V8 : 0,08 ms par image au lieu de 0,49). À la cadence pleine, la ressemblance ne gagne rien : 3,7 dB sur le V8 dans les deux cas. Aucune dépendance ni code `unsafe` de plus |
+| Niveau d'un moteur à l'autre | 30 % des écarts de force entre échappements sont gommés (`EVEN`) | En vrai, un échappement libre de course couvre cent fois une berline : l'admission et la mécanique des moteurs calmes prenaient toute la place. Un silencieux retiré reste nettement plus fort |
+
+## Ce qu'une IA voit des outils MCP (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Longueur d'une description | 2 048 caractères au plus, mots-clés compris, contrôlé par `se_mcp::problems` | Claude Code coupe au-delà sans le dire ; le détail va dans la réponse d'un outil de lecture (`get_render_settings {effect}`). |
+| Langue des descriptions | Elles restent en français, suivies de mots-clés anglais | Traduire plus de 900 outils ferait deux textes à tenir. Les logiciels cherchent par mots, souvent en anglais : quelques mots suffisent. |
+| Recherche `find_tools` | Classement par mots pondérés selon leur rareté, avec une table de synonymes | Immédiat, sans modèle à charger ni appel réseau, et corrigeable en une ligne. |
+| Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
+| Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
+| Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |

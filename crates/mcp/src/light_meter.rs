@@ -32,7 +32,7 @@ pub(crate) fn def() -> ToolDef {
         json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
     ToolDef {
         name: "light_measure",
-        description: "Luxmètre et luminancemètre de la scène 3D. Pose le capteur sur un objet (`id` : au milieu de son dessus, par exemple une table) ou sur la surface vue en visant le point `at` depuis `eye` (défaut : la caméra). Renvoie une capture et un JSON : `lux` (lumière reçue), `direct_lux` (venue tout droit du soleil, du ciel et des lampes), `bounce_lux` (venue des rebonds), `luminance` (cd/m² renvoyés vers l'œil), `color`, `uncertainty`, et `usual`, un repère en mots. `normal` pose le capteur en `at`, tourné dans cette direction, sans chercher de surface. Repères : salon le soir 100 à 300 lux, bureau 500, pièce de jour 500 à 5000, dehors 10 000 à 100 000. `width`, `height`, `look_at` règlent la capture ; `image` false = JSON seul. Pour éclairer d'abord : set_environment et light_add. Erreur explicite sans ray tracing matériel.",
+        description: "Luxmètre et luminancemètre de la scène 3D. Pose le capteur sur un objet (`id` : au milieu de son dessus, par exemple une table) ou sur la surface vue en visant le point `at` depuis `eye` (défaut : la caméra). Renvoie une capture et un JSON : `lux` (lumière reçue), `direct_lux` (venue tout droit du soleil, du ciel et des lampes), `bounce_lux` (venue des rebonds), `luminance` (cd/m² renvoyés vers l'œil), `color`, `uncertainty`, et `usual`, un repère en mots. `normal` pose le capteur en `at`, tourné dans cette direction, sans chercher de surface. Repères : salon le soir 100 à 300 lux, bureau 500, pièce de jour 500 à 5000, dehors 10 000 à 100 000. `width`, `height`, `look_at` règlent la capture ; `image` false = JSON seul. Pour éclairer d'abord : set_time_of_day et light_add. Erreur explicite sans ray tracing matériel.",
         schema: object(
             json!({
                 "id": { "type": "integer", "minimum": 1, "description": "Objet sur lequel poser le luxmètre" },
@@ -69,7 +69,7 @@ impl ToolContext<'_> {
         let at = point(args, "at")?;
         if object.is_none() && at.is_none() {
             return Err(
-                "dire où mesurer : `id` d'un objet (scene_tree les liste) ou point `at` [x, y, z]"
+                "dire où mesurer : `id` d'un objet (query_entities les liste) ou point `at` [x, y, z]"
                     .to_owned(),
             );
         }

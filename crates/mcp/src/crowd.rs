@@ -143,7 +143,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_spawn_unique",
-            description: "Phase 81 (Cohue) : crée une foule de `count` personnages tous différents (défaut 1000, max 5000) qui se promènent : apparence propre à chacun (CrowdLook : teinte de peau, cheveux, couleurs du haut et du bas, taille, carrure, tirées de `seed`), tenues variées (avec ou sans chapeau, sac), boucles de promenade de vitesses différentes (certains s'arrêtent), démarche CrowdGait (clip repos / marche / course et vitesse de lecture choisis d'après le déplacement, sans glissement). Avec un navmesh (nav_build), ils marchent dessus en évitant les obstacles (NavAgent, NavWander) et obéissent à crowd_goto ; sans navmesh, ils suivent des boucles à travers tout. Rendu sur le chemin foule (GPU, LOD, imposteurs recolorés). Ajoute caméra, sol et soleil si la scène est vide. Un seul lot annulable.",
+            description: "Crée une foule de `count` personnages tous différents (défaut 1000, max 5000) qui se promènent : apparence propre à chacun (CrowdLook : teinte de peau, cheveux, couleurs du haut et du bas, taille, carrure, tirées de `seed`), tenues variées (avec ou sans chapeau, sac), boucles de promenade de vitesses différentes (certains s'arrêtent), démarche CrowdGait (clip repos / marche / course et vitesse de lecture choisis d'après le déplacement, sans glissement). Avec un navmesh (nav_build), ils marchent dessus en évitant les obstacles (NavAgent, NavWander) et obéissent à crowd_goto ; sans navmesh, ils suivent des boucles à travers tout. Rendu sur le chemin foule (GPU, LOD, imposteurs recolorés). Ajoute caméra, sol et soleil si la scène est vide. Un seul lot annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": 5000 },
@@ -159,7 +159,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_look_set",
-            description: "Phase 81 : apparence d'un personnage de foule (`id`) : `seed` (nouvelle apparence tirée au sort) ou `look` {skin, top, bottom, hair : [r, g, b] sRGB 0..1, height 0,6..1,5, build 0,6..1,6} (champs absents gardés). Annulable.",
+            description: "Apparence d'un personnage de foule (`id`) : `seed` (nouvelle apparence tirée au sort) ou `look` {skin, top, bottom, hair : [r, g, b] sRGB 0..1, height 0,6..1,5, build 0,6..1,6} (champs absents gardés). Annulable.",
             schema: object(
                 json!({ "id": { "type": "integer", "minimum": 1 }, "seed": { "type": "integer", "minimum": 0 },
                         "look": { "type": "object" } }),
@@ -170,7 +170,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_uniqueness",
-            description: "Phase 81 : compte les personnages de foule (Model3d + Animator) et combien sont uniques (apparence CrowdLook + tenue + modèle) ; liste quelques doublons s'il y en a. Avec crowd_stats (rendu) : vérifier « 1000 personnages tous différents ».",
+            description: "Compte les personnages de foule (Model3d + Animator) et combien sont uniques (apparence CrowdLook + tenue + modèle) ; liste quelques doublons s'il y en a. Avec crowd_stats (rendu) : vérifier « 1000 personnages tous différents ».",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,

@@ -99,6 +99,7 @@ fn fs_grain(in: GrainOut) -> FragmentOut {
     v.tint = vec4<f32>(vec3<f32>(0.9 + 0.12 * in.own.y), 1.0);
     v.local_pos = v.world_pos;
     v.material_index = 0u;
+    v.unseen = 1u;
     // Niveau de réduction fixe : d'un grain à l'autre, les dérivées ne veulent rien dire.
     let base = textureSampleLevel(base_texture, base_sampler, v.uv, 1.0);
     return shade(v, true, base, plain_detail());

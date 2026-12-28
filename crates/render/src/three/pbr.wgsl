@@ -369,7 +369,12 @@ struct VertexOut {
     // Position dans le repère du modèle (motifs qui suivent l'objet).
     @location(4) local_pos: vec3<f32>,
     @location(5) @interpolate(flat) material_index: u32,
+    // 1 : surface que les rayons ne voient pas (voir `seen_by_rays`).
+    @location(9) @interpolate(flat) unseen: u32,
 };
+
+// `joint_info.w` d'un modèle dont un calcul écrit les sommets (`finish_instance_raw`).
+const LIVE_MESH: u32 = 0xffffffffu;
 
 // `outline` > 0 : coque de contour (sommet poussé le long de la normale, en mètres).
 fn transform_vertex(in: VertexIn, position: vec3<f32>, normal: vec3<f32>, outline: f32) -> VertexOut {
@@ -385,6 +390,7 @@ fn transform_vertex(in: VertexIn, position: vec3<f32>, normal: vec3<f32>, outlin
     out.tint = in.tint;
     out.local_pos = position;
     out.material_index = in.joint_info.z;
+    out.unseen = u32(in.joint_info.w == LIVE_MESH);
     return out;
 }
 
@@ -432,6 +438,7 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     let f = flesh_over(in, skin, m, in.position, in.normal);
     var out = transform_vertex(in, f.position, f.normal, 0.0);
     out.tint = flesh_tint(f, out.tint);
+    out.unseen = 1u;
     return out;
 }
 
@@ -449,6 +456,7 @@ struct DetailOut {
     @location(6) tangent: vec4<f32>,
     @location(7) color: vec4<f32>,
     @location(8) uv1: vec2<f32>,
+    @location(9) @interpolate(flat) unseen: u32,
 };
 
 // Tangente rangée par `DetailVertex` (maps.rs).
@@ -472,6 +480,7 @@ fn detail_vertex(in: VertexIn, position: vec3<f32>, normal: vec3<f32>, turn: mat
         vec4<f32>(model * (turn * t.xyz), t.w * mirror),
         color * color,
         bitcast<vec2<f32>>(detail.zw),
+        v.unseen,
     );
 }
 
@@ -489,13 +498,16 @@ fn vs_detail_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec4<u32>
     let f = flesh_over(in, skin, m, in.position, in.normal);
     var out = detail_vertex(in, f.position, f.normal, turn, detail);
     out.tint = flesh_tint(f, out.tint);
+    out.unseen = 1u;
     return out;
 }
 
 @vertex
 fn vs_detail_morph(in: VertexIn, @location(14) detail: vec4<u32>, @builtin(vertex_index) vertex: u32) -> DetailOut {
     let m = apply_morphs(in, vertex);
-    return detail_vertex(in, m.position, m.normal, NO_TURN, detail);
+    var out = detail_vertex(in, m.position, m.normal, NO_TURN, detail);
+    out.unseen = 1u;
+    return out;
 }
 
 @vertex
@@ -508,6 +520,7 @@ fn vs_detail_morph_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec
     // Les pores et les plis d'un visage restent sur sa peau quand la tête tourne.
     out.local_pos = morphed.position;
     out.tint = flesh_tint(f, out.tint);
+    out.unseen = 1u;
     return out;
 }
 
@@ -570,7 +583,9 @@ fn apply_morphs(in: VertexIn, vertex: u32) -> Morphed {
 @vertex
 fn vs_morph(in: VertexIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
     let m = apply_morphs(in, vertex);
-    return transform_vertex(in, m.position, m.normal, 0.0);
+    var out = transform_vertex(in, m.position, m.normal, 0.0);
+    out.unseen = 1u;
+    return out;
 }
 
 @vertex
@@ -580,6 +595,7 @@ fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u
     let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
     var out = transform_vertex(in, f.position, f.normal, 0.0);
     out.tint = flesh_tint(f, out.tint);
+    out.unseen = 1u;
     return out;
 }
 
@@ -1140,7 +1156,22 @@ fn reflection_kept(roughness: f32) -> f32 {
 // Luminance du reflet laissé aux rayons, sur 8 bits et jamais nulle. Il n'est ajouté qu'après les
 // liquides : `liquid_copy.wgsl` le remet dans l'image qu'ils reflètent.
 fn reflection_left(luminance: f32) -> f32 {
-    return (1.0 + 254.0 * sqrt(luminance / (1.0 + luminance))) / 255.0;
+    let left = 254.0 * sqrt(luminance / (1.0 + luminance));
+    if glass_is_traced() {
+        return max(2.0 * floor(0.5 * left + 0.5), 2.0) / 255.0;
+    }
+    return (1.0 + left) / 255.0;
+}
+
+// En « ultra », le dernier bit de cette part dit que les rayons connaissent la surface : leur
+// lumière peut la remplacer (`cs_temporal`). Pair, donc par défaut, elle reste telle quelle : un
+// sabot posé sur l'herbe en est trop près pour que la distance seule les distingue.
+fn seen_by_rays(shaded: FragmentOut, unseen: u32) -> FragmentOut {
+    var out = shaded;
+    if unseen == 0u && glass_is_traced() {
+        out.specular.a = (2.0 * floor(max(out.specular.a, 0.0) * 127.5 + 0.25) + 1.0) / 255.0;
+    }
+    return out;
 }
 
 // Vrai si l'éclairage « ultra » dessine lui-même le verre, réfraction comprise.
@@ -1685,16 +1716,18 @@ fn trait_style(lit: vec3<f32>, base: vec3<f32>, index: u32, px: vec2<f32>, p: ve
 
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
-    return shade(in, front, textureSample(base_texture, base_sampler, in.uv), plain_detail());
+    let shaded = shade(in, front, textureSample(base_texture, base_sampler, in.uv), plain_detail());
+    return seen_by_rays(shaded, in.unseen);
 }
 
 @fragment
 fn fs_detail(in: DetailOut, @builtin(front_facing) front: bool) -> FragmentOut {
     if LIVING {
-        return living_shade(in, front);
+        return seen_by_rays(living_shade(in, front), in.unseen);
     }
     let hollow = relief_hollow(in, front);
-    return shade(plain_vertex(in), front, detail_color(in, hollow), read_detail(in, front, hollow));
+    let shaded = shade(plain_vertex(in), front, detail_color(in, hollow), read_detail(in, front, hollow));
+    return seen_by_rays(shaded, in.unseen);
 }
 
 // Pré-passe de profondeur d'un feuillage : la même découpe que `shade`, sans rien éclairer.
@@ -1871,7 +1904,7 @@ fn plain_detail() -> Detail {
 }
 
 fn plain_vertex(in: DetailOut) -> VertexOut {
-    return VertexOut(in.clip, in.world_pos, in.normal, in.uv, in.tint, in.local_pos, in.material_index);
+    return VertexOut(in.clip, in.world_pos, in.normal, in.uv, in.tint, in.local_pos, in.material_index, in.unseen);
 }
 
 // Coordonnées de l'image `map` (0 couleur, 1 relief, 2 surface, 3 émission).

@@ -92,6 +92,15 @@ pub fn explain(space: &Space, found: &Found, limit: f32, cpu: f32) -> Vec<String
             seen(e.gap)
         ));
     }
+    // Rien à comparer : aucun autre réglage n'a donné de différence mesurable.
+    if out.is_empty() {
+        out.push(format!(
+            "Ces réglages tiennent la cadence : {} ms par image pour {} disponibles. Aucun autre \
+             essai n'a montré de différence nette.",
+            number(found.point.ms),
+            number(limit)
+        ));
+    }
     out
 }
 
@@ -133,6 +142,10 @@ mod tests {
             "Pousser les ombres du soleil au plus fin coûterait 1,2 ms de plus pour un écart invisible."
         );
         assert!(lines[1].contains("très visible"), "{lines:?}");
+        // Aucun autre réglage comparé : le choix reste expliqué.
+        let effects = std::mem::take(&mut found.effects);
+        assert!(explain(&space, &found, 16.7, 2.0)[0].contains("tiennent la cadence"));
+        found.effects = effects;
         found.holds = false;
         assert!(explain(&space, &found, 16.7, 14.8)[0].contains("processeur"));
         assert!(explain(&space, &found, 10.0, 1.0)[0].contains("67 images"));
