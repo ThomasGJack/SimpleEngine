@@ -14,7 +14,7 @@ use crate::three::pipelines::{ComputePipeline, Job, Later};
 pub(crate) struct Features(u32);
 
 /// Noms dans `trace.wgsl`, dans l'ordre des bits.
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 20] = [
     "MOVING",
     "SUN",
     "LAMPS",
@@ -33,6 +33,7 @@ const NAMES: [&str; 19] = [
     "WEAR",
     "CASTERS",
     "WATER",
+    "PANES",
     "CAUSTICS",
 ];
 
@@ -67,8 +68,10 @@ impl Features {
     pub(crate) const CASTERS: Self = Self(1 << 16);
     /// Eau dont la lumière est lancée en photons.
     pub(crate) const WATER: Self = Self(1 << 17);
+    /// Vitres plates qui renvoient le soleil : l'image de référence y lance des photons.
+    pub(crate) const PANES: Self = Self(1 << 18);
     /// Lecture des photons rangés dans le monde, par l'image de référence seulement.
-    pub(crate) const CAUSTICS: Self = Self(1 << 18);
+    pub(crate) const CAUSTICS: Self = Self(1 << 19);
 
     /// Objets usés (phase 206).
     pub(crate) const WEAR: Self = Self(1 << 15);

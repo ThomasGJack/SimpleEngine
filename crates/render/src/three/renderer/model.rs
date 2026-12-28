@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError, Weak};
 use super::*;
 use crate::texture::{ImageKey, MapRole};
 use crate::three::floors::Floors;
-use crate::three::maps::Bend;
+use crate::three::maps::{Bend, FlatGlass};
 use crate::three::{
     AverageMaterial, MaterialData, MaterialMaps, MaterialOverride, MeshData, ShadingModel,
     TextureMap,
@@ -228,6 +228,8 @@ pub(super) struct GpuMesh {
     pub(super) open: bool,
     /// Phase 212 : forme qui peut concentrer la lumière.
     pub(super) bend: Option<Bend>,
+    /// Sens de ses faces, s'il était une vitre.
+    pub(super) flat: Option<FlatGlass>,
     /// Rien ne se voit à travers la matière.
     pub(super) opaque: bool,
     /// Pareil sans les pipelines des cartes, où l'alpha de la texture compte toujours.
@@ -876,6 +878,7 @@ impl RaySurfaces {
             cut,
             open: mesh.is_open(),
             bend: mesh.bend(),
+            flat: mesh.flat_glass(),
             opaque: m.base_color[3] >= 1.0 && !see_through && !cut,
             opaque_texture: self.opaque.get(mesh.material).copied().unwrap_or(true),
             morph: None,
