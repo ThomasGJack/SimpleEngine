@@ -671,7 +671,7 @@ mod tests {
             rank: LIP as i64,
             along: [0, PATCH_SIDE as i64],
             onward: true,
-            radius: 0.004,
+            radius: 0.008,
         };
         let steep = |lips: &[OpenLip]| {
             let (mesh, _) = mesh((&sheet, lips), key, None, 0.0, Vec3::ZERO);
@@ -697,7 +697,7 @@ mod tests {
         for v in mesh.vertices.iter().filter(near) {
             let [x, y, _] = v.position;
             let (at, high) = if y > 0.5 {
-                (edge + 0.004, 1.008)
+                (edge + 0.008, 1.016)
             } else {
                 (edge, 0.02)
             };
