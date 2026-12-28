@@ -93,7 +93,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
             name: "set_max_slots",
             description: "Change le nombre de places de jeu. Si des places s'ouvrent, la file d'attente entre aussitôt dans l'ordre ; si on en retire, personne n'est expulsé (les suivants attendent).",
             schema: object(
-                json!({ "slots": { "type": "integer", "minimum": 1, "maximum": 4096 } }),
+                json!({ "slots": { "type": "integer", "description": "Joueurs admis en même temps", "minimum": 1, "maximum": 4096 } }),
                 &["slots"],
             ),
             permission: Permission::Run,

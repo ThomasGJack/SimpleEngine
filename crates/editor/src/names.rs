@@ -195,6 +195,7 @@ pub const COMPONENTS: &[Named] = &[
     n("NavAlarm", "Alarme d'évacuation", Icon::Sound, Characters),
     n("Stroll", "Se promène en rond", Icon::Route, Characters),
     n("AudioEmitter", "Son", Icon::Sound, Sound),
+    n("Horn", "Klaxon ou sirène", Icon::Sound, Sound),
     n("AudioListener", "Oreilles du joueur", Icon::Sound, Sound),
     n("MusicTrigger", "Change la musique", Icon::Sound, Sound),
     n("ReverbZone", "Écho", Icon::Sound, Sound),

@@ -444,6 +444,57 @@ impl Space {
         Some(choice)
     }
 
+    /// `from` avec la lumière par rayons au plus fin, à chaque finesse de calcul plus basse, la moins chère d'abord. Seule,
+    /// cette lumière est trop chère, et une image plus petite n'aide que si elle est allumée :
+    /// aucun des deux changements ne montre que l'ensemble tient. Vide si elle est déjà allumée.
+    #[must_use]
+    pub fn lit_by_rays(&self, from: &Choice) -> Vec<Choice> {
+        let dial = |name: &str| {
+            let i = self.dials.iter().position(|d| d.knob.name == name)?;
+            Some((i + 1, &self.dials[i]))
+        };
+        let (Some((rays, _)), Some((scale, fineness))) = (dial("rays"), dial("scale")) else {
+            return Vec::new();
+        };
+        let mut lit = from.clone();
+        lit[rays] = 0;
+        if self.post(from).ray_tracing.path_lighting || !self.post(&lit).ray_tracing.path_lighting {
+            return Vec::new();
+        }
+        let mut out: Vec<(f32, Choice)> = (0..fineness.levels.len() as u8)
+            .map(|level| {
+                let mut choice = lit.clone();
+                choice[scale] = level;
+                (self.post(&choice).render_scale, choice)
+            })
+            .filter(|(size, _)| *size < 1.0)
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.into_iter().map(|(_, choice)| choice).collect()
+    }
+
+    /// `from` avec les rayons du préréglage « high », réglés au plus léger : allumés seuls, ils
+    /// reprendraient des réglages que `from` n'utilise pas, souvent les plus chers. `None` si des
+    /// rayons servent déjà.
+    #[must_use]
+    pub fn with_light_rays(&self, from: &Choice) -> Option<Choice> {
+        let before = self.post(from);
+        if hybrid_rays(&before) || before.ray_tracing.path_lighting {
+            return None;
+        }
+        let rays = self.dials.iter().position(|d| d.knob.name == "rays")?;
+        let mut choice = from.clone();
+        choice[rays + 1] = self.dials[rays].presets[1];
+        let after = self.post(&choice);
+        for (i, dial) in self.dials.iter().enumerate() {
+            // Ce qui n'agit qu'avec les rayons.
+            if i != rays && (dial.knob.acts)(&after) && !(dial.knob.acts)(&before) {
+                choice[i + 1] = dial.presets[3];
+            }
+        }
+        hybrid_rays(&after).then_some(choice)
+    }
+
     /// Choix voisins de `from` : un seul réglage change, parmi ceux qui agissent.
     #[must_use]
     pub fn moves(&self, from: &Choice) -> Vec<(usize, u8)> {

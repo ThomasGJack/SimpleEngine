@@ -122,8 +122,9 @@ jobs:
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     name: Clippy et tests
     runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
-    # Machine GitHub (4 cœurs, sans carte graphique) : environ 1 h 45 en tout. PC fixe : 16 min.
-    timeout-minutes: 150
+    # Machine GitHub (4 cœurs, sans carte graphique) : environ 2 h 20 en tout, une fois et demie plus sur
+    # les plus lentes. PC fixe : 1 h 35.
+    timeout-minutes: 240
     defaults:
       run:
         shell: bash

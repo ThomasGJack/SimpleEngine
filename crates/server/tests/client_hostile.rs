@@ -114,6 +114,7 @@ fn unreliable(rng: &mut Rng) -> Vec<u8> {
             let first_seq = rng.pick(&[0, 1, 500, u32::MAX - 1, u32::MAX]);
             let inputs = (0..rng.next() % 8)
                 .map(|_| MoveInput {
+                    horn: false,
                     x: rng.next() as i8,
                     y: rng.next() as i8,
                     buttons: rng.next() as u8,

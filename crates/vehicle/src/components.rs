@@ -158,13 +158,17 @@ pub struct VehicleControls {
     pub throttle: i8,
     /// Boutons (bits de [`crate::controls`]).
     pub buttons: u8,
+    /// Avertisseur tenu.
+    pub horn: bool,
 }
 
 impl VehicleControls {
     /// Entrée réseau équivalente.
     #[must_use]
     pub fn input(self) -> MoveInput {
-        MoveInput::new(self.steer, self.throttle).with_buttons(self.buttons)
+        MoveInput::new(self.steer, self.throttle)
+            .with_buttons(self.buttons)
+            .with_horn(self.horn)
     }
 }
 

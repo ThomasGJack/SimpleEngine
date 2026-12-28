@@ -577,7 +577,15 @@ Test `ultra_animated_bodies_cast_their_shadow` : l'ombre d'un corps animé vaut 
 
 Une vue ne passe pour immobile que si rien ne change non plus dans ce que les rayons ignorent (`settled_whole`) : poses, foules, fumée, particules, eau, panneaux, plantes au vent. Sinon la moyenne des images laissait des silhouettes fantômes.
 
+Près du sol, la distance seule ne distingue pas un sabot de l'herbe : à 15 m, l'écart accepté entre le rayon et l'image dessinée est de 32 cm, nécessaire aux niveaux de détail. L'image dessinée dit donc, pixel par pixel, si les rayons connaissent la surface (dernier bit de la part de reflet, `seen_by_rays` de `pbr.wgsl`). Sinon, le pixel reste tel quel. Test `ultra_keeps_animated_bodies_close_to_the_ground`.
+
 Coût, RTX 5070 Ti, 1080p, « ultra », 100 cerfs proches (`banc_animaux_image`, deux passages alternés de 300 images) : 7,45 ms de carte avant, 7,52 après, soit +0,08 ms. La même prairie vide ne change pas (4,83 et 4,84 ms). Côté processeur, l'écart (+0,11 ms) est plus petit que celui de deux passages de la même version.
+
+Le marquage des surfaces ajoute 0,05 ms à la même scène (7,52 puis 7,57 ms, deux passages alternés) et 0,03 ms à la prairie vide. Sur les images des cerfs, les sabots et les museaux sont revenus, près comme loin.
+
+Au contour d'un corps, la gigue de l'anticrénelage montre le sol une image sur deux. La part de soleil du sol était oubliée dans l'autre, et son ombre n'était presque plus retirée : un liseré clair d'un pixel. Elle est maintenant gardée (`kept_state` de `raytrace/light.wgsl`). Test `ultra_animated_shadow_touches_the_feet` : 51 pixels clairs avant, 1 après.
+
+Sur la RTX 5070 Ti (1080p, 100 cerfs), le liseré a disparu des cerfs proches regardés, et les ombres au loin ne sont plus hachées : même cause, sur des ombres de quelques pixels. Temps d'une image : 7,56 ms, contre 7,54 avant. Images fixes seulement. Il reste, comme avant, de petites taches claires sous le ventre de certains cerfs lointains et des bois fins en pointillés au loin.
 
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
 

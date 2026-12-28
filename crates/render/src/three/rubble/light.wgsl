@@ -16,6 +16,7 @@ fn vs_piece(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: 
     out.tint = vec4<f32>(vec3<f32>(0.86 + 0.2 * p.luck), 1.0);
     out.local_pos = p.own;
     out.material_index = 0u;
+    out.unseen = 1u;
     return out;
 }
 

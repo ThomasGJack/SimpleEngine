@@ -131,6 +131,8 @@ pub fn check_engine_sound(design: &EngineSound, rpm: f32, load: f32) -> EngineSo
             odd += p;
         }
     }
+    // Avec huit cylindres, le multiple voisin n'est qu'à un huitième de là.
+    let near = (0.15 * firing).min(0.45 * cycle);
     let total: f32 = power.iter().sum();
     let weighted: f32 = power
         .iter()
@@ -142,7 +144,7 @@ pub fn check_engine_sound(design: &EngineSound, rpm: f32, load: f32) -> EngineSo
         rpm,
         load,
         firing_hz: firing,
-        found: spectrum_peak(&samples, RATE, firing * 0.85, firing * 1.15),
+        found: spectrum_peak(&samples, RATE, firing - near, firing + near),
         unevenness_db: db(odd) - db(even),
         level_db: db(level),
         brightness_hz: weighted / total.max(1e-20),
@@ -267,6 +269,19 @@ pub fn compare_bands(
     design: &EngineSound,
     rpm: f32,
 ) -> Result<TimbreCheck, String> {
+    compare_played(real, rpm, |load| steady(design, rpm, load))
+}
+
+/// [`compare_bands`] pour n'importe quel calcul : `play` rend le son stable (48 kHz) du moteur au
+/// régime `rpm`, à la charge qu'on lui donne (0 à 1).
+///
+/// # Errors
+/// Aucun niveau.
+pub fn compare_played(
+    real: &[[f32; 2]],
+    rpm: f32,
+    play: impl Fn(f32) -> Vec<f32>,
+) -> Result<TimbreCheck, String> {
     if real.is_empty() {
         return Err("aucun niveau par tiers d'octave".to_owned());
     }
@@ -275,7 +290,7 @@ pub fn compare_bands(
     // La pédale est inconnue : celle qui ressemble le plus.
     let mut best: Option<TimbreCheck> = None;
     for load in [0.0, 0.15, 0.4, 0.7, 1.0] {
-        let made = third_octaves(&steady(design, rpm, load), RATE);
+        let made = third_octaves(&play(load), RATE);
         let whole = level(&made);
         let bands: Vec<[f32; 3]> = real
             .iter()
@@ -687,6 +702,85 @@ mod tests {
             level(&open),
             level(&base)
         );
+    }
+
+    #[test]
+    fn the_gas_leaves_no_fizz_above_the_exhaust() {
+        // Les gaz se calculent un échantillon sur deux : un point intercalé au mauvais endroit
+        // s'entend comme un grésillement (−22 dB au lieu de −50).
+        for name in ["berline", "muscle", "gt"] {
+            let design = EngineSound::preset(name).unwrap();
+            let power = spectrum(&steady(&design, 0.6 * design.redline_rpm, 1.0));
+            let hz = RATE as f32 / (2 * power.len()) as f32;
+            let whole: f32 = power.iter().sum();
+            let high: f32 = power[(10_000.0 / hz) as usize..].iter().sum();
+            let fizz = db(high / whole);
+            assert!(fizz < -38.0, "{name} : {fizz} dB au-dessus de 10 kHz");
+        }
+    }
+
+    #[test]
+    fn no_engine_ever_blows_up() {
+        // Les gaz se calculent en boucle fermée : une onde qui grandit à chaque tour finirait en
+        // bruit assourdissant.
+        let narrow = Exhaust {
+            header_mm: 12.0,
+            header_length: 2.0,
+            pipe_mm: 12.0,
+            outlet_mm: 12.0,
+            ..EngineSound::default().exhaust_parts()
+        };
+        let wide = Exhaust {
+            header_mm: 150.0,
+            header_length: 0.08,
+            pipe_mm: 250.0,
+            outlet_mm: 250.0,
+            muffler_l: 0.0,
+            ..narrow
+        };
+        for (cylinders, displacement, redline_rpm) in [
+            (1, 0.05, 22_000.0),
+            (1, 60.0, 22_000.0),
+            (4, 0.05, 1000.0),
+            (8, 60.0, 9000.0),
+            (12, 1.0, 22_000.0),
+            (16, 60.0, 22_000.0),
+        ] {
+            for exhaust in [None, Some(narrow), Some(wide)] {
+                for (turbo, diesel) in [(0.0, 0.0), (1.0, 1.0)] {
+                    let design = EngineSound {
+                        cylinders,
+                        displacement,
+                        redline_rpm,
+                        turbo,
+                        diesel,
+                        exhaust,
+                        crackle: 1.0,
+                        roughness: 1.0,
+                        wear: 1.0,
+                        ..EngineSound::default()
+                    }
+                    .safe();
+                    let mut synth = Synth::new(&design);
+                    for rate in [48_000.0, 24_000.0] {
+                        synth.set_rate(rate);
+                        for (share, load) in [(0.0, 0.0), (0.5, 1.0), (1.05, 1.0), (0.9, 0.0)] {
+                            synth.set(MotorState {
+                                rpm: design.redline_rpm * share,
+                                load,
+                                ..MotorState::default()
+                            });
+                            let mut out = vec![0.0; 9600];
+                            synth.render(&mut out);
+                            let peak = out.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+                            let whole = out.iter().all(|v| v.is_finite());
+                            let steady = synth.calm();
+                            assert!(whole && steady && peak < 1.3, "{design:?} {share} {load}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

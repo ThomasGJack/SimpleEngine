@@ -11,6 +11,7 @@ use kira::track::{MainTrackBuilder, SendTrackBuilder, SendTrackHandle, TrackBuil
 use kira::{AudioManager, AudioManagerSettings, Capacities, Decibels, PlaybackRate, Tween};
 
 use crate::acoustics::{Ambience, Hearing, ReverbParams, reverb_preset};
+use crate::horn::{HornData, HornShared, HornSynth};
 use crate::info::{load_sound, stream_sound};
 use crate::limiter::{LimiterBuilder, LimiterMeter, LimiterShared, db_to_gain, gain_to_db};
 use crate::mixer::{MixConfig, MixerConfig};
@@ -200,6 +201,8 @@ enum VoiceSound {
     /// Moteur calculé en direct.
     /// Moteur calculé ; `true` : à demi-fréquence, de loin.
     Live(Box<Synth>, Arc<LiveShared>, bool),
+    /// Avertisseur calculé en direct.
+    Horn(Box<HornSynth>, Arc<HornShared>),
 }
 
 /// Une voix spatiale. Phase 102 : au-delà de [`AudioEngine::max_real_voices`], les voix les
@@ -1194,6 +1197,19 @@ impl AudioEngine {
         Ok((self.place_sound(bus, sound, (true, None), hearing)?, shared))
     }
 
+    /// Place un avertisseur calculé en direct ; on le relâche ensuite par le partage rendu.
+    pub(crate) fn place_horn(
+        &mut self,
+        bus: Bus,
+        synth: HornSynth,
+        (held, volume): (bool, f32),
+        hearing: &Hearing,
+    ) -> Result<(VoiceId, Arc<HornShared>), AudioError> {
+        let shared = HornShared::new(held, volume);
+        let sound = VoiceSound::Horn(Box::new(synth), shared.clone());
+        Ok((self.place_sound(bus, sound, (true, None), hearing)?, shared))
+    }
+
     fn place_sound(
         &mut self,
         bus: Bus,
@@ -1266,6 +1282,16 @@ impl AudioEngine {
                     data = data.fade_in_tween(smooth());
                 }
                 Playing::Static(track.play(data).map_err(|e| too_many(&e))?)
+            }
+            VoiceSound::Horn(synth, shared) => {
+                let closing = Arc::new(AtomicBool::new(false));
+                let data = HornData {
+                    shared: shared.clone(),
+                    closing: closing.clone(),
+                    synth: (**synth).clone(),
+                };
+                track.play(data).map_err(|e| too_many(&e))?;
+                Playing::Live(closing)
             }
             VoiceSound::Live(synth, shared, coarse) => {
                 let closing = Arc::new(AtomicBool::new(false));
@@ -1379,6 +1405,11 @@ impl AudioEngine {
                 self.revived += 1;
             }
         }
+    }
+
+    /// Sans carte son : le temps n'y passe pas tout seul, un calcul long s'y attend.
+    pub(crate) fn is_offline(&self) -> bool {
+        matches!(self.manager, Manager::Silent(_))
     }
 
     /// Moteur muet seulement : fait calculer `blocks` blocs de 128 images de mixage, comme

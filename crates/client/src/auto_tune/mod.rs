@@ -21,6 +21,7 @@ pub mod words;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -52,6 +53,9 @@ const NOTE: Duration = Duration::from_secs(12);
 const FROM_MENU: usize = 3;
 /// Comparaisons d'images en cours au plus.
 const COMPARING: usize = 3;
+/// Durée que la préparation des shaders ne fait pas dépasser à une recherche (s) : avec la
+/// vérification, elle finit en moins de deux minutes. Une recherche courte double au plus.
+const LATEST: f32 = 105.0;
 
 /// Réglages trouvés sur cette machine, relus au lancement.
 #[derive(Resource, Debug, Default)]
@@ -180,11 +184,18 @@ struct Remote {
     answers: Receiver<Answer>,
     ultra: Point,
     end: Instant,
+    /// Voir [`Bench::preparing`] : ce temps ne compte pas, jusqu'à `latest`.
+    preparing: Arc<AtomicU64>,
+    latest: Instant,
     /// Temps passé et choix mesurés.
     spent: (Duration, usize),
 }
 
 impl Remote {
+    fn prepared(&self) -> Duration {
+        Duration::from_millis(self.preparing.load(Ordering::Relaxed))
+    }
+
     fn ask(&mut self, ask: Ask) -> Result<Vec<Point>, Stopped> {
         let stopped = || Stopped("recherche arrêtée".to_owned());
         self.asks.send(ask).map_err(|_| stopped())?;
@@ -198,9 +209,9 @@ impl Meter for Remote {
     }
 
     fn measure(&mut self, choices: &[Choice]) -> Result<Vec<Point>, Stopped> {
-        let started = Instant::now();
+        let (started, before) = (Instant::now(), self.prepared());
         let points = self.ask(Ask::Measure(choices.to_vec()))?;
-        self.spent.0 += started.elapsed();
+        self.spent.0 += (started.elapsed()).saturating_sub(self.prepared() - before);
         self.spent.1 += choices.len();
         Ok(points)
     }
@@ -212,7 +223,8 @@ impl Meter for Remote {
 
     fn time_for(&self, count: usize) -> bool {
         let each = self.spent.0 / self.spent.1.max(1) as u32;
-        Instant::now() + each * count as u32 <= self.end
+        let end = (self.end + self.prepared()).min(self.latest);
+        Instant::now() + each * count as u32 <= end
     }
 }
 
@@ -626,6 +638,13 @@ impl SceneRun {
                 gap: 0.0,
             },
             end: started + Duration::from_secs_f32(run.request.seconds),
+            preparing: bench.preparing.clone(),
+            latest: started
+                + Duration::from_secs_f32(
+                    (run.request.seconds * 2.0)
+                        .min(LATEST)
+                        .max(run.request.seconds),
+                ),
             spent: (Duration::ZERO, 0),
         };
         let own = space.clone();

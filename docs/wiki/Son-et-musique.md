@@ -83,6 +83,26 @@ Pour un pas : `kind = "step"`, `floor`, `sole`, `weight` et `speed`. Pour un mot
 
 Ouvre ensuite le panneau **Fidélité** et **Lequel est le vrai ?** : dix paires à écouter, et le résultat à la fin. Un enregistrement sert à juger ; le jeu joue toujours le son calculé.
 
+## Klaxons, trompes et sirènes
+
+Chaque véhicule à moteur a déjà son avertisseur : deux notes pour une voiture, un accord pour un train, une sirène grave pour un paquebot. En conduisant, appuie sur **H** ; les autres joueurs l'entendent. Aucun fichier : la bobine, la membrane et le pavillon sont simulés.
+
+Pour en changer, ouvre l'**Atelier**, section **Avertisseur**, ou demande à l'IA (`horn_sound`) :
+
+> Donne à ce camion un klaxon très grave, à trois notes.
+
+- « Une corne de brume sur le quai, qui sonne » : l'avertisseur se pose aussi sur un objet, avec le composant `Horn`.
+- « Batterie faible », « à 6 bars », « 220 Hz », « sans écho » : la phrase règle aussi les pièces.
+- `preview` écrit un essai en WAV dans `captures`, pour l'écouter avant de le poser.
+
+Dans un script :
+
+```lua
+vehicle.equip(camion, { horn = true })
+```
+
+`horn = false` l'arrête.
+
 ## Musique dynamique
 
 La musique change avec l'état du jeu. Décris les états dans `assets/audio/music.toml` :

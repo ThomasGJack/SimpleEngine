@@ -3,6 +3,7 @@
 //! l'ultra, prises aux mêmes endroits, après le même nombre d'images.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
 use glam::{Quat, Vec3};
@@ -25,7 +26,7 @@ struct Pace {
     walk: u32,
     /// À l'arrêt, avant de juger.
     stand: u32,
-    /// D'une vérification.
+    /// D'une série de vérification.
     long: u32,
 }
 
@@ -33,7 +34,7 @@ struct Pace {
 const USUAL: Pace = Pace {
     walk: 24,
     stand: 12,
-    long: 120,
+    long: 60,
 };
 /// Machine très lente : la recherche doit finir.
 const SHORT: Pace = Pace {
@@ -43,6 +44,13 @@ const SHORT: Pace = Pace {
 };
 /// Temps d'une image de l'ultra à partir duquel les essais raccourcissent (ms).
 const SLOW: f32 = 60.0;
+/// Séries d'une vérification, au plus.
+const SERIES: usize = 4;
+/// Deux séries aussi proches se confirment.
+const AGREE: f32 = 1.03;
+/// Travail lourd avant chaque série (s) : une carte peu occupée baisse sa fréquence, et le même
+/// réglage y paraît moitié plus lent.
+const HEAT: f32 = 0.4;
 /// Durée d'une image dans le monde mesuré (s).
 const DT: f32 = 1.0 / 60.0;
 /// Vitesse de côté (m/s) et rotation (rad/s) : un joueur qui marche en regardant autour de lui.
@@ -145,6 +153,9 @@ pub struct Bench {
     pub views: Vec<Option<TuneView>>,
     targets: Vec<Arc<Target>>,
     pace: Pace,
+    /// Millisecondes passées à préparer des shaders : au premier lancement, le pilote peut y
+    /// mettre plus d'une minute.
+    pub preparing: Arc<AtomicU64>,
     /// Temps de l'ultra dans la vue la plus lourde.
     pub ultra: Times,
     /// Le jeu dessine avec le programme de lumière taillé pour la scène. Sinon tous les essais
@@ -199,38 +210,68 @@ fn steady(times: &mut [f32]) -> f32 {
     times.get(times.len() * 9 / 10).copied().unwrap_or(0.0)
 }
 
-struct Series {
-    gpu: Vec<f32>,
-    cpu: Vec<f32>,
+/// Range les séries, la plus rapide d'abord ; vrai à partir de trois, quand les deux premières se
+/// confirment : deux séries ralenties de suite se ressemblaient parfois.
+fn confirmed(seen: &mut [Times]) -> bool {
+    seen.sort_by(|a, b| a.frame().total_cmp(&b.frame()));
+    matches!(seen, [a, b, _, ..] if b.frame() <= a.frame() * AGREE)
 }
 
-impl Series {
-    fn new() -> Self {
+struct Series<'a> {
+    gpu: Vec<f32>,
+    cpu: Vec<f32>,
+    /// Voir [`Bench::preparing`].
+    preparing: &'a AtomicU64,
+}
+
+impl<'a> Series<'a> {
+    fn new(preparing: &'a AtomicU64) -> Self {
         Self {
             gpu: Vec::new(),
             cpu: Vec::new(),
+            preparing,
         }
+    }
+
+    /// Dessine une image sans garder son temps ; le renvoie (ms).
+    fn skip(&self, r: &mut OffscreenRenderer, f: &Frame3d<'_>) -> Result<f32, RenderError> {
+        self.shoot(r, f).map(|(whole, ..)| whole)
     }
 
     /// Dessine une image et relève son temps.
     fn draw(&mut self, r: &mut OffscreenRenderer, f: &Frame3d<'_>) -> Result<(), RenderError> {
+        // Shader compilé en route : cette image ne dit rien des suivantes.
+        if let (_, Some((gpu, cpu))) = self.shoot(r, f)? {
+            self.gpu.push(gpu);
+            self.cpu.push(cpu);
+        }
+        Ok(())
+    }
+
+    /// Temps entier d'une image, puis ceux de la carte et du processeur si ses shaders étaient
+    /// prêts.
+    fn shoot(
+        &self,
+        r: &mut OffscreenRenderer,
+        f: &Frame3d<'_>,
+    ) -> Result<(f32, Option<(f32, f32)>), RenderError> {
         let started = std::time::Instant::now();
         r.draw_3d(f)?;
         r.gpu().wait_idle()?;
         let whole = started.elapsed().as_secs_f32() * 1000.0;
         let (gpu, three) = r.gpu_and_3d()?;
         let profile = three.collect_profile(gpu);
-        // Shader compilé en route : cette image ne dit rien des suivantes.
-        if profile.pipelines_created == 0 {
-            // Sans horodatage de la carte, le temps vu du processeur.
-            (self.gpu).push(if profile.gpu_timing {
-                profile.gpu_ms
-            } else {
-                whole
-            });
-            self.cpu.push(profile.cpu_ms);
+        if profile.pipelines_created > 0 {
+            self.preparing.fetch_add(whole as u64, Ordering::Relaxed);
+            return Ok((whole, None));
         }
-        Ok(())
+        // Sans horodatage de la carte, le temps vu du processeur.
+        let gpu = if profile.gpu_timing {
+            profile.gpu_ms
+        } else {
+            whole
+        };
+        Ok((whole, Some((gpu, profile.cpu_ms))))
     }
 
     fn times(mut self, pick: fn(&mut [f32]) -> f32) -> Times {
@@ -247,12 +288,13 @@ fn walk_and_stand(
     frame: &Frame3d<'_>,
     mut pace: Pace,
     hopeless: f32,
+    preparing: &AtomicU64,
 ) -> Result<(ImageData, ImageData, Times), RenderError> {
     let mut f = frame.clone();
-    let mut series = Series::new();
+    let mut series = Series::new(preparing);
     f.camera = on_path(&frame.camera, pace.walk as f32 * DT);
     f.continuous = false;
-    r.draw_3d(&f)?;
+    series.skip(r, &f)?;
     f.continuous = true;
     let mut left = pace.walk - 1;
     let mut quickest = f32::MAX;
@@ -260,10 +302,7 @@ fn walk_and_stand(
         f.camera = on_path(&frame.camera, left as f32 * DT);
         f.time = frame.time;
         if left + WARM_UP > pace.walk {
-            let started = std::time::Instant::now();
-            r.draw_3d(&f)?;
-            r.gpu().wait_idle()?;
-            quickest = quickest.min(started.elapsed().as_secs_f32() * 1000.0);
+            quickest = quickest.min(series.skip(r, &f)?);
             if left + WARM_UP == pace.walk + 1 && quickest > hopeless {
                 // Bien trop lent pour être choisi : son prix et son allure suffisent.
                 left = left.min(SHORT.walk - WARM_UP + 1);
@@ -365,6 +404,7 @@ impl Bench {
             whole,
             hopeless: f32::MAX,
             pace: USUAL,
+            preparing: Arc::default(),
             ultra: Times::default(),
         };
         if bench.views.is_empty() {
@@ -389,12 +429,13 @@ impl Bench {
         for view in std::mem::take(&mut bench.views) {
             let first = kept.is_empty();
             let mut pace = bench.pace;
+            let preparing = bench.preparing.clone();
             let (moving, still, times) = stage.with_frame(size, view, |r, f| {
                 r.renderer_3d()?.fit_light_now = fitted;
                 let mut f = f.clone();
                 f.post = trial_post(ultra.clone(), &f.post, &blur, fitted);
                 if first {
-                    let mut one = Series::new();
+                    let mut one = Series::new(&preparing);
                     for _ in 0..3 {
                         one.draw(r, &f)?;
                     }
@@ -402,7 +443,7 @@ impl Bench {
                         pace = SHORT;
                     }
                 }
-                walk_and_stand(r, &f, pace, f32::MAX)
+                walk_and_stand(r, &f, pace, f32::MAX, &preparing)
             })?;
             bench.pace = pace;
             if views.is_empty() && !kept.is_empty() && contrast(&still) < EMPTY {
@@ -443,7 +484,7 @@ impl Bench {
         let (moving, still, times) = stage.with_frame(self.size, *at, |r, f| {
             let mut f = f.clone();
             f.post = trial_post(post, &f.post, &blur, fitted);
-            walk_and_stand(r, &f, pace, hopeless)
+            walk_and_stand(r, &f, pace, hopeless, &self.preparing)
         })?;
         let (target, whole) = (target.clone(), self.whole);
         let gap = std::thread::spawn(move || {
@@ -459,7 +500,9 @@ impl Bench {
         })
     }
 
-    /// Temps d'une image sur un essai long, dans la vue `view`.
+    /// Temps d'une image sur un essai long, dans la vue `view` : la plus rapide de deux ou trois
+    /// séries. Une carte qui a baissé sa fréquence avait du temps de reste : en jeu, elle la
+    /// remonte avant de manquer la cadence.
     ///
     /// # Errors
     /// Scène impossible à dessiner.
@@ -473,26 +516,40 @@ impl Bench {
         let at = self.views.get(view).copied().flatten();
         let (pace, fitted) = (self.pace, self.fitted);
         let post = space.post(choice);
+        let ultra = space.post(&space.preset(0));
         let blur = player_blur(&stage.engine.world);
         stage.with_frame(self.size, at, |r, f| {
             let mut f = f.clone();
             f.post = trial_post(post, &f.post, &blur, fitted);
+            let mut heavy = f.clone();
+            heavy.post = trial_post(ultra, &heavy.post, &blur, fitted);
             let end = f.camera;
-            let mut series = Series::new();
-            f.continuous = false;
-            r.draw_3d(&f)?;
-            f.continuous = true;
-            for i in 0..WARM_UP + pace.long {
-                // Aller et retour devant la scène.
-                f.camera = on_path(&end, (i as f32 * DT * 2.0).sin() * 0.25);
-                if i < WARM_UP {
-                    r.draw_3d(&f)?;
-                    r.gpu().wait_idle()?;
-                } else {
-                    series.draw(r, &f)?;
+            let mut seen: Vec<Times> = Vec::new();
+            for _ in 0..SERIES {
+                let started = std::time::Instant::now();
+                let mut series = Series::new(&self.preparing);
+                while started.elapsed().as_secs_f32() < HEAT {
+                    series.skip(r, &heavy)?;
+                }
+                f.continuous = false;
+                f.camera = end;
+                series.skip(r, &f)?;
+                f.continuous = true;
+                for i in 0..WARM_UP + pace.long {
+                    // Aller et retour devant la scène.
+                    f.camera = on_path(&end, (i as f32 * DT * 2.0).sin() * 0.25);
+                    if i < WARM_UP {
+                        series.skip(r, &f)?;
+                    } else {
+                        series.draw(r, &f)?;
+                    }
+                }
+                seen.push(series.times(steady));
+                if confirmed(&mut seen) {
+                    break;
                 }
             }
-            Ok(series.times(steady))
+            Ok(seen.first().copied().unwrap_or_default())
         })
     }
 }
@@ -539,6 +596,20 @@ mod tests {
         assert!((some / all - 1.0).abs() < 0.03, "{some} au lieu de {all}");
         let small = ImageData::from_rgba(8, 4, vec![9; 128]).unwrap();
         assert_eq!(sample(small, false).unwrap().width(), 8);
+    }
+
+    #[test]
+    fn a_slowed_down_card_does_not_decide() {
+        let at = |gpu| Times { gpu, cpu: 1.0 };
+        let mut seen = vec![at(6.2)];
+        assert!(!confirmed(&mut seen));
+        seen.push(at(6.1));
+        assert!(!confirmed(&mut seen));
+        seen.push(at(4.2));
+        assert!(!confirmed(&mut seen));
+        seen.push(at(4.25));
+        assert!(confirmed(&mut seen));
+        assert_eq!(seen[0], at(4.2));
     }
 
     #[test]

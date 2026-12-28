@@ -165,7 +165,7 @@ fn places(game: &mut Game<'_>) -> Places {
                 .any(|c| engine.registry.has(&engine.world, *e, c))
         })
         .filter_map(|e| {
-            let id = engine.world.get::<EntityId>(e)?.0;
+            let id = crate::game::first_id(&engine.world, *engine.world.get::<EntityId>(e)?);
             Some((id, place(&engine.world, e)?))
         })
         .collect()
@@ -386,7 +386,7 @@ fn steering(
 /// L'objet dirigé retombe-t-il quand plus rien ne le tient ?
 fn fall(game: &Game<'_>, hero: u64, found: &mut Bearings) {
     let world = &game.engine.world;
-    let Some(entity) = se_ecs::peek_entity(world, EntityId(hero)) else {
+    let Some(entity) = crate::game::entity(world, hero) else {
         return;
     };
     let registry = &game.engine.registry;
@@ -441,12 +441,12 @@ fn restart_button(
 #[must_use]
 pub fn position(game: &Game<'_>, hero: u64) -> Option<Vec3> {
     let world = &game.engine.world;
-    place(world, se_ecs::peek_entity(world, EntityId(hero))?)
+    place(world, crate::game::entity(world, hero)?)
 }
 
 fn is_flat(game: &Game<'_>, hero: u64) -> bool {
     let world = &game.engine.world;
-    se_ecs::peek_entity(world, EntityId(hero)).is_some_and(|e| {
+    crate::game::entity(world, hero).is_some_and(|e| {
         world.get::<Transform>(e).is_some() && world.get::<Transform3d>(e).is_none()
     })
 }

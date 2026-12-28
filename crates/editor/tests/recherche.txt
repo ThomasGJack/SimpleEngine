@@ -1,0 +1,129 @@
+# Demande en français|la même en anglais|outils attendus (noms ou morceaux de noms), un seul suffit.
+faire tomber la pluie|make it rain|make_it_rain,set_weather
+changer l'heure de la journée|set the time of day to sunset|set_time_of_day
+faire tomber de la neige au sol|deep snow on the ground|ground_,loose_ground,snow,set_season,set_weather
+créer une rivière|create a river|river_create
+générer une ville|generate a city|city_generate
+sculpter une montagne|sculpt a mountain in the terrain|terrain_sculpt,terrain_create
+planter une forêt|scatter trees to make a forest|vegetation_scatter,tree
+ajouter une voiture qu'on peut conduire|add a drivable car|vehicle_spawn,vehicle_enter,vehicle_drive
+régler la suspension de la voiture|tune the car suspension|vehicle_set_params,vehicle_part,vehicle_mechanics
+faire s'écrouler un immeuble|collapse a building|structure_object,structure_push
+mettre le feu à une maison|set a house on fire|heat_,fire_create
+créer une explosion|make an explosion|blast,gas_,fire_create
+verser du miel|pour honey|liquid_
+accrocher une corde à un poteau|hang a rope between two poles|rope_create
+faire bouger un drapeau dans le vent|flag waving in the wind|wind_cloth,set_wind
+allumer une lampe avec un interrupteur|connect a light bulb to a switch|electric_device,electric_cable
+créer un personnage réaliste|create a realistic human character|figure_create
+changer les vêtements du personnage|change the character's clothes|clothes_dress
+faire courir le personnage|make the character run animation|anim_
+faire parler un personnage avec les lèvres|lip sync dialogue|lipsync_say
+un garde qui voit et entend le joueur|guard that sees and hears the player|senses_guard_create
+ajouter un ennemi qui poursuit le joueur|add an enemy that chases the player|create_npc,npc,nav_,brain_,senses
+une quête avec récompense|create a quest with a reward|create_quest,quest_
+un dialogue avec un marchand|dialogue with a shopkeeper|dialogue_,shop_
+un inventaire pour le joueur|player inventory|inventory_
+un menu principal avec un bouton jouer|main menu with a play button|ui_write_screen,ui_import_template,ui_open
+afficher le score à l'écran|show the score on screen|ui_
+ajouter une minicarte|add a minimap|ui_add_minimap
+dessiner un sprite de chat|draw a pixel art cat|sprite_create,sprite_draw
+construire un niveau en tuiles|build a 2D tile map level|tilemap_
+mettre une musique d'ambiance|add background music|music,generate_music
+ajouter un bruit de pas|add a footstep sound effect|sound,audio
+changer la caméra pour suivre le joueur|camera follow the player|camera,describe_component
+créer une cinématique|create a cutscene|cine_create
+enregistrer une vidéo du jeu|record a video of the game|record_video,cine_export_video
+prendre une capture d'écran|take a screenshot|screenshot,capture_view
+pourquoi mon jeu est lent|why is my game slow, profile performance|profile,tick_profile,gpu_timings,auto_tune
+améliorer les fps|improve the frame rate|auto_tune,set_render_quality,set_upscaling,frame_pacing
+exporter le jeu pour windows|export the game to an exe|build_game
+publier mon jeu sur une page web|publish my game online on a web page|publish_
+faire une version android|build for android phone|build_game,mobile
+ajouter des boutons tactiles|add on-screen touch controls|set_touch_controls
+changer les touches du clavier|remap keyboard keys|input
+jouer en ligne avec des amis|play online with friends|play_multiplayer,invite_,make_multiplayer
+sauvegarder la partie du joueur|save the player's progress|save_write,save_,player_save,data_
+annuler la dernière action|undo the last change|undo
+supprimer un objet de la scène|delete an object from the scene|delete_entity
+déplacer un objet|move an object to a position|move_entities,set_component
+dupliquer un objet|duplicate an object|duplicate_entities
+faire un cube qui tombe avec la gravité|cube falling with gravity rigid body|create_entity,physics,collider,add_
+attacher un chapeau sur la tête|attach a hat to the head|attach_entity,anim_hold_item
+lancer un rayon pour détecter un mur|raycast to detect a wall|physics_raycast
+créer une charnière de porte|door hinge joint|joint_create,mechanism_create,action_object_add
+écrire un script luau|write a luau script|write_script,add_script
+voir les erreurs du script|see script errors and logs|get_logs,check_script,read_console
+mettre un point d'arrêt|set a breakpoint in a script|debug_set_breakpoint
+traduire le jeu en anglais|translate the game to spanish|translation
+rendre le jeu accessible aux daltoniens|colorblind accessibility|accessib
+faire un pont suspendu|suspension bridge|bridge_create
+un avion qui vole|flying airplane|vehicle_
+un bateau à voile|sailing boat|vehicle_,naval,boat,wind,wave
+un vaisseau spatial|spaceship in orbit|space_ship,space_
+une foule de passants|crowd of pedestrians|crowd_
+des vaches dans un pré|herd of cows in a field|animals_
+une créature à six pattes|six legged walking creature|creature_create
+casser une vitre|break a window glass|destruction_
+rouille et saleté sur une voiture|rust and dirt on a car|wear_
+une matière bois réaliste|realistic wood material texture|patine,material,generate_texture,matter
+reflets avec lancer de rayons|ray tracing reflections|raytracing,ray_tracing
+un écran de chargement|loading screen|loading_screen
+importer un modèle blender|import a 3d model glb file|import_asset,blender,inspect_model
+transformer une photo en objet 3d|turn a photo into a 3d object|photo_object,generate_model_from_image
+tester le jeu automatiquement|automatically playtest my game and find bugs|tester_play,playtest
+entraîner une petite ia|train a small neural network npc|brain_
+installer un mod|create a mod for the game|mod_
+un circuit de course|race track with checkpoints|race_
+déployer un serveur de jeu|deploy the game server|deploy_server
+marée et vagues de l'océan|ocean waves|sea,wave,ocean
+étoiles et lune à la vraie place|real stars and moon for a location|place_sky,sky
+# Demandes écrites une fois les poids réglés : au premier essai, 88 % en français et 96 % en anglais.
+il fait nuit et la lune brille|make it night time|set_time_of_day,place_sky,heavens
+inonder la vallée|flood the valley|river_flood,liquid_
+un tunnel dans la colline|dig a cave in the hill|terrain_add_cave,terrain_sculpt,ground_dig,proc_caves
+un labyrinthe|generate a maze|proc_maze
+des maisons avec des meubles|house with furniture|furniture_place,build_place,city_generate,proc_village
+un camion avec une remorque|truck with a trailer|vehicle_design,vehicle_trailers
+un hélicoptère|helicopter|vehicle_design,vehicle_
+la voiture se déforme quand elle tape un mur|car deforms on impact|vehicle_damage,vehicle_crash
+un train sur des rails|train on rails|vehicle_rails,vehicle_design,vehicle_switch
+des oiseaux qui volent en groupe|flock of birds|animals_
+un dragon|a dragon creature|creature_create
+le héros grimpe à une échelle|character climbs a ladder|gesture_
+le personnage attrape une caisse|character picks up a crate|hand_
+expression triste du visage|sad facial expression|face_
+un pnj qui se souvient des conversations|npc remembers conversations|npc_remember,npc_memories,lives_,talk_
+vendre des objets dans un magasin|sell items in a store|shop_
+gagner de l'expérience|gain experience points|skill_
+fabriquer une épée|craft a sword|craft_,data_define_recipe
+barre de vie|health bar|ui_
+menu pause|pause menu|ui_
+sous-titres|subtitles|show_subtitle,accessib,lipsync
+la manette ne marche pas|gamepad bindings|input
+bruit de pluie|rain sound|make_it_rain,sound,audio
+baisser le volume de la musique|lower the music volume|audio,music
+faire vibrer un pont avec le vent|bridge swaying in the wind|bridge,wind
+une grue qui soulève|crane lifting a load|machine_
+un aimant|magnet|electric_magnet
+un ballon qui éclate|balloon bursting|gas_
+fondre du métal|melt metal|heat_
+du sable qui coule|sand dunes and footprints|loose_,soil_
+une porte qui s'ouvre toute seule|automatic sliding door|mechanism_create,nav_door,action_object
+un ascenseur|elevator|elevator,mechanism_create
+chercher le chemin le plus court|find a path for an npc|nav_path,nav_build
+évacuer un stade en panique|evacuate a stadium|crowd_
+ambiance de film d'horreur|horror movie color grading|apply_color_look,set_render_
+flou d'arrière-plan|depth of field blur|set_render_effect,photo_
+le jeu a planté|crash report|crash
+revenir à la version d'avant|restore a previous version|undo,team_restore,git,rollback
+vérifier que tout marche sur steam deck|check steam deck compatibility|deck_check
+un effet magique de particules|magic particle effect|effect_from_text
+créer un shader|write a custom shader|write_shader
+compresser les textures|compress textures|compress_textures
+trouver les fichiers inutilisés|find unused files|find_unused_assets
+le joueur 2 en écran partagé|split screen local coop|setup_local_players
+rejouer une course fantôme|ghost car replay|trail_,replay_
+un combat de boss en équipe|raid boss with party|dungeon_,mmo_,party_
+lumière d'une torche|torch light|light,create_entity
+rendre un objet métallique|make an object look metallic|material,matter_apply,patine

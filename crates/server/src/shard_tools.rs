@@ -82,7 +82,7 @@ pub fn defs() -> Vec<ToolDef> {
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
-                    "layer": { "type": "integer", "minimum": 0 }
+                    "layer": { "type": "integer", "description": "Nouvelle couche ; 0 : monde commun", "minimum": 0 }
                 }),
                 &["id", "layer"],
             ),

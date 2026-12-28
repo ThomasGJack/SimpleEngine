@@ -577,6 +577,9 @@ impl Renderer3d {
                 return;
             }
             poses.push(instance.model, p, skeleton, pose);
+        } else if model.is_some_and(|m| m.live) {
+            // `LIVE_MESH` de `pbr.wgsl` : les rayons ne voient pas ce maillage.
+            r.joints[3] = u32::MAX;
         }
     }
 

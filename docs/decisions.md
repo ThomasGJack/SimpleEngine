@@ -3526,31 +3526,41 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Où l'on mesure | Dans un second moteur de rendu, hors écran, à la taille de la fenêtre ; la partie est en pause | L'interface du jeu et la synchronisation verticale ne faussent rien. Prix : la mémoire des modèles est prise deux fois pendant la recherche |
 | Une mesure | La caméra marche 24 images puis s'arrête 12 images, dans la vue de la scène et une autre tournée d'un tiers de tour. Temps : la vue la plus lourde, sans les 10 % d'images les plus longues. Écart : FLIP à l'image « ultra », moyenne du mouvement et de l'arrêt | Un réglage peut être juste à l'arrêt et laisser des traînées. L'ultra est prise après le même nombre d'images : seule la différence de réglage compte |
 | La recherche | Les quatre préréglages, puis chaque réglage changé seul autour du meilleur qui tient, puis le meilleur ensemble calculé d'un coup et mesuré en vrai, et ainsi de suite | Le résultat n'est jamais moins bon que le meilleur préréglage. Deux économies ne s'ajoutent pas toujours : l'ensemble est toujours vérifié |
-| Marge | 7 % du temps d'une image pendant la recherche, 3 % à la vérification de 120 images | L'interface et les moments chargés doivent y tenir |
+| Marge | 10 % du temps d'une image pendant la recherche, 7 % à la vérification, trois ou quatre séries de 60 images | L'interface et les moments chargés doivent y tenir |
 | Le créateur | Ce qu'il a réglé lui-même ne change pas, sauf le préréglage | L'allure du jeu est son choix |
 | Le joueur | Son préréglage passe devant les réglages trouvés. Lancer le réglage automatique oublie ses choix de préréglage, d'échelle, d'ombres et de distance ; « Rétablir par défaut » oublie les réglages trouvés | Le dernier geste gagne |
 | Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
 | Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
-| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 au lieu de 120 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
+| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 par série au lieu de 60 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
 | Grandes images | L'écart se lit sur une soixantaine de carreaux de 128 pixels répartis dans l'image, à pleine finesse, dès que l'image en compte deux fois plus | En 4K, comparer chaque pixel prenait plus de temps que dessiner : la recherche s'arrêtait après trop peu d'essais |
 | Programme de lumière taillé pour la scène (phase 173) | Si le jeu ne s'en sert pas encore, tous les essais gardent le programme général | Compilé à côté, il arrivait au milieu de la recherche : la même ultra passait de 92 à 44 ms |
+| Fréquence de la carte | Avant chaque série de la vérification, 0,4 s de travail lourd ; la série la plus rapide compte, dès que deux sur trois se confirment à 3 % | Le même réglage passait de 4 à 6 ms d'une recherche à l'autre. Une carte peu occupée peut ralentir ; ce n'est pas prouvé ici |
+| Shaders préparés pendant la recherche | Ce temps est rendu à la recherche, jusqu'à 105 s avant la vérification (60 s pour une recherche de 30 s) | Une première recherche en forêt n'a fait que 11 essais, la carte presque inactive pendant 80 s |
+| Images aussi belles (écarts à 1 % près) | La moins chère est gardée | Sinon le hasard des mesures choisit entre elles |
+| Réglages qui vont ensemble | Avant de changer un réglage à la fois, la recherche essaie la lumière par rayons dans l'image la plus petite, puis plus grande tant qu'elle tient, et les rayons de « high » au plus léger | Seule, la lumière par rayons est trop chère, et une image plus petite n'aide que si elle est allumée : une recherche sur trois la manquait dans la pièce à fenêtre en 1440p |
+| Relancer la recherche | Les réglages en place restent s'ils tiennent et si rien n'est plus fidèle d'au moins 10 % | Le jeu ne change pas d'allure ni de cadence pour un gain à peine visible |
 | MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
 | Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
 | Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
 | Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
 | Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
 
-**Mesures du 2026-12-27**, RTX 5070 Ti, pilote 621.40, commit `e5b4e0e95`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), et écart en moins par rapport au meilleur préréglage qui tient.
+**Mesures du 2026-12-28**, RTX 5070 Ti, pilote 621.40, `banc_reglage`, un processus neuf par scène. Commit `ff6d6c287` pour les trois lignes marquées †, `40ad4d30c` pour les autres, pas remesurées depuis. Temps vérifié, écart à l'ultra (0 : la même image), écart en moins par rapport au meilleur préréglage qui tient, puis différence de temps entre deux recherches : la même relancée, et une autre qui ne sait rien de la première.
 
-| Scène | 60 i/s en 4K | 144 i/s en 1440p |
+| Scène | 60 i/s en 4K (16,67 ms) | 144 i/s en 1440p (6,94 ms) |
 |---|---|---|
-| monde3d | 5,65 ms, 0 (l'ultra tient) | 2,46 ms, 0 (l'ultra tient) |
-| forêt | 9,01 ms, 0,015, −47 % | 6,87 ms, 0,013, −51 % |
-| rue mouillée de nuit | 14,73 ms, 0,081, −69 % | 5,07 ms, 0,085, −67 % |
-| marché de nuit | 14,19 ms, 0,056, −21 % | 5,79 ms, 0,061, −47 % |
-| pièce à fenêtre | 14,77 ms, 0,047, −74 % | 4,69 ms, 0,043, −74 % |
+| monde3d | 5,37 ms, 0 (l'ultra tient) ; 0,0 et 0,0 % | 2,40 ms, 0 (l'ultra tient) ; 1,0 et 0,7 % |
+| forêt | 7,79 ms, 0,015, −47 % ; 1,8 et 1,5 % | 4,39 ms, 0,013, −51 % ; 0,8 et 1,1 % |
+| rue mouillée de nuit | 14,33 ms, 0,078, −70 % ; 1,6 et 1,0 % | 4,91 ms, 0,085, −67 % ; 4,5 et 4,3 % |
+| marché de nuit | † 13,96 ms, 0,057, −20,3 % ; 2,0 et 2,3 % | † 5,23 ms, 0,061, −46 % ; 0,4 et 3,2 % |
+| pièce à fenêtre | 13,10 ms, 0,046, −74 % ; 1,2 et 0,9 % | † 5,65 ms, 0,043, −75 % ; 0,6 et 0,8 % |
 
-La cadence est tenue 10 fois sur 10 et la recherche dure 5 à 95 s. **Critère manqué :** deux recherches de suite donnent des temps à 5 % près dans 5 cas sur 10 seulement ; les autres s'écartent de 6 à 49 %, pour une image presque aussi fidèle. **Non vérifié :** la Radeon 780M. Les caustiques (phase 212) ont rejoint les réglages essayés après ces mesures.
+- **Cadence :** tenue 10 fois sur 10. **Durée :** 8 à 98 s.
+- **Image :** au moins 20 % plus proche de l'ultra dans les 8 cas où l'ultra ne tient pas, de justesse au marché de nuit en 4K. Il s'arrêtait à 18 % en `40ad4d30c` : la recherche gaspillait des essais sur des rayons trop chers. Elle s'arrête maintenant à la première taille d'image qui dépasse.
+- **Deux recherches à 5 % près :** 10 fois sur 10 quand on relance le réglage, comme le fait un joueur, et aussi quand la seconde repart de rien. La relance garde les réglages en place, sauf gain net. En `40ad4d30c`, le marché de nuit s'écartait encore de 22,1 % en 4K et de 11,4 % en 1440p en repartant de rien.
+- **Non vérifié :** la Radeon 780M.
+
+Passages précédents, avec deux recherches qui s'ignorent : `e5b4e0e95`, cadence 10 sur 10, accord 5 sur 10 ; `18b69a822`, cadence 9 sur 10, accord 8 sur 10. `bcfd0e5ec` : cadence 10 sur 10, accord 7 sur 10 à la relance, avant l'essai conjoint des rayons et de la taille de l'image. Une première recherche juste après une compilation est restée 80 s avec la carte presque inactive ; la préparation des shaders est la cause probable, pas prouvée. La carte restait vers 2 850 MHz pendant qu'elle travaillait : sa fréquence n'explique pas les écarts d'une recherche à l'autre. L'ultra coûte jusqu'à deux fois plus pendant la recherche qu'à la vérification (98 contre 52 ms au marché de nuit) ; cause non trouvée.
 
 **Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.
 
@@ -4228,4 +4238,34 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 |---|---|---|
 | Ombre du soleil des squelettes, formes et foules | Retirée de la lumière des rayons au moment de la poser sur l'image, d'après la carte d'ombre des seuls objets animés | Mettre ces corps dans la structure des rayons la referait à chaque image pour chacun. La carte existe déjà : « haute » s'en sert pour la même raison. |
 | Caméra immobile | La moyenne des images repart quand ce que les rayons ignorent change (`settled_whole`) | L'empreinte des rayons disait la vue posée : un corps qui marche y laissait des silhouettes. |
+| Corps animé tout près du sol | L'image dessinée marque les surfaces que les rayons connaissent ; les autres ne sont jamais remplacées | Resserrer la distance aurait laissé des taches là où les niveaux de détail diffèrent. Une surface oubliée garde son image, au lieu de prendre celle du sol. |
 | Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |
+
+## Forge à sons (phase 227) — 2026-12-27
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Origine du son | Pièces simulées à 48 kHz (bobine et rupteur, membrane, pavillon en guide d'ondes, air comprimé) | Une phrase ou un réglage change le son comme sur un vrai avertisseur, sans fichier à télécharger. |
+| Accord | La raideur de la membrane est cherchée en mesurant la note obtenue, sur un autre fil, dès qu'un avertisseur approche | Une membrane s'accroche à son pavillon : aucune formule simple ne donne la bonne note. La recherche prend 4 à 135 ms, trop pour une image. |
+| Avertisseur d'usine | Déduit de la sorte, du poids et de la longueur du véhicule ; un composant `Horn` le remplace | Tous les véhicules déjà faits klaxonnent sans rien changer aux scènes. |
+| Touche | H, et un bit à part dans les entrées | Les huit boutons ont tous un rôle selon l'engin. Le bit tient dans l'octet des axes : aucun octet de plus. |
+| Appui | Écrit par le serveur dans `VehicleEquipment::horn` ; le conducteur l'entend dès l'appui | Un script peut aussi le tenir. Un conducteur qui n'y touche pas ne coupe pas ce qu'un script a demandé. |
+| Nombre | Huit avertisseurs entendus à la fois, les plus proches | Objectif : 1 ms par image, placement compris (`cost_of_eight_close_horns`). Première version sur le PC fixe : voitures 0,92 ms, camions 1,05, paquebots 1,16, trains à cinq notes 2,16. |
+| Coût des trompes à air | Quatre membranes à la fois en simple précision, deux sous-pas au lieu de quatre, tranches de pavillon deux fois plus longues ; un avertisseur électrique garde son découpage | Dans le conteneur, huit trains passent de 2,95 à 1,28 ms, huit camions de 1,51 à 1,01, huit paquebots de 1,79 à 1,08 ; sur le PC fixe, au pire de cinq essais, 0,91, 0,74 et 0,78 (voitures : 0,87). Écart moyen de timbre : 0,5 à 1 dB par tiers d'octave (4 dB au pire, sur un seul tiers du train), 0,06 dB pour la voiture. |
+| Niveau d'un avertisseur | Mesuré valve ouverte d'un coup | Avec une valve lente, la mesure finissait avant le son : deux réglages extrêmes sur 160 sortaient bien trop fort, jusqu'à mille fois. |
+| Moteurs de voiture | Le calcul des gaz de la page remplace les bouffées dessinées de la phase 219, réglé pour sonner comme la page, que Thomas préfère | Écart avec la page, sur 25 régimes de cinq moteurs : 3,1 dB en moyenne (`moteurs_page -- ecart`), contre 5,7 à la première version. Écart avec les trois vrais moteurs : V8 3,1 dB au lieu de 6,3, camion 9,8 au lieu de 11,6, berline 13,6 au lieu de 18,1 (la page : 3,6, 9,0 et 13,8 ; sa turbulence a été réglée sur ce même V8). Coût de dix moteurs proches, tout compris, sur le PC fixe : 0,89 ms par image en médiane, 0,92 au pire de cinq essais (limite 1 ms ; l'ancien calcul : 0,93). |
+| Pièces d'échappement devinées | Silencieux plus long et moins gros, peu de laine, résonateur réduit au tiers ; un catalyseur ne détend l'onde que sur 17 % de sa section (`CATALYST_OPEN`) ; tuyau élargi au-dessus de 7000 tr/min | Les anciennes chambres creusaient un trou de 10 à 20 dB entre 150 et 300 Hz et laissaient trop de grave : le son était creux. Un catalyseur est plein de canaux étroits, pas une chambre vide |
+| Bruits d'appoint | Claquements, admission, souffle et sifflement du turbo bien plus bas ; ils remontent avec l'usure, le froid et les pannes | Presque absents de la page. Le mouvement des gaz suffit |
+| Coût des gaz | Simple précision, quatre cylindres ou quatre tuyaux à la fois (`glam::Vec4`), gaz calculés un échantillon sur deux, sinus approchés au millième | Cinq à six fois moins cher que la page (V8 : 0,08 ms par image au lieu de 0,49). À la cadence pleine, la ressemblance ne gagne rien : 3,7 dB sur le V8 dans les deux cas. Aucune dépendance ni code `unsafe` de plus |
+| Niveau d'un moteur à l'autre | 30 % des écarts de force entre échappements sont gommés (`EVEN`) | En vrai, un échappement libre de course couvre cent fois une berline : l'admission et la mécanique des moteurs calmes prenaient toute la place. Un silencieux retiré reste nettement plus fort |
+
+## Ce qu'une IA voit des outils MCP (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Longueur d'une description | 2 048 caractères au plus, mots-clés compris, contrôlé par `se_mcp::problems` | Claude Code coupe au-delà sans le dire ; le détail va dans la réponse d'un outil de lecture (`get_render_settings {effect}`). |
+| Langue des descriptions | Elles restent en français, suivies de mots-clés anglais | Traduire plus de 900 outils ferait deux textes à tenir. Les logiciels cherchent par mots, souvent en anglais : quelques mots suffisent. |
+| Recherche `find_tools` | Classement par mots pondérés selon leur rareté, avec une table de synonymes | Immédiat, sans modèle à charger ni appel réseau, et corrigeable en une ligne. |
+| Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
+| Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
+| Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |

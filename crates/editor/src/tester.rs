@@ -15,6 +15,7 @@ use client::{game_io, game_ui, race_view};
 use se_command::{Command, CommandSource, EntityId, IdAllocator, entity_by_id};
 use se_core::Engine;
 use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_render::{ScreenshotRequest, TextureFilter};
 use se_script_api::creator::PlayerData;
@@ -126,6 +127,11 @@ impl Workshop for GameWorkshop {
         let _ = game_ui::load_flow(world, &self.assets, None);
         self.screens(engine);
         Ok(())
+    }
+
+    fn scenes(&self, world: &World) -> (u64, bool) {
+        let turn = se_script_api::scene_turn(world);
+        (turn.opened, turn.current == turn.first)
     }
 
     fn screens(&self, engine: &mut Engine) {

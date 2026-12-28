@@ -221,12 +221,15 @@ fn trapped_island() -> Trapped {
     });
     game.script(
         "heros.luau",
-        "p[2] < -8 or settings.respawn",
+        "p[2] < -20 or settings.respawn",
         "settings.respawn",
     );
+    // Sans la mer, le héros ne nage plus : il tombe.
+    game.remove("mer", "Water");
     game.hide("chute sans fin au bord de l'île", |d| {
         d.kind == Kind::EndlessFall
     });
+    // Trop hauts pour s'y agripper.
     for (name, x, z, sx, sz) in [
         ("mur nord", 12.0, 5.5, 5.4, 0.4),
         ("mur sud", 12.0, 10.5, 5.4, 0.4),
@@ -235,7 +238,7 @@ fn trapped_island() -> Trapped {
     ] {
         game.add(json!({
             "Name": name,
-            "Transform3d": { "translation": [x, 2, z], "scale": [sx, 4, sz] },
+            "Transform3d": { "translation": [x, 4, z], "scale": [sx, 8, sz] },
             "Model3d": { "model": "@cube" },
             "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } }
         }));

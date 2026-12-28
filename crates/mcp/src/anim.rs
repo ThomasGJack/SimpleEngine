@@ -86,7 +86,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "anim_events",
-            description: "Derniers événements d'animation arrivés en jeu (phase 125) : numéro `seq`, tick, entité, nom, clip, instant exact dans le clip, position et lacet du personnage à cet instant, données ; et les blessures (`wounds`) des événements `hit` : attaquant, cible, dégâts, vie restante. Filtres `id`, `name`, `since` (numéro déjà lu), `limit` (défaut 20).",
+            description: "Derniers événements d'animation arrivés en jeu : numéro `seq`, tick, entité, nom, clip, instant exact dans le clip, position et lacet du personnage à cet instant, données ; et les blessures (`wounds`) des événements `hit` : attaquant, cible, dégâts, vie restante. Filtres `id`, `name`, `since` (numéro déjà lu), `limit` (défaut 20).",
             schema: object(
                 json!({ "id": id_prop("Entité"), "name": { "type": "string" },
                         "since": { "type": "integer", "minimum": 0 },
@@ -98,7 +98,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "anim_memory",
-            description: "Mémoire des clips d'animation (phase 126) : clips connus et en mémoire, taille compressée et taille sans compression, plus grand écart de pose mesuré (mm), budget. Les clips sont lus au premier usage ; au-delà du budget, ceux qui ne sont plus joués rendent leur mémoire. « model » : détail clip par clip d'un modèle .glb. « budget_mb » : change le budget jusqu'à l'arrêt du moteur (défaut 64, 24 sur téléphone).",
+            description: "Mémoire des clips d'animation : clips connus et en mémoire, taille compressée et taille sans compression, plus grand écart de pose mesuré (mm), budget. Les clips sont lus au premier usage ; au-delà du budget, ceux qui ne sont plus joués rendent leur mémoire. « model » : détail clip par clip d'un modèle .glb. « budget_mb » : change le budget jusqu'à l'arrêt du moteur (défaut 64, 24 sur téléphone).",
             schema: object(
                 json!({ "model": { "type": "string", "description": "Modèle .glb, ex. models/personnage.glb" },
                         "budget_mb": { "type": "number", "minimum": 1, "maximum": 4096 } }),
