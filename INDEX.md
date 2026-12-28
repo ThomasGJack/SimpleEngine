@@ -152,6 +152,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/ci-alleger-target.sh` | Retire nos crates d'un dossier `target`, garde les dépendances (cache de GitHub, disque du PC fixe) |
 | `scripts/mesures-site.ps1` | Refait les mesures de performance affichées sur le site (médiane de plusieurs passages) et écrit `perfs.json` et `perfs-detail.json` ; `-Portable` : version courte ; `-Reunir` : assemble les fichiers des deux machines |
 | `scripts/comparer-versions.ps1` | Compile plusieurs versions du moteur à part et mesure chaque étape de la carte graphique sur le même jeu (`banc_jeu`), en alternant les versions ; `-Ciel` ajoute la mesure de la Voûte |
+| `scripts/mesure-detail-variable.ps1` | Phase 184 : toutes les mesures du détail variable sur un PC avec carte graphique (`-Parties scene,ville,socle,mous`), dans un clone à part, avec un journal |
 | `scripts/perf-check.sh` / `scripts/perf-check.ps1` | Phase 63 : banc `perf_bench` (1000 sprites, release) comparé à `perf/baseline-<os>-<arch>.seperf` (créée au premier lancement, ignorée par git) ; code 1 en cas de régression |
 | `scripts/paquet-ville-rp.ps1` | Phase 65 : archive Windows de la démo Ville RP (client `dist`, assets utiles, `multijoueur.toml`) et son empreinte |
 | `scripts/dev-postgres.sh` | PostgreSQL local jetable (`start`/`stop`/`url`) pour `se_persist` et le test de reconnexion |
