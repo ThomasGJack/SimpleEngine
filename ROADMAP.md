@@ -17,7 +17,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 4 | 6 | 0 |
+| C. Matières, météo et voitures | 5 | 5 | 0 |
 | D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 5 | 1 | 2 |
@@ -28,7 +28,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Phase | Ce qui reste |
 |---|---|
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
-| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
 **Codé, reste une mesure ou un essai**
@@ -945,7 +944,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « mets du sable », « de la neige » ou « de la boue » donne une matière qui tient, coule et garde les empreintes comme la vraie, sans choisir de grandeur physique ;
   - par MCP, « fais marcher ce personnage dans la neige et donne la force du sol » rend les valeurs et une capture.
 
-### [ ] Phase 189 — Tissu vivant, drapeaux et vêtements
+### [x] Phase 189 — Tissu vivant, drapeaux et vêtements
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** un drapeau et un t-shirt bougent déjà, mais un coureur par temps calme ne sent pas l'air, et un personnage ne porte qu'un vêtement simulé.
 - **Référence :** fiche [`14_tissu.md`](docs/references-calculees/docs/14_tissu.md) : drapeau de 1,5 × 1 m à 3, 7 et 14 m/s, t-shirt et short sur un coureur à 2,70 m/s. Ce sont des calculs sans mesure en face : ils donnent une allure et un ordre de grandeur, pas une vérité.
