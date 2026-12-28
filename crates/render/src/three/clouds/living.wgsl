@@ -52,8 +52,8 @@ struct Matter {
     rain: f32,
 };
 
-// Ce qu'il y a au point `p`. `fine` : avec les petits détails.
-fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
+// Nuage au point `p`, sans la pluie. `fine` : avec les petits détails.
+fn cloud_matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
     var out = Matter(0.0, 0.0, 0.0);
     let base = cloud_data.near_map.w;
     let q = p - vec3<f32>(cloud_data.drift.x, 0.0, cloud_data.drift.y);
@@ -96,6 +96,14 @@ fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
         let d = remap(mix(n.r, 1.0, cloud_data.stratus.x * cloud_data.stratus.x), 1.0 - cloud_data.stratus.x * slab, 1.0);
         out.water += smoothstep(0.0, 0.4, d) * 0.25 * PER_GRAM;
     }
+    return out;
+}
+
+// Tout ce qu'il y a au point `p`, pluie comprise.
+fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
+    var out = cloud_matter(p, m, fine);
+    let base = cloud_data.near_map.w;
+    let q = p - vec3<f32>(cloud_data.drift.x, 0.0, cloud_data.drift.y);
     // Pluie sous les nuages : extinction mesurée des averses, 0,25 R^0,67 par km.
     var rain = m.z * step(p.y, base + 400.0);
     rain += cloud_data.stratus.w * step(p.y, cloud_data.stratus.y);
@@ -186,7 +194,7 @@ fn way_out(p: vec3<f32>, dir: vec3<f32>) -> f32 {
     var after = 100.0;
     for (var i = 0; i < 3; i++) {
         let q = p + dir * 0.5 * (before + after);
-        let m = matter(q, cloud_map(q.xz), false);
+        let m = cloud_matter(q, cloud_map(q.xz), false);
         tau += (m.water + m.ice) * (after - before);
         before = after;
         after *= 3.2;
@@ -249,6 +257,10 @@ fn on_ray(ro: vec3<f32>, rd: vec3<f32>, far: f32) -> vec3<f32> {
     return vec3<f32>(p.x, p.y + far * far * (1.0 - rd.y * rd.y) / (2.0 * EARTH_R), p.z);
 }
 
+// Pas dans la pluie qui se partagent un calcul de lumière. Sous un nuage, elle ne change que sur des
+// centaines de mètres, et la chercher coûte plus de vingt lectures du ciel.
+const RAIN_SHARE: u32 = 4u;
+
 // Marche dans les nuages depuis `ro` vers `rd`, jusqu'à `limit` mètres, avec `steps` pas.
 fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f32) -> CloudLight {
     var out = CloudLight(vec3<f32>(0.0), 1.0, 0.0, vec3<f32>(0.0));
@@ -276,6 +288,9 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     var clear = 0.0;
     var stride = 0.0;
     var last = 1e-3;
+    // Lumière de la pluie, et pas à faire avant de la recalculer.
+    var rain_light = vec3<f32>(0.0);
+    var rain_left = 0u;
     for (var i = 0; i < i32(steps) * 2 && t < t1; i++) {
         let open = max(60.0, t * 0.05) * fineness;
         var dt = open * select(1.0, 0.5, crowded);
@@ -305,7 +320,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
             for (var k = 0; k < 5; k++) {
                 let middle = 0.5 * (clear + edge);
                 let q = on_ray(ro, rd, middle);
-                let there = matter(q, cloud_map(q.xz), fine);
+                let there = cloud_matter(q, cloud_map(q.xz), fine);
                 if there.water + there.ice > 1e-6 {
                     edge = middle;
                 } else {
@@ -328,11 +343,27 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         if sigma < 1e-6 {
             continue;
         }
-        // La pluie, diffuse, se contente d'une ombre grossière : sous une averse, elle remplit l'écran.
-        let tau = sun_depth(p, sun, select(6.0, sun_steps, cloudy));
-        let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
-        let sides = depths(p, map);
-        let light = cloud_scatter(p, tau, single, rd, sides);
+        var light = rain_light;
+        if cloudy || rain_left == 0u {
+            // La pluie, diffuse, se contente d'une ombre grossière : sous une averse, elle remplit
+            // l'écran. Elle est éclairée au milieu des pas qui partagent ce calcul.
+            var q = p;
+            var over = map;
+            if !cloudy {
+                q = on_ray(ro, rd, min(here + 0.5 * f32(RAIN_SHARE - 1u) * open, t1));
+                over = cloud_map(q.xz);
+            }
+            let tau = sun_depth(q, sun, select(6.0, sun_steps, cloudy));
+            let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
+            light = cloud_scatter(q, tau, single, rd, depths(q, over));
+            if !cloudy {
+                rain_light = light;
+                rain_left = RAIN_SHARE;
+            }
+        }
+        if !cloudy {
+            rain_left -= 1u;
+        }
         var bright = 0.0;
         // L'éclair est dans le nuage : la pluie n'en reçoit que ce qui sort par sa base.
         let under = exp(min(p.y - cloud_data.near_map.w, 0.0) / 500.0);

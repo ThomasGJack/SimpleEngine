@@ -224,6 +224,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Une averse plus légère à dessiner (phase 194)** : les rideaux de pluie lointains, les gouttes hors de l'image et la brume des roues demandent moins de calcul, sans changement visible.
 - **Image de référence et luxmètre prêts plus vite.** Le moteur ne prépare que les parties de la lumière utiles à la scène : sans carte graphique, la première mesure de lux passe de 3 minutes à 1 et demande trois fois moins de mémoire, avec les mêmes valeurs.
 - **Les bateaux lèvent les vagues de leur coque (phase 208).** La résistance vient de la forme sous l'eau, calée puis vérifiée sur 308 mesures en bassin : une coque longue et fine file, une coque large plafonne. La vitesse de pointe d'un bateau lent peut changer un peu.
 - **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.

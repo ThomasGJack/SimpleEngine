@@ -115,6 +115,15 @@ fn pixel_at(w: f32) -> f32 {
     return 2.0 * w / (length(up) * rain.motion.w);
 }
 
+// Vrai si un trait de `a` à `b` passe tout entier d'un même côté de l'image.
+fn beside(a: vec4<f32>, b: vec4<f32>) -> bool {
+    // Les gouttes les plus proches dépassent leur trait de quelques pixels.
+    let edge = 1.05;
+    let low = max(a.xy + edge * a.w, b.xy + edge * b.w);
+    let high = min(a.xy - edge * a.w, b.xy - edge * b.w);
+    return any(low < vec2<f32>(0.0)) || any(high > vec2<f32>(0.0));
+}
+
 fn falling(v: u32, index: u32) -> Drop {
     var i = index;
     var k = 0u;
@@ -135,14 +144,12 @@ fn falling(v: u32, index: u32) -> Drop {
         return hidden();
     }
     let p = cam + off;
-    if !drop_falls(p) || in_cabin(p) {
-        return hidden();
-    }
     // Traînée laissée pendant la pose, vue depuis la caméra qui avance.
     let trail = (velocity - rain.camera.xyz) * rain.field.y;
     let head = nature.view_proj * vec4<f32>(p, 1.0);
     let tail = nature.view_proj * vec4<f32>(p - trail, 1.0);
-    if head.w < 0.15 || tail.w < 0.15 {
+    // Trois gouttes sur quatre sont hors de l'image : inutile de chercher leur abri.
+    if head.w < 0.15 || tail.w < 0.15 || beside(head, tail) || !drop_falls(p) || in_cabin(p) {
         return hidden();
     }
     let size = rain.motion.zw;
@@ -331,6 +338,10 @@ fn fs_rain(in: Drop) -> Veil {
         alpha *= ink * (1.0 - age) * 0.6;
     } else {
         let r = length(in.uv);
+        // Les coins du carré sont vides.
+        if r >= 1.0 {
+            discard;
+        }
         // Deux tailles de bruit, tournées l'une par rapport à l'autre : la grille ne se voit pas.
         let q = in.uv * select(1.3, 1.9, in.kind.x > 2.5);
         let turned = vec2<f32>(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
