@@ -299,6 +299,23 @@ pub(super) type MeshBuffers = (wgpu::Buffer, wgpu::Buffer);
 
 /// Crée et remplit les tampons d'un maillage ; `rays` : aussi lus par les rayons.
 pub(super) fn mesh_buffers(device: &wgpu::Device, mesh: &MeshData, rays: bool) -> MeshBuffers {
+    let (vertices, indices) = mesh_usages(rays);
+    (
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.mesh_vertices"),
+            contents: bytemuck::cast_slice(&mesh.vertices),
+            usage: vertices,
+        }),
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.mesh_indices"),
+            contents: bytemuck::cast_slice(&mesh.indices),
+            usage: indices,
+        }),
+    )
+}
+
+/// Usages des sommets et des indices d'un maillage.
+fn mesh_usages(rays: bool) -> (wgpu::BufferUsages, wgpu::BufferUsages) {
     let rt_usage = if rays {
         // BLAS_INPUT : géométrie des structures d'accélération (phase 24).
         // COPY_SRC : géométrie relue par l'image de référence (phase 149).
@@ -306,23 +323,86 @@ pub(super) fn mesh_buffers(device: &wgpu::Device, mesh: &MeshData, rays: bool) -
     } else {
         wgpu::BufferUsages::empty()
     };
-    (
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("se_render.mesh_vertices"),
-            contents: bytemuck::cast_slice(&mesh.vertices),
-            // STORAGE + COPY_DST : maillages déformés hors du moteur de rendu (tissu
-            // simulé en calcul GPU, phase 32).
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | rt_usage,
-        }),
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("se_render.mesh_indices"),
-            contents: bytemuck::cast_slice(&mesh.indices),
-            usage: wgpu::BufferUsages::INDEX | rt_usage,
-        }),
-    )
+    // STORAGE + COPY_DST : maillages déformés hors du moteur de rendu (tissu simulé en calcul
+    // GPU, phase 32).
+    let vertices =
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+    (vertices | rt_usage, wgpu::BufferUsages::INDEX | rt_usage)
+}
+
+/// Géométries préparées ensemble, envoyées au GPU en un seul paquet : un tampon d'échange pour
+/// toutes au lieu de deux par maillage.
+#[derive(Default)]
+pub(super) struct Parcel {
+    bytes: Vec<u8>,
+    /// Tampon à remplir, début dans `bytes`, longueur.
+    copies: Vec<(wgpu::Buffer, u64, u64)>,
+}
+
+impl Parcel {
+    fn buffer(
+        &mut self,
+        device: &wgpu::Device,
+        label: &str,
+        contents: &[u8],
+        usage: wgpu::BufferUsages,
+    ) -> wgpu::Buffer {
+        // Une copie se fait par quatre octets : sommets et indices en ont toujours un multiple.
+        let size = contents.len() as u64;
+        debug_assert_eq!(size % wgpu::COPY_BUFFER_ALIGNMENT, 0);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let start = self.bytes.len() as u64;
+        self.bytes.extend_from_slice(contents);
+        self.copies.push((buffer.clone(), start, size));
+        buffer
+    }
+
+    /// Comme [`mesh_buffers`] ; les tampons ne sont remplis qu'à l'envoi.
+    fn mesh(&mut self, device: &wgpu::Device, mesh: &MeshData, rays: bool) -> MeshBuffers {
+        let (vertices, indices) = mesh_usages(rays);
+        (
+            self.buffer(
+                device,
+                "se_render.mesh_vertices",
+                bytemuck::cast_slice(&mesh.vertices),
+                vertices,
+            ),
+            self.buffer(
+                device,
+                "se_render.mesh_indices",
+                bytemuck::cast_slice(&mesh.indices),
+                indices,
+            ),
+        )
+    }
+
+    fn send(&mut self, gpu: &GpuContext) {
+        if self.copies.is_empty() {
+            return;
+        }
+        let staging = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("se_render.parcel"),
+                contents: &self.bytes,
+                usage: wgpu::BufferUsages::COPY_SRC,
+            });
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.parcel"),
+            });
+        for (buffer, start, size) in self.copies.drain(..) {
+            encoder.copy_buffer_to_buffer(&staging, start, &buffer, 0, size);
+        }
+        gpu.queue.submit([encoder.finish()]);
+        self.bytes.clear();
+    }
 }
 
 /// Os et poids des sommets, numérotés à partir de `first` ; `None` : maillage sans os.
@@ -1147,6 +1227,19 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Normal(Some(prep)))
     }
 
+    /// Jusqu'à [`Self::send_parcel`], la géométrie des modèles dynamiques est mise de côté pour
+    /// partir en un seul paquet : un mur brisé en envoie des dizaines à la même image.
+    pub fn open_parcel(&mut self) {
+        self.parcel.get_or_insert_default();
+    }
+
+    /// Envoie ce qui a été mis de côté depuis [`Self::open_parcel`]. À appeler avant de dessiner.
+    pub fn send_parcel(&mut self, gpu: &GpuContext) {
+        if let Some(mut parcel) = self.parcel.take() {
+            parcel.send(gpu);
+        }
+    }
+
     /// Phase 119 : envoie une géométrie calculée par le jeu (morceaux d'un mur, corps mou),
     /// sans niveaux de détail ni copie en mémoire vive. `slot` : modèle dynamique qui ne sert
     /// plus, remplacé par celui-ci.
@@ -1223,6 +1316,7 @@ impl Renderer3d {
         kind: UploadKind,
     ) -> Result<ModelId, RenderError> {
         let normal = matches!(kind, UploadKind::Normal(_));
+        let c = std::time::Instant::now();
         let like = match kind {
             UploadKind::Dressed(_, like) => Some(like),
             UploadKind::Part(_, like) => like,
@@ -1230,7 +1324,7 @@ impl Renderer3d {
         };
         let mut levels = Vec::new();
         let mut prep = None;
-        let (slot, merged, ready, bounds) = match kind {
+        let (slot, merged, mut ready, bounds) = match kind {
             UploadKind::Normal(ready) => {
                 prep = ready;
                 (None, None, Vec::new(), None)
@@ -1251,6 +1345,15 @@ impl Renderer3d {
             }
         };
         let device = &gpu.device;
+        if !normal
+            && ready.is_empty()
+            && let Some(parcel) = self.parcel.as_mut()
+        {
+            let rays = self.rt.is_some();
+            let drawn = model.meshes.iter().filter(|m| !m.indices.is_empty());
+            ready = drawn.map(|m| parcel.mesh(device, m, rays)).collect();
+        }
+        let c = crate::chrono::add(0, c);
         self.detail_used |= model.meshes.iter().any(|m| !m.detail.is_empty());
         self.living_used |= model
             .materials
@@ -1310,6 +1413,7 @@ impl Renderer3d {
             }
             (textures, materials, meshes)
         };
+        let c = crate::chrono::add(1, c);
         let id = match slot {
             Some(slot) if (slot.0 as usize) < self.models.len() => slot,
             _ => ModelId(self.models.len() as u32),
@@ -1332,6 +1436,7 @@ impl Renderer3d {
             }
             rt.tracer.set_meshes(id.0, &groups);
         }
+        let c = crate::chrono::add(2, c);
         let floors = if normal {
             let ModelPrep {
                 lods,
@@ -1346,6 +1451,7 @@ impl Renderer3d {
         } else {
             None
         };
+        let c = crate::chrono::add(3, c);
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
@@ -1440,6 +1546,7 @@ impl Renderer3d {
                 }
             }
         }
+        crate::chrono::add(4, c);
         Ok(id)
     }
 
@@ -1530,6 +1637,10 @@ impl Renderer3d {
                 "{} sommets fournis pour le maillage {mesh} qui en a {expected}",
                 vertices.len()
             )));
+        }
+        // Un sommet mis de côté ne doit pas arriver après celui qui le remplace.
+        if let Some(parcel) = self.parcel.as_mut() {
+            parcel.send(gpu);
         }
         gpu.queue
             .write_buffer(&gpu_mesh.vertices, 0, bytemuck::cast_slice(vertices));

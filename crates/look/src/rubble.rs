@@ -409,7 +409,30 @@ impl RubbleViews {
                 .get_resource::<se_core::FixedStep>()
                 .map_or(0.05, |s| s.0),
         };
-        for entity in entities {
+        // Une casse fait des dizaines de modèles à la même image : ils partent ensemble.
+        let t = std::time::Instant::now();
+        if std::env::var_os("SEUL").is_none() { three.open_parcel(); }
+        let shown = self.show_all(scene, world, (gpu, three), &entities, now);
+        let a = t.elapsed().as_secs_f64() * 1e3;
+        three.send_parcel(gpu);
+        let b = t.elapsed().as_secs_f64() * 1e3;
+        let t = std::time::Instant::now();
+        gpu.queue.submit([]);
+        let c = t.elapsed().as_secs_f64() * 1e3;
+        if b > 0.3 { println!("EXTRACT {a:.3} envoi {:.3} vidage {c:.3} | tampons {}", b - a, se_render::chrono::show()); }
+        shown
+    }
+
+    fn show_all(
+        &mut self,
+        scene: &mut RubbleScene<'_>,
+        world: &World,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        entities: &[Entity],
+        now: Moment,
+    ) -> Result<()> {
+        let alpha = now.alpha;
+        for &entity in entities {
             let place = world
                 .get::<Transform3d>(entity)
                 .copied()

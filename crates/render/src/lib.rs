@@ -58,6 +58,18 @@ pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
+#[allow(missing_docs)]
+pub mod chrono {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    pub static T: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+    pub fn add(i: usize, t: std::time::Instant) -> std::time::Instant {
+        T[i].fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
+        std::time::Instant::now()
+    }
+    pub fn show() -> String {
+        T.iter().map(|t| format!("{:.3} ", t.swap(0, Relaxed) as f64 / 1e6)).collect()
+    }
+}
 pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
 pub use offscreen::{
