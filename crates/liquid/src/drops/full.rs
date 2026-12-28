@@ -401,6 +401,7 @@ pub(super) fn step(
         .collect();
     let waters = pools(world);
     let notches = choose(world, &blobs, budget, dt);
+    let eases = !(world.get_resource::<Detail>()).is_some_and(|d| d.settings().everything);
     let mut arrived = Vec::new();
     for (n, (entity, blob)) in blobs.iter_mut().enumerate() {
         if live && works.0.get(entity).is_some_and(|w| w.is_late(dt)) {
@@ -526,6 +527,8 @@ pub(super) fn step(
         blob.spout = spout.map(|s| super::Spout { open: false, ..s });
         bulk.gravity = gravity;
         bulk.liquid = liquid;
+        // « Tout calculer » : le cœur aussi reste fin.
+        bulk.ease_core(eases);
         let full = blob.full.get_or_insert_with(|| Full::new(bulk.cell()));
         full.cell = bulk.cell();
         full.grains = match (&same, &extent) {

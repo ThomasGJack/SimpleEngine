@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un feu qui brûle comme un vrai (phase 191).** Hauteur des flammes, chaleur, vitesse de montée et battements suivent les lois mesurées en laboratoire, du feu de camp au feu de 300 kW, sans rien régler. « Allume un feu de camp et vérifie-le » : outil MCP `fire_check`, bouton **Comparer aux vrais feux** de l'éditeur, `heat.fire_profile` en Luau. Douze feux à la fois au lieu de huit.
+- **Le vent couche les flammes par le haut** : presque nul au ras du sol, il pousse la pointe plus que le pied.
 - **Les assistants IA trouvent mieux les outils du moteur.** `find_tools` comprend une demande en français ou en anglais et place le bon outil parmi les cinq premiers bien plus souvent, avec ses arguments pour l'appeler aussitôt. Chaque outil porte aussi des mots-clés anglais, que cherchent Claude Code et Codex.
 - **Rien n'est plus coupé.** Claude Code s'arrête à 2 048 caractères par outil : la liste des effets d'image, trois fois plus longue, passe dans `get_render_settings {effect}`. Un contrôle automatique refuse un outil trop long, mal décrit ou qu'un logiciel d'IA rejetterait.
 - **Des erreurs qui remettent l'IA sur la voie** : arguments attendus rappelés après un appel raté, noms presque justes acceptés, réponses environ 20 % plus courtes.
@@ -223,6 +225,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Un objet brisé n'est plus découpé deux fois** : l'affichage reprend les morceaux que la physique a déjà découpés. Ils sont identiques.
 - **Pierre, terre et crépi se dessinent plus vite, en qualité haute.** Leur reflet, très étalé, se tire des rayons déjà lancés pour la lumière au lieu d'en demander d'autres, et suit de plus près la loi du reflet.
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
 - **La qualité automatique réagit tout de suite à une charge qui saute (phase 184).** Quand l'image devient d'un coup nettement trop longue, elle baisse en quelques images d'autant de paliers qu'il faut, au lieu d'un palier par seconde et demie. Un chargement ou un shader compilé ne la trompe pas.
@@ -245,6 +248,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Cent corps au sol ne ralentissent plus le jeu.** Un corps tombé que rien ne pousse s'endort et ne coûte plus rien ; un choc, une poussée ou la perte de son appui le réveille. Pendant la chute, les articulations et la lecture des appuis se calculent sur tous les cœurs, sans changer un seul mouvement.
+- **Un feu dégage exactement la puissance demandée** : le calcul des flammes créait un peu de combustible, soit 5 % de chaleur de trop.
+- **Flammes et fumées plus légères à l'image.** Un feu se dessine en ne parcourant que sa colonne de flammes et de fumée, et plusieurs feux séparés ne passent plus par le tri des transparents.
+- **La lumière d'un feu suit l'heure sur une image à l'arrêt.** Passer du jour à la nuit sans lancer la partie laissait autour du feu la faible lumière du jour.
+- Une flamme éblouissante n'est plus jaune citron avec la courbe d'image par défaut (ACES) : elle pâlit vers le blanc, comme sur une photo.
+- **Une grande poutre de béton entaillée ne porte plus trop.** La machine d'essai la donnait jusqu'à 1,7 fois plus solide que ne le permet la physique. La fissure est maintenant calculée à partir de l'entaille : 326 des 330 lignes du tableau publié ConcreteTBF sont retrouvées à moins de 15 %, contre 284 avant.
+- **Verser de l'eau à côté d'une flaque de miel dans l'éditeur en pause.** `liquid_pour` refusait le second liquide tant que le jeu n'avait pas tourné ; chacun a maintenant sa place.
+- **Chute d'eau plus nette.** Une lame d'eau qui tombe ne montre plus de rayures ni de petits trous à la taille des cellules du calcul, et la nappe la rejoint sans liseré clair au bord.
 - **Ombres gardées pour de bon.** Un objet immobile à la taille quelconque (un sol de 14,2 m) tremblait au dernier chiffre entre deux images, et toutes les ombres autour étaient redessinées pour rien. De même, un corps couché dont la chair ne s'écrase nulle part garde maintenant son ombre, et cent corps immobiles demandent moins de calcul.
 - **Un tas de boue ne s'étale plus sans fin (phase 188).** Dans le calcul exact des sols, la boue posée sur un sol glissait lentement, longtemps après être tombée. Un cylindre démoulé s'affaisse maintenant de 43 %, comme le dit un second calcul indépendant, et reste dans la tolérance de la loi publiée. La phase 188 est terminée.
 - **Relever la part de l'ECS ne ralentit plus le lancement des systèmes** : une mesure tous les cent ticks au lieu de dix, sans rien ajouter aux autres. `scripts/mesures-ecs.ps1` compare l'ECS d'origine et notre copie sur le même commit : compilation, vitesse et même résultat.
@@ -256,6 +266,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une cuve d'eau posée sur le sol** a la bonne teinte, en temps réel comme dans l'image de référence, et ne change plus d'aspect pour un dixième de millimètre. Une cuve vide, seul liquide de la scène, ne ferme plus le jeu.
 - **Les animaux et les personnages font de l'ombre au soleil en « ultra ».** Les rayons ne voient pas les corps animés, et leur ombre au sol se perdait. Elle est revenue, pour un corps seul comme pour une foule, sans traînée derrière un corps en marche.
 - **Les sabots, les pieds et les museaux près du sol restent visibles en « ultra ».** Vu d'un peu loin, ce qui touchait presque le sol en prenait la couleur : le museau noir d'un cerf qui broute devenait vert.
+- **« Ultra » plus stable et moins cher quand le soleil avance.** Dans une vue fixe, l'image vibrait légèrement à chaque pas du soleil et demandait trop de rayons. Des rebonds que rien ne montrait se calculaient aussi. Sur une RTX 5070 Ti en 1080p, une petite scène en plein soleil passe de 7,6 à 5,4 ms par image.
 - **Plus de liseré clair autour des corps animés en « ultra ».** Un trait d'un pixel séparait les pieds de leur ombre. Les ombres lointaines, hachées par le même défaut, sont continues.
 - **Plus d'images fantômes en « ultra » quand la caméra ne bouge pas.** Un personnage qui passait devant une caméra fixe s'effaçait en une suite de silhouettes ; la fumée, l'herbe au vent et l'eau étaient lissées de la même façon.
 - **Un terrain usé par l'eau puis refait se redessine.** Après une crue puis `river_age`, ou une nouvelle cuisson, l'écran gardait le sol d'avant autour de la nouvelle eau.

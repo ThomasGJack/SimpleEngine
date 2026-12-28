@@ -24,7 +24,7 @@ struct Params {
     // connue.
     size: vec4<u32>,
     // x : numéro de l'image ; y : 1 si ni la vue ni la scène ne changent ;
-    // z : 1 si les pixels bien connus attendent leur tour.
+    // z : 1 si les pixels bien connus attendent leur tour, plus 2 si seuls le soleil et le ciel changent.
     pace: vec4<u32>,
     // xyz : vers le soleil ; w : 1 s'il éclaire.
     sun_dir: vec4<f32>,
@@ -335,7 +335,7 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     // Vue immobile : l'image finale est la moyenne de toutes, ses premiers tirages comptent le plus.
     let still = params.pace.y == 1u;
-    if count < select(8.0, 24.0, still) || params.pace.z == 0u {
+    if count < select(8.0, 24.0, still) || (params.pace.z & 1u) == 0u {
         return ALWAYS;
     }
     // Reflet net qui glisse sur sa surface : sans tirage de cette image, on ne sait pas quel objet
@@ -1007,7 +1007,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
 // donc aucune image d'avant ne l'adoucit et ses pixels restaient en marches d'escalier. Moyenne des
 // neuf pixels, là seulement où le reflet passe d'un objet à un autre.
 fn soften_reflected_edge(p: vec2<i32>, g: Guide, own_z: f32, own: vec4<f32>, filtered: vec4<f32>) -> vec4<f32> {
-    if params.pace.y == 1u || g.roughness >= POLISHED || own_z <= 0.0 {
+    if params.pace.y == 1u || (params.pace.z & 2u) != 0u || g.roughness >= POLISHED || own_z <= 0.0 {
         return filtered;
     }
     var total = 4.0;

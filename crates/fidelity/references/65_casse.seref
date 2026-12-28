@@ -155,6 +155,246 @@ probe = "lab"
 measure = "garcia-320"
 
 [[line]]
+id = "concretetbf-01"
+title = "Poutre de béton de 50 mm, portée 125 mm, entaille de 10 mm : force maximale"
+expected = 2.7
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-01"
+
+[[line]]
+id = "concretetbf-02"
+title = "Poutre de béton de 50 mm, portée 125 mm, entaille de 25 mm : force maximale"
+expected = 1.2
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-02"
+
+[[line]]
+id = "concretetbf-03"
+title = "Poutre de béton de 60 mm, portée 250 mm, entaille de 20 mm : force maximale"
+expected = 2.1
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-03"
+
+[[line]]
+id = "concretetbf-04"
+title = "Poutre de béton de 75 mm, portée 150 mm, entaille de 10 mm : force maximale"
+expected = 2.988
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-04"
+
+[[line]]
+id = "concretetbf-05"
+title = "Poutre de béton de 75 mm, portée 150 mm, entaille de 20 mm : force maximale"
+expected = 2.171
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-05"
+
+[[line]]
+id = "concretetbf-06"
+title = "Poutre de béton de 75 mm, portée 150 mm, entaille de 30 mm : force maximale"
+expected = 1.484
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-06"
+
+[[line]]
+id = "concretetbf-07"
+title = "Poutre de béton de 75 mm, portée 150 mm, entaille de 40 mm : force maximale"
+expected = 0.922
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-07"
+
+[[line]]
+id = "concretetbf-08"
+title = "Poutre de béton de 100 mm, portée 250 mm, entaille de 20 mm : force maximale"
+expected = 4.7
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-08"
+
+[[line]]
+id = "concretetbf-09"
+title = "Poutre de béton de 100 mm, portée 250 mm, entaille de 50 mm : force maximale"
+expected = 2
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-09"
+
+[[line]]
+id = "concretetbf-10"
+title = "Poutre de béton de 100 mm, portée 400 mm, entaille de 40 mm : force maximale"
+expected = 2.776
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-10"
+
+[[line]]
+id = "concretetbf-11"
+title = "Poutre de béton de 100 mm, portée 400 mm, entaille de 40 mm : force maximale"
+expected = 2.9
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-11"
+
+[[line]]
+id = "concretetbf-12"
+title = "Poutre de béton de 150 mm, portée 600 mm, entaille de 30 mm : force maximale"
+expected = 2.5
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-12"
+
+[[line]]
+id = "concretetbf-13"
+title = "Poutre de béton de 150 mm, portée 600 mm, entaille de 45 mm : force maximale"
+expected = 2.1
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-13"
+
+[[line]]
+id = "concretetbf-14"
+title = "Poutre de béton de 150 mm, portée 600 mm, entaille de 60 mm : force maximale"
+expected = 1.5
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-14"
+
+[[line]]
+id = "concretetbf-15"
+title = "Poutre de béton de 150 mm, portée 600 mm, entaille de 50 mm : force maximale"
+expected = 4.2
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-15"
+
+[[line]]
+id = "concretetbf-16"
+title = "Poutre de béton de 200 mm, portée 500 mm, entaille de 40 mm : force maximale"
+expected = 7.8
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-16"
+
+[[line]]
+id = "concretetbf-17"
+title = "Poutre de béton de 200 mm, portée 500 mm, entaille de 100 mm : force maximale"
+expected = 3.3
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-17"
+
+[[line]]
+id = "concretetbf-18"
+title = "Poutre de béton de 250 mm, portée 800 mm, entaille de 60 mm : force maximale"
+expected = 9.589
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-18"
+
+[[line]]
+id = "concretetbf-19"
+title = "Poutre de béton de 250 mm, portée 1000 mm, entaille de 83 mm : force maximale"
+expected = 6.225
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-19"
+
+[[line]]
+id = "concretetbf-20"
+title = "Poutre de béton de 300 mm, portée 900 mm, entaille de 20 mm : force maximale"
+expected = 31.601
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-20"
+
+[[line]]
+id = "concretetbf-21"
+title = "Poutre de béton de 300 mm, portée 1200 mm, entaille de 120 mm : force maximale"
+expected = 6.9
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-21"
+
+[[line]]
+id = "concretetbf-22"
+title = "Poutre de béton de 300 mm, portée 1300 mm, entaille de 120 mm : force maximale"
+expected = 6.946
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-22"
+
+[[line]]
+id = "concretetbf-23"
+title = "Poutre de béton de 360 mm, portée 900 mm, entaille de 140 mm : force maximale"
+expected = 30.068
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-23"
+
+[[line]]
+id = "concretetbf-24"
+title = "Poutre de béton de 400 mm, portée 1000 mm, entaille de 80 mm : force maximale"
+expected = 12.1
+unit = "kN"
+tolerance = "15 %"
+source = "El-Tohfa et Aljamaan (2024), ConcreteTBF, CC BY 4.0 : essais rassemblés, voir docs/decisions.md"
+probe = "lab"
+measure = "concretetbf-24"
+
+[[line]]
 id = "energie-fissure"
 title = "Énergie prise par une fissure du béton"
 expected = 72.5

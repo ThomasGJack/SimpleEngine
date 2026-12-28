@@ -30,13 +30,14 @@ fn every_wired_line_is_measured_and_faithful() {
         if row.status.measured() {
             assert!(row.cost.is_some(), "{} : coût absent", row.id);
         } else {
-            // Lumière, visages, images, vitesse et photo : leurs sondes sont dans le client, qui a
+            // Lumière, visages, images, vitesse, photo et feu : leurs sondes sont dans le client, qui a
             // ses tests.
             let in_client = [
                 "lumiere/",
                 "images/",
                 "vitesse/",
                 "photo/",
+                "feu/",
                 "visage/visage-",
             ]
             .iter()
