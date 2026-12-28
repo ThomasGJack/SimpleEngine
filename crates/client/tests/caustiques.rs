@@ -228,7 +228,8 @@ fn a_prism_in_real_time_follows_the_reference() {
 }
 
 /// En « ultra », le sol devant une vitre plate reçoit le soleil une seconde fois, renvoyé par elle : la
-/// même image que sans vitre, sous un soleil plus fort de la part de Fresnel. Sans photon ni grain.
+/// même image que sans vitre, sous un soleil plus fort de la part de Fresnel et du sol qui se reflète
+/// lui aussi dans la vitre. Sans photon ni grain.
 #[test]
 fn a_flat_pane_sends_the_sun_back() {
     let Some(mut r) = renderer((240, 136)) else {
@@ -252,11 +253,30 @@ fn a_flat_pane_sends_the_sun_back() {
         material: Some(glass(CROWN)),
         ..ModelInstance::new(
             cube,
-            Mat4::from_translation(Vec3::Y * 0.5) * Mat4::from_scale(Vec3::new(4.0, 1.0, 0.006)),
+            Mat4::from_translation(Vec3::Y * 0.5) * Mat4::from_scale(Vec3::new(1.8, 1.0, 0.006)),
         )
     };
     // Le reflet couvre le sol de 0 à 0,55 m devant la vitre.
-    let view = camera(Vec3::new(0.0, 1.0, 0.7), Vec3::new(0.0, 0.0, 0.28));
+    // De côté : une surface rugueuse y renvoie autant le soleil que son reflet. De face, elle renvoie
+    // moins le second, ce qui cachait un reflet compté deux fois.
+    let view = camera(Vec3::new(0.5, 1.0, 0.28), Vec3::new(0.0, 0.0, 0.28));
+    let both = [floor.clone(), pane];
+    let mut f = frame(&both, view, 0.0);
+    f.light = sun(toward, 4.0);
+    f.light.shadows = true;
+    let mut truth = |bounces: u32| {
+        let how = PathTraceSettings {
+            samples: 256,
+            bounces,
+        };
+        let out = r.render_reference(&f, how).unwrap().hdr;
+        let part = (49..87).flat_map(|y| (100..140).map(move |x| (x, y)));
+        part.map(|(x, y)| out.pixel(x, y)[1]).sum::<f32>()
+    };
+    let (direct, all) = (truth(0), truth(1));
+    let around = (all / direct - 1.0) * (1.0 + sent);
+    println!("vitre : soleil {sent:.3}, sol {around:.3}");
+    assert!(around > 0.02 && around < 0.1, "{around}");
     let mut shot = |all: &[ModelInstance], power: f32| {
         let mut f = frame(all, view, 0.0);
         f.light = sun(toward, power);
@@ -279,9 +299,9 @@ fn a_flat_pane_sends_the_sun_back() {
             .fold(0.0, f32::max);
         (mean, grain)
     };
-    let lit = shot(&[floor.clone(), pane], 4.0);
-    let plain = shot(std::slice::from_ref(&floor), 4.0);
-    let stronger = shot(&[floor], 4.0 * (1.0 + sent));
+    let lit = shot(&both, 4.0);
+    let plain = shot(&both[..1], 4.0);
+    let stronger = shot(&both[..1], 4.0 * (1.0 + sent + around));
     save("vitre_soleil", &lit);
     for y in [55, 68, 80] {
         let (seen, grain) = level(&lit, y);
@@ -289,7 +309,7 @@ fn a_flat_pane_sends_the_sun_back() {
         println!("rangée {y} : {seen:.1}, loi {high:.1}, sans vitre {low:.1}, grain {grain:.1}");
         assert!(high - low > 8.0);
         assert!(
-            (seen - high).abs() < 0.2 * (high - low),
+            (seen - high).abs() < 0.05 * (high - low),
             "{seen} pour {high}"
         );
         assert!(grain < 4.0, "{grain}");

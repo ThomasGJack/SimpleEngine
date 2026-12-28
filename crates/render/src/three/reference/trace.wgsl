@@ -666,6 +666,8 @@ fn fresnel_dielectric(cos_i: f32, eta: f32) -> f32 {
 // Phase 212 — lumière cherchée par un rayon d'ombre : 256 le soleil, 512 une lampe, 0 une autre. Une
 // surface qui porte ce drapeau (`Instance.mesh`) l'arrête : des photons apportent cette lumière.
 var<private> photon_bit: u32;
+// Part du reflet du soleil que `direct_ideal` doit encore compter sur une vitre.
+var<private> sun_mirrored: f32 = 1.0;
 
 fn water_row(i: u32) -> vec4<f32> {
     return params.water[i];
@@ -1063,6 +1065,24 @@ fn pane_seen(p: vec3<f32>, l: vec3<f32>) -> PaneSun {
     return out;
 }
 
+// Part du reflet de la vitre touchée en `p` que `pane_seen` compte déjà.
+fn pane_counted(p: vec3<f32>) -> f32 {
+    var share = 0.0;
+    for (var i = 0u; HAS_PANES && i < min(params.pane_count.x, 16u); i++) {
+        let center = pane_row(4u * i);
+        let u = pane_row(4u * i + 1u);
+        let v = pane_row(4u * i + 2u);
+        let at = p - center.xyz;
+        let n = normalize(cross(u.xyz, v.xyz));
+        if abs(dot(at, n)) < center.w * 1.05 + 1e-4
+            && abs(dot(at, u.xyz)) < 1.01 * dot(u.xyz, u.xyz)
+            && abs(dot(at, v.xyz)) < 1.01 * dot(v.xyz, v.xyz) {
+            share = max(share, u.w);
+        }
+    }
+    return share;
+}
+
 // Lumière directe du soleil et d'une lampe ponctuelle tirée au sort. Ces sources n'ont pas de
 // surface dans la scène : elles ne sont jamais touchées par un rayon.
 fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
@@ -1078,7 +1098,9 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         // Une image en temps réel ne connaît les photons que sur ce que voit la caméra.
         photon_bit = select(0u, 256u, HAS_CAUSTICS || spread_bounce == 0u);
-        var f = material_eval(m, s, v, l) * params.sun_color.rgb;
+        var facing = m;
+        facing.f0 *= sun_mirrored;
+        var f = material_eval(facing, s, v, l) * params.sun_color.rgb;
         var start = fiber_leave(origin, s.position, l);
         var toward = l;
         var reach = FAR;
@@ -1796,7 +1818,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 if s.front && bounce <= max_bounces {
                     var g = m;
                     let r0 = (s.ior - 1.0) / (s.ior + 1.0);
-                    // Après un rebond mat, ce reflet est une caustique : les photons la portent.
+                    // Après un rebond mat, ce reflet est une caustique : les photons la portent, ou
+                    // `pane_seen` devant une vitre plate, pour le soleil seulement.
                     let caustic = floor_roughness > 0.0 && (HAS_CAUSTICS || bounce == 1u) && casts_photons(hit.instance);
                     g.f0 = vec3<f32>(select(r0 * r0, 0.0, caustic));
                     g.multi = vec3<f32>(0.0);
@@ -1806,7 +1829,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     g.diffuse = body.diffuse * ((1.0 - f) * s.opacity);
                     g.diffuse_scale = body.diffuse_scale;
                     g.relief = body.relief;
+                    if floor_roughness > 0.0 {
+                        sun_mirrored = 1.0 - pane_counted(s.position);
+                    }
                     radiance += through * direct_ideal(s, v, g);
+                    sun_mirrored = 1.0;
                 }
                 crossings += 1u;
                 if crossings > MAX_CROSSINGS {
