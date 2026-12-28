@@ -114,6 +114,24 @@ fn cs_blur(@builtin(global_invocation_id) id: vec3<u32>) {
             return;
         }
     }
+    // Rien à étaler autour : inutile de chercher la surface.
+    var around: array<vec4<f32>, 25>;
+    var any_light = false;
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let q = p + vec2<i32>(x, y) * step;
+            if any(q < vec2<i32>(0)) || any(q > last) {
+                continue;
+            }
+            let light = textureLoad(light_in, q, 0);
+            around[(y + 2) * 5 + x + 2] = light;
+            any_light = any_light || any(light.rgb != vec3<f32>(0.0));
+        }
+    }
+    if !any_light {
+        textureStore(light_out, p, own);
+        return;
+    }
     // Pente de la surface, du côté où elle varie le moins.
     let a = place_of(min(p + vec2<i32>(1, 0), last)).xyz - here;
     let b = here - place_of(max(p - vec2<i32>(1, 0), vec2<i32>(0))).xyz;
@@ -128,10 +146,8 @@ fn cs_blur(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
             let q = p + vec2<i32>(x, y) * step;
-            if any(q < vec2<i32>(0)) || any(q > last) {
-                continue;
-            }
-            let light = textureLoad(light_in, q, 0);
+            // Hors de l'image, l'alpha est resté nul.
+            let light = around[(y + 2) * 5 + x + 2];
             if light.a <= 0.0 {
                 continue;
             }

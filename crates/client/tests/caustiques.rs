@@ -118,6 +118,11 @@ fn close_to_the_reference(name: &str) {
     let mut pools = Vec::new();
     let mut toward = Vec3::new(0.6, -0.8, 0.2);
     let mut view = camera(Vec3::new(0.05, 0.28, 0.3), Vec3::new(0.05, 0.02, 0.0));
+    if name == "verre loin" {
+        // Peu de photons partent ; un champ étroit garde la tache assez grande pour être jugée.
+        view = camera(Vec3::new(0.3, 1.5, 3.6), Vec3::new(0.04, 0.03, 0.0));
+        view.fov_y = 5f32.to_radians();
+    }
     match name {
         "piscine" => {
             all[0].transform = Mat4::from_translation(Vec3::new(0.0, -2.5, 0.0));
@@ -138,7 +143,7 @@ fn close_to_the_reference(name: &str) {
             view = camera(Vec3::new(0.0, -0.6, 3.0), Vec3::new(0.0, -2.0, 0.0));
             toward = Vec3::new(0.3, -0.9, 0.1);
         }
-        "verre" => {
+        "verre" | "verre loin" => {
             let shape = r.load_model(&tumbler()).unwrap();
             all.push(ModelInstance {
                 material: Some(glass(CROWN)),
@@ -208,6 +213,11 @@ fn a_glass_in_real_time_follows_the_reference() {
 }
 
 #[test]
+fn a_far_glass_in_real_time_follows_the_reference() {
+    close_to_the_reference("verre loin");
+}
+
+#[test]
 fn a_ring_in_real_time_follows_the_reference() {
     close_to_the_reference("anneau");
 }
@@ -215,6 +225,35 @@ fn a_ring_in_real_time_follows_the_reference() {
 #[test]
 fn a_prism_in_real_time_follows_the_reference() {
     close_to_the_reference("prisme");
+}
+
+/// Un cube aplati en vitre ne concentre rien et ne lance rien ; un verre à la même place, si.
+#[test]
+fn a_flat_pane_costs_nothing() {
+    let Some(mut r) = renderer((160, 90)) else {
+        return;
+    };
+    let ground = r.load_model(&ModelData::plane(8.0, [1.0; 4])).unwrap();
+    let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+    let cup = r.load_model(&tumbler()).unwrap();
+    let pane = Mat4::from_translation(Vec3::Y * 0.8) * Mat4::from_scale(Vec3::new(1.2, 1.4, 0.006));
+    for (model, place, expected) in [(cube, pane, false), (cup, Mat4::IDENTITY, true)] {
+        let all = [
+            ModelInstance::new(ground, Mat4::IDENTITY),
+            ModelInstance {
+                material: Some(glass(CROWN)),
+                ..ModelInstance::new(model, place)
+            },
+        ];
+        let view = camera(Vec3::new(0.0, 1.2, 2.0), Vec3::Y * 0.3);
+        let mut f = frame(&all, view, 0.07);
+        f.light = sun(Vec3::new(0.3, -0.8, 0.2), 1.5);
+        f.light.shadows = true;
+        f.ray_traced_shadows = true;
+        r.render_3d(&f).unwrap();
+        let seen = r.renderer_3d().unwrap().ray_tracing_stats().caustics;
+        assert_eq!(seen, expected);
+    }
 }
 
 /// Sans ray tracing, l'eau dessine elle-même la lumière qui danse au fond, sans en ajouter ni en
