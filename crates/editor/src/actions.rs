@@ -2465,6 +2465,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["talk_set_persona", "talk_test"]),
     },
     EditorAction {
+        label: "Faire brûler et mesurer",
+        place: "Particules (feu et fumée)",
+        mcp: tools(&["fire_check"]),
+    },
+    EditorAction {
         label: "Faire vivre les saisons",
         place: "Inspecteur (saisons)",
         mcp: tools(&["season_set"]),

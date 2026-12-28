@@ -21,6 +21,35 @@ const HOOVER_ENERGY: f64 = 72.5;
 /// García-Álvarez, Gettu et Carol (2012), entaille au quart, portée 2,5·H : hauteur (m),
 /// contrainte nominale (MPa).
 const GARCIA: [(f64, f64); 3] = [(0.080, 3.61), (0.160, 2.66), (0.320, 2.36)];
+/// ConcreteTBF (El-Tohfa et Aljamaan, 2024, Mendeley Data, `10.17632/d3f74x9yry.1`, CC BY 4.0) :
+/// hauteur, portée, largeur, entaille (mm), énergie (N/mm), traction (MPa), module (GPa), force
+/// maximale (kN). Choix des lignes : `docs/decisions.md`, « Casser comme en laboratoire ».
+const CONCRETE_TBF: [[f64; 8]; 24] = [
+    [50.0, 125.0, 50.0, 10.0, 0.0426, 4.34, 37.0, 2.7],
+    [50.0, 125.0, 50.0, 25.0, 0.0426, 4.34, 37.0, 1.2],
+    [60.0, 250.0, 80.0, 20.0, 0.0566, 4.15, 32.0, 2.1],
+    [75.0, 150.0, 30.0, 10.0, 0.06, 3.0, 35.0, 2.988],
+    [75.0, 150.0, 30.0, 20.0, 0.06, 3.0, 35.0, 2.171],
+    [75.0, 150.0, 30.0, 30.0, 0.06, 3.0, 35.0, 1.484],
+    [75.0, 150.0, 30.0, 40.0, 0.06, 3.0, 35.0, 0.922],
+    [100.0, 250.0, 50.0, 20.0, 0.0426, 4.34, 37.0, 4.7],
+    [100.0, 250.0, 50.0, 50.0, 0.0426, 4.34, 37.0, 2.0],
+    [100.0, 400.0, 100.0, 40.0, 0.097, 2.4, 28.0, 2.776],
+    [100.0, 400.0, 100.0, 40.0, 0.097, 2.4, 28.0, 2.9],
+    [150.0, 600.0, 40.0, 30.0, 0.096, 2.3, 24.0, 2.5],
+    [150.0, 600.0, 40.0, 45.0, 0.098, 2.3, 24.0, 2.1],
+    [150.0, 600.0, 40.0, 60.0, 0.093, 2.3, 24.0, 1.5],
+    [150.0, 600.0, 80.0, 50.0, 0.0566, 4.15, 32.0, 4.2],
+    [200.0, 500.0, 50.0, 40.0, 0.0426, 4.34, 37.0, 7.8],
+    [200.0, 500.0, 50.0, 100.0, 0.0426, 4.34, 37.0, 3.3],
+    [250.0, 800.0, 100.0, 60.0, 0.041, 3.1, 25.0, 9.589],
+    [250.0, 1000.0, 80.0, 83.0, 0.0566, 4.15, 32.0, 6.225],
+    [300.0, 900.0, 150.0, 20.0, 0.09, 2.9, 25.9566, 31.6012],
+    [300.0, 1200.0, 100.0, 120.0, 0.141, 2.4, 28.0, 6.9],
+    [300.0, 1300.0, 100.0, 120.0, 0.141, 2.4, 28.0, 6.946],
+    [360.0, 900.0, 250.0, 140.0, 0.06, 3.29, 27.7658, 30.0677],
+    [400.0, 1000.0, 50.0, 80.0, 0.0426, 4.34, 37.0, 12.1],
+];
 /// Wood Handbook, tableau 5-3a, 12 % d'humidité : travail à la charge maximale (kJ/m³). Cette
 /// mesure varie de 34 % d'un arbre à l'autre (tableau 5-6).
 const WOOD_WORK: [(&str, f64); 6] = [
@@ -103,12 +132,33 @@ pub fn concrete_beams() -> Vec<Check> {
                 check_beam(format!("hoover-{:.0}-{label}", h * 1e3), &beam, known)
             })
     });
+    let pooled = CONCRETE_TBF.into_iter().enumerate().map(|(i, row)| {
+        let [h, span, width, notch, energy, tension, young, known] = row;
+        let mut beam = concrete(
+            (young * 1e9, tension * 1e6, energy * 1e3),
+            [span / 1e3, width / 1e3, h / 1e3],
+        );
+        beam.notch = notch / 1e3;
+        let curve = beam.bend();
+        Check {
+            name: format!("concretetbf-{:02}", i + 1),
+            found: curve.peak().force / 1e3,
+            known,
+            unit: "kN",
+            tolerance: 15.0,
+            curve: curve
+                .points
+                .iter()
+                .map(|p| [p.travel * 1e3, p.force])
+                .collect(),
+        }
+    });
     let garcia = GARCIA.into_iter().map(|(h, known)| {
         let mut beam = concrete((33.8e9, 3.5e6, 80.0), [2.5 * h, 0.05, h]);
         beam.notch = 0.25 * h;
         check_beam(format!("garcia-{:.0}", h * 1e3), &beam, known)
     });
-    hoover.chain(garcia).collect()
+    hoover.chain(garcia).chain(pooled).collect()
 }
 
 /// Travail pris par une poutre fissurée, face à l'énergie de fissuration du béton.

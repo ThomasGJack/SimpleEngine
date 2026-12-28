@@ -1,6 +1,11 @@
 // Phase 123 — affichage d'un volume : marche le long du rayon, absorption de Beer-Lambert,
 // émission de corps noir, lumière diffusée. Suit common.wgsl.
 
+// Largeur d'une langue de flamme, en cellules fines.
+const TONGUE_WIDTH: f32 = 2.2;
+// Pas le plus court de la marche, en cellules fines.
+const FINEST_STEP: f32 = 0.6;
+
 struct ViewParams {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
@@ -20,14 +25,15 @@ struct ViewParams {
 @group(0) @binding(4) var vel_tex: texture_3d<f32>;
 @group(0) @binding(5) var scal_tex: texture_3d<f32>;
 @group(0) @binding(6) var light_tex: texture_3d<f32>;
-@group(0) @binding(7) var<storage, read> clusters: array<Cluster>;
+@group(0) @binding(7) var<storage, read> layers: array<u32, 96>;
 @group(1) @binding(0) var scene_depth: texture_2d<f32>;
+// Volumes de l'image, déjà parcourus en demi-résolution.
+@group(1) @binding(1) var half_tex: texture_2d<f32>;
 
 struct VolumeOut {
     @builtin(position) clip: vec4<f32>,
-    // Boîte qui contient la fumée et les flammes (monde).
-    @location(0) @interpolate(flat) lo: vec3<f32>,
-    @location(1) @interpolate(flat) hi: vec3<f32>,
+    // Taille de la grille (m).
+    @location(0) @interpolate(flat) size: vec3<f32>,
 };
 
 struct Bounds {
@@ -35,27 +41,22 @@ struct Bounds {
     hi: vec3<f32>,
 };
 
-// Paquets non vides : les pas de la marche servent là où il y a quelque chose à voir.
+// Boîte de la tranche `k`, en parts de la grille ; vide si `hi` n'est pas au-dessus de `lo`.
+fn layer(k: u32) -> Bounds {
+    let i = 6u * k;
+    let low = vec3<f32>(vec3<u32>(layers[i], layers[i + 1u], layers[i + 2u]));
+    let high = vec3<f32>(vec3<u32>(layers[i + 3u], layers[i + 4u], layers[i + 5u]));
+    return Bounds(1.0 - low / LAYER_UNITS, high / LAYER_UNITS);
+}
+
+// Boîte de tout ce qu'il y a à voir.
 fn occupied() -> Bounds {
-    var b: Bounds;
-    b.lo = vec3<f32>(1.0);
-    b.hi = vec3<f32>(0.0);
-    for (var i = 0u; i < CLUSTERS.x * CLUSTERS.y * CLUSTERS.z; i++) {
-        let c = clusters[i];
-        if c.emission.w > 1e-7 || c.emission.r > 0.0 {
-            let at = vec3<f32>(vec3<u32>(
-                i % CLUSTERS.x,
-                (i / CLUSTERS.x) % CLUSTERS.y,
-                i / (CLUSTERS.x * CLUSTERS.y),
-            ));
-            b.lo = min(b.lo, at / vec3<f32>(CLUSTERS));
-            b.hi = max(b.hi, (at + 1.0) / vec3<f32>(CLUSTERS));
-        }
+    var b = Bounds(vec3<f32>(1.0), vec3<f32>(0.0));
+    for (var k = 0u; k < LAYERS; k++) {
+        let l = layer(k);
+        b.lo = min(b.lo, l.lo);
+        b.hi = max(b.hi, l.hi);
     }
-    let pad = 3.0 / vec3<f32>(P.dims.xyz);
-    let size = vec3<f32>(P.dims.xyz) * P.origin_h.w;
-    b.lo = P.origin_h.xyz + clamp(b.lo - pad, vec3<f32>(0.0), vec3<f32>(1.0)) * size;
-    b.hi = P.origin_h.xyz + clamp(b.hi + pad, vec3<f32>(0.0), vec3<f32>(1.0)) * size;
     return b;
 }
 
@@ -77,10 +78,9 @@ fn vs_volume(@builtin(vertex_index) vi: u32) -> VolumeOut {
     p[axes.y] = q.y;
     p[axes.z] = select(0.0, 1.0, face % 2u == 0u);
     let box = occupied();
-    let world = mix(box.lo, box.hi, p);
     var out: VolumeOut;
-    out.lo = box.lo;
-    out.hi = box.hi;
+    out.size = grid_size();
+    let world = P.mesh.origin_h.xyz + mix(box.lo, box.hi, p) * out.size;
     if any(box.hi <= box.lo) {
         out.clip = vec4<f32>(0.0, 0.0, -2.0, 1.0);
         return out;
@@ -104,8 +104,8 @@ struct Span {
     dir: vec3<f32>,
 };
 
-fn ray_span(in: VolumeOut, opaque: f32) -> Span {
-    let pixel = in.clip.xy;
+// `size` : taille de la grille (m).
+fn ray_span(pixel: vec2<f32>, size: vec3<f32>, opaque: f32) -> Span {
     let ndc = vec2<f32>(
         pixel.x / V.target_size.x * 2.0 - 1.0,
         1.0 - pixel.y / V.target_size.y * 2.0,
@@ -114,15 +114,24 @@ fn ray_span(in: VolumeOut, opaque: f32) -> Span {
     let hit = V.inv_view_proj * vec4<f32>(ndc, min(opaque, 1.0), 1.0);
     var s: Span;
     s.dir = normalize(far.xyz / far.w - V.eye.xyz);
-    let lo = in.lo;
-    let hi = in.hi;
     let inv = 1.0 / select(s.dir, vec3<f32>(1e-6), abs(s.dir) < vec3<f32>(1e-6));
-    let a = (lo - V.eye.xyz) * inv;
-    let b = (hi - V.eye.xyz) * inv;
-    let n = min(a, b);
-    let f = max(a, b);
-    s.near = max(max(n.x, max(n.y, n.z)), 0.0);
-    s.far = min(f.x, min(f.y, f.z));
+    // Du premier au dernier point du rayon dans une tranche occupée.
+    let from_eye = P.mesh.origin_h.xyz - V.eye.xyz;
+    s.near = 1e9;
+    s.far = 0.0;
+    for (var k = 0u; k < LAYERS; k++) {
+        let l = layer(k);
+        let a = (from_eye + l.lo * size) * inv;
+        let b = (from_eye + l.hi * size) * inv;
+        let n = min(a, b);
+        let f = max(a, b);
+        let enter = max(max(n.x, max(n.y, n.z)), 0.0);
+        let leave = min(f.x, min(f.y, f.z));
+        if l.hi.x > l.lo.x && leave > enter {
+            s.near = min(s.near, enter);
+            s.far = max(s.far, leave);
+        }
+    }
     if opaque < 1.0 {
         s.far = min(s.far, distance(hit.xyz / hit.w, V.eye.xyz));
     }
@@ -136,26 +145,60 @@ struct Sample {
     flame: vec3<f32>,
 };
 
+// Une flamme est faite de nappes plus minces qu'une cellule : la puissance calculée s'y répartit
+// en langues que le gaz emporte et étire. Deux jeux de langues se relaient, chacun remis à neuf
+// quand l'autre est seul visible. La moyenne reste 1 : ni la puissance ni la hauteur ne changent.
+fn tongues(p: vec3<f32>, v: vec3<f32>) -> f32 {
+    let h = P.mesh.origin_h.w;
+    let period = 6.0 * sqrt(h / 9.81);
+    let turn = (P.time.y + P.light.w) / period;
+    let scale = vec3<f32>(1.0, 0.4, 1.0) / (TONGUE_WIDTH * h);
+    var n = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let clock = turn + 0.5 * f32(k);
+        let age = fract(clock) - 0.5;
+        let q = (p - v * age * period) * scale + (floor(clock) * 7.3 + f32(k) * 31.7);
+        n += (1.0 - 2.0 * abs(age)) * (0.67 * noise(q) + 0.33 * noise(q * 2.3 + 11.1));
+    }
+    return 2.0 * smoothstep(0.3, 0.7, n);
+}
+
 fn volume_sample(world: vec3<f32>, cos_sun: f32) -> Sample {
-    let size = vec3<f32>(P.dims.xyz) * P.origin_h.w;
-    var uvw = (world - P.origin_h.xyz) / size;
+    let cells = vec3<f32>(P.dims.xyz);
+    let q = index_of(world - P.mesh.origin_h.xyz);
+    var uvw = q / cells;
+    // Côté de la cellule traversée : une vitesse déplace d'autant moins de cellules qu'elles
+    // sont larges.
+    let size = cells * P.mesh.origin_h.w
+        * exp(P.mesh.growth.xyz * max(max(q - P.mesh.hi.xyz, P.mesh.lo.xyz - q), vec3<f32>(0.0)));
     // Entre deux pas de simulation, le gaz continue sur sa lancée.
     let v = textureSampleLevel(vel_tex, linear_clamp, uvw, 0.0).xyz;
     uvw -= v * P.light.w / size;
+    var out: Sample;
+    // Lumière nulle : air vide (voir `cs_light`), rien à lire de plus.
+    let l = textureSampleLevel(light_tex, linear_clamp, uvw, 0.0);
+    if l.r <= 0.0 {
+        return out;
+    }
     // La puissance des flammes est rangée avec la vitesse, un pas avant les scalaires.
-    let flame = textureSampleLevel(vel_tex, linear_clamp, uvw - v * P.time.x / size, 0.0).w;
+    var flame = textureSampleLevel(vel_tex, linear_clamp, uvw - v * P.time.x / size, 0.0).w;
+    // De loin, les langues sont plus petites qu'un pixel.
+    let near = 1.0 - smoothstep(300.0, 500.0, distance(world, V.eye.xyz) / P.mesh.origin_h.w);
+    if flame > 1.0 && near > 0.0 {
+        flame *= mix(1.0, tongues(world - P.mesh.origin_h.xyz, v), near);
+    }
     let m = medium(textureSampleLevel(scal_tex, linear_clamp, uvw, 0.0), P.look.rgb);
     // Fondu au bord de la grille (la fumée ne s'arrête pas net) ; pas au sol.
-    let edge = min(uvw, 1.0 - uvw);
-    var e = min(min(edge.x, edge.z), 1.0 - uvw.y);
+    let full = grid_size();
+    let inside_p = (world - P.mesh.origin_h.xyz) / full;
+    let edge = min(inside_p, 1.0 - inside_p);
+    var e = min(min(edge.x, edge.z), 1.0 - inside_p.y);
     if P.misc.w < 0.5 {
-        e = min(e, uvw.y);
+        e = min(e, inside_p.y);
     }
-    var out: Sample;
     let fade = smoothstep(0.0, 0.1, e);
     out.extinction = m.extinction * fade;
     out.flame = flame_emission(flame) * fade;
-    let l = textureSampleLevel(light_tex, linear_clamp, uvw, 0.0);
     let tau = -log(max(l.a, 1e-6));
     let a = m.albedo * 0.5;
     // Soleil : diffusion simple dirigée, puis diffusions suivantes de plus en plus isotropes.
@@ -168,6 +211,11 @@ fn volume_sample(world: vec3<f32>, cos_sun: f32) -> Sample {
 
 fn dither(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(floor(pixel) + V.target_size.zw, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// Nombre de pas sur `length` mètres : un pas plus court que FINEST_STEP cellule n'apprend rien.
+fn steps_over(length: f32, most: u32) -> u32 {
+    return clamp(u32(ceil(length / (FINEST_STEP * P.mesh.origin_h.w))), 1u, most);
 }
 
 // rgb prémultiplié, a : opacité.
@@ -198,19 +246,78 @@ struct SceneOut {
     @location(1) normal: vec4<f32>,
 };
 
-@fragment
-fn fs_volume(in: VolumeOut) -> SceneOut {
-    let opaque = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).r;
-    let span = ray_span(in, opaque);
+fn volume_color(pixel: vec2<f32>, seed: vec2<f32>, size: vec3<f32>, opaque: f32) -> vec4<f32> {
+    let span = ray_span(pixel, size, opaque);
     if span.far <= span.near {
-        discard;
+        return vec4<f32>(0.0);
     }
-    let c = march(in.clip.xy, span, span.near, span.far, u32(V.eye.w));
+    return march(seed, span, span.near, span.far, steps_over(span.far - span.near, u32(V.eye.w)));
+}
+
+// Pixel de l'image dont la profondeur arrête le rayon du demi-pixel `h`.
+fn stop_of(h: vec2<i32>) -> vec2<i32> {
+    let last = vec2<i32>(textureDimensions(scene_depth)) - 1;
+    return clamp(2 * h, vec2<i32>(0), last);
+}
+
+// Éloignement de ce que montre un pixel, le long de l'axe de la caméra.
+fn depth_at(p: vec2<i32>) -> f32 {
+    let ndc = (vec2<f32>(p) + 0.5) / V.target_size.xy * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    return 1.0 / (V.inv_view_proj * vec4<f32>(ndc, textureLoad(scene_depth, p, 0).r, 1.0)).w;
+}
+
+// Le pixel est au bord d'un objet : les demi-pixels voisins s'arrêtent sur autre chose que lui, et
+// les mélanger ferait baver la flamme sur l'objet.
+fn at_edge(clip: vec2<f32>) -> bool {
+    let p = vec2<i32>(clip);
+    let h = (p + 1) / 2 - 1;
+    let own = depth_at(p);
+    var gap = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let q = max(h + vec2<i32>(k & 1, k >> 1u), vec2<i32>(0));
+        gap = max(gap, abs(depth_at(stop_of(q)) - own));
+    }
+    return gap > 0.03 + 0.02 * own;
+}
+
+// Un point pour quatre pixels : une flamme n'a pas de détail plus fin que ses cellules.
+@fragment
+fn fs_volume_half(in: VolumeOut) -> @location(0) vec4<f32> {
+    let opaque = textureLoad(scene_depth, stop_of(vec2<i32>(in.clip.xy)), 0).r;
+    let c = volume_color(in.clip.xy * 2.0, in.clip.xy, in.size, opaque);
     if c.a < 0.0005 {
         discard;
     }
+    return c;
+}
+
+@vertex
+fn vs_join(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(vi & 1u) * 4.0 - 1.0, f32(vi >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_join(@builtin(position) clip: vec4<f32>) -> SceneOut {
     var out: SceneOut;
-    out.color = c;
-    out.normal = vec4<f32>(0.0);
+    let uv = clip.xy * 0.5 / vec2<f32>(textureDimensions(half_tex));
+    out.color = textureSampleLevel(half_tex, linear_clamp, uv, 0.0);
+    if out.color.a <= 0.0 || at_edge(clip.xy) {
+        discard;
+    }
+    return out;
+}
+
+// Au bord des objets, chaque pixel a son propre rayon.
+@fragment
+fn fs_volume_edge(in: VolumeOut) -> SceneOut {
+    if !at_edge(in.clip.xy) {
+        discard;
+    }
+    var out: SceneOut;
+    let opaque = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).r;
+    out.color = volume_color(in.clip.xy, in.clip.xy, in.size, opaque);
+    if out.color.a < 0.0005 {
+        discard;
+    }
     return out;
 }

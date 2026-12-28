@@ -16,9 +16,9 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
-| B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 8 | 2 | 0 |
-| D. Nature, gestes et machines | 14 | 0 | 1 |
+| B. Bases du réalisme | 5 | 2 | 0 |
+| C. Matières, météo et voitures | 9 | 1 | 0 |
+| D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 8 | 0 | 0 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -37,10 +37,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
 | [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
-| [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
-| [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
@@ -688,7 +686,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AR — Corps en chair et en muscles
 
-### [ ] Phase 181 — Chair, muscles et chutes de référence
+### [x] Phase 181 — Chair, muscles et chutes de référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** un personnage du moteur tombe déjà avec de vraies masses, mais sa peau suit les os comme une coque rigide : rien ne s'écrase au sol et aucun muscle ne se voit. Rien ne dit non plus si la force d'un choc est juste.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), sept chutes filmées avec la vitesse du bassin et la force au sol.
@@ -715,6 +713,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - la déformation allégée reste à moins de 2 mm de la déformation complète pour un corps vu de près, et l'écart à l'écran sous un pixel de loin ;
   - **débutant :** un personnage neuf ou importé a sa chair, ses muscles et des chutes crédibles dès qu'il est posé, sans rien régler ;
   - par MCP, « fais tomber ce personnage dans l'escalier et montre ses muscles » donne la scène, les mesures et une capture ; en ligne, deux joueurs voient la même chute.
+- **Résultat :** sur le PC fixe (RTX 5070 Ti, 1080p, qualité haute), la chair et les muscles prennent au plus 0,3 ms de processeur et 0,05 ms de carte graphique par image pour dix corps en chute, 2,1 et 0,3 ms pour cent. Au repos, cent corps demandent 0,04 à 0,08 ms de processeur, et leurs ombres ne sont plus redessinées. Les écarts à la vidéo sont dans `docs/decisions.md`.
 
 ## Bloc AS — La voiture, dehors et dedans
 
@@ -817,7 +816,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
 
 ### [ ] Phase 185 — Liquides à détail variable
-- **État (25 décembre 2026) :** codée, reste à mesurer sur le PC fixe. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Reste : coût de miel et eau, de cinq liquides et de la cascade en 1080p sur le PC fixe ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
+- **État (25 décembre 2026) :** codée, reste à mesurer sur le PC fixe. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Le 25 décembre, sur le PC fixe, miel et eau en ultra (1280 × 720) prenaient 9,0 ms par image, contre 13,5 à 13,8 avant la phase. Reste : le bilan en qualité haute (`scripts/mesure-liquides.ps1` : miel et eau, cinq liquides, vingt posés, cascade en 1080p) ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** l'écoulement réel est juste, mais cher : du miel et de l'eau versés ensemble prennent 8,4 à 9,1 ms par image en qualité haute sur le PC fixe (1280 × 720), et cinq liquides 11,6 à 13,4 ms. Il ne sert qu'aux petits volumes. Une rivière, un robinet et une cuve sont trois calculs séparés.
 - **Référence :** le calcul complet actuel (`banc_ecoulement`) et ses lois vérifiées ; articles sur la [grille à octree avec surface adaptative](https://cs.uwaterloo.ca/~c2batty/papers/Ando2020/Ando2020.pdf) (Ando et Batty, 2020) et sur les [particules qui se divisent et fusionnent](https://history.siggraph.org/?p=102416) (Winchenbach et al., 2017). Une vidéo de référence du mainteneur est attendue : ses valeurs compléteront les critères de cette phase.
@@ -1012,7 +1011,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « ce personnage marche-t-il bien ? » rend le tableau, ce qui cloche et une capture ; en ligne, les pieds des autres joueurs ne glissent pas non plus.
 - **État (2026-12-25) :** fait. Le composant `Stride` marche, court, tourne, s'arrête et prend les escaliers dans les tolérances du tableau, à douze moments du pas et de 1,20 à 2,10 m ; `gait_check` (MCP) rend le tableau, ce qui cloche et l'image. Sur le PC fixe (Ryzen 7 9800X3D), les pieds de cent personnages proches prennent 0,06 ms par image. Limites : à 6 m/s, un pied peut glisser de 2,5 cm, et de plus à l'instant où un jeu nerveux change de direction d'un coup ; un modèle Mixamo qui se relève d'une chute physique n'est pas encore retourné.
 
-### [ ] Phase 191 — Feu comparé aux lois publiées
+### [x] Phase 191 — Feu comparé aux lois publiées
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** le moteur vérifie la chaleur dégagée et compare la hauteur de ses flammes à une loi, mais avec une autre définition de cette hauteur. La température, la vitesse et le battement de la flamme ne sont pas comparés aux mesures publiées.
 - **Référence :** fiche [`16_feu.md`](docs/references-calculees/docs/16_feu.md) : feu de bois de 60 kW sur 0,40 m et feu de 300 kW sur 0,80 m, lois de Heskestad et de McCaffrey.
@@ -1042,6 +1041,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - les essais des phases 123 et 154 passent toujours ;
   - **débutant :** un feu de camp, une torche ou un brasier du catalogue a la bonne hauteur, la bonne chaleur et la bonne lumière, sans régler ni puissance ni maille ;
   - par MCP, « allume un feu de camp et vérifie-le » rend le tableau et une capture, de jour et de nuit.
+- **État (2026-12-28) :** fait. Coût mesuré deux fois sur le PC fixe (RTX 5070 Ti, 1080p, « haute », calcul du gaz compris) : un feu de camp à 3 m prend 0,95 ms par image, dix feux 2,6 ms. En « haute », les feux de 60 et 300 kW tiennent tous les nombres du tableau, comme le feu de camp de 100 kW : hauteur à 5 % près, vitesse à 14 %, battement à 22 %. La torche et le brasier ont la bonne hauteur à 6 % près. `fire_check` (MCP), le bouton « Comparer aux vrais feux » et `heat.fire_profile` (Luau) rendent la courbe et le tableau. Limites : la torche bat un tiers trop lentement et le brasier un tiers trop vite ; en « moyenne », l'air chaud au-dessus de la flamme est trop chaud de 31 % au plus ; en « ultra », il monte 17 % trop lentement à 1,50 m ; la fumée d'un feu lointain monte jusqu'à 40 % trop vite ; avec du verre ou des étincelles dans l'image, un feu coûte plus cher (non mesuré) ; en « ultra », un feu proche ajoute 2,8 ms et dix feux 4,4.
 
 ## Bloc AV — Juger et compléter le réalisme
 
@@ -1232,9 +1232,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « une rivière qui descend de la montagne à la mer » coule dans le bon sens et a un lit crédible sans placer de point ;
   - par MCP, la même phrase puis « fais une crue » rendent la scène, les mesures et deux captures ; deux joueurs voient la même berge emportée.
 
-### [ ] Phase 198 — Roches et terrains d'une phrase
+### [x] Phase 198 — Roches et terrains d'une phrase
 - **Vague :** feuille de route 3 (après la phase 197)
-- **État (27 décembre 2026) :** codée, non cochée pour un seul critère : le prix à l'image de près. Tenu : dix phrases, relevés réels, 10 911 blocs au repos une minute, même pays sous Windows et sous Linux, outils MCP, 4 km créés en 17 à 23 s sur le PC fixe. En « haute » 1080p, un terrain ajoute 1,8 ms (vallée) et 1,6 ms (canyon) au pied d'une paroi, 1,0 ms à 100 m et 0,2 ms de loin, pour 2 ms visées. Reste : devant un bloc isolé en plein relief, 2,7 ms (vallée) et 3,0 ms (canyon) avant que le sol caché ne soit retiré du dessin, pas remesuré depuis. Le sol nu du canyon y ajoute 2,2 ms à lui seul : les rayons de la lumière rencontrent du relief tout autour. Les bassins des hautes montagnes suivent les vraies Écrins (0,39 à 0,46) et non la moyenne des rivières (voir docs/decisions.md).
+- **Fait (28 décembre 2026) :** dix phrases, relevés réels, 10 911 blocs au repos une minute, même pays sous Windows et sous Linux, outils MCP, 4 km créés en 16 à 24 s sur le PC fixe. Le prix à l'image, 2 ms visées en « haute » 1080p, est ce que le pays ajoute à un sol plat vu du même endroit : canyon, 1,35 ms au pied d'une paroi, 1,87 ms devant un bloc au fond d'une gorge, 0,35 ms à 100 m, 0,26 ms de loin ; vallée, 1,44, 1,55, 0,83 et 0,17 ms ; éboulis de granite, 0,1 ms au plus de près et à 100 m, 0,26 ms de loin, parce que le sol plat y coûte autant que lui. L'image entière prend 3,2 à 5,1 ms de près. Marge mince au fond d'une gorge, mesurée une fois. Les bassins des hautes montagnes suivent les vraies Écrins (0,39 à 0,46) et non la moyenne des rivières (voir docs/decisions.md).
 - **Pourquoi :** le terrain se crée déjà d'une phrase, mais ses falaises sont des bosses lisses, ses rochers des formes simples et sa roche une seule couche peinte.
 - **Référence :** la même loi de Hack que la phase 197 pour les vallées ; relevés d'altitude publics pour comparer pentes et rugosité, à choisir avec leur licence au début de la phase ; pentes d'éboulis à relever dans une publication, aucune valeur n'étant confirmée à ce jour.
 - **Déjà là, à réutiliser :** `se_terrain` (recette par le texte, érosion, couches), Relief (surplombs, arches, falaises, phase 83), Patine (phase 172), Semis (82), `ScatterField`, Maille, matériaux réels (phase 152).

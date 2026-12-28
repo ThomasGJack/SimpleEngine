@@ -40,6 +40,8 @@ pub mod effects3d;
 mod electric_view;
 pub mod face_film;
 pub mod face_view;
+mod fire_detail;
+pub mod fire_trial;
 pub mod flag_view;
 pub mod flesh_view;
 pub mod flock_view;

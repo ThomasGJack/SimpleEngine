@@ -4,7 +4,7 @@ use glam::Vec3;
 use se_physics::ColliderShape3d;
 
 use crate::components::{Anchors, Cut, Grain, Rubble};
-use crate::geometry::{Convex, OUTER};
+use crate::geometry::{Convex, OUTER, Scratch};
 
 /// Part des morceaux resserrés autour du point d'impact.
 const NEAR_SHARE: f32 = 0.4;
@@ -304,8 +304,9 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             .filter(|(j, _)| *j != i)
             .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32))
             .collect();
-        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut cell = solid.clone();
+        let mut scratch = Scratch::default();
         let mut radius = reach(&cell, site);
         for &(d2, j) in &order {
             // Plus loin que deux rayons, un germe ne coupe plus rien.
@@ -315,7 +316,7 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             let other = sites[j as usize];
             let normal = (other - site) * metric * metric;
             let offset = normal.dot((other + site) * 0.5);
-            if cell.clip(normal, offset, first + j) {
+            if cell.clip_with(normal, offset, first + j, &mut scratch) {
                 radius = reach(&cell, site);
             }
         }
