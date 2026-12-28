@@ -254,36 +254,27 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
         stage = sync.sync(stage, stage_work);
     }
 
-    // SimpleEngine: stage: the lone soft bodies, each solved by one worker from its first substep to
-    // its last. They share nothing that moves with the rest of the step.
-    if ctx.groups.iter().any(|g| g.solo) {
-        let all_groups = 0..ctx.groups.len();
-        let mut done = 0;
-        while let Some(claimed) = sync.claim(stage, &all_groups, 1, worker_id) {
-            let claimed_len = claimed.len();
-            for group_index in claimed {
-                if ctx.groups[group_index].solo {
-                    let alone = StageSync::new(1);
-                    let own = SharedCtx {
-                        sync: &alone,
-                        ..*ctx
-                    };
-                    // SAFETY: the group's bodies, particles and constraints belong to this worker
-                    // alone for the whole stage.
-                    unsafe { solve_group(&own, group_index, 0, 0) };
-                }
-            }
-            done += claimed_len;
-        }
-        sync.complete(stage, done, all_groups.len());
-        stage = sync.sync(stage, all_groups.len());
+    // SimpleEngine: the lone soft bodies, each solved by one worker from its first substep to its last.
+    // They share nothing that moves with the rest of the step, so the two advance side by side, each
+    // with its own stages: worker 0, which holds the serial work of the shared groups, starts them at
+    // once; the others take the lone bodies first, then catch up as stragglers (a stage only waits for
+    // its work, never for its workers). A soft body in impact no longer leaves the other cores idle.
+    let has_solo = ctx.groups.iter().any(|g| g.solo);
+    if has_solo && worker_id != 0 {
+        // SAFETY: see `solve_lone_groups`.
+        unsafe { solve_lone_groups(ctx, worker_id) };
     }
-
     for (group_index, group) in ctx.groups.iter().enumerate() {
         if !group.solo {
             // SAFETY: every worker walks the same groups.
             stage = unsafe { solve_group(ctx, group_index, worker_id, stage) };
         }
+    }
+    if has_solo {
+        // SAFETY: see `solve_lone_groups`.
+        unsafe { solve_lone_groups(ctx, worker_id) };
+        // Whoever still solves one holds everybody here: the stages below read all the bodies.
+        ctx.solo_sync.sync(0, ctx.groups.len());
     }
 
     /*
@@ -511,6 +502,33 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
         // the caller's scope join is the final synchronization point.
         let _ = stage;
     }
+}
+
+/// SimpleEngine: solves the lone soft bodies nobody has taken yet, one by one, on this worker.
+///
+/// # Safety
+///
+/// The bodies, particles and constraints of a claimed group belong to this worker alone until every
+/// lone group is done; the shared groups, solved meanwhile, touch none of them.
+unsafe fn solve_lone_groups(ctx: &SharedCtx, worker_id: usize) {
+    let all_groups = 0..ctx.groups.len();
+    let mut done = 0;
+    while let Some(claimed) = ctx.solo_sync.claim(0, &all_groups, 1, worker_id) {
+        let claimed_len = claimed.len();
+        for group_index in claimed {
+            if ctx.groups[group_index].solo {
+                let alone = StageSync::new(1);
+                let own = SharedCtx {
+                    sync: &alone,
+                    ..*ctx
+                };
+                // SAFETY: see above.
+                unsafe { solve_group(&own, group_index, 0, 0) };
+            }
+        }
+        done += claimed_len;
+    }
+    ctx.solo_sync.complete(0, done, all_groups.len());
 }
 
 /// The substeps of one group; returns the next stage ordinal. See [`SharedCtx`] for the safety
