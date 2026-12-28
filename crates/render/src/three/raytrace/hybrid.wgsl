@@ -387,14 +387,33 @@ struct Bounce {
     probes: vec3<f32>,
     // Part des rayons sans obstacle proche (occlusion ambiante).
     open: f32,
+    // Reflet d'une surface très rugueuse, tiré des mêmes rayons, et distance moyenne qu'il montre.
+    glossy: vec3<f32>,
+    seen_at: f32,
 };
+
+// Rugosité et force à partir desquelles un reflet se contente des rayons des rebonds.
+const DULL: f32 = 0.8;
+const DULL_STRENGTH: f32 = 0.1;
+
+// Part d'un rayon tiré en cosinus vers `d` dans le reflet vu depuis `v` : la loi de réflexion (GGX,
+// ombres des microfacettes de Smith) divisée par la densité du tirage, au facteur près qui ne dépend
+// pas de `d`.
+fn dull_weight(v: vec3<f32>, n: vec3<f32>, d: vec3<f32>, roughness: f32) -> f32 {
+    let a2 = roughness * roughness * roughness * roughness;
+    let nh = clamp(dot(n, normalize(v + d)), 0.0, 1.0);
+    let k = nh * nh * (a2 - 1.0) + 1.0;
+    let nl = max(dot(n, d), 0.0);
+    return 1.0 / (k * k * (nl + sqrt(a2 + (1.0 - a2) * nl * nl)));
+}
 
 // Lumière qui arrive au pixel après un rebond ou plus. Les sondes de Lueur sont à un mètre l'une de
 // l'autre : lues sur place, elles laissent des taches et ignorent les petits objets. Ici, chaque
 // pixel regarde lui-même la scène, et les sondes ne servent qu'aux rebonds suivants.
-fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rays: u32, offset: vec2<f32>) -> Bounce {
+fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32, rays: u32, offset: vec2<f32>) -> Bounce {
     var out: Bounce;
     var sum = vec3<f32>(0.0);
+    var shares = 0.0;
     // Suite de Roberts, décalée au hasard d'un pixel à l'autre : les tirages d'un pixel se
     // répartissent au lieu de se regrouper.
     let first = (params.opts.z * rays) & 0xffffu;
@@ -402,8 +421,13 @@ fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rays: u3
         let k = f32(first + i);
         let d = cosine_at(n, fract(offset.x + k * 0.754877666), fract(offset.y + k * 0.569840291));
         let hit = trace(origin, d, FAR);
+        let share = dull_weight(v, n, d, roughness);
+        shares += share;
+        out.seen_at += share * select(FAR, hit.t, hit.found);
         if !hit.found {
-            sum += sky(d);
+            let light = sky(d);
+            sum += light;
+            out.glossy += share * light;
             out.open += 1.0 / f32(rays);
             continue;
         }
@@ -414,9 +438,13 @@ fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rays: u3
         let e = hit.material.emission;
         if min(e.r, min(e.g, e.b)) >= 0.0 {
             let q = origin + d * hit.t;
-            sum += matte(q, hit.normal, hit.material, gathered_coarse(q + hit.normal * 0.01, hit.normal));
+            let light = matte(q, hit.normal, hit.material, gathered_coarse(q + hit.normal * 0.01, hit.normal));
+            sum += light;
+            out.glossy += share * light;
         }
     }
+    out.glossy /= max(shares, 1e-6);
+    out.seen_at /= max(shares, 1e-6);
     // Même lecture que le shader de la surface (`indirect_light`), qui a mis cette lumière dans
     // l'image.
     let read = lueur_received(p, n, v);
@@ -476,8 +504,15 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     let known = (lueur.frame.y & 1u) != 0u && textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
     var bounce = vec4<f32>(0.0);
     var probes = vec4<f32>(0.0);
+    // Pierre, terre, crépi : leur reflet s'étale sur tout le demi-espace que les rebonds regardent
+    // déjà, et compte pour quelques centièmes. Un rayon de plus n'y apprendrait rien.
+    let specular = textureLoad(specular_tex, vec2<i32>(src), 0);
+    let dull = known && (params.opts.w & 32u) != 0u && roughness >= DULL
+        && max(specular.r, max(specular.g, specular.b)) < DULL_STRENGTH;
+    var dull_seen = vec4<f32>(0.0);
     if (params.opts.w & 32u) != 0u && known {
-        let b = bounced(p, origin, n, v, count, start.yx);
+        let b = bounced(p, origin, n, v, roughness, count, start.yx);
+        dull_seen = vec4<f32>(b.glossy, b.seen_at);
         ao.x = b.open;
         bounce = vec4<f32>(b.light, 1.0);
         probes = vec4<f32>(b.probes, 1.0);
@@ -502,14 +537,18 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         var out = vec4<f32>(0.0);
         let max_rough = params.tune.y;
         let asked = select((params.opts.w & 8u) == 0u, (params.opts.w & 16u) == 0u, roughness < SMOOTH);
-        let reflective = asked && textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
+        let reflective = asked && specular.a > 0.0;
         if reflective && roughness <= max_rough {
             let rays = max(params.full.w, 1u);
             let fade = select(1.0 - smoothstep(max_rough * 0.75, max_rough, roughness), 1.0, max_rough >= 1.0);
+            if dull {
+                out = vec4<f32>(min(dull_seen.rgb, vec3<f32>(64.0 * bright_day())) * fade, fade);
+                ao.y = dull_seen.w;
+            }
             // Suite de Roberts décalée d'un pixel à l'autre, comme pour les rebonds : les images qui
             // se suivent se partagent la tache au lieu de retomber au hasard au même endroit.
             let first = (params.opts.z * rays) & 0xffffu;
-            for (var k = 0u; k < rays; k++) {
+            for (var k = 0u; k < rays && !dull; k++) {
                 let i = f32(first + k);
                 let d = glossy_at(v, n, roughness, fract(start + i * vec2<f32>(0.754877666, 0.569840291)));
                 let hit = trace(origin, d, FAR);
@@ -527,7 +566,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
                 out += vec4<f32>(min(radiance, vec3<f32>(64.0 * bright_day())) * fade, fade);
             }
-            out /= f32(rays);
+            out /= select(f32(rays), 1.0, dull);
         }
         textureStore(refl_out, vec2<i32>(id.xy), out);
     }

@@ -134,7 +134,9 @@ const BUILTIN: [&str; BUILTIN_STAGES] = [
 const BUILTIN_STAGES: usize = 3;
 
 /// Un tick sur combien mesure le coût du lancement des systèmes ([`TickProfile::record_launch`]).
-const LAUNCH_SAMPLE_TICKS: u64 = 10;
+const LAUNCH_SAMPLE_TICKS: u64 = 100;
+/// Premier tick mesuré : les tout premiers installent la partie et ne ressemblent pas aux autres.
+const FIRST_LAUNCH_SAMPLE: u64 = 5;
 
 /// Gain attendu à partir duquel le réglage automatique lance les systèmes en parallèle (ms par
 /// tick) : la répartition elle-même coûte quelques dizaines de microsecondes.
@@ -743,7 +745,7 @@ impl Engine {
         let sample_launch = self
             .world
             .get_resource::<TickProfile>()
-            .is_none_or(|p| p.ticks().is_multiple_of(LAUNCH_SAMPLE_TICKS));
+            .is_some_and(|p| p.ticks() % LAUNCH_SAMPLE_TICKS == FIRST_LAUNCH_SAMPLE);
         let mut launch_cost = None;
         let world = &mut self.world;
         if paused {

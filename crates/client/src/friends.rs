@@ -42,6 +42,20 @@ pub const HOME_SCREEN: &str = "entre_amis";
 /// Menu de pause d'un jeu en ligne qui n'en a pas.
 const PAUSE: &str = include_str!("../screens/pause_en_ligne.seui");
 const HOME: &str = include_str!("../screens/entre_amis.seui");
+/// Dernier bouton de l'accueil ; celui du serveur du jeu se place juste avant.
+const LAST_BUTTON: &str = r#"{
+            "type": "button",
+            "id": "friends.quit","#;
+/// Bouton des jeux qui ont un serveur à eux.
+const SERVER_BUTTON: &str = r#"{
+            "type": "button",
+            "id": "friends.server",
+            "text": "Rejoindre le serveur du jeu",
+            "action": "server",
+            "variant": "secondary",
+            "width": 360
+          },
+          "#;
 /// Copie de la partie tenue par le serveur hébergé.
 pub const KEPT_FILE: &str = "partie-en-cours.copie";
 /// Copie de la partie d'un ami.
@@ -650,8 +664,8 @@ pub fn add_pause(world: &mut World) -> Vec<String> {
 }
 
 /// Ajoute l'écran « Jouer entre amis » avant la partie, sauf si le jeu a le sien ; `first` : le
-/// jeu s'ouvre dessus.
-pub fn add_home(world: &mut World, first: bool) -> Vec<String> {
+/// jeu s'ouvre dessus ; `server` : le jeu a un serveur à lui, que l'écran propose de rejoindre.
+pub fn add_home(world: &mut World, first: bool, server: bool) -> Vec<String> {
     let Some(mut flow) = world.get_non_send_mut::<UiFlow>() else {
         return Vec::new();
     };
@@ -664,6 +678,11 @@ pub fn add_home(world: &mut World, first: bool) -> Vec<String> {
         } else {
             HOME.replace("\"action\": \"quit\"", "\"action\": \"back\"")
                 .replace("\"Quitter\"", "\"Retour\"")
+        };
+        let text = if server {
+            text.replacen(LAST_BUTTON, &format!("{SERVER_BUTTON}{LAST_BUTTON}"), 1)
+        } else {
+            text
         };
         done = ScreenDoc::parse(&text, "écran du moteur").and_then(|doc| flow.insert(doc));
     }

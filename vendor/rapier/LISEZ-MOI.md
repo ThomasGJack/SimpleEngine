@@ -64,6 +64,9 @@ Plusieurs corps se répartissent mieux entre les fils :
 
 - **un corps mou qui ne touche rien de mobile est résolu en entier par un seul fil**
   (`SolveGroup::solo`) : les autres n'attendent plus à chaque étape de chaque sous-pas ;
+- **ces corps mous et le reste du monde avancent côte à côte** (`solve_lone_groups`, `solo_sync`) : le
+  fil 0 commence aussitôt les personnages et les caisses, les autres prennent les corps mous puis le
+  rejoignent. Avant, tous attendaient le corps mou le plus long. Le résultat est le même au bit près ;
 - la préparation des systèmes et la mise à jour des formes de contact se font corps par corps, côte à
   côte.
 

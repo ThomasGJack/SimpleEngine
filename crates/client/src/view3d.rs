@@ -1597,9 +1597,11 @@ impl Scene3d {
 
     /// Avance la chair des personnages d'une scène dessinée aussitôt lue. `fresh` : image isolée.
     pub(crate) fn advance_flesh(&mut self, dt: f32, fresh: bool) {
+        use crate::flesh_view::Places;
         let mut list = [&mut self.instances];
+        let places = if fresh { Places::Alone } else { Places::AsRead };
         self.flesh
-            .advance(&mut list, &self.joint_palette, self.origin, dt, fresh);
+            .advance(&mut list, &self.joint_palette, self.origin, dt, places);
     }
 
     /// Boîte englobante des instances et des personnages de foule.
@@ -3494,9 +3496,10 @@ impl WindowFrame {
     fn move_flesh(&mut self, dt: f32) {
         let mut lists: Vec<&mut Vec<ModelInstance>> = self.instances.iter_mut().collect();
         let scene = &mut self.scene;
+        let places = crate::flesh_view::Places::Between;
         scene
             .flesh
-            .advance(&mut lists, &scene.joint_palette, scene.origin, dt, false);
+            .advance(&mut lists, &scene.joint_palette, scene.origin, dt, places);
     }
 
     fn send_flesh(&self, renderer: &mut WindowRenderer) -> Result<(), se_render::RenderError> {
@@ -3636,6 +3639,8 @@ pub fn extract_window(
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
     watch_liquids(world, &cameras, scene.origin, (w, h));
+    let view = (&cameras[..], scene.origin);
+    crate::fire_detail::share(world, &mut scene.volumes, view, ((w, h), dt));
     models.flesh.read(
         &mut scene,
         world,
@@ -4189,6 +4194,11 @@ fn offscreen_frame<T>(
     );
     let views = scene.view_list(camera);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    if continuous {
+        let view = (&cameras[..], scene.origin);
+        let volumes = &mut scene.volumes;
+        crate::fire_detail::share(&mut engine.world, volumes, view, (size, frame.dt));
+    }
     models.flesh.read(
         &mut scene,
         &mut engine.world,

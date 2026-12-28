@@ -21,7 +21,7 @@ mod tree;
 mod tree_glb;
 
 pub use blades::{blade_haze, blade_pose, blade_tint, take_blades};
-pub use fire::{Hearth, HeatFires, volume_system};
+pub use fire::{FIRE_WIND_HEIGHT, Hearth, HeatFires, volume_system};
 pub use image::{BUILTIN_WHITE, MISSING_IMAGE, builtin_image};
 pub use lamp::{flux_kept, lamp, push_surface};
 pub use living::{LivingView, glow_at, weather_at};

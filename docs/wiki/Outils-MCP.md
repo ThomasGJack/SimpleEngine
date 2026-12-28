@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 932 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 933 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -475,6 +475,7 @@ Elle est produite à partir du moteur de la branche `main` : 932 outils, en 87 g
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `fire_check` | read | Vérifie qu'un feu (`id`) brûle comme un vrai : il brûle à part, seul et dans l'air calme, pendant `seconds` secondes simulées, puis se compare aux lois mesurées en laboratoire |
 | `fire_create` | scenes | Crée un feu, une fumée ou une explosion simulés (gaz chaud, combustion, suie) à partir d'une phrase : « feu de camp », « torche », « incendie, fumée noire », « voiture en feu », « fumigène rouge », « vapeur », « grosse explosion avec des étincelles » |
 | `fire_measure` | read | Montre et mesure un feu, une fumée ou une explosion (`id`) à l'âge `age` (s), sans lancer le jeu ni rien modifier |
 | `fire_set` | scenes | Règle un feu, une fumée ou une explosion (`id`) : seuls les champs donnés dans `settings` changent (null revient à la valeur automatique) |

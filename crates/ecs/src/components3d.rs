@@ -235,6 +235,11 @@ impl Transform3d {
     /// Chaque angle suit le plus court chemin.
     #[must_use]
     pub fn lerp(&self, next: &Self, alpha: f32) -> Self {
+        // Immobile : exactement la même place à chaque image. Un arrondi qui change selon `alpha`
+        // ferait redessiner toutes les ombres où l'objet se trouve.
+        if self == next {
+            return *next;
+        }
         let shortest = |from: f32, to: f32| {
             let mut delta = (to - from) % 360.0;
             if delta > 180.0 {
@@ -484,6 +489,19 @@ mod tests {
         let mid = a.lerp(&b, 0.5);
         assert!((mid.rotation.y - 360.0).abs() < 1e-4, "{}", mid.rotation.y);
         assert_eq!(mid.translation, Vec3::new(1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_still_object_does_not_tremble_between_ticks() {
+        let ground = Transform3d {
+            translation: Vec3::new(1.7, -0.1, 0.3),
+            rotation: Vec3::new(12.3, 45.6, 7.8),
+            scale: Vec3::new(14.2, 0.2, 14.2),
+            ..Transform3d::IDENTITY
+        };
+        for k in 0..=100 {
+            assert_eq!(ground.lerp(&ground, k as f32 / 100.0), ground);
+        }
     }
 
     #[test]

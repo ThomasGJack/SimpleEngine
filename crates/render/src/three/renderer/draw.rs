@@ -103,8 +103,11 @@ impl Renderer3d {
                     label: Some("se_render.early"),
                 })
         });
-        self.timer
-            .mark(early.as_mut().unwrap_or(&mut *encoder), "début");
+        // La première marque ouvre l'image : son nom ne sert que si un calcul la précède.
+        self.timer.mark(
+            early.as_mut().unwrap_or(&mut *encoder),
+            "feux et fumées (calcul)",
+        );
         // Phase 121 : une seule caméra à la fois (historique), sans MSAA (la TAA lisse les bords).
         let rt_light = settings.ray_tracing.wants_path_lighting()
             && self.rt.is_some()
@@ -131,6 +134,7 @@ impl Renderer3d {
             settings.ray_tracing.shadows = false;
             settings.ray_tracing.reflections = false;
             settings.ray_tracing.ao = false;
+            settings.ray_tracing.bounce_light = false;
         }
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
@@ -833,6 +837,7 @@ impl Renderer3d {
         if self.volumes.count() > 0 {
             self.light_volumes(gpu, encoder);
             self.mark_pass(gpu, encoder, "lumière dans la fumée");
+            self.mark_pass(gpu, encoder, "lumière dans la fumée");
         }
         cpu.mark("ombres et sondes (enregistrement)");
 
@@ -1005,7 +1010,7 @@ impl Renderer3d {
         // Phase 123 : dès que deux sortes de transparents se mélangent (verre, fumée,
         // particules), tout passe par Vitrail : l'ordre est juste au pixel près.
         let ordered = has_glass
-            || volumes > 1
+            || self.volumes.entangled(frame.camera.position)
             || (volumes > 0 && self.effects.has_particles())
             || self.effects.interleaved();
         let strands = self.prepare_strands(
@@ -1140,6 +1145,9 @@ impl Renderer3d {
                 depth,
                 self.post.frame_index(),
             );
+            if !ordered {
+                self.volumes.draw_half(encoder, size);
+            }
         }
         if late {
             if ordered {
@@ -1206,7 +1214,9 @@ impl Renderer3d {
                 self.post.copy_depth(&gpu.device, encoder);
             }
             let path = rt_path && self.reference_error.is_none();
-            self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame)
+            let out = self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame);
+            self.mark_pass(gpu, encoder, "rayons : reflets, occlusion et rebonds");
+            out
         } else {
             if let Some(rt) = self.rt.as_mut() {
                 rt.hybrid.idle();
@@ -1240,13 +1250,14 @@ impl Renderer3d {
             camera.depth_blur = false;
         }
 
-        let settled = self
+        let still = self
             .rt
             .as_ref()
             .and_then(|rt| rt.light.as_ref())
             .filter(|_| rt_light)
-            .map(|light| light.settled());
-        let settled = settled.map(|frames| self.settled_whole(frame, frames));
+            .map(|light| (light.settled(), light.posed()));
+        let posed = still.map_or(0, |(_, frames)| self.settled_whole(frame, frames));
+        let settled = still.map(|(frames, _)| frames.min(posed));
         let post_frame = PostFrame {
             view,
             proj,
@@ -1277,6 +1288,7 @@ impl Renderer3d {
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
             settled,
+            posed,
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.

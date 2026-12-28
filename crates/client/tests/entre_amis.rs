@@ -14,7 +14,7 @@ use glam::Vec2;
 use se_ecs::ComponentRegistry;
 use se_ecs::world::World;
 use se_render::{Camera2d, OffscreenRenderer};
-use se_ui::{FlowEvent, UiFlow, UiValue};
+use se_ui::{FlowEvent, UiFlow, UiInput, UiValue};
 
 const SIZE: (u32, u32) = (1280, 720);
 
@@ -154,7 +154,7 @@ fn a_game_without_screens_has_the_invite_button() {
 #[test]
 fn a_friends_game_opens_on_its_two_buttons() {
     let mut screen = Screen::new();
-    assert!(friends::add_home(&mut screen.world, true).is_empty());
+    assert!(friends::add_home(&mut screen.world, true, false).is_empty());
     assert_eq!(screen.flow().current(), Some(HOME_SCREEN));
     screen.picture("accueil");
     let asked = |events: &[FlowEvent], wanted: &str| {
@@ -167,9 +167,55 @@ fn a_friends_game_opens_on_its_two_buttons() {
     assert!(asked(&screen.click("friends.quit"), "quit"));
     // Depuis le menu d'un jeu, « Retour » y revient.
     let mut menu = Screen::new();
-    assert!(friends::add_home(&mut menu.world, false).is_empty());
+    assert!(friends::add_home(&mut menu.world, false, false).is_empty());
     assert_eq!(menu.flow().current(), None);
     menu.flow().open(HOME_SCREEN).unwrap();
     menu.click("friends.quit");
     assert_eq!(menu.flow().current(), None);
+}
+
+#[test]
+fn a_game_with_its_own_server_offers_to_join_it() {
+    let mut screen = Screen::new();
+    assert!(friends::add_home(&mut screen.world, true, true).is_empty());
+    screen.picture("accueil-serveur");
+    let events = screen.click("friends.server");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, FlowEvent::Action { action, .. } if action == "server"))
+    );
+    // Sans serveur ailleurs que sur cet ordinateur, le bouton ne mènerait nulle part.
+    let mut alone = Screen::new();
+    assert!(friends::add_home(&mut alone.world, true, false).is_empty());
+    assert!(alone.flow().click("friends.server").is_err());
+}
+
+/// Un doigt sur « Code reçu d'un ami » ouvre la saisie ; seule Entrée rejoint la partie.
+#[test]
+fn touching_the_code_field_does_not_join_yet() {
+    let mut screen = Screen::new();
+    assert!(friends::add_home(&mut screen.world, true, true).is_empty());
+    let size = client::game_ui::ui_size(SIZE);
+    let flow = screen.flow();
+    flow.frame(&UiInput::default(), size).unwrap();
+    let ui = flow.top().unwrap();
+    let field = ui.rect(ui.find("online.code").unwrap()).unwrap();
+    let touch = UiInput {
+        pointer: Some(Vec2::new(field.x + field.w * 0.5, field.y + field.h * 0.5)),
+        click: true,
+        ..UiInput::default()
+    };
+    let joins = |events: &[FlowEvent]| {
+        events
+            .iter()
+            .any(|e| matches!(e, FlowEvent::Action { action, .. } if action == "join"))
+    };
+    assert!(!joins(&flow.frame(&touch, size).unwrap()));
+    assert!(flow.top().unwrap().focused_input().is_some());
+    let enter = UiInput {
+        accept: true,
+        ..UiInput::default()
+    };
+    assert!(joins(&flow.frame(&enter, size).unwrap()));
 }

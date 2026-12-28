@@ -56,6 +56,7 @@ mod door;
 mod ecs_error;
 mod electric;
 mod environment;
+mod fire_profile;
 mod gas;
 mod gesture;
 mod heat;
@@ -134,6 +135,10 @@ pub use electric::{
 pub use environment::{
     Environment, GrassField, GrassGround, RealPlace, Season, Wake, Water, WaterKind, Weather,
     YearClock,
+};
+pub use fire_profile::{
+    FIRE_TRIAL_SECONDS, FireCheck, FirePoint, FireProfile, FireTrials, flame_height,
+    plume_temperature, plume_velocity, puffing,
 };
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
