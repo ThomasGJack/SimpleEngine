@@ -4358,3 +4358,16 @@ Le mainteneur a validé ces cinq phases le 28 décembre 2026 sans attendre les e
 | 214, publier en un clic | Les trois jeux ouverts sur un vrai téléphone Android, le parcours chronométré d'une personne qui débute | |
 | 215, jouer entre amis | La partie à quatre appareils, avec un vrai téléphone Android | |
 | 216, une photo devient un objet | Des objets réels photographiés et pesés | Dans le studio simulé, volume à 10 % pour 7 objets sur 20 ; avec une seule photo, les trois dimensions à 10 % pour 5 objets sur 20 |
+
+## Coût de cent ragdolls (28 décembre 2026)
+
+Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même quand tous étaient au sol. Mesures : `banc_ragdolls`.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Articulations à moteur | Résolues par lots sans corps commun, sur tous les fils | Un seul fil portait tout. Mêmes poses au bit près. |
+| Lecture des appuis et des butées | `PhysicsDriver::look` lit le monde pour tous les corps en même temps ; les corrections restent l'une après l'autre | Rien ne change pendant la lecture. Si un corps écarte un objet, les suivants relisent. |
+| Premier tick | Un pilote qui arrive compte pour quinze corps | Les corps créés n'étaient pas encore comptés éveillés : tout ce tick tenait sur un seul fil. |
+| Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
+| Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
+| Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |

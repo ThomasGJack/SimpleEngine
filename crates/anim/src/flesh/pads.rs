@@ -106,6 +106,14 @@ impl ImpactTrace {
         }
     }
 
+    /// Le dernier sous-pas a donné au corps l'élan `momentum`, que sa mesure ignorait.
+    pub(crate) fn correct(&mut self, momentum: Vec3) {
+        if let Some(last) = self.samples.back_mut() {
+            last.impulse += momentum;
+            last.momentum = momentum;
+        }
+    }
+
     /// Le corps appuyait sur quelque chose au dernier sous-pas.
     #[must_use]
     pub fn touches(&self) -> bool {
@@ -208,6 +216,9 @@ pub struct Impulses {
     given: Vec3,
     /// Vitesse et quantité de mouvement, pour la mesure.
     started: bool,
+    /// Lu d'avance pour le sous-pas en cours : impulsion reçue, et `touches` déjà à jour.
+    seen: Option<Vec3>,
+    collected: bool,
 }
 
 /// Masse vue par une impulsion en `at` dans la direction `dir` (inverse, 1/kg).
@@ -254,7 +265,45 @@ impl Impulses {
         if !std::mem::replace(&mut self.started, true) {
             return None;
         }
-        let mut impulse = std::mem::take(&mut self.given);
+        let given = std::mem::take(&mut self.given);
+        let impulse = (self.seen.take()).unwrap_or_else(|| Self::received(given, world, pads));
+        let mut momentum = Vec3::ZERO;
+        for pad in pads {
+            if let Some(b) = world.bodies.get(pad.body) {
+                momentum += single(b.linvel() * b.mass());
+            }
+        }
+        let pelvis = pads.first().and_then(|p| world.bodies.get(p.body));
+        Some(ImpactSample {
+            dt: h,
+            impulse,
+            momentum,
+            pelvis_speed: pelvis.map_or(0.0, |b| b.linvel().length() as f32),
+        })
+    }
+
+    /// Lit d'avance, sans rien changer au monde, ce que [`Self::measure`] et [`Self::press`]
+    /// vont demander.
+    pub(crate) fn look(&mut self, world: &rp::PhysicsWorld, pads: &[Pad], h: f32) {
+        self.seen = (self.started).then(|| Self::received(self.given, world, pads));
+        self.collect(world, pads, h);
+        self.collected = true;
+    }
+
+    /// Le corps s'endort : le prochain sous-pas mesuré sera le premier.
+    pub(crate) fn pause(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Oublie ce que [`Self::look`] a lu.
+    pub(crate) fn forget_look(&mut self) {
+        self.seen = None;
+        self.collected = false;
+    }
+
+    /// `given`, plus ce que les contacts du dernier sous-pas ont donné au corps.
+    fn received(given: Vec3, world: &rp::PhysicsWorld, pads: &[Pad]) -> Vec3 {
+        let mut impulse = given;
         for pad in pads {
             for pair in world.contact_pairs_with(pad.collider) {
                 // La normale va du premier vers le second : elle pousse le second.
@@ -280,24 +329,14 @@ impl Impulses {
                 }
             }
         }
-        let mut momentum = Vec3::ZERO;
-        for pad in pads {
-            if let Some(b) = world.bodies.get(pad.body) {
-                momentum += single(b.linvel() * b.mass());
-            }
-        }
-        let pelvis = pads.first().and_then(|p| world.bodies.get(p.body));
-        Some(ImpactSample {
-            dt: h,
-            impulse,
-            momentum,
-            pelvis_speed: pelvis.map_or(0.0, |b| b.linvel().length() as f32),
-        })
+        impulse
     }
 
     /// Fait résister la chair pour le sous-pas de `h` secondes qui commence.
     pub(crate) fn press(&mut self, world: &mut rp::PhysicsWorld, pads: &[Pad], h: f32) {
-        self.collect(world, pads, h);
+        if !std::mem::take(&mut self.collected) {
+            self.collect(world, pads, h);
+        }
         let h = f64::from(h);
         let fall = world.gravity * h;
         for t in &self.touches {
