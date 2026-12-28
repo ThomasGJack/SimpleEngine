@@ -32,6 +32,10 @@ pub struct Skin {
 
 /// Cellules traversées au plus pour mesurer l'épaisseur.
 const DEEP: usize = 48;
+/// Pas de cette mesure, en cellules.
+const STRIDE: f32 = 0.8;
+/// Épaisseur de la peau la plus mince, en cellules.
+const THIN: f32 = 0.3;
 /// Épaisseur d'un filet, en cellules, au plus.
 const THREAD: f32 = 9.0;
 const NONE: u32 = u32::MAX;
@@ -80,6 +84,24 @@ impl Bulk {
                 grid.up(2, xy),
             ]
         };
+        // Distance à la sortie du liquide, air ou paroi, entre les centres de cellules.
+        let outside = |at: Vec3| -> f32 {
+            let low = (at - 0.5).floor();
+            let part = at - 0.5 - low;
+            let mut sum = 0.0;
+            for k in 0..8 {
+                let bit = IVec3::new(k & 1, k >> 1 & 1, k >> 2);
+                let near = Vec3::select(bit.cmpeq(IVec3::ONE), part, 1.0 - part);
+                let c = grid.index_of(low.as_ivec3() + bit);
+                let value = if c < BLOCK {
+                    cell
+                } else {
+                    soft[c].max(-grid.wall_at_center(c))
+                };
+                sum += value * near.element_product();
+            }
+            sum
+        };
         let cells: Vec<u32> = (BLOCK as u32..soft.len() as u32).collect();
         let found: Vec<Option<SkinPoint>> = se_core::par_map(&cells, 4096, |_, i| {
             let i = *i as usize;
@@ -124,13 +146,29 @@ impl Bulk {
                 }
             }
             // En ligne droite dans le liquide, jusqu'à ressortir ou toucher le fond.
-            let (mut thick, mut through) = (0.0, false);
+            let (mut thick, mut through) = (DEEP as f32 * STRIDE, false);
             for n in 1..DEEP {
-                let at = place - normal * (n as f32 * 0.8);
-                let c = grid.index_of(at.floor().as_ivec3());
-                thick = n as f32 * 0.8;
+                let far = n as f32 * STRIDE;
+                let c = grid.index_of((place - normal * far).floor().as_ivec3());
                 if c < BLOCK || soft[c] >= 0.0 {
                     through = c < BLOCK || grid.wall_at_center(c) > 0.0;
+                    // Sortie entre deux relevés : arrêtée à une cellule entière, l'épaisseur
+                    // sauterait d'un point à l'autre et rayerait une lame mince.
+                    thick = (far - 2.0 * STRIDE).max(THIN);
+                    let mut depth = outside(place - normal * thick);
+                    for _ in 0..6 {
+                        if depth >= 0.0 {
+                            break;
+                        }
+                        let next = outside(place - normal * (thick + 0.5 * STRIDE));
+                        let share = if next > 0.0 {
+                            depth / (depth - next)
+                        } else {
+                            1.0
+                        };
+                        thick += 0.5 * STRIDE * share;
+                        depth = next;
+                    }
                     break;
                 }
             }
@@ -147,7 +185,7 @@ impl Bulk {
                 at: place * cell + velocity * self.last,
                 normal,
                 velocity,
-                thick: (thick - 0.4).max(0.3) * cell,
+                thick: thick * cell,
                 age: if count > 0.0 { old / count } else { 0.0 },
                 thread: free && through && thick < THREAD,
             })

@@ -53,9 +53,11 @@ $sortie = Join-Path $Dossier "..\SE-185-bilan-$commit.txt"
 $ErrorActionPreference = "Continue"
 & $banc --check $Passages 2>&1 | Tee-Object -FilePath $sortie
 Verifier "La mesure"
-# Quelques images de la vraie carte, pour vérifier l'aspect.
+# Les mêmes images avec le calcul allégé puis tout calculé, pour les comparer côte à côte.
 foreach ($scene in "becs", "cascade") {
-    & $banc --scene $scene --quality high --size 1920x1080 --seconds 3 --png "$sortie-$scene"
+    & $banc --scene $scene --quality high --size 1920x1080 --seconds 4 --png "$sortie-$scene"
     Verifier "Les images"
+    & $banc --scene $scene --quality high --size 1920x1080 --seconds 4 --cells 60000 --exact yes --png "$sortie-$scene-complet"
+    Verifier "Les images du calcul complet"
 }
 Write-Host "Bilan écrit dans $sortie"

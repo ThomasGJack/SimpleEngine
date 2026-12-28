@@ -440,6 +440,11 @@ fn whiteness(c: &Corner) -> f32 {
     (breaking * 0.8).max(torrent * 0.6)
 }
 
+/// Chute que la case `cell` rejoint à son coin `corner`, et le chemin qui y mène.
+fn joined(lips: &[OpenLip], cell: (i64, i64), corner: (i64, i64)) -> Option<(Vec2, &OpenLip)> {
+    (lips.iter()).find_map(|lip| Some((lip.joins(cell, corner)?, lip)))
+}
+
 fn mesh(
     (sheet, lips): (&FlowSheet, &[OpenLip]),
     key: PatchKey,
@@ -469,11 +474,18 @@ fn mesh(
         if index[at] != u16::MAX && !cut {
             return Some(index[at]);
         }
-        let c = corner(sheet, key.level, (gx, gz), &skip)?;
+        let mut c = corner(sheet, key.level, (gx, gz), &skip)?;
         let kept = old.map_or(0.0, |o| o[at]) * keep;
         let white = whiteness(&c).max(if kept < 0.01 { 0.0 } else { kept });
         foam[at] = white;
-        let place = (Vec2::new(gx as f32, gz as f32) * spacing).min(limit);
+        let mut place = (Vec2::new(gx as f32, gz as f32) * spacing).min(limit);
+        if cut && let Some((out, lip)) = joined(lips, cell, (gx, gz)) {
+            // La nappe avance jusque dans la lame, à la même épaisseur.
+            let deep = c.depth.min(2.0 * lip.radius);
+            place += out;
+            c.height -= c.depth - deep;
+            c.depth = deep;
+        }
         let rank = out.vertices.len() as u16;
         if !cut {
             index[at] = rank;
@@ -658,6 +670,8 @@ mod tests {
             axis: 0,
             rank: LIP as i64,
             along: [0, PATCH_SIDE as i64],
+            onward: true,
+            radius: 0.004,
         };
         let steep = |lips: &[OpenLip]| {
             let (mesh, _) = mesh((&sheet, lips), key, None, 0.0, Vec3::ZERO);
@@ -676,5 +690,18 @@ mod tests {
         let (cut, kept) = steep(&[lip]);
         assert!(open > 0);
         assert_eq!((cut, kept), (0, whole));
+        // Celle du haut avance jusqu'à la lame et en prend l'épaisseur ; celle du bas reste au bord.
+        let (mesh, _) = mesh((&sheet, &[lip]), key, None, 0.0, Vec3::ZERO);
+        let edge = LIP as f32 * 0.05;
+        let near = |v: &&FlowVertex| (v.position[0] - edge).abs() < 0.01;
+        for v in mesh.vertices.iter().filter(near) {
+            let [x, y, _] = v.position;
+            let (at, high) = if y > 0.5 {
+                (edge + 0.004, 1.008)
+            } else {
+                (edge, 0.02)
+            };
+            assert!((x - at).abs() < 1e-5 && (y - high).abs() < 1e-5, "{x} {y}");
+        }
     }
 }

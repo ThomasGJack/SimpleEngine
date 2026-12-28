@@ -68,7 +68,7 @@ pub(super) struct Falls {
 }
 
 /// Bord dont l'eau tombe en ce moment en volume complet : la nappe s'y interrompt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OpenLip {
     /// Axe franchi : 0 pour X, 1 pour Z.
     pub axis: u8,
@@ -76,6 +76,10 @@ pub struct OpenLip {
     pub rank: i64,
     /// Première case le long du bord, et la fin.
     pub along: [i64; 2],
+    /// `true` si l'eau tombe vers les rangs croissants.
+    pub onward: bool,
+    /// Demi-épaisseur de la lame à son départ (m).
+    pub radius: f32,
 }
 
 impl OpenLip {
@@ -87,6 +91,19 @@ impl OpenLip {
         let within = |n: i64| (self.along[0]..self.along[1]).contains(&n);
         (a < self.rank) != (b < self.rank) && within(near) && within(far)
     }
+
+    /// Où la nappe rejoint la chute, depuis le coin `corner` de la case `cell` (X, Z) : la lame
+    /// commence un peu après le bord, et la pierre se verrait entre les deux. `None` ailleurs.
+    #[must_use]
+    pub fn joins(&self, cell: (i64, i64), corner: (i64, i64)) -> Option<Vec2> {
+        let turned = |(x, z): (i64, i64)| if self.axis == 0 { (x, z) } else { (z, x) };
+        let ((rank, along), (line, _)) = (turned(cell), turned(corner));
+        let above = (rank < self.rank) == self.onward;
+        let sign = if self.onward { 1.0 } else { -1.0 };
+        let out = if self.axis == 0 { Vec2::X } else { Vec2::Y };
+        (above && line == self.rank && (self.along[0]..self.along[1]).contains(&along))
+            .then_some(out * sign * self.radius)
+    }
 }
 
 /// Bords de l'étendue `flow` d'où l'eau tombe en volume complet.
@@ -96,14 +113,17 @@ pub fn open_lips(world: &World, flow: Entity) -> Vec<OpenLip> {
         return Vec::new();
     };
     (falls.lips.iter())
-        .filter(|lip| lip.name.flow == flow && falls.shapes.contains_key(&lip.name))
-        .map(|lip| {
-            let (axis, _, rank, first) = lip.name.edge;
-            OpenLip {
+        .filter(|lip| lip.name.flow == flow)
+        .filter_map(|lip| {
+            let shape = falls.shapes.get(&lip.name)?;
+            let (axis, onward, rank, first) = lip.name.edge;
+            Some(OpenLip {
                 axis,
                 rank: i64::from(rank),
                 along: [i64::from(first), i64::from(first + lip.count)],
-            }
+                onward,
+                radius: shape.radius,
+            })
         })
         .collect()
 }

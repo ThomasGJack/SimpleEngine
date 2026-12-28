@@ -243,6 +243,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Verser de l'eau à côté d'une flaque de miel dans l'éditeur en pause.** `liquid_pour` refusait le second liquide tant que le jeu n'avait pas tourné ; chacun a maintenant sa place.
+- **Chute d'eau plus nette.** Une lame d'eau qui tombe ne montre plus de rayures ni de taches à la taille des cellules du calcul, et la nappe la rejoint sans liseré clair au bord.
 - **Un jeu trop lourd pour le service de publication est refusé avec la raison**, avant l'envoi. Sous Windows, la connexion se coupait sans explication.
 - **Une cuve d'eau posée sur le sol** a la bonne teinte, en temps réel comme dans l'image de référence, et ne change plus d'aspect pour un dixième de millimètre. Une cuve vide, seul liquide de la scène, ne ferme plus le jeu.
 - **Les animaux et les personnages font de l'ombre au soleil en « ultra ».** Les rayons ne voient pas les corps animés, et leur ombre au sol se perdait. Elle est revenue, pour un corps seul comme pour une foule, sans traînée derrière un corps en marche.

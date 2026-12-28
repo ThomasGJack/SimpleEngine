@@ -201,6 +201,37 @@ fn the_skin_of_a_fast_thread_follows_it() {
     assert_eq!(alone, 0, "gouttes isolées dans le filet");
 }
 
+/// L'épaisseur lue sous la peau d'une lame d'eau ne saute pas d'un point au suivant : sa couleur en
+/// dépend, et un saut y dessine des rayures à la taille des cellules.
+#[test]
+fn a_falling_sheet_has_an_even_thickness() {
+    let cell = 0.0055;
+    let lean = Vec3::new(1.0, 0.13, 0.0).normalize();
+    let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), cell);
+    let middle = Vec3::new(0.05, 0.6, 0.1);
+    let half = 0.006;
+    bulk.fill(Vec3::new(-0.05, 0.4, 0.0), Vec3::new(0.15, 0.8, 0.2), |p| {
+        (p - middle).dot(lean).abs() < half
+    });
+    bulk.advance(1.0 / 60.0, &floor);
+    let skin = bulk.skin();
+    let inside = |at: Vec3| (0.5..0.7).contains(&at.y) && (0.04..0.16).contains(&at.z);
+    let thick: Vec<f32> = (skin.points.iter())
+        .filter(|p| inside(p.at))
+        .map(|p| p.thick)
+        .collect();
+    let mean = thick.iter().sum::<f32>() / thick.len() as f32;
+    let spread =
+        (thick.iter().map(|t| (t - mean).powi(2)).sum::<f32>() / thick.len() as f32).sqrt();
+    println!(
+        "lame : {:.2} mm en moyenne, écart type {:.2} mm",
+        mean * 1e3,
+        spread * 1e3
+    );
+    assert!((mean - 2.0 * half).abs() < 0.5 * cell, "{mean}");
+    assert!(spread < 0.1 * cell, "{spread}");
+}
+
 /// Aucune goutte ne va plus vite que sa chute : posée sur la flaque, elle en prend la vitesse.
 #[test]
 fn nothing_outruns_its_fall() {
