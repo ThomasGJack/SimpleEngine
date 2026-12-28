@@ -225,6 +225,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
+- **La qualité automatique réagit tout de suite à une charge qui saute (phase 184).** Quand l'image devient d'un coup nettement trop longue, elle baisse en quelques images d'autant de paliers qu'il faut, au lieu d'un palier par seconde et demie. Un chargement ou un shader compilé ne la trompe pas.
 - **Image de référence et luxmètre prêts plus vite.** Le moteur ne prépare que les parties de la lumière utiles à la scène : sans carte graphique, la première mesure de lux passe de 3 minutes à 1 et demande trois fois moins de mémoire, avec les mêmes valeurs.
 - **Les bateaux lèvent les vagues de leur coque (phase 208).** La résistance vient de la forme sous l'eau, calée puis vérifiée sur 308 mesures en bassin : une coque longue et fine file, une coque large plafonne. La vitesse de pointe d'un bateau lent peut changer un peu.
 - **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.
@@ -246,7 +247,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une vitre ne ralentit plus l'image.** Une vitre plate ou ses éclats vus de loin étaient calculés comme un prisme, pour rien. Un petit verre au loin coûte aussi moins, et la lumière concentrée garde moins de grain quand l'heure du jour avance.
 - **Relever la part de l'ECS ne ralentit plus le lancement des systèmes** : une mesure tous les cent ticks au lieu de dix, sans rien ajouter aux autres. `scripts/mesures-ecs.ps1` compare l'ECS d'origine et notre copie sur le même commit : compilation, vitesse et même résultat.
 - **Ombres gardées pour de bon.** Un objet immobile à la taille quelconque (un sol de 14,2 m) tremblait au dernier chiffre entre deux images, et toutes les ombres autour étaient redessinées pour rien.
-- **La mer se dessine aussi sur une carte graphique simulée**, comme celle de l'émulateur Android : son calcul y était refusé en entier, et l'eau manquait.
+- **La mer se dessine sur les téléphones, dans le navigateur et sur les cartes sans ray tracing.** Elle lisait dix-sept images à la fois, une de plus que ces machines n'en permettent, et l'eau manquait sans autre signe. Elle se dessine aussi sur une carte graphique simulée, comme celle de l'émulateur Android.
 - **Le clavier du téléphone se ferme quand la partie en ligne s'ouvre.** Resté ouvert après la saisie d'un code, il cachait le jeu.
 - **Le serveur du jeu est de nouveau à portée du menu.** Depuis l'écran « Jouer entre amis », un jeu de course en ligne ne disait plus comment rejoindre son propre serveur : l'écran a un bouton « Rejoindre le serveur du jeu » quand le jeu en a un. Action d'écran `server`, pour un menu fait à la main.
 - **Un jeu trop lourd pour le service de publication est refusé avec la raison**, avant l'envoi. Sous Windows, la connexion se coupait sans explication.

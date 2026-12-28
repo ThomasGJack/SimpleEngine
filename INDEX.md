@@ -563,7 +563,7 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 
 Réglage par le créateur : outils MCP `detail_state`, `detail_settings`, `detail_show` (`crates/mcp/src/detail.rs`), module Luau `detail` (`crates/script/src/detail.rs`), haut du panneau **Profileur** (`crates/editor/src/panels/detail.rs`). Lien avec la cadence de l'écran et la qualité automatique du rendu : `crates/client/src/detail_budget.rs`.
 
-Tests : `crates/detail/tests/share.rs`, `crates/mcp/tests/detail_tools.rs` ; coût du socle : `cargo run --release -p se_detail --example banc_socle`. Scène complète (chair, voitures, liquides, tissu, feu, objets mous), prix de chaque système, chacun en double, caméra qui va et vient : `cargo run --release -p client --example banc_scene -- --mode cost|double|camera|tick` (`tick` : le processeur seul, sans carte graphique).
+Tests : `crates/detail/tests/share.rs`, `crates/mcp/tests/detail_tools.rs` ; coût du socle : `cargo run --release -p se_detail --example banc_socle`. Scène complète (chair, voitures, liquides, tissu, feu, objets mous), prix de chaque système, chacun en double, caméra qui va et vient : `cargo run --release -p client --example banc_scene -- --mode cost|double|surge|camera|tick` (`surge` : la charge double d'un coup en pleine partie ; `tick` : le processeur seul, sans carte graphique). Ville sous la pluie, chaque système (foule, voitures, pluie, incendies) doublé tour à tour sous un budget sans marge : `cargo run --release -p client --example banc_ville`.
 
 ### space (`se_space`)
 
