@@ -304,7 +304,7 @@ fn rocks(mut b: Bench, only: &str) -> Result<()> {
     Ok(())
 }
 
-/// D'où vient le prix de près : la même vue, une technique coupée à la fois, puis un quart des
+/// D'où vient le prix devant un bloc : la même vue, une technique coupée à la fois, puis un quart des
 /// pixels (ce qui ne baisse pas vient des triangles), puis un mur plat à la même distance.
 fn detail(mut b: Bench) -> Result<()> {
     for said in [
@@ -316,7 +316,11 @@ fn detail(mut b: Bench) -> Result<()> {
             json!({ "description": said, "size": 4000, "confirm": true }),
         )?;
         println!("\n« {said} »");
-        let view = made["suggested_screenshots"][0].clone();
+        let close = &made["suggested_screenshots"][0];
+        let file = made["path"].as_str().context("pays sans chemin")?;
+        // Le point de vue le plus cher : devant un bloc, au fond du relief.
+        let view = before_a_block(&Terrain::load(&b.root.join(file))?, close)?
+            .unwrap_or_else(|| close.clone());
         let high = b.post.clone();
         b.draw("tel quel", &view, false)?;
         for (name, cut) in [
@@ -329,6 +333,11 @@ fn detail(mut b: Bench) -> Result<()> {
             }),
             ("sans ombres tracées", |p| p.ray_tracing.shadows = false),
             ("sans aucun rayon", |p| p.ray_tracing.enabled = false),
+            ("un rayon d'ombre au lieu de deux", |p| {
+                p.ray_tracing.shadow_samples = 1;
+            }),
+            ("sans débruitage", |p| p.ray_tracing.denoise = false),
+            ("sans Lueur", |p| p.lueur.enabled = false),
             ("sans ombres de contact", |p| {
                 p.contact_shadows.enabled = false;
             }),
