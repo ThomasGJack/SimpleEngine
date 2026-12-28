@@ -184,7 +184,8 @@ fn main() -> Result<()> {
         let best = (presets.iter())
             .filter(|p| p.1.frame() <= limit * VERIFIED)
             .min_by(|a, b| a.2.total_cmp(&b.2));
-        let gain = best.map(|b| 1.0 - tuned.2 / b.2.max(1e-6));
+        // L'ultra tient : il n'y a rien à gagner.
+        let gain = best.map(|b| if b.2 < 1e-3 { 0.0 } else { 1.0 - tuned.2 / b.2 });
         println!(
             "  recherches : {seconds:.0} s et {again:.0} s, {} et {} essais, cadences à {:.1} % près \
              ({:.1} % en repartant de rien, {blind_seconds:.0} s) ; {}",

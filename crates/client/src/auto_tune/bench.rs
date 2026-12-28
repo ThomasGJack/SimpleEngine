@@ -45,7 +45,7 @@ const SHORT: Pace = Pace {
 /// Temps d'une image de l'ultra à partir duquel les essais raccourcissent (ms).
 const SLOW: f32 = 60.0;
 /// Séries d'une vérification, au plus.
-const SERIES: usize = 3;
+const SERIES: usize = 4;
 /// Deux séries aussi proches se confirment.
 const AGREE: f32 = 1.03;
 /// Travail lourd avant chaque série (s) : une carte peu occupée baisse sa fréquence, et le même
@@ -210,10 +210,11 @@ fn steady(times: &mut [f32]) -> f32 {
     times.get(times.len() * 9 / 10).copied().unwrap_or(0.0)
 }
 
-/// Range les séries, la plus rapide d'abord ; vrai quand les deux premières se confirment.
+/// Range les séries, la plus rapide d'abord ; vrai à partir de trois, quand les deux premières se
+/// confirment : deux séries ralenties de suite se ressemblaient parfois.
 fn confirmed(seen: &mut [Times]) -> bool {
     seen.sort_by(|a, b| a.frame().total_cmp(&b.frame()));
-    matches!(seen, [a, b, ..] if b.frame() <= a.frame() * AGREE)
+    matches!(seen, [a, b, _, ..] if b.frame() <= a.frame() * AGREE)
 }
 
 struct Series<'a> {
@@ -601,6 +602,8 @@ mod tests {
     fn a_slowed_down_card_does_not_decide() {
         let at = |gpu| Times { gpu, cpu: 1.0 };
         let mut seen = vec![at(6.2)];
+        assert!(!confirmed(&mut seen));
+        seen.push(at(6.1));
         assert!(!confirmed(&mut seen));
         seen.push(at(4.2));
         assert!(!confirmed(&mut seen));
