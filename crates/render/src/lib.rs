@@ -83,10 +83,11 @@ pub use three::builtin_shape;
 pub use three::grains;
 pub use three::rubble;
 pub use three::{
-    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
-    MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,
-    VolumeGrid, VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance,
-    fireball, flame_height, plume_velocity, render_origin,
+    AIR_HEAT_CAPACITY, AIR_TEMPERATURE, COARSEST_FINENESS, ENGINE_PER_LUX, FUEL_HEAT, FireSample,
+    FireTrial, FireTrialAsk, GROUND_PATCH_SIDE, GasState, GroundPatch, MAX_EFFECT_OBSTACLES,
+    MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP, VolumeGrid, VolumeParams,
+    VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fire_length, fireball,
+    flame_height, render_origin,
 };
 pub use three::{
     AlphaMode, AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing,

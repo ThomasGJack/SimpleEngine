@@ -432,10 +432,22 @@ impl GameUi {
         }
     }
 
-    /// Curseur du champ de texte actif (unités virtuelles), pour la fenêtre de l'IME.
+    /// Ligne du champ de texte actif, pour l'IME et le clavier d'un téléphone.
     #[must_use]
-    pub fn caret(world: &World) -> Option<se_ui::Rect> {
-        world.get_non_send::<UiFlow>()?.top()?.caret_rect()
+    pub fn typed_line(world: &World) -> Option<text_entry::TypedLine> {
+        let ui = world.get_non_send::<UiFlow>()?.top()?;
+        Some(text_entry::TypedLine {
+            editor: ui.focused_input()?.1.clone(),
+            caret: ui.caret_rect()?,
+            sentence: false,
+        })
+    }
+
+    /// Applique au champ actif ce qu'a tapé le clavier d'un téléphone.
+    pub fn edit_line(world: &mut World, edit: &se_ui::TextEdit) {
+        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+            flow.edit_text(edit);
+        }
     }
 
     /// Relâche tout (fenêtre inactive).

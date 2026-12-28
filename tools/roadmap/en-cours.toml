@@ -22,10 +22,6 @@ reste = "Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste 
 etat = "mesure"
 reste = "Un essai par une personne non voyante, au lecteur d'écran."
 
-[181]
-etat = "mesure"
-reste = "Mesurer le coût de dix et de cent corps."
-
 [184]
 etat = "mesure"
 reste = "Mesurer une scène entière sur la carte graphique."
@@ -33,10 +29,6 @@ reste = "Mesurer une scène entière sur la carte graphique."
 [185]
 etat = "mesure"
 reste = "Mesurer le miel, l'eau et la cascade en 1080p."
-
-[191]
-etat = "mesure"
-reste = "Mesurer le feu allégé, de près et par dix."
 
 [194]
 etat = "mesure"
