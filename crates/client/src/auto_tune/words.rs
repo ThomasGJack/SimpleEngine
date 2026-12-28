@@ -92,6 +92,15 @@ pub fn explain(space: &Space, found: &Found, limit: f32, cpu: f32) -> Vec<String
             seen(e.gap)
         ));
     }
+    // Rien à comparer : aucun autre réglage n'a donné de différence mesurable.
+    if out.is_empty() {
+        out.push(format!(
+            "Ces réglages tiennent la cadence : {} ms par image pour {} disponibles. Aucun autre \
+             essai n'a montré de différence nette.",
+            number(found.point.ms),
+            number(limit)
+        ));
+    }
     out
 }
 

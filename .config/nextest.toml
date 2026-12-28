@@ -28,12 +28,12 @@ gpu-pc = { max-threads = 4 }
 # Ce filtre est aussi le `default-filter` du profil `ci-calme`, mot pour mot :
 # scripts/ci-essais.sh refuse de démarrer si les deux diffèrent.
 [[profile.default.overrides]]
-filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_vehicle) & binary(casse_foule)) | (package(se_invite) & binary(reel)) | (package(editor) & binary(invitations)) | (package(se_mcp) & binary(evacuation_tools)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
+filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_vehicle) & binary(casse_foule)) | (package(se_invite) & binary(reel)) | (package(editor) & (binary(invitations) | binary(fidelite))) | (package(se_mcp) & binary(evacuation_tools)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(reglage_auto) | binary(serveur_hostile) | binary(vent158_reseau)))'
 threads-required = "num-test-threads"
 
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe) | binary(outils_extremes)))'
 test-group = "gpu-pc"
 
 [[profile.default.overrides]]
@@ -70,7 +70,7 @@ slow-timeout = { period = "60s", terminate-after = 25 }
 # l'horloge (un cinquième de cœur en moyenne, mesuré le 22 décembre 2026) : plusieurs tournent
 # ensemble, avec deux cœurs réservés chacun.
 [profile.ci-calme]
-default-filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_vehicle) & binary(casse_foule)) | (package(se_invite) & binary(reel)) | (package(editor) & binary(invitations)) | (package(se_mcp) & binary(evacuation_tools)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
+default-filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_vehicle) & binary(casse_foule)) | (package(se_invite) & binary(reel)) | (package(editor) & (binary(invitations) | binary(fidelite))) | (package(se_mcp) & binary(evacuation_tools)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(reglage_auto) | binary(serveur_hostile) | binary(vent158_reseau)))'
 fail-fast = false
 slow-timeout = { period = "60s", terminate-after = 10 }
 status-level = "slow"
@@ -86,7 +86,7 @@ retries = 1
 # Ceux-là chargent vraiment la machine, ou ont échoué à côté des autres : toujours seuls,
 # et regroupés à la fin (priorité basse) : chacun attend que la machine se vide avant de partir.
 [[profile.ci-calme.overrides]]
-filter = '(package(se_invite) & binary(reel)) | (package(editor) & binary(invitations)) | (package(se_mcp) & binary(evacuation_tools)) | (package(server) & (binary(entre_amis) | binary(load) | binary(personnage_ville) | binary(sons_du_monde) | binary(handshake) | binary(smoothing_mcp) | binary(voice_chat))) | (package(se_vehicle) & binary(casse_foule)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & binary(gpu_loss))'
+filter = '(package(se_invite) & binary(reel)) | (package(editor) & (binary(invitations) | binary(fidelite))) | (package(se_mcp) & binary(evacuation_tools)) | (package(server) & (binary(entre_amis) | binary(load) | binary(personnage_ville) | binary(sons_du_monde) | binary(handshake) | binary(smoothing_mcp) | binary(voice_chat))) | (package(se_vehicle) & binary(casse_foule)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(reglage_auto)))'
 threads-required = "num-test-threads"
 priority = -10
 

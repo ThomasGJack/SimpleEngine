@@ -158,6 +158,18 @@ fn fair_combat(frozen: Duration) -> Option<Duration> {
     assert_eq!(arena.target.state(), &ClientState::Connected);
     let target_id = arena.target.player().unwrap();
     let shooter_id = arena.shooter.player().unwrap();
+    // Une connexion lente (machine occupée) laisse un aller-retour surestimé, donc un écran en
+    // retard, pendant quelques secondes. On mesure le combat une fois le lien établi.
+    let patience = Instant::now() + Duration::from_secs(15);
+    while arena.shooter.rtt() > 0.19 {
+        assert!(
+            Instant::now() < patience,
+            "aller-retour toujours à {:.0} ms après 15 s, pour 150 ms simulées",
+            arena.shooter.rtt() * 1000.0
+        );
+        arena.run(0.5, still, |_, _| {});
+    }
+    arena.run(1.0, still, |_, _| {});
     arena.longest = Duration::ZERO; // la connexion peut prendre son temps
     // Santé énorme : la cible ne meurt pas pendant la mesure.
     arena.set_target_health(target_id, 1.0e6);
