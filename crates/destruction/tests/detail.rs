@@ -9,7 +9,7 @@ use se_core::Engine;
 use se_destruction::{SoftBody, SoftShape, Softs, install_physics_with_destruction};
 use se_detail::{Detail, DetailSettings, describe};
 use se_ecs::Transform3d;
-use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig};
+use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
 
 fn engine(threads: usize, settings: DetailSettings) -> Engine {
     let mut e = Engine::new(20.0).unwrap();
@@ -82,6 +82,56 @@ fn the_result_is_the_same_on_one_or_sixteen_threads() {
     let one = run(1);
     assert!(one.len() > 1000);
     for threads in [2, 5, 16] {
+        assert!(one == run(threads), "{threads} fils : autre résultat");
+    }
+}
+
+/// Des balles molles isolées et un tas de caisses avancent côte à côte, chacun de son côté : les fils
+/// se les partagent au hasard des durées, et le résultat ne doit pas en dépendre.
+#[test]
+fn soft_bodies_beside_a_heap_of_crates_do_not_depend_on_threads() {
+    let run = |threads| {
+        let mut e = engine(threads, DetailSettings::default());
+        for i in 0..6_u8 {
+            let at = Vec3::new(-6.0 + f32::from(i) * 2.0, 0.6 + f32::from(i) * 0.3, 6.0);
+            foam(
+                &mut e,
+                10 + u64::from(i),
+                at,
+                ColliderShape3d::Sphere { radius: 0.2 },
+            );
+        }
+        for i in 0..160_u16 {
+            let (layer, column) = (f32::from(i / 16), f32::from(i % 16));
+            e.world.spawn((
+                EntityId(100 + u64::from(i)),
+                Transform3d::from_xyz(
+                    (column % 4.0) * 0.45 + layer * 0.03,
+                    0.3 + layer * 0.45,
+                    (column / 4.0).floor() * 0.45,
+                ),
+                RigidBody3d::new(BodyKind::Dynamic),
+                Collider3d::new(ColliderShape3d::Box {
+                    half_extents: Vec3::splat(0.2),
+                }),
+            ));
+        }
+        e.run_ticks(40);
+        let mut all = bits(&mut e);
+        let mut query = e
+            .world
+            .query_filtered::<(&EntityId, &Transform3d), se_ecs::query::With<RigidBody3d>>();
+        let mut crates: Vec<_> = query.iter(&e.world).collect();
+        crates.sort_by_key(|(id, _)| id.0);
+        assert_eq!(crates.len(), 160);
+        for (_, t) in crates {
+            all.extend(t.translation.to_array().map(f32::to_bits));
+            all.extend(t.rotation.to_array().map(f32::to_bits));
+        }
+        all
+    };
+    let one = run(1);
+    for threads in [2, 5, 16, 16] {
         assert!(one == run(threads), "{threads} fils : autre résultat");
     }
 }

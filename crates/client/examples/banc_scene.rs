@@ -3,13 +3,15 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
-//!     [--seconds 8] [--mode cost|double|camera] [--budget 16.6] [--png dossier]
+//!     [--seconds 8] [--mode cost|double|camera|tick] [--budget 16.6] [--png dossier]
 //! ```
 //!
-//! - `cost` : la scène entière, puis sans chaque système : la différence est son prix ;
+//! - `cost` : la scène entière, puis sans chaque système : la différence est son prix ; puis sans
+//!   aucun de ceux qui se servent du détail variable, qui doivent tenir ensemble en 4 ms ;
 //! - `double` : chaque système à son tour en double, et ce que la cadence y perd ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
-//!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet.
+//!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
+//! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -22,12 +24,13 @@ use se_anim::{ActiveRagdoll, ReferenceFall};
 use se_command::EntityId;
 use se_core::Engine;
 use se_destruction::SoftBody;
-use se_detail::{Detail, DetailSettings};
+use se_detail::{Detail, DetailSettings, Pool};
 use se_ecs::prelude::With;
 use se_ecs::{
-    Camera3d, DirectionalLight, LiquidSource, Model3d, SmokeFire, Transform3d, WindCloth,
+    Camera3d, DirectionalLight, LiquidSource, Model3d, RenderQuality, RenderSettings, SmokeFire,
+    Transform3d, WindCloth,
 };
-use se_liquid::LiquidDetail;
+use se_liquid::{LiquidDetail, LiquidEye};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, Physics3dConfig};
 use se_render::{ImageData, OffscreenRenderer, PostSettings, Quality, RenderError};
 use se_vehicle::{
@@ -38,15 +41,21 @@ use se_vehicle::{
 /// Images par seconde simulées, et images jouées avant de mesurer.
 const FPS: u32 = 60;
 const WARMUP: u32 = 60;
-/// Systèmes de la scène, et combien de chacun.
-const SYSTEMS: [(&str, u32); 6] = [
+/// Systèmes de la scène, et combien de chacun. La chair est celle des premiers personnages.
+const SYSTEMS: [(&str, u32); 7] = [
     ("personnages", 10),
     ("voitures", 10),
     ("liquides", 2),
     ("tissus", 4),
     ("feux", 2),
     ("objets mous", 8),
+    ("chair", 10),
 ];
+const PEOPLE: usize = 0;
+const FLESH: usize = 6;
+/// Ceux qui se servent du détail variable et se retirent sans toucher au reste de l'image. Les
+/// roues s'en servent aussi : leur prix est dans le tick des voitures.
+const SHARED: [usize; 4] = [2, 3, 5, FLESH];
 type Counts = [u32; SYSTEMS.len()];
 
 #[derive(Clone)]
@@ -109,7 +118,12 @@ fn cube(at: Vec3, size: Vec3) -> (Transform3d, Model3d, Collider3d) {
     )
 }
 
-fn scene(counts: &Counts, assets: &std::path::Path, settings: DetailSettings) -> Result<Engine> {
+fn scene(
+    counts: &Counts,
+    assets: &std::path::Path,
+    settings: DetailSettings,
+    quality: RenderQuality,
+) -> Result<Engine> {
     let mut engine = Engine::new(20.0)?;
     se_physics::register_physics3d_components(&mut engine.registry)?;
     se_destruction::register_destruction_components(&mut engine.registry)?;
@@ -120,9 +134,13 @@ fn scene(counts: &Counts, assets: &std::path::Path, settings: DetailSettings) ->
     se_destruction::install_physics_with_destruction(&mut engine, Physics3dConfig::default());
     se_anim::install_anim(&mut engine, assets.to_path_buf(), true)?;
     se_detail::install_detail(&mut engine);
-    let [people, cars, pours, cloths, fires, softs] = *counts;
+    let [people, cars, pours, cloths, fires, softs, flesh] = *counts;
     let world = &mut engine.world;
-    // La qualité du rendu choisira la finesse.
+    // Sinon la finesse des liquides suivrait la carte détectée, pas la qualité demandée.
+    world.spawn(RenderSettings {
+        quality: Some(quality),
+        ..RenderSettings::default()
+    });
     world.insert_resource(LiquidDetail::default());
     world.spawn(settings);
     world.insert_resource(GroundResource::new(SimpleGround::flat()));
@@ -149,7 +167,7 @@ fn scene(counts: &Counts, assets: &std::path::Path, settings: DetailSettings) ->
     let fall = ReferenceFall::Flat.scene();
     for i in 0..people {
         let set = fall.staged(row(i, 5, 2.2).as_dvec3(), i as f32 * 67.0, "", None)?;
-        world.spawn((
+        let mut body = world.spawn((
             next(),
             set.transform,
             Model3d::new("models/corps_reference.glb"),
@@ -158,8 +176,10 @@ fn scene(counts: &Counts, assets: &std::path::Path, settings: DetailSettings) ->
                 down_time: 1e6,
                 ..ActiveRagdoll::default()
             },
-            Flesh::default(),
         ));
+        if i < flesh {
+            body.insert(Flesh::default());
+        }
     }
     let params =
         VehicleParams::RealCar(RealCarParams::preset("berline").map_err(anyhow::Error::msg)?);
@@ -224,8 +244,20 @@ fn scene(counts: &Counts, assets: &std::path::Path, settings: DetailSettings) ->
         ));
     }
     world.spawn((Camera3d::default(), Transform3d::default()));
-    aim(&mut engine, 0.12);
+    aim(&mut engine, NEAR);
     Ok(engine)
+}
+
+/// Recul de la caméra dans les mesures de coût.
+const NEAR: f32 = 0.12;
+
+/// Place de la caméra, du plus près (0) au plus loin (1).
+fn view(away: f32) -> DVec3 {
+    DVec3::new(
+        0.0,
+        f64::from(1.6 + away * 8.0),
+        f64::from(4.5 + away * 40.0),
+    )
 }
 
 /// Caméra du plus près (0) au plus loin (1).
@@ -233,11 +265,7 @@ fn aim(engine: &mut Engine, away: f32) {
     let world = &mut engine.world;
     let mut query = world.query_filtered::<&mut Transform3d, With<Camera3d>>();
     for mut eye in query.iter_mut(world) {
-        *eye = Transform3d::at(DVec3::new(
-            0.0,
-            f64::from(1.6 + away * 8.0),
-            f64::from(4.5 + away * 40.0),
-        ));
+        *eye = Transform3d::at(view(away));
         eye.rotation = Vec3::new(-12.0, 0.0, 0.0);
     }
 }
@@ -252,6 +280,15 @@ struct Game {
     whole: bool,
 }
 
+fn asked(quality: Quality) -> RenderQuality {
+    match quality {
+        Quality::Low => RenderQuality::Low,
+        Quality::Medium => RenderQuality::Medium,
+        Quality::High => RenderQuality::High,
+        Quality::Ultra => RenderQuality::Ultra,
+    }
+}
+
 impl Game {
     fn new(o: &Options, counts: &Counts, everything: bool) -> Result<Self> {
         let assets = PathBuf::from("assets");
@@ -261,7 +298,7 @@ impl Game {
             ..DetailSettings::default()
         };
         Ok(Self {
-            engine: scene(counts, &assets, settings)?,
+            engine: scene(counts, &assets, settings, asked(o.quality))?,
             models: SceneModels::new(assets),
             post: PostSettings::preset(o.quality),
             frame: 0,
@@ -319,8 +356,18 @@ struct Cost {
 
 struct Played {
     costs: Vec<Cost>,
-    /// Systèmes du socle : nom, coût mesuré moyen, le plus haut, tolérance la plus haute.
-    shared: Vec<(&'static str, f32, f32, f32)>,
+    shared: Vec<Shared>,
+}
+
+/// Un système du socle pendant le passage.
+struct Shared {
+    label: &'static str,
+    pool: Pool,
+    /// Coût mesuré (ms), moyen et le plus haut.
+    mean: f32,
+    most: f32,
+    /// Tolérance la plus haute.
+    tolerance: f32,
 }
 
 impl Played {
@@ -370,13 +417,19 @@ fn play(renderer: &mut OffscreenRenderer, o: &Options, counts: &Counts) -> Resul
         if let Some(detail) = game.engine.world.get_resource::<Detail>() {
             for s in detail.report().systems {
                 let part = s.measured_ms / images as f32;
-                match out.shared.iter_mut().find(|k| k.0 == s.label) {
+                match out.shared.iter_mut().find(|k| k.label == s.label) {
                     Some(k) => {
-                        k.1 += part;
-                        k.2 = k.2.max(s.measured_ms);
-                        k.3 = k.3.max(s.tolerance);
+                        k.mean += part;
+                        k.most = k.most.max(s.measured_ms);
+                        k.tolerance = k.tolerance.max(s.tolerance);
                     }
-                    None => out.shared.push((s.label, part, s.measured_ms, s.tolerance)),
+                    None => out.shared.push(Shared {
+                        label: s.label,
+                        pool: s.pool,
+                        mean: part,
+                        most: s.measured_ms,
+                        tolerance: s.tolerance,
+                    }),
                 }
             }
         }
@@ -420,14 +473,18 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     blank(renderer, &quiet)?;
     let whole = play(renderer, o, &all)?;
     say("tout", &whole);
-    for (label, mean, most, tolerance) in &whole.shared {
+    for s in &whole.shared {
         // Un système du jeu ne mesure pas son temps : son coût se lit par différence, plus bas.
-        let time = if *most > 0.0 {
-            format!("{mean:.3} ms mesurés par le socle (au plus {most:.3})")
-        } else {
-            "non mesuré par le socle".to_owned()
+        let time = match s.pool {
+            Pool::Game => "part du jeu, non mesuré".to_owned(),
+            // Les liquides comptent un tick, les autres une image.
+            Pool::Cpu => format!("{:.3} ms de processeur (au plus {:.3})", s.mean, s.most),
+            Pool::Gpu => format!("{:.3} ms de carte (au plus {:.3})", s.mean, s.most),
         };
-        println!("    {label} : {time}, erreur tolérée ×{tolerance:.2}");
+        println!(
+            "    {} : {time}, erreur tolérée ×{:.2}",
+            s.label, s.tolerance
+        );
     }
     let mut without = Vec::new();
     for k in 0..SYSTEMS.len() {
@@ -435,6 +492,11 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
         counts[k] = 0;
         without.push(play(renderer, &quiet, &counts)?);
     }
+    let mut bare = all;
+    for k in SHARED {
+        bare[k] = 0;
+    }
+    let bare = play(renderer, &quiet, &bare)?;
     // La scène entière avant et après : leur différence dit ce que vaut chaque prix.
     let again = play(renderer, &quiet, &all)?;
     say("tout, à la fin", &again);
@@ -448,7 +510,15 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
             "    {name:<12} coûtent {c:+6.2} ms de processeur (dont tick {t:+5.2}), {g:+6.2} ms de carte par image"
         );
     }
-    println!("    ensemble     {cpu:+6.2} ms de processeur, {gpu:+6.2} ms de carte par image");
+    println!("    somme        {cpu:+6.2} ms de processeur, {gpu:+6.2} ms de carte par image");
+    // Retirées d'un coup : la somme des différences compterait leur bruit plusieurs fois.
+    let more = |of: fn(&Cost) -> f64| f64::midpoint(whole.mean(of), again.mean(of)) - bare.mean(of);
+    let names = SHARED.map(|k| SYSTEMS[k].0).join(", ");
+    println!(
+        "    À DÉTAIL VARIABLE ({names}), ensemble : {:+6.2} ms de processeur, {:+6.2} ms de carte par image (but : 4 ms)",
+        more(|c| c.cpu),
+        more(|c| c.gpu)
+    );
     Ok(())
 }
 
@@ -457,15 +527,21 @@ fn double(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     blank(renderer, o)?;
     let base = play(renderer, o, &all)?;
     say("tout", &base);
-    for (k, (name, _)) in SYSTEMS.into_iter().enumerate() {
+    for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(FLESH) {
         let mut counts = all;
         counts[k] *= 2;
+        if k == PEOPLE {
+            counts[FLESH] *= 2;
+        }
         let twice = play(renderer, o, &counts)?;
         say(&format!("{name} en double"), &twice);
         let lost = 100.0 * (1.0 - base.image() / twice.image());
         println!("    cadence perdue : {lost:.1} %");
-        for (label, _, _, tolerance) in twice.shared.iter().filter(|s| s.3 > 1.0) {
-            println!("    {label} : erreur tolérée ×{tolerance:.2} au plus");
+        for s in twice.shared.iter().filter(|s| s.tolerance > 1.0) {
+            println!(
+                "    {} : erreur tolérée ×{:.2} au plus",
+                s.label, s.tolerance
+            );
         }
     }
     Ok(())
@@ -537,10 +613,67 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Les simulations du processeur seules, sans image : durée moyenne et la plus longue d'un tick
+/// (ms). Les liquides, d'ordinaire calculés à côté, y sont attendus.
+fn ticks(o: &Options, counts: &Counts) -> Result<(f64, f64)> {
+    let mut game = Game::new(o, counts, false)?;
+    let cells = match o.quality {
+        Quality::Low => 0,
+        Quality::Medium => 6_000,
+        Quality::High => 16_000,
+        Quality::Ultra => 40_000,
+    };
+    if cells > 0 {
+        let detail = LiquidDetail::Full { cells, live: false };
+        game.engine.world.insert_resource(detail);
+    }
+    let (eye, ahead) = (view(NEAR), Vec3::new(0.0, -0.208, -0.978));
+    let (width, height) = (o.size.0 as f32, o.size.1 as f32);
+    let fov = Camera3d::default().fov.to_radians();
+    let eye = se_detail::Eye::new(eye, ahead, fov, width, height);
+    game.engine.world.insert_resource(LiquidEye(Some(eye)));
+    let count = o.seconds * 20;
+    let (mut sum, mut most) = (0.0, 0.0_f64);
+    for _ in 0..count {
+        let start = Instant::now();
+        game.engine.run_ticks(1);
+        let ms = start.elapsed().as_secs_f64() * 1e3;
+        (sum, most) = (sum + ms, most.max(ms));
+    }
+    Ok((sum / f64::from(count), most))
+}
+
+fn tick(o: &Options) -> Result<()> {
+    let all = SYSTEMS.map(|(_, n)| n);
+    let (whole, most) = ticks(o, &all)?;
+    println!(
+        "un tick de toute la scène : {whole:.2} ms en moyenne, {most:.2} au plus (÷ 3 par image à 60 images/s)"
+    );
+    for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(FLESH) {
+        let mut counts = all;
+        counts[k] = 0;
+        let (without, most) = ticks(o, &counts)?;
+        let mut alone = [0; SYSTEMS.len()];
+        alone[k] = all[k];
+        if k == PEOPLE {
+            alone[FLESH] = all[FLESH];
+        }
+        let (alone, _) = ticks(o, &alone)?;
+        println!(
+            "    {name:<12} coûtent {:+6.2} ms par tick, {alone:.2} seuls ; sans eux, {most:.2} au plus",
+            whole - without
+        );
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let o = parse()?;
     if !PathBuf::from("assets/models/corps_reference.glb").exists() {
         bail!("assets/models/corps_reference.glb introuvable : lancer depuis la racine du dépôt");
+    }
+    if o.mode == "tick" {
+        return tick(&o);
     }
     let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
     println!(
@@ -555,6 +688,6 @@ fn main() -> Result<()> {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
         "camera" => camera(&mut renderer, &o),
-        other => bail!("mode « {other} » inconnu ; modes : cost, double, camera"),
+        other => bail!("mode « {other} » inconnu ; modes : cost, double, camera, tick"),
     }
 }
