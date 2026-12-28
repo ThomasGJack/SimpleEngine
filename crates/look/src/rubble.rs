@@ -5,6 +5,7 @@
 //! mémoire ne grandit pas à chaque cassure. Les poses, connues à chaque tick, sont interpolées.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_destruction::geometry::{Convex, OUTER};
@@ -12,7 +13,7 @@ use se_destruction::lab::TestBench;
 use se_destruction::rebar::{Rod, rods};
 use se_destruction::{
     Breakable, CrackLook, Cut, Fissures, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion,
-    SoftBody, SoftMesh, SoftShape, strokes,
+    SoftBody, SoftMesh, SoftShape, pattern_of, strokes,
 };
 use se_ecs::entity::Entity;
 use se_ecs::query::With;
@@ -52,7 +53,7 @@ type Pose = (Vec3, Quat);
 
 struct BrokenView {
     rubble: Rubble,
-    pattern: Pattern,
+    pattern: Arc<Pattern>,
     /// Morceaux dessinés par le modèle commun, et ce modèle (`None` : plus aucun).
     held: Vec<bool>,
     still: Option<ModelId>,
@@ -557,7 +558,7 @@ impl RubbleViews {
         };
         let round = (&rubble.shape, rubble.offset);
         let mut view = self.broken.remove(&entity).unwrap_or_else(|| {
-            let pattern = Pattern::new(rubble);
+            let pattern = pattern_of(world, entity, rubble);
             BrokenView {
                 rubble: rubble.clone(),
                 held: vec![false; pattern.shards.len()],

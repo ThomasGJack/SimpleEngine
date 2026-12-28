@@ -643,9 +643,15 @@ mod tests {
         let liquid = three.liquid.as_ref().unwrap();
         let mut left = Vec::new();
         liquid.plan(&mut left);
-        // Par MSAA : quatre liquides, la mer (forme puis lumière sans MSAA, d'un coup avec) et ses
-        // deux nappes de vagues.
-        assert_eq!(left.len(), 8 + 7, "aucun liquide dans la scène");
+        // Quatre liquides par MSAA. La mer, longue à compiler, n'est jamais prévue d'avance.
+        assert_eq!(left.len(), 8, "aucun liquide dans la scène");
+        let sea = LiquidKinds {
+            seas: true,
+            ..LiquidKinds::default()
+        };
+        left.clear();
+        liquid.plan_kinds(1, sea, &mut left);
+        assert_eq!(left.len(), 4, "une scène de mer demande la sienne");
 
         let mut cheap = start.clone();
         cheap.post.msaa = 1;

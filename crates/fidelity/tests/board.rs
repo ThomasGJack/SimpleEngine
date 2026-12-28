@@ -14,6 +14,23 @@ fn run(options: &Options) -> Report {
     Board::builtin().unwrap().run(options, |_| {}).unwrap()
 }
 
+/// Plusieurs tableaux entiers en même temps : l'un après l'autre, ils dépassaient dix minutes sur
+/// une machine chargée. Aucun résultat comparé ici ne dépend du temps qui passe.
+fn run_all<const N: usize>(defects: [Option<Defect>; N]) -> [Report; N] {
+    std::thread::scope(|scope| {
+        defects
+            .map(|defect| {
+                scope.spawn(move || {
+                    run(&Options {
+                        defect,
+                        ..Options::default()
+                    })
+                })
+            })
+            .map(|board| board.join().unwrap())
+    })
+}
+
 fn red(report: &Report) -> BTreeSet<String> {
     report.red().map(|r| r.id.clone()).collect()
 }
@@ -30,13 +47,14 @@ fn every_wired_line_is_measured_and_faithful() {
         if row.status.measured() {
             assert!(row.cost.is_some(), "{} : coût absent", row.id);
         } else {
-            // Lumière, visages, images, vitesse et photo : leurs sondes sont dans le client, qui a
+            // Lumière, visages, images, vitesse, photo et feu : leurs sondes sont dans le client, qui a
             // ses tests.
             let in_client = [
                 "lumiere/",
                 "images/",
                 "vitesse/",
                 "photo/",
+                "feu/",
                 "visage/visage-",
             ]
             .iter()
@@ -123,18 +141,15 @@ fn the_board_shows_what_the_physics_bench_says_alone() {
 #[test]
 fn two_runs_give_the_same_gaps() {
     let gaps = |r: &Report| r.rows().map(|r| (r.id.clone(), r.gap)).collect::<Vec<_>>();
-    let options = Options::default();
-    assert_eq!(gaps(&run(&options)), gaps(&run(&options)));
+    let [first, second] = run_all([None, None]);
+    assert_eq!(gaps(&first), gaps(&second));
 }
 
 #[test]
 fn a_defect_only_reddens_its_own_lines() {
-    let healthy = run(&Options::default());
-    let changed = |defect| {
-        let seen = run(&Options {
-            defect: Some(defect),
-            ..Options::default()
-        });
+    let [healthy, friction_seen, sound_seen] =
+        run_all([None, Some(Defect::Friction), Some(Defect::Sound)]);
+    let changed = |seen: &Report| {
         let moved: BTreeSet<String> = healthy
             .rows()
             .zip(seen.rows())
@@ -146,11 +161,11 @@ fn a_defect_only_reddens_its_own_lines() {
             })
             .map(|(a, _)| a.id.clone())
             .collect();
-        (red(&seen), moved)
+        (red(seen), moved)
     };
     let set = |ids: &[&str]| ids.iter().map(|i| (*i).to_owned()).collect::<BTreeSet<_>>();
     let friction = set(&["physique/pente-angle", "physique/pente-frottement"]);
-    assert_eq!(changed(Defect::Friction), (friction.clone(), friction));
+    assert_eq!(changed(&friction_seen), (friction.clone(), friction));
     let sound = set(&[
         "moteur/explosions-850",
         "moteur/explosions-3000",
@@ -159,7 +174,7 @@ fn a_defect_only_reddens_its_own_lines() {
         "moteur/tuyau-resonance",
         "moteur/silencieux-chambre",
     ]);
-    assert_eq!(changed(Defect::Sound), (sound.clone(), sound));
+    assert_eq!(changed(&sound_seen), (sound.clone(), sound));
 }
 
 /// Sonde dont on choisit la valeur.

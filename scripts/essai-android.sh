@@ -84,20 +84,54 @@ for apk in "$apks"/*.apk; do
   # Le jeu est couché : la largeur est le grand côté.
   l=${taille#*x} h=${taille%x*}
   # Un doigt sur chaque moitié, l'un après l'autre.
-  adb shell input swipe $((l / 5)) $((h * 6 / 10)) $((l / 5)) $((h * 3 / 10)) 1500 &
-  sleep 1
-  adb exec-out screencap -p >"$out/$nom-2-doigt.png"
-  wait $!
-  adb shell input tap $((l / 2)) $((h / 2))
-  sleep 1
-  if [ "$nom" = Course ]; then
-    # Le menu du jeu passe à la partie en ligne, dans la même fenêtre.
-    adb shell input tap $((h * 450 / 720)) $((h * 452 / 720))
+  doigts() {
+    adb shell input swipe $((l / 5)) $((h * 6 / 10)) $((l / 5)) $((h * 3 / 10)) 1500 &
+    sleep 1
+    adb exec-out screencap -p >"$out/$nom-2-doigt.png"
+    wait $!
+    adb shell input tap $((l / 2)) $((h / 2))
+    sleep 1
+  }
+  # Course s'ouvre sur un menu : ses boutons sont sous ces doigts, qui attendent la partie.
+  if [ "$nom" != Course ]; then doigts; else
+    # Le menu du jeu ouvre « Jouer entre amis », dont un bouton mène au serveur du jeu : la partie
+    # en ligne prend la même fenêtre.
+    adb shell input tap $((h * 250 / 720)) $((h * 452 / 720))
+    sleep 4
+    adb exec-out screencap -p >"$out/$nom-5-entre-amis.png"
+    # Le code d'un ami : le clavier couvre le bas de l'écran, et la ligne tapée se lit au-dessus.
+    # Touches du clavier de Google en paysage, en parts de l'écran.
+    touche() { adb shell input tap $((l * $1 / 1000)) $((h * $2 / 1000)); sleep 1; }
+    touche 500 525
+    ouvert() { [ "$(adb shell dumpsys input_method | grep -c "mInputShown=true")" -gt 0 ]; }
+    for _ in $(seq 30); do ouvert && break; sleep 1; done
+    sleep 3
+    adb exec-out screencap -p >"$out/$nom-5b-clavier.png"
+    if ouvert; then
+      for lettre in "795 680" "95 500" "895 590" "450 680"; do touche $lettre; done
+      adb exec-out screencap -p >"$out/$nom-6-saisie.png"
+      adb shell dumpsys input_method | grep -oE "mInputShown=\w+|mIsInputViewShown=\w+|mFullscreenMode=\w+" | sort -u || true
+      touche 924 770
+      adb exec-out screencap -p >"$out/$nom-7-corrige.png"
+      adb shell input keyevent KEYCODE_BACK
+      sleep 2
+      adb exec-out screencap -p >"$out/$nom-8-clavier-ferme.png"
+    else
+      echo "ÉCHEC : $nom, le clavier ne s'ouvre pas sur un champ de texte"
+      echecs=$((echecs + 1))
+      adb shell dumpsys input_method | grep -E "mServedView|mCurFocusedWindow|mInputShown|mShowRequested|mShowExplicitly|hintText|inputType|mIsInputViewShown|mWindowVisible" | head -30 || true
+      adb logcat -d | grep -iE "InputMethod|ImeTracker" | tail -30 || true
+    fi
+    adb logcat -d -s RustStdoutStderr:V | grep -E "clavier du|UI :" || true
+    adb shell input tap $((l / 2)) $((h * 510 / 720))
     for _ in $(seq 90); do
       adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break
       sleep 2
     done
+    # Le temps que les boutons trouvent leur place à côté du classement et du compteur.
+    sleep 8
     adb exec-out screencap -p >"$out/$nom-4-en-ligne.png"
+    doigts
   fi
   if [ "$nom" = Arene ]; then
     # Phase 132 : téléphone couché qui tourne vers la droite, un doigt posé sur la zone de visée.
@@ -145,6 +179,11 @@ for apk in "$apks"/*.apk; do
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
   blocages "$out/$nom-complet.txt" "$paquet"
+  if grep -q "\[gpu\] erreur" "$journal"; then
+    echo "ÉCHEC : $nom, la carte graphique refuse un dessin"
+    grep -A12 "\[gpu\] erreur" "$journal" | head -40
+    echecs=$((echecs + 1))
+  fi
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
   adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
   tail -40 "$journal"

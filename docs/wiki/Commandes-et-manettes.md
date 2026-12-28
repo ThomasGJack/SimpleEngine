@@ -112,7 +112,7 @@ end
 
 ## Au doigt, sur téléphone
 
-Si ton jeu se joue à la manette, des commandes tactiles sont déduites de tes liaisons : un manche et des boutons. Pour choisir leur place, écris `assets/touch.toml`. Les positions vont de 0 à 1 depuis le coin en haut à gauche :
+Si ton jeu se joue à la manette, des commandes tactiles sont déduites de tes liaisons : un manche et des boutons. Chaque bouton porte un nom court (« Sauter », « Vue ») ; pour le changer, ajoute la traduction `action.<nom de l'action>`. Un bouton qui tomberait sur le score ou un compteur se décale tout seul, dans tous les jeux. Pour choisir leur place, écris `assets/touch.toml`. Les positions vont de 0 à 1 depuis le coin en haut à gauche :
 
 ```toml
 version = 1

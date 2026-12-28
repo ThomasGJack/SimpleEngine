@@ -2045,7 +2045,11 @@ impl Ui {
             if input.click {
                 if self.click_value(hit, pointer) {
                     response.changed = Some(hit);
-                } else {
+                } else if !matches!(
+                    self.widgets.get(hit.0).map(|w| &w.kind),
+                    Some(Kind::Input { .. })
+                ) {
+                    // Toucher un champ, c'est vouloir y écrire : seule Entrée le valide.
                     response.activated = Some(hit);
                 }
             }

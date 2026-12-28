@@ -21,6 +21,12 @@ pub fn measure_launch_cost<R>(f: impl FnOnce() -> R) -> (R, Duration) {
     (result, total.saturating_sub(inside))
 }
 
+/// `true` si une mesure est en cours sur ce fil. Un ordonnancement le lit une fois au départ :
+/// le demander à chaque système coûterait autant que de lancer un petit système.
+pub(super) fn measuring() -> bool {
+    INSIDE.get().is_some()
+}
+
 /// Le temps de `f` n'est pas un coût de lancement. Une panne de `f` ne perd pas la mesure.
 #[inline]
 pub(super) fn outside_launch_cost<R>(f: impl FnOnce() -> R) -> R {

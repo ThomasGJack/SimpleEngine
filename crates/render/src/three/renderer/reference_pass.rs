@@ -180,7 +180,10 @@ impl Renderer3d {
             (&list, rt.tracer.revision()),
             SceneLight {
                 caustics: Self::caustic_light(caustics, &rt.tracer.placed, world),
-                sun: frame.light,
+                sun: DirectionalLight {
+                    intensity: frame.light.intensity * super::draw::sun_left(frame),
+                    ..frame.light
+                },
                 sun_degrees,
                 points: frame.point_lights,
                 profiles: &self.light_profiles,

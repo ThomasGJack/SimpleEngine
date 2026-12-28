@@ -201,6 +201,47 @@ struct CloudUniform {
     bolts: [[f32; 4]; MAX_FLASHES],
 }
 
+/// Demi-côté (m) du lieu où le soleil doit être caché partout pour que [`CloudScene::sun_left`] le dise.
+const SHADED_PLACE: f32 = 800.0;
+
+impl CloudScene {
+    /// Part du soleil que les nuages laissent au lieu entier autour de `eye` : 1 dès qu'un coin est
+    /// au soleil, 0 sous une couche fermée ou un gros nuage d'orage. Pour la lumière des rebonds et
+    /// des reflets, qui ne lit pas l'ombre des nuages point par point.
+    #[must_use]
+    pub fn sun_left(&self, eye: Vec3, to_sun: Vec3) -> f32 {
+        let hidden = |part: f32| {
+            let t = ((part - 0.9) / 0.1).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let layer = 1.0 - hidden(self.stratus.cover);
+        // Là où le soleil entre dans les nuages, comme `cloud_shadow`.
+        let slant = Vec2::new(to_sun.x, to_sun.z) / to_sun.y.max(0.05);
+        let above = Vec2::new(eye.x, eye.z) + slant * (self.base - eye.y);
+        let mut thick = 0.0;
+        for k in 0..9 {
+            let side = Vec2::new((k % 3) as f32 - 1.0, (k / 3) as f32 - 1.0) * SHADED_PLACE;
+            let [height, matter, ..] = self.near.at(above + side);
+            // 600 m de nuage dense ne laissent plus passer aucun rayon.
+            thick += (height * matter / 0.6).min(1.0) / 9.0;
+        }
+        layer * (1.0 - hidden(thick))
+    }
+}
+
+impl CloudMap {
+    /// Point de la carte le plus proche de `place`, vide en dehors.
+    fn at(&self, place: Vec2) -> [f32; 4] {
+        let uv = (place - self.center) / (2.0 * self.half.max(1e-3)) + 0.5;
+        let cell = (uv * self.side as f32).floor();
+        if cell.min_element() < 0.0 || cell.max_element() >= self.side as f32 {
+            return [0.0; 4];
+        }
+        let index = cell.y as usize * self.side as usize + cell.x as usize;
+        self.texels.get(index).copied().unwrap_or_default()
+    }
+}
+
 /// Nombre à demi-précision (0 à 65504), ce qu'une texture filtrable sait garder.
 fn half(x: f32) -> u16 {
     let x = x.clamp(0.0, 65_504.0);
@@ -1053,6 +1094,42 @@ fn water_near(water: &GroundWater, eye: Vec3) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seul un ciel fermé partout alentour éteint le soleil des rebonds et des reflets.
+    #[test]
+    fn a_closed_sky_leaves_no_sun() {
+        let left = |cover: f32, texel: [f32; 4], side: u32| {
+            let texels = (0..side * side)
+                .map(|i| if i % side < side / 2 { texel } else { [0.0; 4] })
+                .collect::<Vec<_>>();
+            CloudScene {
+                base: 1000.0,
+                stratus: StratusLayer {
+                    cover,
+                    ..StratusLayer::default()
+                },
+                near: CloudMap {
+                    half: 8000.0,
+                    side,
+                    texels: Arc::new(texels),
+                    ..CloudMap::default()
+                },
+                ..CloudScene::default()
+            }
+        };
+        let noon = Vec3::Y;
+        assert_eq!(left(0.0, [0.0; 4], 64).sun_left(Vec3::ZERO, noon), 1.0);
+        assert_eq!(left(0.5, [0.0; 4], 64).sun_left(Vec3::ZERO, noon), 1.0);
+        assert_eq!(left(1.0, [0.0; 4], 64).sun_left(Vec3::ZERO, noon), 0.0);
+        let storm = left(0.0, [8.0, 1.0, 20.0, 0.0], 64);
+        let under = Vec3::new(-4000.0, 0.0, 0.0);
+        assert!(storm.sun_left(under, noon) < 1e-3);
+        // À son bord, la rue d'en face est au soleil.
+        assert_eq!(storm.sun_left(Vec3::ZERO, noon), 1.0);
+        // Le soleil bas passe sous le nuage.
+        let low = Vec3::new(1.0, 0.2, 0.0).normalize();
+        assert_eq!(storm.sun_left(Vec3::new(-2000.0, 0.0, 0.0), low), 1.0);
+    }
 
     #[test]
     fn half_precision_keeps_the_value() {

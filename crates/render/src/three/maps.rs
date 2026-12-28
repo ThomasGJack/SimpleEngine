@@ -20,6 +20,45 @@ pub(crate) struct Bend {
     pub curved: bool,
     pub center: Vec3,
     pub radius: f32,
+    /// Demi-côtés de la boîte qui le contient.
+    half: Vec3,
+    volume: f32,
+    /// Plus grandes faces planes : direction et aire.
+    faces: [(Vec3, f32); LARGE_FACES],
+    /// Reste de la surface : somme des aires, puis des aires par le carré de chaque axe de la normale.
+    rest: (f32, Vec3),
+}
+
+impl Bend {
+    /// Rayon de l'objet étiré de `scale`, et part de sa surface qui dévie la lumière : tout sauf ses deux
+    /// plus grandes faces parallèles, soit la tranche d'un éclat de vitre. `None` si l'étirement en fait
+    /// une vitre ou une coque mince. Une vitre est souvent un cube aplati.
+    pub fn stretched(&self, scale: Vec3) -> Option<(f32, f32)> {
+        let scale = scale.abs();
+        let grown = scale.x * scale.y * scale.z;
+        // Aire d'une face étirée : `det(S) · |S⁻¹ n|`.
+        let (mut largest, mut area) = (0.0_f32, 0.0_f32);
+        for (n, own) in self.faces {
+            let own = own * grown * (n / scale).length();
+            largest = largest.max(own);
+            area += own;
+        }
+        let (rest, squares) = self.rest;
+        area += grown * (rest * (squares / (scale * scale)).element_sum()).sqrt();
+        let radius = self.reach(scale);
+        let bends = area.is_finite()
+            && area > 0.0
+            && radius.is_finite()
+            && largest < PANE_SHARE * area
+            && 2.0 * self.volume * grown / area > THIN_SHELL * radius;
+        bends.then(|| (radius, 1.0 - largest / area))
+    }
+
+    /// Rayon de la boule qui contient l'objet étiré de `scale`, vitre comprise.
+    pub fn reach(&self, scale: Vec3) -> f32 {
+        let scale = scale.abs();
+        (self.radius * scale.max_element()).min((self.half * scale).length())
+    }
 }
 
 /// Part de la surface qui doit être arrondie.
@@ -30,6 +69,8 @@ const PANE_SHARE: f32 = 0.7;
 const THIN_SHELL: f32 = 0.01;
 /// Directions de faces comptées au plus.
 const MOST_FACES: usize = 64;
+/// Faces gardées pour juger l'objet étiré : une vitre n'en a qu'une grande.
+const LARGE_FACES: usize = 6;
 
 /// Écart à une surface fermée (part de son aire) à partir duquel un maillage est ouvert.
 const OPEN_SHARE: f64 = 0.02;
@@ -543,6 +584,7 @@ impl MeshData {
         let mut radius = 0.0_f32;
         // Direction la plus fréquente des faces, à l'orientation près.
         let mut faces: Vec<(Vec3, f32)> = Vec::new();
+        let mut squares = Vec3::ZERO;
         for t in self.indices.as_chunks::<3>().0 {
             let [Some(a), Some(b), Some(c)] = t.map(|i| self.vertices.get(i as usize)) else {
                 continue;
@@ -551,6 +593,7 @@ impl MeshData {
             let side = (q - p).cross(r - p) * 0.5;
             let own = side.length();
             area += own;
+            squares += side * side / own.max(1e-20);
             volume += p.dot(side) / 3.0;
             radius = radius.max(p.length()).max(q.length()).max(r.length());
             let [k, l, m] = [a, b, c].map(|v| Vec3::from(v.normal).normalize_or_zero());
@@ -564,17 +607,23 @@ impl MeshData {
                 }
             }
         }
-        let largest = faces.iter().map(|(_, a)| *a).fold(0.0, f32::max);
-        let thick = 2.0 * volume.abs() / area.max(1e-12);
-        let bends = area > 0.0
-            && radius.is_finite()
-            && largest < PANE_SHARE * area
-            && thick > THIN_SHELL * radius;
-        bends.then_some(Bend {
+        faces.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+        let mut large = [(Vec3::X, 0.0); LARGE_FACES];
+        let mut rest = (area, squares);
+        for (to, (n, own)) in large.iter_mut().zip(faces) {
+            *to = (n, own);
+            rest = (rest.0 - own, rest.1 - n * n * own);
+        }
+        let bend = Bend {
             curved: curved > CURVED_SHARE * area,
             center,
             radius,
-        })
+            half: (hi - lo) * 0.5,
+            volume: volume.abs(),
+            faces: large,
+            rest: (rest.0.max(0.0), rest.1.max(Vec3::ZERO)),
+        };
+        bend.stretched(Vec3::ONE).map(|_| bend)
     }
 
     /// Couleur moyenne des sommets (linéaire), sans l'alpha ; blanc si le maillage n'en a pas.
@@ -753,6 +802,15 @@ mod tests {
         assert!(ball.curved && (ball.radius - 0.15).abs() < 0.01);
         let cube = mesh(&ModelData::cube(2.0, [1.0; 4]));
         assert!(!cube.bend().unwrap().curved);
+        // Le même cube aplati par son objet est une vitre ; à peine aplati, encore un bloc.
+        let bend = cube.bend().unwrap();
+        assert_eq!(bend.stretched(Vec3::new(1.2, 1.4, 0.006)), None);
+        assert_eq!(bend.stretched(Vec3::new(0.006, -1.2, 1.4)), None);
+        let (radius, share) = bend.stretched(Vec3::new(1.0, 1.0, 0.5)).unwrap();
+        assert!((radius - 1.5).abs() < 1e-4 && (share - 0.5).abs() < 1e-4);
+        let ball = mesh(&ModelData::sphere(0.3, [1.0; 4])).bend().unwrap();
+        assert!((ball.stretched(Vec3::splat(2.0)).unwrap().0 - 2.0 * ball.radius).abs() < 1e-5);
+        assert_eq!(ball.stretched(Vec3::new(1.0, 1.0, 0.004)), None);
         let mut pane = cube;
         for v in &mut pane.vertices {
             v.position[2] *= 0.002;

@@ -2,14 +2,16 @@
 //!
 //! - `fire_create` : « une grosse explosion avec des étincelles » → une entité prête ;
 //! - `fire_set` : régler, éteindre, rallumer ;
-//! - `fire_measure` : image et mesures physiques de l'effet à l'âge voulu, sans lancer le jeu.
+//! - `fire_measure` : image et mesures physiques de l'effet à l'âge voulu, sans lancer le jeu ;
+//! - `fire_check` (phase 191) : le feu face aux lois publiées, tableau et image.
 //!
 //! Toute modification passe par `Command` (annulable en une fois, notée au journal IA).
 
 use se_command::{Command, EntityId, entity_by_id};
+use se_ecs::entity::Entity;
 use se_ecs::{
-    EffectPreview, ParticleEmitter, SmokeFire, SmokeFireReports, SparksReport, Transform3d,
-    fire_from_text, sparks,
+    EffectPreview, FIRE_TRIAL_SECONDS, FireTrials, ParticleEmitter, SmokeFire, SmokeFireReports,
+    SparksReport, Transform3d, fire_from_text, flame_height, sparks,
 };
 use serde_json::{Map, Value, json};
 
@@ -18,7 +20,7 @@ use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
-pub(crate) const TOOLS: &[&str] = &["fire_create", "fire_set", "fire_measure"];
+pub(crate) const TOOLS: &[&str] = &["fire_create", "fire_set", "fire_measure", "fire_check"];
 
 const SETTINGS: &str = "réglages du composant SmokeFire, tous facultatifs : power (kW ; torche 5, feu de camp 100, voiture 4000), burst (kg de combustible, explosion ; grenade 0,15), smoke (g/s de fumée sans feu), smoke_temperature (°C), smoke_color [r,g,b], soot (0 à 0,4 : fumée du feu), radius (m), size [x,y,z] (m, zone calculée), wind [x,y,z] (m/s ; sinon vent de l'Environment), turbulence (0 à 1), brightness (0 = automatique), on_ground, light, shadows, duration (s), repeat (s), prewarm (s), seed";
 
@@ -70,6 +72,24 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "width": { "type": "integer" },
                     "height": { "type": "integer" },
                     "image": { "type": "boolean", "description": "false : mesures seulement" }
+                }),
+                &["id"],
+            ),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "fire_check",
+            description: "Vérifie qu'un feu (`id`) brûle comme un vrai : il brûle à part, seul et dans l'air calme, pendant `seconds` secondes simulées, puis se compare aux lois mesurées en laboratoire. Renvoie une image du feu dans la scène et `checks` : hauteur de flamme (Heskestad), température et vitesse sur l'axe à cinq hauteurs (McCaffrey), battements par seconde (Cetegen), chacun avec la mesure, la loi, l'écart en %, l'écart admis et `ok`. `profile` donne la courbe tous les 5 cm. Ne modifie rien. Le calcul occupe la carte graphique un court instant, bien plus sur une machine sans carte graphique.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "seconds": { "type": "number", "minimum": 5, "maximum": 120, "description": "durée relevée ; 30 par défaut, le moins pour une moyenne sûre" },
+                    "eye": vec3(),
+                    "look_at": vec3(),
+                    "width": { "type": "integer" },
+                    "height": { "type": "integer" },
+                    "image": { "type": "boolean", "description": "false : tableau seulement" }
                 }),
                 &["id"],
             ),
@@ -271,48 +291,18 @@ impl ToolContext<'_> {
                 .ok_or_else(|| format!("« age » doit être entre 0 et 600 s (reçu {v})"))?
                 as f32,
         };
-        let mut request = screenshot_request(args)?;
-        if !args.contains_key("width") && !args.contains_key("height") {
-            (request.width, request.height) = (640, 360);
-        }
-        let at = self
-            .engine
-            .world
-            .get::<Transform3d>(entity)
-            .map_or([0.0; 3], |t| t.translation.to_array());
-        let size = fire.effective_size();
-        let middle = if fire.on_ground { 0.4 * size[1] } else { 0.0 };
-        if request.look_at.is_none() {
-            request.look_at = Some([at[0], at[1] + middle, at[2]]);
-        }
-        if request.eye.is_none() {
-            let back = 1.25 * size[0].max(size[1]);
-            request.eye = Some([
-                at[0] + 0.35 * back,
-                at[1] + middle + 0.15 * back,
-                at[2] + back,
-            ]);
-        }
-        let Some(capture) = self.screenshot.as_mut() else {
-            return Err("mesure indisponible : ce moteur tourne sans rendu (pas de GPU)".into());
-        };
-        self.engine
-            .world
-            .insert_resource(EffectPreview { entity, age });
-        let png = capture(self.engine, &request);
-        self.engine.world.remove_resource::<EffectPreview>();
-        let sparks = self.engine.world.remove_resource::<SparksReport>();
-        let png = png?;
+        let (png, sparks) = self.fire_picture(args, (entity, &fire), age)?;
         let report = self
             .engine
             .world
             .get_resource::<SmokeFireReports>()
             .and_then(|r| r.0.iter().find(|(e, _)| *e == entity))
             .map(|(_, r)| *r);
+        let size = fire.effective_size();
         let mut advice = Vec::new();
         if report.is_none() {
             advice.push(
-                "rien à mesurer à cet âge : effet terminé, ou plus de 8 effets plus proches de la caméra",
+                "rien à mesurer à cet âge : effet terminé, ou plus de 12 effets plus proches de la caméra",
             );
         }
         if let Some(r) = &report {
@@ -348,6 +338,118 @@ impl ToolContext<'_> {
         Ok((content, summary))
     }
 
+    /// Image de `entity` à l'âge `age`, cadrée sur l'effet sauf demande contraire.
+    fn fire_picture(
+        &mut self,
+        args: &Map<String, Value>,
+        (entity, fire): (Entity, &SmokeFire),
+        age: f32,
+    ) -> Result<(Vec<u8>, Option<SparksReport>), String> {
+        let mut request = screenshot_request(args)?;
+        if !args.contains_key("width") && !args.contains_key("height") {
+            (request.width, request.height) = (640, 360);
+        }
+        let at = self
+            .engine
+            .world
+            .get::<Transform3d>(entity)
+            .map_or([0.0; 3], |t| t.translation.to_array());
+        let size = fire.effective_size();
+        let middle = if fire.on_ground { 0.4 * size[1] } else { 0.0 };
+        if request.look_at.is_none() {
+            request.look_at = Some([at[0], at[1] + middle, at[2]]);
+        }
+        if request.eye.is_none() {
+            let back = 1.25 * size[0].max(size[1]);
+            request.eye = Some([
+                at[0] + 0.35 * back,
+                at[1] + middle + 0.15 * back,
+                at[2] + back,
+            ]);
+        }
+        let Some(capture) = self.screenshot.as_mut() else {
+            return Err("mesure indisponible : ce moteur tourne sans rendu (pas de GPU)".into());
+        };
+        self.engine
+            .world
+            .insert_resource(EffectPreview { entity, age });
+        let png = capture(self.engine, &request);
+        self.engine.world.remove_resource::<EffectPreview>();
+        let sparks = self.engine.world.remove_resource::<SparksReport>();
+        Ok((png?, sparks))
+    }
+
+    fn fire_check(&mut self, args: &Map<String, Value>) -> Out {
+        let (id, fire) = self.fire_of(args)?;
+        if fire.power <= 0.0 {
+            return Err(format!(
+                "l'entité {} n'a pas de feu entretenu (power = 0) : les lois parlent d'un feu qui dure. Donner une puissance avec fire_set, ou regarder une explosion avec fire_measure",
+                id.0
+            ));
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let seconds = match args.get("seconds") {
+            None | Some(Value::Null) => FIRE_TRIAL_SECONDS,
+            Some(v) => v
+                .as_f64()
+                .filter(|s| (5.0..=120.0).contains(s))
+                .ok_or_else(|| format!("« seconds » doit être entre 5 et 120 (reçu {v})"))?
+                as f32,
+        };
+        let entity = entity_by_id(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        self.engine
+            .world
+            .get_resource_or_insert_with(FireTrials::default)
+            .ask(entity, seconds);
+        let picture = self.fire_picture(args, (entity, &fire), 5.0);
+        let mut trials = self
+            .engine
+            .world
+            .get_resource_or_insert_with(FireTrials::default);
+        trials.asked.retain(|(e, _)| *e != entity);
+        let (png, _) = picture?;
+        let profile = trials
+            .of(entity)
+            .cloned()
+            .ok_or("essai impossible : la carte graphique n'a pas répondu")?;
+        let checks = profile.checks();
+        let good = checks.iter().filter(|c| c.ok).count();
+        let mut advice = Vec::new();
+        if !profile.within_laws() {
+            advice.push(
+                "foyer trop large ou trop étroit pour sa puissance : ces lois ne parlent plus de lui ; laisser « radius » à null pour un feu ordinaire",
+            );
+        }
+        if seconds < FIRE_TRIAL_SECONDS {
+            advice.push("moins de 30 s relevées : écarts de quelques % dus au hasard");
+        }
+        let summary = format!(
+            "feu {} : {good} grandeurs sur {} dans les lois ; flamme {:.2} m (loi {:.2})",
+            id.0,
+            checks.len(),
+            profile.flame_height,
+            flame_height(profile.power_kw, profile.diameter),
+        );
+        let out = json!({
+            "id": id.0,
+            "ok": good == checks.len(),
+            "checks": checks,
+            "power_kw": profile.power_kw,
+            "heat_kw": profile.heat_kw,
+            "diameter": profile.diameter,
+            "seconds": profile.seconds,
+            "cells": profile.cells,
+            "profile": profile.points,
+            "conditions": "air calme à 20 °C, sans obstacle",
+            "advice": advice,
+        });
+        let mut content = vec![json_text(&out)];
+        if flag(args, "image")? != Some(false) {
+            content.insert(0, ToolContent::Png(png));
+        }
+        Ok((content, summary))
+    }
+
     pub(crate) fn call_fire(
         &mut self,
         client: &str,
@@ -358,6 +460,7 @@ impl ToolContext<'_> {
             "fire_create" => self.fire_create(client, args),
             "fire_set" => self.fire_set(client, args),
             "fire_measure" => self.fire_measure(args),
+            "fire_check" => self.fire_check(args),
             _ => return None,
         })
     }

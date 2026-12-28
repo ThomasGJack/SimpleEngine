@@ -3,8 +3,12 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_pluie -- [--quality high] [--size 1920x1080]
-//!     [--frames 300] [--rounds 3] [--rain 20] [--png dossier]
+//!     [--frames 300] [--rounds 3] [--rain 20] [--png dossier] [--without gerbes,gouttes]
 //! ```
+//!
+//! `--without` retire un morceau de l'averse, pour savoir ce qu'il coûte : `gerbes` (eau des
+//! roues), `gouttes` (gouttes et éclaboussures), `rideaux` (pluie lointaine sous les nuages),
+//! `reflets` (reflets tracés, au sec comme sous la pluie).
 //!
 //! Sec et mouillé alternent, pour qu'une carte qui chauffe ou change de fréquence ne fausse pas
 //! l'écart. Critère de la phase : moins de 1 ms de plus en « haute » 1080p sur le PC fixe.
@@ -28,6 +32,8 @@ const WARMUP: u32 = 90;
 /// Images par tick du jeu (60 images par seconde).
 const PER_TICK: u32 = 3;
 const CARS: usize = 6;
+/// Place (Z, en m) de la dernière voiture au début de la mesure ; la file avance vers −Z.
+const START: f32 = 40.0;
 
 struct Options {
     quality: Quality,
@@ -36,6 +42,16 @@ struct Options {
     rounds: u32,
     rain: f32,
     png: Option<PathBuf>,
+    without: Vec<String>,
+}
+
+/// Morceaux que `--without` sait retirer.
+const PARTS: [&str; 4] = ["gerbes", "gouttes", "rideaux", "reflets"];
+
+impl Options {
+    fn lacks(&self, part: &str) -> bool {
+        self.without.iter().any(|w| w == part)
+    }
 }
 
 fn parse() -> Result<Options> {
@@ -46,6 +62,7 @@ fn parse() -> Result<Options> {
         rounds: 3,
         rain: 20.0,
         png: None,
+        without: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -67,8 +84,17 @@ fn parse() -> Result<Options> {
             "--rounds" => o.rounds = value.parse::<u32>()?.max(1),
             "--rain" => o.rain = value.parse()?,
             "--png" => o.png = Some(value.into()),
+            "--without" => {
+                o.without = value.split(',').map(str::to_owned).collect();
+                if let Some(bad) = o.without.iter().find(|w| !PARTS.contains(&w.as_str())) {
+                    bail!(
+                        "« {bad} » inconnu ; --without retire : {}",
+                        PARTS.join(", ")
+                    );
+                }
+            }
             other => bail!(
-                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --rain, --png"
+                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --rain, --png, --without"
             ),
         }
     }
@@ -168,8 +194,25 @@ impl Game {
                 .clone();
             g.call("vehicle_drive", json!({"id": car, "throttle": 1}))?;
         }
-        g.engine.run_ticks(80);
+        // Sur le mouillé, elles prennent moins vite leur élan : la mesure part du même endroit.
+        for _ in 0..400 {
+            if g.last_car().z < START {
+                break;
+            }
+            g.engine.run_ticks(1);
+        }
         Ok(g)
+    }
+
+    /// Place de la dernière voiture de la file.
+    fn last_car(&mut self) -> Vec3 {
+        let world = &mut self.engine.world;
+        world
+            .query_filtered::<&Transform3d, With<se_vehicle::Vehicle>>()
+            .iter(world)
+            .map(|t| t.translation)
+            .max_by(|a, b| a.z.total_cmp(&b.z))
+            .unwrap_or(Vec3::ZERO)
     }
 }
 
@@ -187,7 +230,11 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
     let root = std::env::temp_dir().join("se-banc-pluie");
     std::fs::create_dir_all(&root)?;
     let mut game = Game::new(root.clone(), rain)?;
-    let post = PostSettings::preset(o.quality);
+    let mut post = PostSettings::preset(o.quality);
+    if o.lacks("reflets") {
+        post.ray_tracing.reflections = false;
+        post.ssr.enabled = false;
+    }
     let world = &mut game.engine.world;
     let camera = world
         .spawn((Camera3d::default(), Transform3d::default()))
@@ -210,15 +257,13 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
                 ticks += 1;
             }
         }
-        let world = &mut game.engine.world;
         // Derrière la dernière voiture, dans sa brume.
-        let last = world
-            .query_filtered::<&Transform3d, With<se_vehicle::Vehicle>>()
-            .iter(world)
-            .map(|t| t.translation)
-            .max_by(|a, b| a.z.total_cmp(&b.z))
-            .unwrap_or(Vec3::ZERO);
-        aim(world, camera, last + Vec3::new(1.0, 1.6, 9.0));
+        let last = game.last_car();
+        aim(
+            &mut game.engine.world,
+            camera,
+            last + Vec3::new(1.0, 1.6, 9.0),
+        );
         let shot = o.png.as_ref().filter(|_| frame + 1 == WARMUP + o.frames);
         let time = frame as f32 / 60.0;
         let image =
@@ -226,6 +271,22 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
                 let mut f = f.clone();
                 f.post = post.clone();
                 f.time = time;
+                let mut clouds = f.clouds.cloned();
+                if let Some(clouds) = &mut clouds {
+                    if o.lacks("gerbes") {
+                        clouds.water.wheels.clear();
+                    }
+                    if o.lacks("rideaux") {
+                        clouds.stratus.rain = 0.0;
+                        clouds.raining = false;
+                    }
+                }
+                f.clouds = clouds.as_ref();
+                if o.lacks("gouttes")
+                    && let Some(sky) = &mut f.sky
+                {
+                    (sky.rain_rate, sky.precipitation) = (0.0, 0.0);
+                }
                 if shot.is_some() {
                     return r.render_3d(&f).map(Some);
                 }
@@ -247,6 +308,7 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
         }
     }
     let n = f64::from(o.frames);
+    println!("  {name} : dernière voiture à {:.0} m", game.last_car().z);
     out.gpu /= n;
     out.cpu /= n;
     out.tick /= f64::from(ticks.max(1));
@@ -275,7 +337,8 @@ fn main() -> Result<()> {
         o.frames
     );
     let mut gaps: Vec<f64> = Vec::new();
-    let mut passes: BTreeMap<String, f64> = BTreeMap::new();
+    // Par passe : au sec, puis sous la pluie.
+    let mut passes: BTreeMap<String, [f64; 2]> = BTreeMap::new();
     for round in 0..o.rounds {
         // Une fois sur deux dans l'autre ordre.
         let wet_first = round % 2 == 1;
@@ -297,9 +360,10 @@ fn main() -> Result<()> {
             wet.tick
         );
         gaps.push(wet.gpu - dry.gpu);
-        for (name, ms) in &wet.passes {
-            let before = dry.passes.get(name).copied().unwrap_or_default();
-            *passes.entry(name.clone()).or_default() += (ms - before) / f64::from(o.rounds);
+        for (k, spent) in [&dry, &wet].into_iter().enumerate() {
+            for (name, ms) in &spent.passes {
+                passes.entry(name.clone()).or_default()[k] += ms / f64::from(o.rounds);
+            }
         }
     }
     gaps.sort_unstable_by(f64::total_cmp);
@@ -311,9 +375,15 @@ fn main() -> Result<()> {
         gaps[gaps.len() - 1]
     );
     let mut passes: Vec<_> = passes.into_iter().collect();
-    passes.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
-    for (name, ms) in passes.iter().filter(|p| p.1.abs() > 0.005) {
-        println!("  {ms:+7.3} ms  {name}");
+    let gap = |p: &[f64; 2]| p[1] - p[0];
+    passes.sort_by(|a, b| gap(&b.1).abs().total_cmp(&gap(&a.1).abs()));
+    for (name, p) in passes.iter().filter(|p| gap(&p.1).abs() > 0.005) {
+        println!(
+            "  {:+7.3} ms  ({:.3} au sec, {:.3} mouillé)  {name}",
+            gap(p),
+            p[0],
+            p[1]
+        );
     }
     Ok(())
 }

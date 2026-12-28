@@ -52,9 +52,9 @@ Une fissure est dessinée plus large qu'une vraie, qui serait invisible à deux 
 
 ## À quel point c'est juste
 
-Le [tableau de fidélité](Fidelite-du-moteur) refait à chaque version des essais publiés : quinze poutres de béton entaillées, le travail de six bois avant rupture, le nombre de morceaux d'un verre trempé, et les résistances de matières courantes.
+Le [tableau de fidélité](Fidelite-du-moteur) refait à chaque version des essais publiés : trente-neuf poutres de béton entaillées, le travail de six bois avant rupture, le nombre de morceaux d'un verre trempé, et les résistances de matières courantes.
 
-- Le béton entaillé casse à moins de 15 % de la charge mesurée.
+- Le béton entaillé casse à moins de 15 % de la charge publiée. Vingt-quatre de ces poutres viennent de [ConcreteTBF](https://data.mendeley.com/datasets/d3f74x9yry) (A. El-Tohfa et H. Aljamaan, 2024, CC BY 4.0), un tableau qui mêle des essais et des valeurs calculées.
 - Le bois varie beaucoup d'un arbre à l'autre : la tolérance suit cette variation.
 - Le verre trempé en flexion sort 17 % sous la droite publiée, dans la dispersion des mesures.
 - L'énergie prise par la casse est celle que perd l'objet qui frappe, à 10 % près.

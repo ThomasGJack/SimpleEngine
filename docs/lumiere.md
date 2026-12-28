@@ -97,7 +97,7 @@ Les formules de matériau sont **les mêmes** que celles du temps réel : un seu
 - Personnages animés par un squelette ou des formes : absents (`skipped` les compte).
 - Herbe, particules, brouillard et foule : absents. L'eau et les cuves y sont depuis la phase 212 ; leur trouble absorbe la lumière sans la diffuser.
 - Peau, tissu, cheveux, shader personnalisé, couches Alliage, styles Trait et aplats : rendus avec le matériau standard (`simplified` les compte).
-- Lumière concentrée par le verre, l'eau et le métal poli : voir la section suivante et ses limites. Une vitre plate garde le calcul en ligne droite, exact pour elle.
+- Lumière concentrée par le verre, l'eau et le métal poli : voir la section suivante et ses limites. Une vitre plate garde le calcul en ligne droite, exact pour la lumière qui la traverse.
 - Reflet d'une lampe ou du soleil vu après un rebond mat : flouté (rugosité 0,35 au moins), sans perte d'énergie. Sans cela, l'image se couvre de points blancs.
 - Objets Maille : maillage simplifié utilisé pour les rayons, avec une couleur moyenne.
 
@@ -106,6 +106,8 @@ Les formules de matériau sont **les mêmes** que celles du temps réel : un seu
 Une piscine au soleil, un verre plein ou une bague concentrent la lumière sans aucun réglage, en « haute » et en « ultra ». Dans les réglages de rendu, `ray_tracing.caustics` les coupe et `ray_tracing.caustic_photons` règle leur finesse. `get_ray_tracing` dit s'ils servent à l'image en cours.
 
 **Le calcul.** Des photons partent du soleil et des lampes, seulement vers les surfaces qui concentrent et que l'on peut voir. Ils se plient selon Snell, se partagent selon Fresnel, s'affaiblissent dans l'eau et le verre teinté, et se posent sur les surfaces mates. Chacun a sa longueur d'onde : l'indice du verre change avec elle (loi de Cauchy, d'après l'indice et la dispersion des verres courants), ce qui donne l'arc-en-ciel du prisme. L'image de référence les range dans une grille du monde ; le temps réel les compte par pixel, en fait la moyenne d'une image à l'autre et les lisse. Pour l'eau, en temps réel, chaque photon part blanc et seul, et le lissage du fond couvre l'écart entre deux photons (environ un centimètre dans une piscine de 8 m) : le grain reste le même dans une grande image. Rien ne part si aucune de ces surfaces n'est visible.
+
+**Le coût suit ce qui se voit.** Une vitre faite d'un cube aplati lance des photons pour le soleil qu'elle renvoie devant elle. D'un éclat de vitre, seule la tranche compte : de loin, il ne lance rien non plus. Un objet reçoit au plus deux photons par pixel de sa tache, donc bien moins à 4 m que de près. L'heure du jour qui avance ne relance plus le lissage : une scène immobile s'en passe après une demi-seconde.
 
 **Sous l'eau**, le ciel tient dans un cercle de 48,6° et le reste de la surface est un miroir. La luminance d'un rayon est divisée par n² en quittant l'eau : un objet éclairé sous l'eau paraît 1,8 fois plus sombre qu'à sec, sauf la part que le dessous de la surface lui rend (un objet blanc reste presque blanc). L'eau suit une seule absorption par couleur, à l'aller du soleil comme au retour vers l'œil.
 
@@ -118,6 +120,7 @@ Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité,
 | Essai | Attendu | Mesuré |
 |---|---|---|
 | Cercle de ciel sous l'eau, demi-angle | 48,61° | 48,60° |
+| Vitre à 45° du soleil, éclairement du sol devant elle, en parts du soleil seul (28 décembre) | 1,0967 | 1,0961 |
 | Loupe, distance focale, écran avant puis après le foyer | 0,9681 m | 0,9682 et 0,9654 m |
 | Prisme, distance du rouge au bleu sur un mur à 2 m | 3,893 cm | 3,905 cm |
 | Fond d'une eau trouble, soleil à 40° | 0,5306 | 0,5355 |
@@ -155,6 +158,7 @@ Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit 6
 - La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.
 - Concentrent : l'eau, les cuves, le verre et le métal poli de moins de 1,5 m de rayon, sur des modèles immobiles ou déplacés d'un bloc. Pas les personnages, les objets déformés, ni les parois trop fines pour dévier la lumière.
 - Lampes : 8 au plus en référence et en ultra, 2 en haute. Au-delà, aucune ne concentre.
+- Le soleil renvoyé par une vitre plate sur le sol devant elle (10 % à 45°) se voit pour une vitre faite d'un cube aplati, pas pour un modèle déjà plat.
 - Un verre posé dans l'eau, ou un liquide dans un verre, n'emboîte pas les deux indices ; dans une cuve, seul le liquide du dessus plie la lumière.
 - Les vagues sont une hauteur : une vague qui se brise ne concentre pas comme la vraie.
 - Une mer réelle (phase 196) n'envoie pas de photons : la lumière qui danse sur son fond est dessinée, comme sans ray tracing.
@@ -588,6 +592,39 @@ Au contour d'un corps, la gigue de l'anticrénelage montre le sol une image sur 
 Sur la RTX 5070 Ti (1080p, 100 cerfs), le liseré a disparu des cerfs proches regardés, et les ombres au loin ne sont plus hachées : même cause, sur des ombres de quelques pixels. Temps d'une image : 7,56 ms, contre 7,54 avant. Images fixes seulement. Il reste, comme avant, de petites taches claires sous le ventre de certains cerfs lointains et des bois fins en pointillés au loin.
 
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
+
+### Rebonds calculés pour rien (28 décembre 2026)
+
+Quand les rayons couvrent toute la scène, l'éclairage ordinaire est coupé (`path_skip_covered`). Les rebonds par pixel de la qualité haute (`bounce_light`), ajoutés plus tard, ne l'étaient pas : ils se calculaient en pleine résolution, puis la lumière « ultra » les recouvrait. Le chronomètre les comptait dans l'anticrénelage (0,95 ms en ultra, 0,13 en haut). Ils sont coupés aussi, et cette passe a maintenant son nom dans le profil : « rayons : reflets, occlusion et rebonds ». L'image est identique au pixel près.
+
+RTX 5070 Ti, 1080p, « ultra », scène « casse » avant le choc, trois passages alternés :
+
+| | Lot 32, avant | Soleil corrigé | Rebonds coupés aussi |
+|---|---|---|---|
+| Carte graphique | 5,83 ms | 4,84 ms | 4,00 ms |
+| dont rayons | 2,43 ms | 1,53 ms | 1,52 ms |
+| dont ligne « TAA » | 0,95 ms | 0,94 ms | 0,11 ms |
+| Image complète | 7,63 ms | 6,36 ms | 5,37 ms |
+
+La même scène prenait 6,11 ms le 25 décembre.
+
+### Vue fixe sous un soleil qui avance (28 décembre 2026)
+
+En solo, le soleil avance à chaque tick, 20 fois par seconde. Entre deux pas, plusieurs images sont identiques. L'ultra les prenait pour une vue posée : davantage de tirages (règle de l'arrêt du 25 décembre), cinq passes de lissage au lieu de trois, et un anticrénelage qui repartait de zéro à chaque pas.
+
+- **Scène immobile :** elle ne l'est qu'après 24 images sans aucun changement (`CALM_FRAMES`, `raytrace/light.rs`). Une vue coupée repart tout de suite.
+- **Seuls le soleil et le ciel changent** (`posed`) : l'anticrénelage garde la moyenne de 16 images, bornée par les pixels voisins pour qu'un éclair se voie aussitôt, et le bord des objets reflétés n'est plus adouci.
+
+Essai `ultra_stays_steady_under_a_moving_sun`, 320 × 180, conteneur (niveaux sur 255) :
+
+| | Avant | Après |
+|---|---|---|
+| Écart d'une image à la suivante | 0,094 | 0,022 |
+| Écart à l'image posée, contours | 1,99 | 1,38 |
+| Écart à l'image posée, surfaces unies | 0,24 | 0,37 |
+| Temps des rayons (rendu logiciel) | 22,5 ms | 16,0 ms |
+
+Les surfaces unies gardent un peu plus de grain, faute de tirages : 0,13 niveau, invisible à l'œil.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 

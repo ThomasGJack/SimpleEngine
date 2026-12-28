@@ -426,6 +426,8 @@ pub(crate) struct ReferenceTracer {
     photons: PhotonBuffers,
     pool: Option<Pool>,
     scene: Option<Scene>,
+    /// Voir [`Self::things_key`].
+    things: u64,
     pub cache: LightCache,
     pub stats: ReferenceStats,
 }
@@ -851,6 +853,7 @@ impl ReferenceTracer {
             photons: PhotonBuffers::new(device),
             pool: None,
             scene: None,
+            things: 0,
             cache: LightCache::new(device, programs.cache.clone()),
             programs,
             stats: ReferenceStats::default(),
@@ -860,6 +863,11 @@ impl ReferenceTracer {
     /// Empreinte de la scène préparée : l'accumulation repart de zéro quand elle change.
     pub(crate) fn scene_key(&self) -> u64 {
         self.scene.as_ref().map_or(0, |s| s.key)
+    }
+
+    /// Empreinte des seuls objets et lampes, sans le soleil ni le ciel.
+    pub(crate) fn things_key(&self) -> u64 {
+        self.things
     }
 
     /// Taille les programmes de l'image de référence et du luxmètre pour la scène préparée. À appeler
@@ -977,7 +985,7 @@ impl ReferenceTracer {
         let (background, sky_key) = match light.background {
             Background::Color([r, g, b]) => ([r, g, b, 0.0], 0),
             Background::Sky(buffer, key) => {
-                sky.update(gpu, encoder, (buffer, key), 0);
+                sky.update(gpu, encoder, (buffer, key), (0, 0));
                 ([0.0, 0.0, 0.0, 1.0], key)
             }
         };
@@ -1013,6 +1021,7 @@ impl ReferenceTracer {
             .filter(|c| !c.scene.jobs.is_empty() || (c.world && !c.scene.waters.is_empty()));
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
         key = hash_words(key, bytemuck::cast_slice(&lights));
+        self.things = key;
         key = hash_words(key ^ sky_key.rotate_left(17), bytemuck::bytes_of(&params));
         if let Some(c) = &caustics {
             key = c.hash(key);

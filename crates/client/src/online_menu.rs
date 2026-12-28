@@ -1,6 +1,6 @@
 //! Menu en ligne : héberger une partie (actions d'écran `host`, et `invite` pour ouvrir
-//! aussitôt la partie aux amis) ou en rejoindre une, par son adresse (`online`) ou par le code d'un
-//! ami (`join`, phase 215).
+//! aussitôt la partie aux amis) ou en rejoindre une, par son adresse (`online`), par le code d'un
+//! ami (`join`, phase 215) ou sur le serveur du jeu (`server`).
 //!
 //! | Clé d'écran | Sens |
 //! |---|---|
@@ -442,6 +442,8 @@ enum Ask {
     Address,
     /// Rejoindre avec un code (phase 215).
     Code,
+    /// Rejoindre le serveur du projet, quelle que soit l'adresse retenue d'une autre fois.
+    Server,
 }
 
 /// Ce que le joueur demande.
@@ -490,6 +492,12 @@ fn set_arg(args: &mut Vec<String>, flag: &str, value: String) {
     }
 }
 
+/// Le jeu a-t-il un serveur à lui, ailleurs que sur l'ordinateur du joueur ?
+#[must_use]
+pub fn has_server(address: &str) -> bool {
+    !address.starts_with("127.") && !address.starts_with("localhost")
+}
+
 fn prepare(request: &Request, say: &dyn Fn(String)) -> Result<Ready, String> {
     let name = check_name(&request.name)?;
     let readable = |e: anyhow::Error| format!("Partie en ligne impossible : {e:#}");
@@ -504,7 +512,7 @@ fn prepare(request: &Request, say: &dyn Fn(String)) -> Result<Ready, String> {
         set_arg(&mut args, "--name", name);
     }
     // Le champ du code accepte aussi une adresse ; vide, il mène au serveur du jeu s'il en a un.
-    let server = !default.starts_with("127.") && !default.starts_with("localhost");
+    let server = has_server(&default);
     let typed = request.code.trim();
     if request.ask == Ask::Code && typed.is_empty() && !server {
         return Err("Taper le code reçu de votre ami, six lettres ou chiffres.".to_owned());
@@ -513,19 +521,20 @@ fn prepare(request: &Request, say: &dyn Fn(String)) -> Result<Ready, String> {
     let request = &Request {
         ask: match request.ask {
             Ask::Code if addressed => Ask::Address,
+            Ask::Server => Ask::Address,
             ask => ask,
         },
-        address: if request.ask == Ask::Code {
-            typed.to_owned()
-        } else {
-            request.address.clone()
+        address: match request.ask {
+            Ask::Code => typed.to_owned(),
+            Ask::Server => String::new(),
+            _ => request.address.clone(),
         },
         ..request.clone()
     };
     let by_code = match request.ask {
         Ask::Code => Some(&request.code),
         Ask::Address => Some(&request.address).filter(|a| se_invite::InviteCode::looks_like(a)),
-        Ask::Host(_) => None,
+        Ask::Host(_) | Ask::Server => None,
     };
     if let Some(typed) = by_code {
         say("Recherche de la partie…".to_owned());
@@ -594,8 +603,8 @@ impl OnlineMenu {
         }
     }
 
-    /// Suit les actions `host`, `invite` (héberger et inviter), `online` et `join` (code). Rend la partie quand elle est prête ; un échec
-    /// s'écrit dans l'écran (`online.status`) et le menu reste ouvert.
+    /// Suit les actions `host`, `invite` (héberger et inviter), `online`, `join` (code) et `server`
+    /// (serveur du jeu). Rend la partie quand elle est prête ; un échec s'écrit dans l'écran (`online.status`) et le menu reste ouvert.
     pub fn frame(
         &mut self,
         world: &mut World,
@@ -608,6 +617,7 @@ impl OnlineMenu {
                 "host" => Some(Ask::Host(false)),
                 "invite" => Some(Ask::Host(true)),
                 "online" => Some(Ask::Address),
+                "server" => Some(Ask::Server),
                 "join" => Some(Ask::Code),
                 _ => None,
             },

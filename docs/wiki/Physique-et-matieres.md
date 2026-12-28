@@ -105,7 +105,9 @@ Le composant `SmokeFire` se règle avec la puissance du feu en kilowatts : 5 pou
 "SmokeFire": { "power": 100 }
 ```
 
-Essaie `scenes/explosion_nuit.sescene`. Au plus huit effets sont simulés dans une image ; pour des dizaines de petites flammes, préfère les particules (`effect_from_text`).
+Essaie `scenes/explosion_nuit.sescene`. Le feu suit les lois mesurées sur de vrais feux : une flamme de 60 kW monte à 0,80 m, un feu de camp à 1 m. Pour le vérifier, demande à l'IA « ce feu brûle-t-il comme un vrai ? » (`fire_check`), ouvre **Comparer aux vrais feux** sous les réglages du feu dans l'éditeur, ou lis `heat.fire_profile` dans un script. Le vent, presque nul au ras du sol, couche surtout la pointe des flammes ; un feu lointain se calcule plus grossièrement en gardant sa hauteur et sa lumière.
+
+Au plus douze effets sont simulés dans une image ; pour des dizaines de petites flammes, préfère les particules (`effect_from_text`).
 
 ## Chaleur et incendies
 
