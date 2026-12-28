@@ -702,6 +702,9 @@ fn glb_json(bytes: &[u8]) -> Option<serde_json::Value> {
     serde_json::from_slice(bytes.get(20..20 + len as usize)?).ok()
 }
 
+/// Force qui demande la roche nue (`rough_rock`) au lieu du grain d'un sol.
+const BARE_ROCK: f32 = 2.0;
+
 /// Force du grain d'un sol : `extras.se_ground` de la matière, sinon celle des sols écrits par le
 /// moteur (terrain, sol et route d'une course), reconnus à leur nom.
 fn ground_strength(json: &serde_json::Value, index: usize, name: &str) -> f32 {
@@ -718,6 +721,7 @@ fn ground_strength(json: &serde_json::Value, index: usize, name: &str) -> f32 {
     match name {
         "terrain" | "sol" | "bas_cote" if ours => 1.0,
         "chaussee" if ours => 0.35,
+        "roche_nue" if ours => BARE_ROCK,
         _ => 0.0,
     }
 }
@@ -785,6 +789,7 @@ mod tests {
         let ours = json("SimpleEngine se_gen", none.clone());
         assert_eq!(ground_strength(&ours, 0, "sol"), 1.0);
         assert_eq!(ground_strength(&ours, 0, "poteau"), 0.0);
+        assert_eq!(ground_strength(&ours, 0, "roche_nue"), BARE_ROCK);
         assert_eq!(ground_strength(&json("Blender", none), 0, "sol"), 0.0);
         let asked = json("Blender", serde_json::json!({ "se_ground": 0.6 }));
         assert_eq!(ground_strength(&asked, 0, "pelouse"), 0.6);

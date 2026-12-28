@@ -284,7 +284,7 @@ pub fn mesh(
                 }
                 out.positions.push(p.to_array());
                 out.normals.push(n.to_array());
-                out.uvs.push([0.0, 0.0]);
+                out.uvs.push(paint.subsoil.grain_at(p));
                 out.colors.push(super::linear(paint.color(p, n)));
             }
         }

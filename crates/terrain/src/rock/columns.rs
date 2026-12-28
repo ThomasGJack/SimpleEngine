@@ -92,7 +92,7 @@ fn column(
         for p in corners {
             out.positions.push(p.to_array());
             out.normals.push(n.to_array());
-            out.uvs.push([0.0, 0.0]);
+            out.uvs.push([p.y, Rock::Basalt.layered()]);
             out.colors
                 .push(super::linear(paint.block(*p, n, Rock::Basalt, tint)));
         }

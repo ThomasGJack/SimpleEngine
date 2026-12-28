@@ -602,7 +602,9 @@ pub fn mesh(blocks: &[Boulder], paint: &super::paint::Paint<'_>) -> TerrainMesh 
                 let at = b.at + b.turn * (*p * b.size);
                 out.positions.push(at.to_array());
                 out.normals.push(n.to_array());
-                out.uvs.push([0.0, 0.0]);
+                // Ses lits ont basculé avec lui, et chaque bloc vient d'une autre hauteur.
+                out.uvs
+                    .push([p.y * b.size + k as f32 * 7.31, b.rock.layered()]);
                 out.colors
                     .push(super::linear(paint.block(at, n, b.rock, tint)));
             }

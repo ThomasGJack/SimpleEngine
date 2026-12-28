@@ -150,6 +150,18 @@ impl Rock {
             Self::Sand => 1.0,
         }
     }
+
+    /// Part feuilletée : 0 pour une roche massive à cristaux, 1 pour des feuillets.
+    #[must_use]
+    pub fn layered(self) -> f32 {
+        match self {
+            Self::Granite | Self::Basalt => 0.0,
+            Self::Chalk | Self::Sand => 0.35,
+            Self::Limestone => 0.7,
+            Self::Sandstone => 0.8,
+            Self::Shale => 1.0,
+        }
+    }
 }
 
 /// Couche peinte des éboulis.
@@ -335,6 +347,14 @@ impl Subsoil {
         (self.beds.iter())
             .max_by(|a, b| a.thickness.total_cmp(&b.thickness))
             .map_or(Rock::Granite, |b| b.rock)
+    }
+
+    /// Ce que le rendu lit d'un point de roche nue, à la place d'une image : hauteur (m) dans
+    /// l'empilement des couches et part feuilletée ([`Rock::layered`]).
+    #[must_use]
+    pub fn grain_at(&self, p: Vec3) -> [f32; 2] {
+        let up = p.y - self.rise(Vec2::new(p.x, p.z));
+        [up, self.beds[self.bed_at(up).0].rock.layered()]
     }
 
     /// Couleur (sRGB) de la roche en un point : la couche, ses lits fins et ses taches.

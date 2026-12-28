@@ -2112,6 +2112,8 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         if (extras & 16u) != 0u {
             apply_heat(&s, in.material_index, in.local_pos);
         }
+    } else if material.params.w > 1.5 {
+        rough_rock(&s, in.local_pos, footprint, in.uv);
     } else if material.params.w > 0.0 {
         grained_ground(&s, in.local_pos, footprint, material.params.w);
     }

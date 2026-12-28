@@ -2,12 +2,13 @@
 
 #![allow(clippy::unwrap_used)]
 
+use glam::Vec3;
 use se_terrain::river::drain::Drainage;
-use se_terrain::rock::Rock;
 use se_terrain::rock::blocks::Quarry;
 use se_terrain::rock::land::Landscape;
 use se_terrain::rock::skin;
 use se_terrain::rock::surveys::{REAL_BASINS, SURVEYS, Shape, basins, measure};
+use se_terrain::rock::{Rock, Subsoil};
 use se_terrain::{
     Brush, BrushKind, Falloff, Feature, Heightmap, Terrain, recipe_from_text, terrain_colliders,
 };
@@ -326,4 +327,16 @@ fn ground_behind_a_wall_is_not_drawn() {
     }
     println!("au plus {deepest:.2} m sous le sol");
     assert!(deepest < 0.5, "{deepest} m");
+}
+
+/// Le rendu lit la hauteur dans les couches et la part feuilletée : une couche plus haut, d'autres
+/// lits ; un granite n'en a pas.
+#[test]
+fn bare_rock_tells_the_renderer_its_layers() {
+    let beds = Subsoil::layered(&[(Rock::Shale, 4.0), (Rock::Granite, 6.0)]);
+    let at = |y: f32| beds.grain_at(Vec3::new(12.0, y, -7.0));
+    let low = at(1.0);
+    assert!((at(3.0)[0] - low[0] - 2.0).abs() < 1e-3, "{low:?}");
+    let seen: Vec<f32> = (0..20).map(|k| at(k as f32 * 0.5)[1]).collect();
+    assert!(seen.contains(&1.0) && seen.contains(&0.0), "{seen:?}");
 }

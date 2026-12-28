@@ -223,6 +223,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **La roche est nette à un mètre.** Fissures, éclats, lits qui suivent les couches, cristaux du granite et grain jusqu'à 2 mm ; la terre nue montre son gravier. Un pays de roche déjà créé prend le nouvel aspect quand on le refait.
 - **Pierre, terre et crépi se dessinent plus vite, en qualité haute.** Leur reflet, très étalé, se tire des rayons déjà lancés pour la lumière au lieu d'en demander d'autres, et suit de plus près la loi du reflet.
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
 - **La qualité automatique réagit tout de suite à une charge qui saute (phase 184).** Quand l'image devient d'un coup nettement trop longue, elle baisse en quelques images d'autant de paliers qu'il faut, au lieu d'un palier par seconde et demie. Un chargement ou un shader compilé ne la trompe pas.

@@ -379,9 +379,9 @@ fn bake_rocks(terrain: &Terrain, dir: &str, out: &mut BakeOutput) -> Result<(), 
                 return Ok(None);
             }
             let triangles = parts.iter().map(|p| p.mesh.triangle_count()).sum::<usize>();
-            // Même nom de matière que le sol : le grain de près vient avec.
+            // Le nom demande au rendu les cassures, les lits et le grain de la roche nue.
             let stone = GlbMaterial {
-                name: "terrain".into(),
+                name: "roche_nue".into(),
                 base_color: [1.0; 4],
                 metallic: 0.0,
                 roughness: 0.92,
