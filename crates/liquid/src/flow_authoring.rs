@@ -658,7 +658,16 @@ pub fn spill_command(world: &mut World, request: &SpillRequest) -> Result<Plan, 
         }
         // Un autre liquide de la même étendue, mais pas à cet endroit : chacun garde la sienne.
         let holds = field.grid().volume() > 0.0 || drops.is_some_and(|d| !d.is_empty());
-        let elsewhere = field.is_ready() && holds && !wet_near(field, at, request.radius);
+        // En pause, le sol n'est pas encore relevé : les gouttes déjà versées disent où elle est.
+        let known = field.is_ready()
+            || field.grid().volume() == 0.0
+                && drops.is_some_and(|d| {
+                    d.drops.iter().all(|p| {
+                        let across = (p.at - at).with_y(0.0).length();
+                        across > request.radius + p.volume.cbrt()
+                    })
+                });
+        let elsewhere = known && holds && !wet_near(field, at, request.radius);
         let liquid = wanted
             .as_deref()
             .unwrap_or(if elsewhere { "water" } else { &flow.liquid });

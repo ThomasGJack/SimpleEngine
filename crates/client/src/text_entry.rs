@@ -1,11 +1,13 @@
 //! Saisie de texte dans la fenêtre (phase 143) : traduit le clavier et l'IME du système
 //! (japonais, chinois, coréen…) en [`TextEdit`], pour le chat et les champs des écrans.
 
-use se_ui::{EditKey, Rect, TextEdit};
+use se_ui::{EditKey, LineEditor, Rect, TextEdit};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, WindowEvent};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::Window;
+
+use crate::phone_keyboard::PhoneTyping;
 
 /// Ce que devient un événement pendant la saisie.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,21 +65,37 @@ fn from_ime(ime: &Ime) -> Entry {
     }
 }
 
+/// Ligne en cours de saisie, telle qu'affichée.
+pub struct TypedLine {
+    /// Texte et curseur.
+    pub editor: LineEditor,
+    /// Curseur à l'écran, en unités virtuelles.
+    pub caret: Rect,
+    /// Phrase libre (chat) : le clavier d'un téléphone propose des mots. Un nom ou un code, lui,
+    /// ne doit pas être corrigé.
+    pub sentence: bool,
+}
+
 /// Réglage de l'IME de la fenêtre : allumé pendant la saisie seulement, sinon les touches du
 /// jeu passeraient par lui.
 #[derive(Debug, Default)]
 pub struct ImeWindow {
     shown: Option<[i32; 4]>,
+    phone: PhoneTyping,
 }
 
 impl ImeWindow {
-    /// À appeler à chaque image avec le curseur du champ actif (unités virtuelles), pour que la
-    /// liste de mots s'ouvre juste à côté.
-    pub fn update(&mut self, window: &Window, caret: Option<Rect>) {
+    /// À appeler à chaque image avec la ligne du champ actif : la liste de mots de l'IME s'ouvre
+    /// à côté du curseur. Rend ce que le clavier d'un téléphone a changé, à appliquer au champ.
+    #[must_use]
+    pub fn update(&mut self, window: &Window, line: Option<&TypedLine>) -> Option<TextEdit> {
+        if let Some(edit) = self.phone.update(line) {
+            return edit;
+        }
         let screen = window.inner_size();
-        let area = caret.map(|r| pixels(&r, screen.height));
+        let area = line.map(|l| pixels(&l.caret, screen.height));
         if area == self.shown {
-            return;
+            return None;
         }
         if area.is_some() != self.shown.is_some() {
             window.set_ime_allowed(area.is_some());
@@ -89,6 +107,23 @@ impl ImeWindow {
             );
         }
         self.shown = area;
+        None
+    }
+
+    /// Ferme la saisie : une partie en ligne prend la fenêtre.
+    pub fn close(&mut self, window: &Window) {
+        let _ = self.update(window, None);
+    }
+
+    /// Un doigt se lève : le clavier que le joueur avait fermé revient si un champ est actif.
+    pub fn touched(&mut self) {
+        self.phone.touched();
+    }
+
+    /// Part de l'écran que couvre le clavier d'un téléphone, depuis le bas.
+    #[must_use]
+    pub fn covered(&self) -> f32 {
+        self.phone.covered()
     }
 }
 

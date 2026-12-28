@@ -6,13 +6,13 @@ const SLICES: u32 = 8u;
 @fragment
 fn fs_volume_oit(in: VolumeOut) -> OitOut {
     let opaque = textureLoad(oit_depth, vec2<i32>(in.clip.xy), 0).r;
-    let span = ray_span(in, opaque);
+    let span = ray_span(in.clip.xy, in.size, opaque);
     var out: OitOut;
     if span.far <= span.near {
         return out;
     }
     let ds = (span.far - span.near) / f32(SLICES);
-    let steps = max(u32(V.eye.w) / SLICES, 2u);
+    let steps = steps_over(ds, max(u32(V.eye.w) / SLICES, 2u));
     var transmit = 1.0;
     for (var k = 0u; k < SLICES; k++) {
         let a = span.near + f32(k) * ds;

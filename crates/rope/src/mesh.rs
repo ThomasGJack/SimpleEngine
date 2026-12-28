@@ -88,8 +88,8 @@ impl Chain {
         }
         for s in &mut self.segments {
             s.arc = 1.0;
-            let [a, b] = s.ends.map(|e| self.nodes[e as usize].touch);
-            let [p, q] = s.ends.map(|e| self.nodes[e as usize].at);
+            let [a, b] = s.ends.map(|e| &self.nodes[e as usize]);
+            let ([a, b], [p, q]) = ([&a.touch, &b.touch], [a.at, b.at]);
             // Tout près de la surface suffit : un contact qui tremble ne change pas la longueur.
             let near = 1.3 * self.laws[usize::from(s.law)].radius;
             let on = |t: &Touch, p: DVec3| t.normal.dot(p - t.point()) < near;

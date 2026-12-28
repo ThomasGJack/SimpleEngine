@@ -65,8 +65,8 @@ cd vendor/bevy_ecs
 cargo test --lib --features std,debug,bevy_debug_stepping,multi_threaded
 ```
 
-998 essais : ceux de l'original, plus trois des nôtres. Puis `banc_ecs` (`se_core`) avec
-`--comparer`, et les parties témoins avec `rejeu` (`server`), à 1, 4 et 16 fils.
+998 essais : ceux de l'original, plus trois des nôtres. Puis `scripts/mesures-ecs.ps1`, qui compare
+l'original et la copie sur le même commit : compilation, vitesse, et même résultat à 1, 4 et 16 fils.
 
 ## Mettre à jour
 

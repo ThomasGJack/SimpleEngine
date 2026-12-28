@@ -122,7 +122,8 @@ pub(crate) struct RtFrame {
     pub camera: Vec3,
     pub sun_dir: Vec3,
     pub sun_color: Vec3,
-    pub sun_on: bool,
+    /// Part du soleil qui traverse les nuages : 0, aucun rayon ne le cherche.
+    pub sun_left: f32,
     /// Fond uniforme (rgb) ; w = 1 : la table du ciel.
     pub sky: [f32; 4],
     /// Lumière ambiante, sans Lueur.
@@ -748,7 +749,7 @@ impl HybridTracer {
             sun_dir: f
                 .sun_dir
                 .normalize_or(Vec3::NEG_Y)
-                .extend(if f.sun_on { 1.0 } else { 0.0 })
+                .extend(f.sun_left)
                 .to_array(),
             sun_color: f.sun_color.extend(1.0).to_array(),
             sky: f.sky,

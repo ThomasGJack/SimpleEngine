@@ -90,7 +90,11 @@ impl Session {
 
     /// Image et mesures de l'effet `id` ; `None` sans GPU.
     fn measure(&mut self, name: &str, args: Value) -> Option<(Value, ImageData)> {
-        let reply = match self.call("fire_measure", args) {
+        self.picture("fire_measure", name, args)
+    }
+
+    fn picture(&mut self, tool: &str, name: &str, args: Value) -> Option<(Value, ImageData)> {
+        let reply = match self.call(tool, args) {
             Ok(reply) => reply,
             Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
                 eprintln!("test GPU ignoré : {e}");
@@ -185,7 +189,9 @@ fn a_night_explosion_lights_its_smoke_and_its_sparks_bounce() {
     // Sans éclairage par les flammes, la même fumée est sombre.
     s.ok("fire_set", json!({"id": id, "settings": {"light": false}}));
     let (_, unlit) = s.measure("explosion_sans_lumiere", view(0.5)).unwrap();
-    assert!(ground(&unlit) < ground(&bright) - 10.0);
+    let (lit, unlit) = (ground(&bright), ground(&unlit));
+    // La boule éclaire le sol de 10 niveaux sur 255, à un dixième près.
+    assert!(unlit < lit - 9.0, "sol {unlit} sans lumière, {lit} avec");
     s.ok("undo", json!({}));
     let (_, again) = s.measure("explosion_annulee", view(0.5)).unwrap();
     assert!(again.rgba() == bright.rgba(), "mesure non reproductible");
@@ -247,6 +253,46 @@ fn a_campfire_follows_the_laws_and_can_be_put_out() {
         reports.0.iter().all(|(_, r)| r.heat_kw < 1.0),
         "{reports:?}"
     );
+}
+
+/// Phase 191 : « allume un feu de camp et vérifie-le », de jour comme de nuit.
+#[test]
+fn a_campfire_is_checked_against_real_fires_by_day_and_night() {
+    let mut s = Session::new();
+    let id = s.ok("fire_create", json!({"text": "feu de camp"}))["id"].clone();
+    let mut lights = Vec::new();
+    for (name, hour) in [("feu_verifie_jour", 14), ("feu_verifie_nuit", 23)] {
+        s.ok("set_time_of_day", json!({"hour": hour, "day_length": 0}));
+        // Relevé court : le tableau de fidélité fait le long.
+        let ask = json!({"id": id, "seconds": 6});
+        let Some((out, image)) = s.picture("fire_check", name, ask) else {
+            return;
+        };
+        let checks = out["checks"].as_array().unwrap();
+        assert_eq!(checks.len(), 12, "{out}");
+        let height = checks.iter().find(|c| c["unit"] == "m").unwrap();
+        assert!((number(height, "/law") - 1.01).abs() < 0.03, "{height}");
+        assert!(number(height, "/gap_percent").abs() < 30.0, "{height}");
+        let near = checks.iter().filter(|c| {
+            let gap = number(c, "/gap_percent");
+            (-45.0..50.0).contains(&gap)
+        });
+        assert!(near.count() >= 11, "{out}");
+        assert!(out["profile"].as_array().unwrap().len() > 30);
+        assert!(out["advice"].to_string().contains("moins de 30 s"));
+        // Les flammes se voient au milieu de l'image, même en plein jour.
+        let flame = luminance(&image, [0.42, 0.58], [0.45, 0.8]);
+        let side = luminance(&image, [0.05, 0.2], [0.45, 0.8]);
+        assert!(flame > side + 8.0, "{name} : {flame} contre {side}");
+        // Même feu, même instant : sa lumière suit l'heure, sans attendre que la partie avance.
+        let ask = json!({"id": id, "age": 5, "image": false});
+        let out = s.ok("fire_measure", ask);
+        lights.push(number(&out, "/measured/light/0"));
+    }
+    assert!(lights[1] > 10.0 * lights[0], "{lights:?}");
+    let boom = s.ok("fire_create", json!({"text": "explosion"}))["id"].clone();
+    let error = s.call("fire_check", json!({"id": boom})).unwrap_err();
+    assert!(error.contains("fire_measure"), "{error}");
 }
 
 #[test]

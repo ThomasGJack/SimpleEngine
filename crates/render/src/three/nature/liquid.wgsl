@@ -47,14 +47,22 @@ struct Liquid {
 @group(2) @binding(4) var wake_table: texture_2d_array<f32>;
 // Phase 106 : ciel reflété, préparé par la Voûte (`vault.eye.w` nul : pas préparé).
 @group(2) @binding(5) var<uniform> vault: Vault;
-@group(2) @binding(6) var air_r: texture_2d<f32>;
-@group(2) @binding(7) var air_m: texture_2d<f32>;
+// Table de l'air, ses deux parts en couches d'une même image : la mer n'a droit qu'à seize images.
+@group(2) @binding(6) var air: texture_2d_array<f32>;
 @group(2) @binding(8) var mirror_layer: texture_2d<f32>;
 @group(2) @binding(9) var smooth_edge: sampler;
 // Ce qui entoure l'eau, vu de la sonde de réflexion : objets seuls, l'alpha dit s'il y en a un.
 @group(2) @binding(10) var surroundings_cube: texture_cube<f32>;
 // Image précédente, complète ; noire s'il n'y en a pas.
 @group(2) @binding(11) var last_image: texture_2d<f32>;
+
+fn air_size() -> vec2<f32> {
+    return vec2<f32>(textureDimensions(air));
+}
+
+fn air_part(uv: vec2<f32>, part: i32) -> vec3<f32> {
+    return textureSampleLevel(air, smooth_edge, uv, part, 0.0).rgb;
+}
 
 // --- Lois ---------------------------------------------------------------------------------
 
@@ -184,6 +192,8 @@ struct Hit {
     color: vec3<f32>,
     // Part de `color` qui n'est pas un reflet du ciel.
     matte: f32,
+    // Alpha de l'image à cet endroit : `UNDER_WATER` si une autre eau le couvre.
+    alpha: f32,
     distance: f32,
     // Raté : le rayon finit caché derrière un objet, dont `color` est la couleur.
     hidden: bool,
@@ -389,6 +399,7 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
                 let drawn = textureSampleLevel(background, linear_sampler, at, 0.0);
                 hit.color = drawn.rgb;
                 hit.matte = min(drawn.a, 1.0);
+                hit.alpha = drawn.a;
                 hit.distance = hi;
                 hit.hidden = false;
                 hit.sure = sureness(at);
@@ -833,11 +844,14 @@ const UNDER_WATER: f32 = 2.0;
 fn soaking(at: vec3<f32>, seen: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(background));
     let uv = to_uv(nature.view_proj * vec4<f32>(at, 1.0));
-    if textureLoad(background, vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0)), 0).a > 1.5 {
-        return vec3<f32>(1.0);
-    }
+    let there = textureLoad(background, vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0)), 0);
+    return wetted(there.a, seen, light);
+}
+
+// `alpha` : celui de l'image là où `seen` y a été lu.
+fn wetted(alpha: f32, seen: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
     let bare = clamp(seen / max(light, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
-    return 0.52 / (1.0 - 0.47 * bare);
+    return mix(0.52 / (1.0 - 0.47 * bare), vec3<f32>(1.0), clamp(alpha - 1.0, 0.0, UNDER_WATER - 1.0));
 }
 
 // Le même assombrissement sous une étendue, sauf si la lumière y a déjà été suivie.
@@ -1122,18 +1136,23 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
         if beads {
             let behind = textureSampleLevel(background, linear_sampler,
                 clamp(to_uv(nature.view_proj * vec4<f32>(start + ray * select(2.0, 12.0, lens) * thick, 1.0)),
-                    vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+                    vec2<f32>(0.001), vec2<f32>(0.999)), 0.0);
             // Plus petite que quelques pixels, une goutte ne montre plus une image retournée.
             let near = textureSampleLevel(background, linear_sampler,
-                clamp(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+                clamp(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0);
             let sharp = smoothstep(0.003, 0.012, thick / max(length(to_camera), 0.01));
-            var through = mix(near, select(behind, hit.color, hit.found), sharp);
-            if in.crest >= 0.0 {
+            let shown = mix(near, select(behind, vec4<f32>(hit.color, hit.alpha), hit.found), sharp);
+            var through = shown.rgb;
+            // Un filet ne mouille que ce qu'il touche en sortant : le bord d'où il tombe.
+            var soaked = select(0.0, 1.0 - smoothstep(0.3 * thick, thick, hit.distance), hit.found);
+            if !lens {
                 let gap = drawn_at(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0))) - here;
                 let near_ground = 5.0 * thick + 0.02;
-                let soaked = 1.0 - smoothstep(near_ground, 2.0 * near_ground, gap);
-                through *= mix(vec3<f32>(1.0), soaking(in.world, through, light), soaked);
+                soaked = 1.0 - smoothstep(near_ground, 2.0 * near_ground, gap);
             }
+            // Mouillé d'après l'endroit que l'on voit, pas d'après celui qui est à ce pixel : au bord
+            // d'une chute, l'un est encore sec et l'autre déjà sous la nappe.
+            through *= mix(vec3<f32>(1.0), wetted(shown.a, through, light), soaked);
             body = through * transmission(layer, thick) + glow(layer, thick) * light;
         } else if !running || hit.found {
             // Hors de l'image ou derrière un objet, ce fond n'est dessiné nulle part : un fond de

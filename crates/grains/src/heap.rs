@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use glam::{IVec3, Vec3, Vec4, Vec4Swizzles};
 
-use crate::matter::{Matter, Nature, Strain};
+use crate::matter::{Matter, Nature, Strain, shear_rate};
 use crate::solid::{Ground, Push, Solid};
 
 /// Grains par cellule au repos.
@@ -71,6 +71,10 @@ impl Tuning {
 const REVIEW: f32 = 0.02;
 /// Déformation moyenne au bout de laquelle la grille d'une pâte change de place.
 const TURN: f32 = 0.3;
+/// Déformation au bout de laquelle la densité mesurée d'une pâte l'emporte. Son volume ne dérive
+/// qu'en coulant : corrigée à l'arrêt, elle serait secouée à chaque déplacement de la grille, et
+/// s'étalerait sans fin.
+const SETTLE: f32 = 0.1;
 /// Densité sous laquelle un grain écarté des autres est en vol.
 const FLYING: f32 = 0.5;
 /// Plus grande dilatation d'un grain de pâte, dans les deux sens (logarithme).
@@ -91,8 +95,6 @@ pub struct Grain {
     pub strain: Strain,
     /// Variation de la dilatation autour de lui, par cellule.
     pub lean: Vec3,
-    /// Pâte : écart entre la densité mesurée autour de lui et la sienne, en logarithme.
-    pub excess: f32,
 }
 
 /// Élan et masse, puis impulsion, posés sur un nœud.
@@ -118,6 +120,83 @@ struct Batch {
     /// Carreaux de nœuds voisins, de −1 à 1 par axe.
     around: [u32; 27],
     window: Box<[Load; WINDOW]>,
+    echoes: Echoes,
+}
+
+/// Images, de l'autre côté d'un décor qui colle, des nœuds proches de lui, et ce que les grains du
+/// paquet y poseraient. Lire le reflet entre les nœuds se tromperait de 4 % sur la densité au bord
+/// quand le décor passe entre deux nœuds : une pâte arrêtée serait poussée sans fin.
+#[derive(Default)]
+struct Echoes {
+    /// Place, en cellules depuis le coin de la fenêtre.
+    at: Vec<Vec3>,
+    /// Image suivante dans la même cellule.
+    next: Vec<u16>,
+    /// Première image de chaque cellule de la fenêtre. Vide : aucune image.
+    first: Vec<u16>,
+    loads: Vec<Load>,
+    /// Boîte qui contient les images.
+    low: Vec3,
+    high: Vec3,
+}
+
+/// Fin de liste.
+const NONE: u16 = u16::MAX;
+
+impl Echoes {
+    fn clear(&mut self) {
+        self.at.clear();
+        self.next.clear();
+        self.first.clear();
+        self.loads.clear();
+        self.low = Vec3::INFINITY;
+        self.high = Vec3::NEG_INFINITY;
+    }
+
+    /// Ajoute l'image placée en `at`, dans la fenêtre, et renvoie son numéro.
+    fn add(&mut self, at: Vec3) -> u32 {
+        if self.first.is_empty() {
+            self.first.resize(WINDOW, NONE);
+        }
+        let own = self.at.len() as u16;
+        let head = &mut self.first[slot(at.as_ivec3())];
+        self.next.push(*head);
+        *head = own;
+        self.at.push(at);
+        self.loads.push(Load::default());
+        self.low = self.low.min(at);
+        self.high = self.high.max(at);
+        u32::from(own)
+    }
+
+    /// Un grain en `x` pose sur les images proches `push` et `kick`, qui changent de `pushes` et
+    /// `kicks` par cellule.
+    #[inline]
+    fn receive(&mut self, x: Vec3, [push, kick]: [Vec4; 2], pushes: &[Vec4; 3], kicks: &[Vec4; 3]) {
+        let (low, high) = (x - 1.5, x + 1.5);
+        if low.cmpge(self.high).any() || high.cmple(self.low).any() {
+            return;
+        }
+        let from = low.max(self.low).as_ivec3();
+        let to = high.min(self.high).as_ivec3();
+        for z in from.z..=to.z {
+            for y in from.y..=to.y {
+                for x_cell in from.x..=to.x {
+                    let mut i = self.first[slot(IVec3::new(x_cell, y, z))];
+                    while i != NONE {
+                        let d = self.at[i as usize] - x;
+                        let share = bell(d.x) * bell(d.y) * bell(d.z);
+                        let load = &mut self.loads[i as usize];
+                        load.push +=
+                            (push + pushes[0] * d.x + pushes[1] * d.y + pushes[2] * d.z) * share;
+                        load.kick +=
+                            (kick + kicks[0] * d.x + kicks[1] * d.y + kicks[2] * d.z) * share;
+                        i = self.next[i as usize];
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Carreau de nœuds.
@@ -144,8 +223,8 @@ struct Tile {
 /// bord ne pèse pas trop (14 % de plus sur une cellule et demie, sans cela).
 struct Edge {
     slot: u32,
-    /// Carreau, nœud et part.
-    image: Vec<(u32, u32, f32)>,
+    /// Paquets dont les grains touchent son image, et numéro de l'image dans chacun.
+    image: Vec<(u32, u32)>,
 }
 
 /// Matière calculée en volume.
@@ -168,12 +247,10 @@ pub struct Heap {
     period: i32,
     batches: Vec<Batch>,
     tiles: Vec<Tile>,
-    /// Place de chaque carreau dans `tiles`.
-    places: HashMap<IVec3, u32>,
     /// Décalage de la grille (m). Celle d'une pâte change souvent de place : ses grains se
     /// rangeraient sinon en couches calées sur elle.
     shift: Vec3,
-    /// Déformation moyenne depuis le dernier décalage.
+    /// Déformation moyenne depuis le dernier décalage, là où la pâte coule.
     sheared: f32,
     /// Chemin qu'un grain a pu faire depuis le dernier rangement (m).
     strayed: f32,
@@ -198,16 +275,16 @@ fn weights(f: Vec3) -> [Vec3; 3] {
     ]
 }
 
-/// Parts des quatre nœuds autour d'un point, à `f` cellule du deuxième : une droite entre deux
-/// nœuds se tromperait de 10 % sur la masse au bord.
-fn cubic(f: Vec3) -> [Vec3; 4] {
-    let (one, two) = (Vec3::ONE, Vec3::splat(2.0));
-    [
-        f * (f - one) * (two - f) / 6.0,
-        (f * f - one) * (f - two) * 0.5,
-        f * (f + one) * (two - f) * 0.5,
-        f * (f * f - one) / 6.0,
-    ]
+/// Poids d'un grain à `d` cellules de lui, le long d'un axe.
+#[inline]
+fn bell(d: f32) -> f32 {
+    let d = d.abs();
+    if d < 0.5 {
+        0.75 - d * d
+    } else {
+        let left = (1.5 - d).max(0.0);
+        0.5 * left * left
+    }
 }
 
 impl Heap {
@@ -228,7 +305,6 @@ impl Heap {
             period: 0,
             batches: Vec::new(),
             tiles: Vec::new(),
-            places: HashMap::new(),
             shift: Vec3::ZERO,
             sheared: 0.0,
             strayed: f32::INFINITY,
@@ -403,15 +479,17 @@ impl Heap {
         for slot in &order {
             let (key, count) = sizes[*slot as usize];
             starts[*slot as usize] = from;
-            let window = spare
-                .pop()
-                .map_or_else(|| Box::new([Load::default(); WINDOW]), |b| b.window);
+            let (window, echoes) = spare.pop().map_or_else(
+                || (Box::new([Load::default(); WINDOW]), Echoes::default()),
+                |b| (b.window, b.echoes),
+            );
             self.batches.push(Batch {
                 key,
                 from,
                 to: from + count,
                 around: [u32::MAX; 27],
                 window,
+                echoes,
             });
             from += count;
         }
@@ -445,8 +523,8 @@ impl Heap {
     /// Relie paquets et carreaux voisins.
     fn link(&mut self, ground: &Ground<'_>) {
         let mut known: HashMap<IVec3, Tile> = self.tiles.drain(..).map(|t| (t.key, t)).collect();
-        let mut places = std::mem::take(&mut self.places);
-        places.clear();
+        // Place de chaque carreau dans `tiles`.
+        let mut places: HashMap<IVec3, u32> = HashMap::with_capacity(known.len());
         for (i, batch) in self.batches.iter_mut().enumerate() {
             for n in 0..27 {
                 let mut key = batch.key + around(n);
@@ -501,51 +579,49 @@ impl Heap {
             tile.walled = near;
             tile.ground = Some(found);
         });
-        self.places = places;
         if self.ground_friction.is_none() {
             self.reflect();
         }
     }
 
-    /// Trouve l'image de chaque nœud proche de la paroi.
+    /// Trouve l'image de chaque nœud proche de la paroi, et les paquets qui la touchent.
     fn reflect(&mut self) {
-        let (places, period, cell) = (&self.places, self.period, self.cell);
-        se_core::par_for_each_mut(&mut self.tiles, 8, |_, tile| {
+        for batch in &mut self.batches {
+            batch.echoes.clear();
+        }
+        let homes: HashMap<IVec3, u32> = self
+            .batches
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.key, i as u32))
+            .collect();
+        for tile in &mut self.tiles {
             tile.edges.clear();
             let Some(ground) = tile.ground.as_ref().filter(|_| tile.walled) else {
-                return;
+                continue;
             };
             for (i, wall) in ground.iter().enumerate() {
-                let gap = wall.w / cell;
+                let gap = wall.w / self.cell;
                 if gap.abs() >= 1.5 {
                     continue;
                 }
                 let across = node(tile.key, i).as_vec3() - wall.xyz() * (2.0 * gap);
-                let low = across.round();
-                let low = if (across - low).abs().max_element() < 1e-3 {
-                    low
-                } else {
-                    across.floor()
-                };
-                let shares = cubic((across - low).max(Vec3::ZERO));
+                let home = across.floor().as_ivec3().div_euclid(IVec3::splat(TILE));
                 let mut image = Vec::new();
-                for (z, wz) in shares.iter().enumerate() {
-                    for (y, wy) in shares.iter().enumerate() {
-                        for (x, wx) in shares.iter().enumerate() {
-                            let share = wx.x * wy.y * wz.z;
-                            if share.abs() < 1e-3 {
-                                continue;
-                            }
-                            let step = IVec3::new(x as i32, y as i32, z as i32) - 1;
-                            let mut n = low.as_ivec3() + step;
-                            if period > 0 {
-                                n.x = n.x.rem_euclid(period * TILE);
-                            }
-                            let key = n.div_euclid(IVec3::splat(TILE));
-                            if let Some(home) = places.get(&key) {
-                                image.push((*home, place(n - key * TILE) as u32, share));
-                            }
-                        }
+                for n in 0..27 {
+                    let key = home + around(n);
+                    let at = across - (key * TILE - 1).as_vec3();
+                    if at.min_element() < 0.0 || at.max_element() >= SPAN as f32 {
+                        continue;
+                    }
+                    let mut key = key;
+                    if self.period > 0 {
+                        key.x = key.x.rem_euclid(self.period);
+                    }
+                    if let Some(own) = homes.get(&key)
+                        && let Some(batch) = self.batches.get_mut(*own as usize)
+                    {
+                        image.push((*own, batch.echoes.add(at)));
                     }
                 }
                 tile.edges.push(Edge {
@@ -553,38 +629,28 @@ impl Heap {
                     image,
                 });
             }
-        });
+        }
     }
 
     /// Ce que le reflet de la matière pose près des parois qui collent.
     fn mirror_edges(&mut self) {
-        let mut ghosts: Vec<Vec<Load>> = self
-            .tiles
-            .iter_mut()
-            .map(|t| std::mem::take(&mut t.ghosts))
-            .collect();
-        let tiles = &self.tiles;
-        se_core::par_for_each_mut(&mut ghosts, 8, |t, ghosts| {
-            ghosts.clear();
-            ghosts.extend(tiles[t].edges.iter().map(|edge| {
+        let batches = &self.batches;
+        se_core::par_for_each_mut(&mut self.tiles, 8, |_, tile| {
+            tile.ghosts.clear();
+            tile.ghosts.extend(tile.edges.iter().map(|edge| {
                 let mut sum = Load::default();
-                for &(home, slot, share) in &edge.image {
-                    if let Some(tile) = tiles.get(home as usize) {
-                        let load = &tile.loads[slot as usize];
-                        sum.push += load.push * share;
-                        sum.kick += load.kick * share;
+                for &(home, own) in &edge.image {
+                    if let Some(load) = batches
+                        .get(home as usize)
+                        .and_then(|b| b.echoes.loads.get(own as usize))
+                    {
+                        sum.push += load.push;
+                        sum.kick += load.kick;
                     }
                 }
-                if sum.push.w > 0.0 {
-                    sum
-                } else {
-                    Load::default()
-                }
+                sum
             }));
         });
-        for (tile, ghosts) in self.tiles.iter_mut().zip(ghosts) {
-            tile.ghosts = ghosts;
-        }
     }
 
     /// Les grains posent leur élan et leurs efforts.
@@ -598,16 +664,14 @@ impl Heap {
         let calm = DAMPING * matter.density * matter.sound() * cell;
         se_core::par_for_each_mut(&mut self.batches, 4, |_, batch| {
             batch.window.fill(Load::default());
+            batch.echoes.loads.fill(Load::default());
+            let echoed = !batch.echoes.at.is_empty();
             let corner = batch.key * TILE - 1;
             for g in &grains[batch.from..batch.to] {
                 let (first, f, w) = seat((g.at + shift) * scale, corner);
                 // Contrainte → impulsion : −dt · volume · 4/dx² · σ.
-                let k = -dt
-                    * volume
-                    * (g.strain.swell - g.strain.packed - g.excess).exp()
-                    * 4.0
-                    * scale
-                    * scale;
+                let k =
+                    -dt * volume * (g.strain.swell - g.strain.packed).exp() * 4.0 * scale * scale;
                 let [xx, yy, zz, xy, yz, zx] = g.strain.shear.map(|s| s * k);
                 let mut p = matter.pressure(&g.strain);
                 if p > 0.0 {
@@ -628,6 +692,14 @@ impl Heap {
                     Vec4::new(r0.y, r1.y, r2.y, 0.0) * far,
                     Vec4::new(r0.z, r1.z, r2.z, 0.0) * far,
                 ];
+                if echoed {
+                    let x = (g.at + shift) * scale - corner.as_vec3();
+                    let whole = [
+                        g.velocity.extend(1.0) * mass,
+                        Vec4::W * (g.strain.swell.min(loose) * mass),
+                    ];
+                    batch.echoes.receive(x, whole, &push, &kick);
+                }
                 let push0 =
                     g.velocity.extend(1.0) * mass - push[0] * f.x - push[1] * f.y - push[2] * f.z;
                 let kick0 = Vec4::W * (g.strain.swell.min(loose) * mass)
@@ -875,10 +947,6 @@ impl Heap {
                 let own = (g.velocity - old.xyz()) * keep;
                 g.velocity = new.xyz() + own;
                 g.at += new.xyz() * dt;
-                if steady {
-                    let rate = g.spin.iter().map(|r| r.length_squared()).sum::<f32>();
-                    turned += rate.sqrt() * dt;
-                }
                 if let Some(walls) = &walls {
                     let (gap, normal) = apart(walls, first, f, &w);
                     // La grille ne tombe pas juste sur la paroi : le grain y rebondit.
@@ -899,6 +967,11 @@ impl Heap {
                 } else {
                     old.w.max(1e-3)
                 };
+                let join = if steady {
+                    join.min(1.0 - (-dt * shear_rate(&g.spin) / SETTLE).exp())
+                } else {
+                    join
+                };
                 let volume = g.strain.swell - g.strain.packed;
                 let known = dense.ln() + volume;
                 if known > crowd {
@@ -906,10 +979,6 @@ impl Heap {
                     g.strain.swell -= (known - crowd) * join;
                 } else if steady {
                     g.strain.swell -= known * join * counted * counted;
-                }
-                if steady {
-                    // Un grain compte pour la place qu'il occupe vraiment.
-                    g.excess = known.clamp(-0.5, 0.5) * counted;
                 }
                 let shared = g.strain.swell.min(loose);
                 g.strain.swell += (new.w - shared) * level;
@@ -920,7 +989,7 @@ impl Heap {
                 // Jamais plus que la dilatation elle-même : un bord ne s'emballe pas.
                 let most = Vec3::splat(LOOSE + shared.abs());
                 g.lean = (Vec3::new(turn[0].w, turn[1].w, turn[2].w) * 4.0).clamp(-most, most);
-                matter.follow(&mut g.strain, &g.spin, dt);
+                turned += matter.follow(&mut g.strain, &g.spin, dt) * dt;
                 if steady {
                     // Coincé entre un pied et le fond, il ne se comprime pas sans fin ; projeté, sa
                     // place, donc ses efforts, ne grandissent pas sans fin.

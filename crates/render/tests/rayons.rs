@@ -16,7 +16,7 @@
 
 use std::path::PathBuf;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use se_render::{
     Camera3d, CrowdAgent, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData,
     ModelInstance, Mover, OffscreenRenderer, PostSettings, Quality, ShadingModel,
@@ -1305,5 +1305,64 @@ fn shards_in_shared_buffers_give_the_same_image() {
     assert!(
         images[0].rgba() == images[1].rgba(),
         "les morceaux changent d'aspect"
+    );
+}
+
+/// Vue fixe sous un soleil qui avance à chaque tick, comme dans un jeu : trois images par tick.
+/// Prise pour une vue posée deux images sur trois, elle vibrait à chaque pas du soleil.
+#[test]
+fn ultra_stays_steady_under_a_moving_sun() {
+    let mut r = match OffscreenRenderer::new(320, 180) {
+        Ok(r) => r,
+        Err(e) if std::env::var_os("SE_REQUIRE_GPU").is_none() => {
+            eprintln!("pas de GPU, test ignoré : {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    if !r.gpu().ray_tracing().ray_query {
+        println!("carte sans ray tracing : rien à vérifier");
+        return;
+    }
+    let set = scene(&mut r);
+    let mut post = PostSettings::preset(Quality::Ultra);
+    post.exposure.auto = false;
+    post.bloom.enabled = false;
+    let mut shots = Vec::new();
+    for i in 0..72u32 {
+        // Un jour de 24 minutes : le soleil tourne de 0,0125 degré par tick.
+        let turn = 0.0125f32.to_radians() * (i / 3) as f32;
+        let sun = DirectionalLight {
+            direction: Quat::from_rotation_z(turn) * light().direction,
+            ..light()
+        };
+        let f = Frame3d {
+            light: sun,
+            continuous: i > 0,
+            ..frame(&set.instances, post.clone(), camera())
+        };
+        let image = r.render_3d(&f).unwrap();
+        if i >= 48 {
+            shots.push(image);
+        }
+    }
+    let stats = r.renderer_3d().unwrap().ray_tracing_stats();
+    assert!(
+        stats.path_lighting && !stats.bounce_light && !stats.reflections,
+        "rayons de la qualité haute calculés sous la lumière ultra, qui les recouvre : {stats:?}"
+    );
+    let gap = |a: &ImageData, b: &ImageData| -> f32 {
+        let all = a.rgba().iter().zip(b.rgba());
+        let sum: u64 = all.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        sum as f32 / (a.rgba().len() as f32 * 0.75)
+    };
+    let steps: Vec<f32> = shots.windows(2).map(|w| gap(&w[0], &w[1])).collect();
+    let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+    println!("d'une image à l'autre : {mean:.3} niveau en moyenne ; {steps:.3?}");
+    save("soleil_mobile", &shots[23]);
+    // Prise pour immobile entre deux ticks : 0,094 ; corrigée : 0,022.
+    assert!(
+        mean < 0.05,
+        "l'image vibre : {mean} niveau d'une image à l'autre"
     );
 }

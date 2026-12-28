@@ -90,16 +90,16 @@ fn less(m: &DMat3, a: &DMat3, b: &DMat3) -> DMat3 {
 /// [`less`] pour un bloc de la diagonale : sa moitié basse seulement.
 #[inline(always)]
 fn less_low(m: &DMat3, a: &DMat3, b: &DMat3) -> DMat3 {
-    let term = |c: usize, r: usize| {
-        m.col(c)[r]
-            - a.x_axis[r] * b.x_axis[c]
-            - a.y_axis[r] * b.y_axis[c]
-            - a.z_axis[r] * b.z_axis[c]
-    };
+    let (x, y, z) = (b.x_axis, b.y_axis, b.z_axis);
+    let (p, q, r) = (a.x_axis, a.y_axis, a.z_axis);
     DMat3::from_cols(
-        DVec3::new(term(0, 0), term(0, 1), term(0, 2)),
-        DVec3::new(0.0, term(1, 1), term(1, 2)),
-        DVec3::new(0.0, 0.0, term(2, 2)),
+        m.x_axis - p * x.x - q * y.x - r * z.x,
+        DVec3::new(
+            0.0,
+            m.y_axis.y - p.y * x.y - q.y * y.y - r.y * z.y,
+            m.y_axis.z - p.z * x.y - q.z * y.y - r.z * z.y,
+        ),
+        DVec3::new(0.0, 0.0, m.z_axis.z - p.z * x.z - q.z * y.z - r.z * z.z),
     )
 }
 
@@ -191,8 +191,26 @@ impl Skyline {
     /// `L D Lᵀ`, par blocs.
     fn factor(&mut self) -> bool {
         self.pivots.clear();
+        self.pivots.reserve(self.first.len());
         for (i, (fi, si)) in self.first.iter().zip(&self.start).enumerate() {
             let (fi, si) = (*fi, *si);
+            // Le cas courant, un point relié au seul point d'avant : ni boucle ni ligne à couper.
+            if fi + 1 >= i {
+                let (mut block, mut value) = (self.diagonal[i], self.right[i]);
+                if fi < i {
+                    let g = &mut self.low[si];
+                    let l = self.pivots[fi].divide(g);
+                    block = less_low(&block, g, &l);
+                    value -= l * self.right[fi];
+                    *g = l;
+                }
+                let Some(pivot) = Pivot::of(&block) else {
+                    return false;
+                };
+                self.pivots.push(pivot);
+                self.right[i] = value;
+                continue;
+            }
             let (done, row) = self.low.split_at_mut(si);
             let row = &mut row[..i - fi];
             for j in fi + 1..i {

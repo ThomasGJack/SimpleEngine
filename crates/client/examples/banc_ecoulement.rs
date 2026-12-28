@@ -4,21 +4,162 @@
 //! ```text
 //! cargo run --release -p client --example banc_ecoulement -- [--liquids honey,water]
 //!     [--seconds 6] [--rate 15] [--quality ultra] [--size 1280x720] [--cells 40000]
-//!     [--png dossier] [--scene cascade]
+//!     [--png dossier] [--scene cascade|poses] [--dry yes] [--exact yes] [--check 3]
 //! ```
 //!
 //! `--scene cascade` : au lieu des becs, un ruisseau de 8 l/s tombe d'une marche de 50 cm, de la
-//! nappe au volume et du volume à la nappe.
+//! nappe au volume et du volume à la nappe. `--scene poses` : vingt fonds de liquide endormis.
+//!
+//! `--dry yes` : le même décor sans liquide. `--exact yes` : calcul complet, tout au plus fin.
+//!
+//! `--check 3` : le bilan de la phase 185, en trois passages : chaque scène sans puis avec ses
+//! liquides, et ce qu'ils ajoutent à l'image face à la limite visée. Seul `--seconds` y change encore
+//! quelque chose : la durée de chaque scène.
 //!
 //! `--rate` : débit de chaque bec (ml/s). Sans `--png`, le banc tient le rythme de 60 images par
 //! seconde et mesure ; avec, il enregistre chaque image à la place.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context, Result, bail};
-use client::fidelity::pour::{PourTrial, run};
+use client::fidelity::pour::{PourScene, PourTrial, Second, run};
 use se_render::OffscreenRenderer;
 
-fn parse() -> Result<PourTrial> {
+/// Une scène du bilan, et sa limite (ms).
+struct Case {
+    name: &'static str,
+    trial: PourTrial,
+    limit: f64,
+    /// La limite porte sur l'image entière, pas sur ce que les liquides ajoutent.
+    whole: bool,
+}
+
+fn cases() -> Vec<Case> {
+    let taps = |liquids: &[&str]| PourTrial {
+        liquids: liquids.iter().map(|l| (*l).to_owned()).collect(),
+        quality: "high".to_owned(),
+        ..PourTrial::default()
+    };
+    let two = ["honey", "water"];
+    vec![
+        Case {
+            name: "miel et eau",
+            trial: taps(&two),
+            limit: 3.0,
+            whole: false,
+        },
+        Case {
+            name: "cinq liquides",
+            trial: taps(&["honey", "water", "olive_oil", "mud", "lava_basalt"]),
+            limit: 4.5,
+            whole: false,
+        },
+        Case {
+            name: "vingt posés",
+            trial: PourTrial {
+                scene: PourScene::Settled,
+                seconds: 4.0,
+                ..taps(&two)
+            },
+            limit: 0.3,
+            whole: false,
+        },
+        Case {
+            name: "cascade 1080p",
+            trial: PourTrial {
+                scene: PourScene::Cascade,
+                size: (1920, 1080),
+                seconds: 10.0,
+                ..taps(&two)
+            },
+            limit: 1000.0 / 60.0,
+            whole: true,
+        },
+    ]
+}
+
+/// Valeur du milieu.
+fn median(mut all: Vec<f64>) -> f64 {
+    all.sort_by(f64::total_cmp);
+    all.get(all.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// Le bilan : `passes` fois chaque scène, sans puis avec ses liquides.
+fn check(passes: u32, seconds: Option<f64>) -> Result<()> {
+    let mut cases = cases();
+    for case in &mut cases {
+        case.trial.seconds = seconds.unwrap_or(case.trial.seconds);
+    }
+    // Par scène : secondes sans liquide, secondes avec.
+    let mut found: Vec<[Vec<Second>; 2]> = cases.iter().map(|_| Default::default()).collect();
+    for pass in 1..=passes {
+        for (case, found) in cases.iter().zip(&mut found) {
+            for (dry, found) in [true, false].into_iter().zip(found) {
+                let trial = PourTrial {
+                    dry,
+                    ..case.trial.clone()
+                };
+                let mut renderer =
+                    OffscreenRenderer::new(trial.size.0, trial.size.1).context("pas de GPU")?;
+                let kind = if dry { "sans liquide" } else { "avec" };
+                println!("passage {pass}, {}, {kind}", case.name);
+                let seconds = run(&mut renderer, &trial, |line| println!("  {line}"))?;
+                // La première seconde règle encore l'image et la finesse.
+                let settling = usize::from(seconds.len() > 1);
+                found.extend(seconds.into_iter().skip(settling));
+            }
+        }
+    }
+    println!(
+        "\n| Scène | Image sans | Image avec | Ajouté | Tick | GPU | Calcul à part | Retards | Limite |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for (case, [dry, wet]) in cases.iter().zip(&found) {
+        let of = |all: &[Second], f: fn(&Second) -> f64| median(all.iter().map(f).collect());
+        let (without, with) = (of(dry, |s| s.image.mean()), of(wet, |s| s.image.mean()));
+        let added = with - without;
+        let judged = if case.whole { with } else { added };
+        println!(
+            "| {} | {without:.2} | {with:.2} | {added:.2} | {:+.2} | {:+.2} | {:.2} | {} | {} {:.1} ms : {} |",
+            case.name,
+            of(wet, |s| s.tick.mean()) - of(dry, |s| s.tick.mean()),
+            of(wet, |s| s.gpu.mean()) - of(dry, |s| s.gpu.mean()),
+            of(wet, |s| s.flow.mean()),
+            wet.iter().map(|s| s.late_now).sum::<u32>(),
+            if case.whole { "image" } else { "ajouté" },
+            case.limit,
+            if judged < case.limit {
+                "tenue"
+            } else {
+                "DÉPASSÉE"
+            }
+        );
+    }
+    println!("\nCe que les liquides ajoutent aux étapes du dessin (ms), les plus fortes :");
+    for (case, [dry, wet]) in cases.iter().zip(&found) {
+        let of = |all: &[Second], name: &str| {
+            median(
+                (all.iter())
+                    .map(|s| s.stages.get(name).copied().unwrap_or(0.0))
+                    .collect(),
+            )
+        };
+        let names: BTreeSet<&String> = wet.iter().flat_map(|s| s.stages.keys()).collect();
+        let mut added: Vec<(f64, &String)> = (names.into_iter())
+            .map(|name| (of(wet, name) - of(dry, name), name))
+            .collect();
+        added.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        println!("{} :", case.name);
+        for (ms, name) in added.iter().take(8) {
+            println!("  {ms:+.2} {name}");
+        }
+    }
+    Ok(())
+}
+
+fn parse() -> Result<(PourTrial, Option<u32>, Option<f64>)> {
     let mut o = PourTrial::default();
+    let (mut passes, mut seconds) = (None, None);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -26,7 +167,10 @@ fn parse() -> Result<PourTrial> {
             .with_context(|| format!("{arg} attend une valeur"))?;
         match arg.as_str() {
             "--liquids" => o.liquids = value.split(',').map(str::to_owned).collect(),
-            "--seconds" => o.seconds = value.parse()?,
+            "--seconds" => {
+                o.seconds = value.parse()?;
+                seconds = Some(o.seconds);
+            }
             "--rate" => o.rate = value.parse()?,
             "--quality" => o.quality = value,
             "--size" => {
@@ -38,20 +182,24 @@ fn parse() -> Result<PourTrial> {
             "--cells" => o.cells = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
             "--scene" => match value.as_str() {
-                "cascade" => o.cascade = true,
-                "becs" => o.cascade = false,
-                _ => bail!("scène « {value} » inconnue ; scènes : becs, cascade"),
+                "cascade" => o.scene = PourScene::Cascade,
+                "becs" => o.scene = PourScene::Taps,
+                "poses" => o.scene = PourScene::Settled,
+                _ => bail!("scène « {value} » inconnue ; scènes : becs, cascade, poses"),
             },
+            "--dry" => o.dry = value == "yes",
+            "--exact" => o.exact = value == "yes",
+            "--check" => passes = Some(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene"
+                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene, --dry, --exact, --check"
             ),
         }
     }
-    Ok(o)
+    Ok((o, passes, seconds))
 }
 
 fn main() -> Result<()> {
-    let o = parse()?;
+    let (o, passes, seconds) = parse()?;
     let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
     println!(
         "{}, {}x{}, qualité {}, {} fils",
@@ -61,6 +209,10 @@ fn main() -> Result<()> {
         o.quality,
         se_core::worker_threads()
     );
+    if let Some(passes) = passes {
+        drop(renderer);
+        return check(passes, seconds);
+    }
     run(&mut renderer, &o, |line| println!("  {line}"))?;
     Ok(())
 }

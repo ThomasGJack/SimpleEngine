@@ -189,11 +189,14 @@ impl ChatOverlay {
         self.typing.as_ref().is_some_and(LineEditor::composing)
     }
 
-    /// Curseur de la saisie à l'écran (unités virtuelles), pour la fenêtre de l'IME.
+    /// Ligne en cours de saisie, pour l'IME et le clavier d'un téléphone.
     #[must_use]
-    pub fn caret(&self) -> Option<se_ui::Rect> {
-        self.typing.as_ref()?;
-        self.ui.as_ref()?.caret_rect()
+    pub fn typed_line(&self) -> Option<crate::text_entry::TypedLine> {
+        Some(crate::text_entry::TypedLine {
+            editor: self.typing.clone()?,
+            caret: self.ui.as_ref()?.caret_rect()?,
+            sentence: true,
+        })
     }
 
     /// Ferme la saisie et rend la ligne à envoyer (`None` si vide).
