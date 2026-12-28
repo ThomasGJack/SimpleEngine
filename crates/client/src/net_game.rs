@@ -1947,6 +1947,8 @@ struct NetApp {
     /// Manette, hors des jeux de voiture.
     pad: NetPad,
     touch_overlay: TouchOverlay,
+    /// Textes et écrans du jeu à l'image d'avant : les boutons se posent à côté.
+    game_display: Vec<Sprite>,
     /// Dossier des choix du joueur (touches, réglages tactiles).
     user_dir: Option<PathBuf>,
     race_held: (bool, bool),
@@ -2160,7 +2162,9 @@ impl NetApp {
         if self.screen_open() || self.map_open() || self.race_menu() {
             return Ok(Vec::new());
         }
+        let display = std::mem::take(&mut self.game_display);
         let touch = self.touch();
+        touch.avoid(&display, camera, size);
         let shapes = (touch.shapes(size), touch.opacity());
         let Some(renderer) = &mut self.renderer else {
             return Ok(Vec::new());
@@ -2933,11 +2937,15 @@ impl NetApp {
                 self.screens.names(),
             );
             let mut sprites = self.names.sprites(renderer, &camera, size)?;
-            sprites.extend(self.hud.sprites(&labels, renderer, &camera, size)?);
+            let mut display = self.hud.sprites(&labels, renderer, &camera, size)?;
+            sprites.extend_from_slice(&display);
             sprites.extend(touch);
             if let Some(ui) = &mut self.game_ui {
-                sprites.extend(ui.sprites(&session.engine.world, renderer, &camera, size)?);
+                let screens = ui.sprites(&session.engine.world, renderer, &camera, size)?;
+                sprites.extend_from_slice(&screens);
+                display.extend(screens);
             }
+            self.game_display = display;
             let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
             let bubble = |id: u32| self.names.bubble_at(id, &camera, aspect);
             sprites.extend(session.chat.sprites(renderer, &camera, size, &bubble)?);
@@ -3000,7 +3008,8 @@ impl NetApp {
             self.screens.names(),
         );
         let mut sprites = self.names.sprites(renderer, &self.camera, size)?;
-        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
+        let mut display = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        sprites.extend_from_slice(&display);
         sprites.extend(touch);
         sprites.extend(self.net_graph.sprites(
             self.session.net.monitor(),
@@ -3010,8 +3019,11 @@ impl NetApp {
         )?);
         if let Some(ui) = &mut self.game_ui {
             let world = &self.session.engine.world;
-            sprites.extend(ui.sprites(world, renderer, &self.camera, size)?);
+            let screens = ui.sprites(world, renderer, &self.camera, size)?;
+            sprites.extend_from_slice(&screens);
+            display.extend(screens);
         }
+        self.game_display = display;
         sprites.extend(self.admin_panel.sprites(
             &self.session.net,
             renderer,
@@ -3530,6 +3542,7 @@ pub fn run_session(
         touch,
         pad,
         touch_overlay: TouchOverlay::new(assets),
+        game_display: Vec::new(),
         user_dir,
         race_held: (false, false),
         mouse_captured: false,

@@ -1911,7 +1911,8 @@ impl App {
         if !crate::game_ui::GameUi::takes_input(&self.engine.world)
             || self.game_io.touch.is_editing()
         {
-            let touch = &self.game_io.touch;
+            let touch = &mut self.game_io.touch;
+            touch.avoid(&sprites, camera, size);
             let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
         }

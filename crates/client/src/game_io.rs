@@ -83,6 +83,8 @@ pub struct GameIo {
     touched: Vec<TouchOutput>,
     /// Contexte pour lequel les commandes utiles ont été choisies.
     shown_for: Option<Option<String>>,
+    /// Langue des boutons tactiles.
+    touch_language: Option<String>,
     /// Touches et boutons gardés par un menu ouvert.
     menu_keys: Vec<Binding>,
     /// Messages pour la console (chargement, sons illisibles…).
@@ -116,6 +118,7 @@ impl GameIo {
             motion: None,
             touched: Vec::new(),
             shown_for: None,
+            touch_language: None,
             menu_keys: crate::game_ui::menu_bindings(),
             messages: Vec::new(),
         };
@@ -139,12 +142,26 @@ impl GameIo {
                 Err(err) => self.messages.push(err.to_string()),
             }
         }
+        prepare_texts_and_sounds(world, &self.assets, &mut self.messages);
+        self.load_touch(world);
+    }
+
+    /// Commandes tactiles, dans la langue du jeu : la traduction `action.<nom>` l'emporte sur le
+    /// nom que le moteur donne à une action.
+    fn load_touch(&mut self, world: &World) {
+        let texts = world.get_resource::<ScriptI18n>().map(|i| &i.0);
+        let french = texts.is_none_or(|t| t.language().starts_with("fr"));
+        let name = |action: &str| {
+            texts
+                .and_then(|t| t.get(&format!("action.{action}")))
+                .map_or_else(|| se_input::action_name(action, french), str::to_owned)
+        };
         let map = self.input.as_ref().map(|i| &i.base);
-        if let Err(err) = self.touch.load(&self.assets, map) {
+        if let Err(err) = self.touch.load(&self.assets, map, &name) {
             self.messages.push(err);
         }
+        self.touch_language = texts.map(|t| t.language().to_owned());
         self.shown_for = None;
-        prepare_texts_and_sounds(world, &self.assets, &mut self.messages);
     }
 
     /// Dossier des données du joueur : ses touches y sont relues et gardées.
@@ -373,6 +390,10 @@ impl GameIo {
     pub fn before_ticks(&mut self, world: &mut World, elapsed: Duration) {
         self.reload_if_changed(world);
         self.apply_assist(world);
+        let language = world.get_resource::<ScriptI18n>().map(|i| i.0.language());
+        if language != self.touch_language.as_deref() {
+            self.load_touch(world);
+        }
         self.show_useful_controls();
         let dt = elapsed.as_secs_f32();
         let motion = self.read_motion();
