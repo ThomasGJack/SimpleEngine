@@ -244,6 +244,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Verser de l'eau à côté d'une flaque de miel dans l'éditeur en pause.** `liquid_pour` refusait le second liquide tant que le jeu n'avait pas tourné ; chacun a maintenant sa place.
+- **Chute d'eau plus nette.** Une lame d'eau qui tombe ne montre plus de rayures ni de petits trous à la taille des cellules du calcul, et la nappe la rejoint sans liseré clair au bord.
 - **Ombres gardées pour de bon.** Un objet immobile à la taille quelconque (un sol de 14,2 m) tremblait au dernier chiffre entre deux images, et toutes les ombres autour étaient redessinées pour rien. De même, un corps couché dont la chair ne s'écrase nulle part garde maintenant son ombre, et cent corps immobiles demandent moins de calcul.
 - **Un tas de boue ne s'étale plus sans fin (phase 188).** Dans le calcul exact des sols, la boue posée sur un sol glissait lentement, longtemps après être tombée. Un cylindre démoulé s'affaisse maintenant de 43 %, comme le dit un second calcul indépendant, et reste dans la tolérance de la loi publiée. La phase 188 est terminée.
 - **Relever la part de l'ECS ne ralentit plus le lancement des systèmes** : une mesure tous les cent ticks au lieu de dix, sans rien ajouter aux autres. `scripts/mesures-ecs.ps1` compare l'ECS d'origine et notre copie sur le même commit : compilation, vitesse et même résultat.

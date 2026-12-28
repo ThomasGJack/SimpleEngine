@@ -150,6 +150,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
 | `scripts/ci-essais.sh` | Tous les tests en deux passages : `charge` (tous les cœurs), puis `calme` (tests chronométrés, machine au calme) |
 | `scripts/ci-alleger-target.sh` | Retire nos crates d'un dossier `target`, garde les dépendances (cache de GitHub, disque du PC fixe) |
+| `scripts/mesure-liquides.ps1` | Compile le banc des liquides dans une copie à part et écrit le bilan de coût de la phase 185 (`banc_ecoulement --check 3`), limites comprises |
 | `scripts/mesures-site.ps1` | Refait les mesures de performance affichées sur le site (médiane de plusieurs passages) et écrit `perfs.json` et `perfs-detail.json` ; `-Portable` : version courte ; `-Reunir` : assemble les fichiers des deux machines |
 | `scripts/mesures-ecs.ps1`, `scripts/ecs-origine.patch` | Phase 218 : même commit compilé avec l'ECS d'origine (le correctif) et avec `vendor/bevy_ecs` ; compare le temps de compilation, `banc_ecs`, `banc_cpu` et Ville RP, puis rejoue neuf parties et Ville RP à 1, 4 et 16 fils ; un verdict par critère dans `resume.txt`. `-Etapes` : une partie seulement ; `-Essai` : petite taille |
 | `scripts/comparer-versions.ps1` | Compile plusieurs versions du moteur à part et mesure chaque étape de la carte graphique sur le même jeu (`banc_jeu`), en alternant les versions ; `-Ciel` ajoute la mesure de la Voûte |
