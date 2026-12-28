@@ -375,7 +375,8 @@ impl Renderer3d {
         if frame.sky.is_some() {
             let every = if frame.continuous { SKY_REFRESH } else { 0 };
             let sky = (self.nature.uniform(), self.nature.sky_key());
-            rt.sky.update(gpu, encoder, sky, every);
+            rt.sky
+                .update(gpu, encoder, sky, (self.post.frame_index(), every));
         }
         let Some((tlas, materials)) = rt.tracer.scene() else {
             return;
@@ -508,7 +509,8 @@ impl Renderer3d {
             // Des nuages qui avancent : la table suit de temps en temps.
             let every = if capture { 0 } else { SKY_REFRESH };
             let sky = (self.nature.uniform(), self.nature.sky_key());
-            rt.sky.update(gpu, encoder, sky, every);
+            rt.sky
+                .update(gpu, encoder, sky, (self.post.frame_index(), every));
         }
         let lamps = near_lamps(frame, f.camera, &self.light_profiles);
         let scene = RayScene {

@@ -22,6 +22,17 @@ const AIR_SIZE: vec2<u32> = vec2<u32>(AIR_WIDTH, AIR_HEIGHT);
 @group(2) @binding(6) var smooth_edge: sampler;
 @group(2) @binding(7) var bounced: texture_2d<f32>;
 
+fn air_size() -> vec2<f32> {
+    return vec2<f32>(textureDimensions(air_r));
+}
+
+fn air_part(uv: vec2<f32>, part: i32) -> vec3<f32> {
+    if part == 0 {
+        return textureSampleLevel(air_r, smooth_edge, uv, 0.0).rgb;
+    }
+    return textureSampleLevel(air_m, smooth_edge, uv, 0.0).rgb;
+}
+
 struct Full {
     @builtin(position) clip: vec4<f32>,
     @location(0) ndc: vec2<f32>,

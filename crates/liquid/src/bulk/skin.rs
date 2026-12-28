@@ -32,6 +32,10 @@ pub struct Skin {
 
 /// Cellules traversées au plus pour mesurer l'épaisseur.
 const DEEP: usize = 48;
+/// Pas de cette mesure, en cellules.
+const STRIDE: f32 = 0.8;
+/// Épaisseur de la peau la plus mince, en cellules.
+const THIN: f32 = 0.3;
 /// Épaisseur d'un filet, en cellules, au plus.
 const THREAD: f32 = 9.0;
 const NONE: u32 = u32::MAX;
@@ -51,7 +55,13 @@ impl Bulk {
         // Le vide d'une paroi n'est pas de l'air : il rongerait un film posé dessus.
         let solid = grid.solid();
         let (mut soft, mut spare) = (wrap(self), Vec::new());
+        // Une lame qui tombe s'amincit jusqu'à passer entre les centres des cellules.
+        let falls = self.nozzles.iter().any(|n| n.half != Vec3::ZERO);
+        let sharp = falls.then(|| soft.clone());
         grid.blur(&mut soft, &mut spare, Some(&solid));
+        if let Some(sharp) = sharp {
+            mend(grid, &sharp, &mut soft);
+        }
         // Les reflets et les images vues au travers grossissent le moindre grain : la pente se lit
         // sur un champ plus lisse que la place.
         let mut even = soft.clone();
@@ -79,6 +89,24 @@ impl Bulk {
                 grid.up(2, y),
                 grid.up(2, xy),
             ]
+        };
+        // Distance à la sortie du liquide, air ou paroi, entre les centres de cellules.
+        let outside = |at: Vec3| -> f32 {
+            let low = (at - 0.5).floor();
+            let part = at - 0.5 - low;
+            let mut sum = 0.0;
+            for k in 0..8 {
+                let bit = IVec3::new(k & 1, k >> 1 & 1, k >> 2);
+                let near = Vec3::select(bit.cmpeq(IVec3::ONE), part, 1.0 - part);
+                let c = grid.index_of(low.as_ivec3() + bit);
+                let value = if c < BLOCK {
+                    cell
+                } else {
+                    soft[c].max(-grid.wall_at_center(c))
+                };
+                sum += value * near.element_product();
+            }
+            sum
         };
         let cells: Vec<u32> = (BLOCK as u32..soft.len() as u32).collect();
         let found: Vec<Option<SkinPoint>> = se_core::par_map(&cells, 4096, |_, i| {
@@ -124,13 +152,30 @@ impl Bulk {
                 }
             }
             // En ligne droite dans le liquide, jusqu'à ressortir ou toucher le fond.
-            let (mut thick, mut through) = (0.0, false);
+            let (mut thick, mut through) = (DEEP as f32 * STRIDE, false);
             for n in 1..DEEP {
-                let at = place - normal * (n as f32 * 0.8);
-                let c = grid.index_of(at.floor().as_ivec3());
-                thick = n as f32 * 0.8;
+                let far = n as f32 * STRIDE;
+                let c = grid.index_of((place - normal * far).floor().as_ivec3());
                 if c < BLOCK || soft[c] >= 0.0 {
-                    through = c < BLOCK || grid.wall_at_center(c) > 0.0;
+                    // Contre une paroi, ce n'est pas un filet : elle est mouillée juste derrière.
+                    through = c < BLOCK || grid.wall_at_center(c) > cell;
+                    // Sortie entre deux relevés : arrêtée à une cellule entière, l'épaisseur
+                    // sauterait d'un point à l'autre et rayerait une lame mince.
+                    thick = (far - 2.0 * STRIDE).max(THIN);
+                    let mut depth = outside(place - normal * thick);
+                    for _ in 0..6 {
+                        if depth >= 0.0 {
+                            break;
+                        }
+                        let next = outside(place - normal * (thick + 0.5 * STRIDE));
+                        let share = if next > 0.0 {
+                            depth / (depth - next)
+                        } else {
+                            1.0
+                        };
+                        thick += 0.5 * STRIDE * share;
+                        depth = next;
+                    }
                     break;
                 }
             }
@@ -147,7 +192,7 @@ impl Bulk {
                 at: place * cell + velocity * self.last,
                 normal,
                 velocity,
-                thick: (thick - 0.4).max(0.3) * cell,
+                thick: thick * cell,
                 age: if count > 0.0 { old / count } else { 0.0 },
                 thread: free && through && thick < THREAD,
             })
@@ -242,6 +287,25 @@ const REACH: f32 = 1.5;
 const COVER: f32 = 0.62;
 /// Côté de ce qu'un bloc touche : lui, et deux cellules de chaque côté.
 const WIDE: usize = 8;
+
+/// Lisser troue une lame mince quand elle passe entre deux centres de cellules : là où le liquide
+/// n'a pas deux cellules d'épaisseur, `soft` retrouve la valeur d'avant.
+fn mend(grid: &Grid, sharp: &[f32], soft: &mut [f32]) {
+    // De l'air à moins de deux cellules, de ce côté ?
+    let ends = |i: usize, next: &dyn Fn(usize) -> usize| {
+        let near = next(i);
+        near < BLOCK || sharp[near] >= 0.0 || sharp[next(near)] >= 0.0
+    };
+    for i in BLOCK..soft.len() {
+        if sharp[i] >= 0.0 || soft[i] <= sharp[i] {
+            continue;
+        }
+        let thin = |a| ends(i, &|c| grid.up(a, c)) && ends(i, &|c| grid.down(a, c));
+        if AXES.into_iter().any(thin) {
+            soft[i] = sharp[i];
+        }
+    }
+}
 
 /// Distance à la surface qui enveloppe les particules (Zhu et Bridson, 2005) : un filet ou un film
 /// plus mince qu'une cellule y reste d'un seul tenant.

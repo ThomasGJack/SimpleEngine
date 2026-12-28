@@ -54,6 +54,41 @@ impl SystemExecutor for SingleThreadedExecutor {
         &mut self,
         schedule: &mut SystemSchedule,
         world: &mut World,
+        skip_systems: Option<&FixedBitSet>,
+        error_handler: ErrorHandler,
+    ) {
+        // SimpleEngine : la mesure de `measure_launch_cost` a sa propre version de la boucle, pour
+        // ne rien coûter aux passages qui ne sont pas mesurés.
+        #[cfg(feature = "std")]
+        if super::launch_cost::measuring() {
+            return self.run_systems::<true>(schedule, world, skip_systems, error_handler);
+        }
+        self.run_systems::<false>(schedule, world, skip_systems, error_handler);
+    }
+
+    fn set_apply_final_deferred(&mut self, apply_final_deferred: bool) {
+        self.apply_final_deferred = apply_final_deferred;
+    }
+}
+
+impl SingleThreadedExecutor {
+    /// Creates a new single-threaded executor for use in a [`Schedule`].
+    ///
+    /// [`Schedule`]: crate::schedule::Schedule
+    pub const fn new() -> Self {
+        Self {
+            evaluated_sets: FixedBitSet::new(),
+            completed_systems: FixedBitSet::new(),
+            unapplied_systems: FixedBitSet::new(),
+            apply_final_deferred: true,
+        }
+    }
+
+    /// SimpleEngine : la boucle d'origine ; `MEASURED` retire le temps des systèmes de la mesure.
+    fn run_systems<const MEASURED: bool>(
+        &mut self,
+        schedule: &mut SystemSchedule,
+        world: &mut World,
         _skip_systems: Option<&FixedBitSet>,
         error_handler: ErrorHandler,
     ) {
@@ -135,11 +170,14 @@ impl SystemExecutor for SingleThreadedExecutor {
             }
 
             let f = |system: &mut _| {
-                // SimpleEngine : `measure_launch_cost`.
                 #[cfg(feature = "std")]
-                let result = super::launch_cost::outside_launch_cost(|| {
+                let result = if MEASURED {
+                    super::launch_cost::outside_launch_cost(|| {
+                        __rust_begin_short_backtrace::run_without_applying_deferred(system, world)
+                    })
+                } else {
                     __rust_begin_short_backtrace::run_without_applying_deferred(system, world)
-                });
+                };
                 #[cfg(not(feature = "std"))]
                 let result =
                     __rust_begin_short_backtrace::run_without_applying_deferred(system, world);
@@ -173,24 +211,6 @@ impl SystemExecutor for SingleThreadedExecutor {
         }
         self.evaluated_sets.clear();
         self.completed_systems.clear();
-    }
-
-    fn set_apply_final_deferred(&mut self, apply_final_deferred: bool) {
-        self.apply_final_deferred = apply_final_deferred;
-    }
-}
-
-impl SingleThreadedExecutor {
-    /// Creates a new single-threaded executor for use in a [`Schedule`].
-    ///
-    /// [`Schedule`]: crate::schedule::Schedule
-    pub const fn new() -> Self {
-        Self {
-            evaluated_sets: FixedBitSet::new(),
-            completed_systems: FixedBitSet::new(),
-            unapplied_systems: FixedBitSet::new(),
-            apply_final_deferred: true,
-        }
     }
 
     fn apply_deferred(

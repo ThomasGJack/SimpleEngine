@@ -1,0 +1,34 @@
+diff --git a/crates/ecs/Cargo.toml b/crates/ecs/Cargo.toml
+index 1b854c196..b2fd6b383 100644
+--- a/crates/ecs/Cargo.toml
++++ b/crates/ecs/Cargo.toml
+@@ -19,8 +19,8 @@ se_ecs_derive.workspace = true
+ # `debug` donne le vrai nom des systèmes (profil du tick, messages d'erreur).
+ # `bevy_debug_stepping` : sert à ne plus lancer un système qui a paniqué (phase 111) ; aucun coût
+ # tant que tous les systèmes sont actifs.
+-# Phase 218 : notre copie améliorée, `vendor/bevy_ecs/LISEZ-MOI.md`.
+-bevy_ecs = { path = "../../vendor/bevy_ecs", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
++# Mesure seulement : l'ECS d'origine, sans notre copie.
++bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
+ # Type cité par l'interface des passes d'ordonnancement (phase 112) ; déjà apporté par `bevy_ecs`.
+ bevy_platform = { version = "0.20", default-features = false }
+ # Réserve de fils des systèmes, déjà apportée par `bevy_ecs` : le banc de l'ECS en choisit la taille.
+diff --git a/crates/ecs/src/door.rs b/crates/ecs/src/door.rs
+index 836de7384..2b61dadbc 100644
+--- a/crates/ecs/src/door.rs
++++ b/crates/ecs/src/door.rs
+@@ -84,6 +84,14 @@ pub mod resource {
+ /// Étapes, ordre et exécution des systèmes.
+ pub mod schedule {
+     pub use bevy_ecs::schedule::*;
++
++    /// L'original ne sait pas mesurer son propre coût : tout est compté.
++    pub fn measure_launch_cost<R>(f: impl FnOnce() -> R) -> (R, core::time::Duration) {
++        let start = std::time::Instant::now();
++        let result = f();
++        (result, start.elapsed())
++    }
++
+     /// Hachage des ensembles que reçoit une passe d'ordonnancement ([`ScheduleBuildPass`]).
+     pub use bevy_platform::hash::FixedHasher;
+     pub use se_ecs_derive::{ScheduleLabel, SystemSet};

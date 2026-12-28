@@ -26,11 +26,13 @@
 
 mod assist;
 mod binding;
+mod cover;
 mod error;
 mod gamepad;
 mod gesture;
 mod gyro;
 mod map;
+mod names;
 mod one_hand;
 mod players;
 mod state;
@@ -50,6 +52,7 @@ pub use gyro::{Motion, Turning, to_screen};
 pub use map::{
     INPUT_MAP_VERSION, InputContext, InputMap, InputSettings, MAX_LOCAL_PLAYERS, Rebound,
 };
+pub use names::action_name;
 pub use one_hand::OneHandLayout;
 pub use players::{LocalPlayers, PadChange, PadId};
 pub use state::{Capture, DEFAULT_DEADZONE, InputDevice, InputState};

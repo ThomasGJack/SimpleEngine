@@ -4,9 +4,13 @@
 //! ```text
 //! cargo run --release -p client --example banc_chair -- [--bodies 10,100] [--size 1920x1080]
 //!     [--quality high] [--png dossier] [--draw no]
+//!     [--keep-shadows no]
 //! ```
 //!
 //! `--draw no` : sans dessin, pour ne mesurer que le processeur.
+//!
+//! `--keep-shadows no` : toutes les ombres sont redessinées à chaque image, avec et sans chair.
+//! Sinon un corps avec sa chair garde les siennes au repos, et l'écart flatte la chair.
 //!
 //! Chaque chute est jouée deux fois, chair montrée puis cachée (`Flesh::shown`) : la physique est
 //! la même, et la différence d'une image à l'autre est le prix entier de la chair (décor lu,
@@ -44,6 +48,7 @@ struct Options {
     quality: Quality,
     png: Option<PathBuf>,
     draw: bool,
+    keep_shadows: bool,
 }
 
 fn parse() -> Result<Options> {
@@ -53,6 +58,7 @@ fn parse() -> Result<Options> {
         quality: Quality::High,
         png: None,
         draw: true,
+        keep_shadows: true,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -77,10 +83,11 @@ fn parse() -> Result<Options> {
                     .with_context(|| format!("qualité « {value} » inconnue"))?;
             }
             "--draw" => o.draw = value != "no",
+            "--keep-shadows" => o.keep_shadows = value != "no",
             "--png" => o.png = Some(value.into()),
             other => {
                 bail!(
-                    "option « {other} » inconnue ; options : --bodies, --size, --quality, --png, --draw"
+                    "option « {other} » inconnue ; options : --bodies, --size, --quality, --png, --draw, --keep-shadows"
                 )
             }
         }
@@ -95,6 +102,8 @@ struct Cost {
     cpu: f64,
     gpu: f64,
     flesh: f64,
+    /// Cartes d'ombre redessinées.
+    shadows: f64,
 }
 
 /// Médiane et pire centième d'une grandeur.
@@ -170,7 +179,8 @@ fn play(
 ) -> Result<[Vec<Cost>; 2]> {
     let mut engine = scene(bodies, shown, assets)?;
     let mut models = SceneModels::new(assets.to_path_buf());
-    let post = PostSettings::preset(o.quality);
+    let mut post = PostSettings::preset(o.quality);
+    post.shadows.cache = o.keep_shadows;
     let mut costs = [Vec::new(), Vec::new()];
     for frame in 0..WARMUP + FALL + SETTLE + REST {
         let played = frame.checked_sub(WARMUP);
@@ -217,10 +227,12 @@ fn play(
             .iter()
             .flat_map(|r| &r.systems)
             .find(|s| s.name == "flesh");
+        let profile = renderer.renderer_3d()?.profile();
         let cost = Cost {
             tick,
             cpu,
-            gpu: f64::from(renderer.renderer_3d()?.profile().gpu_ms),
+            gpu: f64::from(profile.gpu_ms),
+            shadows: f64::from(profile.shadow_maps_rendered),
             flesh: flesh.map_or(0.0, |s| f64::from(s.measured_ms)),
         };
         if falling {
@@ -257,6 +269,14 @@ fn main() -> Result<()> {
                 gap(|c| c.cpu),
                 gap(|c| c.gpu),
                 spread(&with[k], |c| c.tick).1,
+            );
+            // Un corps au repos avec sa chair garde aussi son ombre : l'écart peut être négatif.
+            let whole = |costs: &[Cost]| (spread(costs, |c| c.cpu).0, spread(costs, |c| c.gpu).0);
+            let ((cpu, gpu), (bare_cpu, bare_gpu)) = (whole(&with[k]), whole(&without[k]));
+            println!(
+                "    image entière : {cpu:.3} ms de processeur et {gpu:.3} ms de carte graphique avec la chair, {bare_cpu:.3} et {bare_gpu:.3} sans ; ombres redessinées : {} et {}",
+                spread(&with[k], |c| c.shadows).0,
+                spread(&without[k], |c| c.shadows).0,
             );
         }
     }

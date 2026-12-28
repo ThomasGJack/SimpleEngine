@@ -13,6 +13,12 @@ const NEWEST: f32 = 0.35;
 const LONGEST: u32 = 64;
 /// Au-delà, le grain a disparu : le lissage effacerait seulement les détails.
 const SHARP: u32 = 32;
+/// Tour (rad) et changement de couleur du soleil permis le temps d'une moyenne : la moitié de son
+/// disque, 2 %. L'heure du jour avance ainsi sans l'interrompre.
+const SUN_TURN: f32 = 0.004_6;
+const SUN_CHANGE: f32 = 0.02;
+/// Le soleil n'avance qu'à chaque tick : son allure est lissée sur ce nombre d'images.
+const SUN_PACE: f32 = 16.0;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -46,8 +52,10 @@ pub(crate) struct ScreenInput<'a> {
     pub eye: Vec3,
     /// Unités entières par unité de lumière.
     pub units: f32,
-    /// Change avec les objets, les lumières et l'eau ; pas avec la caméra.
+    /// Change avec les objets, les lampes et l'eau ; pas avec la caméra ni le soleil.
     pub key: u64,
+    /// Sens et couleur du soleil.
+    pub sun: (Vec3, Vec3),
     /// Part de l'image courante dans la moyenne, au moins (0 : rien ne bouge).
     pub floor: f32,
     /// Image isolée ou coupure.
@@ -67,6 +75,9 @@ pub(crate) struct CausticScreen {
     current: usize,
     past: Option<(Mat4, Vec3)>,
     key: u64,
+    /// Soleil de l'image précédente, et part de l'image courante que son allure demande.
+    sun: (Vec3, Vec3),
+    pace: f32,
     /// Images de la moyenne en cours.
     frames: u32,
 }
@@ -196,6 +207,8 @@ impl CausticScreen {
             current: 0,
             past: None,
             key: 0,
+            sun: (Vec3::ZERO, Vec3::ZERO),
+            pace: 0.0,
             frames: 0,
         }
     }
@@ -284,16 +297,21 @@ impl CausticScreen {
         if input.reset {
             self.past = None;
         }
-        if input.key != self.key || self.past.is_none() {
+        let step = sun_step(self.sun, input.sun);
+        self.sun = input.sun;
+        if input.key != self.key || self.past.is_none() || step > NEWEST {
             self.key = input.key;
             self.frames = 0;
+            self.pace = 0.0;
+        } else {
+            self.pace += (step - self.pace) / SUN_PACE;
         }
         self.frames = (self.frames + 1).min(LONGEST);
         // Un objet qui bouge change la clé à chaque image : la moyenne reste alors courte, sans
         // repartir de zéro.
         let mut blend = 1.0 / self.frames as f32;
         if self.past.is_some() {
-            blend = blend.min(NEWEST).max(input.floor);
+            blend = blend.min(NEWEST).max(input.floor).max(self.pace);
         }
         let (past_view, past_eye) = self.past.unwrap_or((input.view_proj, input.eye));
         let raw = ScreenRaw {
@@ -345,7 +363,8 @@ impl CausticScreen {
         };
         run(&p.gather, before, now);
         let mut shown = now;
-        if input.floor > 0.0 || self.frames < SHARP {
+        // Une part `b` à chaque image vaut une moyenne de `2 / b` images.
+        if input.floor > 0.0 || self.frames < SHARP || self.pace * SHARP as f32 > 2.0 {
             run(&p.blur[0], now, 2);
             run(&p.blur[1], 2, 3);
             shown = 3;
@@ -372,6 +391,12 @@ impl CausticScreen {
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// Part de l'image courante qui garde la moyenne assez près d'un soleil passé de l'un à l'autre.
+fn sun_step((dir, color): (Vec3, Vec3), (new_dir, new_color): (Vec3, Vec3)) -> f32 {
+    let change = color.distance(new_color) / color.max_element().max(1e-6);
+    (dir.distance(new_dir) / SUN_TURN).max(change / SUN_CHANGE)
 }
 
 /// L'ajout à `msaa` échantillons, prévu la première fois.
@@ -445,6 +470,17 @@ fn add_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hour_passes_without_restarting_the_average() {
+        // Une journée de 24 minutes, à 20 ticks par seconde ; puis un saut d'une heure.
+        let turn = std::f32::consts::TAU / 1440.0 / 20.0;
+        let at = |a: f32| (Vec3::new(a.cos(), -a.sin(), 0.0), Vec3::ONE);
+        let slow = sun_step(at(1.0), at(1.0 + turn));
+        assert!(slow < NEWEST && slow / 3.0 * SHARP as f32 <= 2.0, "{slow}");
+        assert!(sun_step(at(1.0), at(1.0 + std::f32::consts::TAU / 24.0)) > 1.0);
+        assert_eq!(sun_step(at(1.0), at(1.0)), 0.0);
+    }
 
     #[test]
     fn uniform_has_the_wgsl_size() {

@@ -84,6 +84,7 @@ Dans un écran `.seui`, donne ces identifiants (`id`) à tes widgets ; le moteur
 | `open:entre_amis` | Ouvre l'écran « Jouer entre amis » : inviter, ou taper un code |
 | `host` | Lance le serveur sur cet ordinateur et rejoint la partie ; il s'arrête quand l'hôte quitte |
 | `online` | Rejoint `online.address`, ou le serveur du projet |
+| `server` | Rejoint le serveur du projet |
 | `race.car:Orvane`, `race.color:#1f5fd0` | Choisit directement, pour une photo ou une pastille |
 | `race.menu` ou `menu` | Pendant une partie en ligne : revient au menu du jeu |
 | `quit` | Ferme le jeu |

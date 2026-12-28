@@ -16,8 +16,8 @@ pub(crate) fn set_screen(world: &mut World, refresh: Duration) {
 }
 
 /// Avant chaque image : un seul réglage de temps pour le rendu et les simulations, et la mesure de
-/// l'image précédente.
-pub(crate) fn follow(world: &mut World, post: &mut PostSettings, last: &RenderProfile) {
+/// l'image précédente. La fenêtre du jeu l'appelle ; un banc hors écran aussi, sinon rien ne s'allège.
+pub fn follow(world: &mut World, post: &mut PostSettings, last: &RenderProfile) {
     let tick = world
         .get_resource::<TickProfile>()
         .map_or(0.0, |p| p.mean_ms() as f32);

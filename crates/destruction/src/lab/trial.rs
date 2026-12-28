@@ -5,6 +5,7 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
+use super::cohesive::Notched;
 use super::fibre::{Behaviour, Memory};
 use super::section::{Bar, Held, Section};
 
@@ -240,10 +241,38 @@ impl Beam {
 }
 
 impl Specimen {
+    /// Béton, pierre ou verre entaillé, sans armature : la fissure se calcule exactement.
+    fn notched(&self) -> Option<Notched> {
+        let Behaviour::Cracking {
+            young,
+            tension,
+            energy,
+            packs: None,
+            ..
+        } = self.behaviour
+        else {
+            return None;
+        };
+        let plain = self.notch > 0.0 && self.temper <= 0.0 && self.bars.is_empty();
+        (plain && energy > 0.0 && tension > 0.0).then_some(Notched {
+            young,
+            tension,
+            energy,
+            poisson: self.poisson,
+            width: self.width,
+            height: self.height,
+            span: self.span,
+            notch: self.notch,
+        })
+    }
+
     /// Essai de flexion jusqu'à la séparation, ou jusqu'à une flèche du dixième de la portée
     /// quand la matière plie sans casser.
     #[must_use]
     pub fn bend(&self) -> Curve {
+        if let Some(beam) = self.notched() {
+            return beam.bend();
+        }
         let mut beam = Beam::new(self.clone());
         let unit = beam.unit();
         let mut points = vec![Point::default()];
