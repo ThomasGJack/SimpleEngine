@@ -232,9 +232,13 @@ pub fn sunk_in(
     // Le plus proche point de surface est à moins d'un mètre dans tout objet qu'un corps déplace.
     let (collider, near) = filter.with(&|_| true, |mut f| {
         f.flags |= rp::QueryFilterFlags::EXCLUDE_FIXED;
-        world
-            .query_pipeline_with_filter(f)
-            .project_point(place, 1.0, false)
+        let solids = world.query_pipeline_with_filter(f);
+        // Le plus souvent `at` n'est dans la boîte de rien : inutile de chercher la surface. Cinq
+        // centimètres de plus, pour un objet que ce sous-pas vient de déplacer.
+        let margin = rp::Vector::splat(0.05);
+        let here = rp::Aabb::new(place - margin, place + margin);
+        solids.intersect_aabb_conservative(here).next()?;
+        solids.project_point(place, 1.0, false)
     })?;
     let body = world.colliders.get(collider)?.parent()?;
     let out = (from_exact(near.point) - from_exact(place)).as_vec3();

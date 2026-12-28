@@ -3685,6 +3685,11 @@ Passages précédents, avec deux recherches qui s'ignorent : `e5b4e0e95`, cadenc
 | Où la lumière se pose | Surfaces mates seulement ; un reflet très rugueux compte comme mat | Un photon posé sur un miroir ne dit rien à l'œil. Les chemins de l'image couvrent les reflets |
 | Couleurs du prisme | Une longueur d'onde par photon, indice par la loi de Cauchy, dispersion déduite de l'indice (droite des verres courants) | Un débutant donne un seul indice. Écart de 0,3 % avec les indices mesurés du BK7. Un verre hors de cette droite demanderait un réglage de plus |
 | Vitre plate | Garde le calcul en ligne droite | Exact pour elle, et sans photon |
+| Vitre plate faite d'un cube aplati, éclat de vitre | La forme est jugée après l'étirement de l'objet. Un objet est assez grand pour des photons selon sa taille à l'écran, multipliée par la part de sa surface hors de ses deux plus grandes faces parallèles | Une seule vitre coûtait 0,5 ms par image en haute et 0,67 ms en ultra sans rien concentrer, 0 depuis (RTX 5070 Ti, 1080p, 28 décembre 2026) |
+| Photons d'un petit objet | Deux par pixel de sa tache au plus, sauf l'eau et les images isolées | Mêmes écarts à la référence avec quatre fois moins de photons (verre à 3,6 m : 0,020 en haute et en ultra). Un verre à 4 m : 0,56 ms avant, 0,22 après |
+| Ciel des reflets | Compté une fois par image, recalculé toutes les 16 images | Deux passes le demandaient, reflets de l'écran et reflets des vitres : il était refait toutes les 8 images, dans l'une ou l'autre selon la parité. Vu après une vitre cassée : 0,1 ms de moyenne dans les reflets des vitres (RTX 5070 Ti), à remesurer |
+| Lissage | Pas de sortie rapide là où il n'y a pas de lumière | Essayée : garder les 25 voisins en mémoire pour décider coûtait 0,04 à 0,15 ms de plus sur une piscine |
+| Soleil qui avance | La moyenne continue, et oublie d'autant plus vite que le soleil tourne : une demi-largeur de son disque au plus par moyenne | La moyenne repartait de zéro à chaque tick : grain et lissage permanents dès que l'heure du jour avance, ce qui est le réglage par défaut |
 | Lampes | 8 au plus en ultra, 2 en haute, sinon aucune | En ombrer une partie seulement changerait la lumière quand on se déplace |
 | Luminance sous l'eau | Divisée par n² en quittant l'eau, pour le soleil, les lampes et le ciel ; l'œil sous l'eau voit comme derrière un masque de plongée | C'est la loi. La référence l'appliquait au ciel et pas au soleil ; un essai compare maintenant les deux |
 | Absorption de l'eau | Une valeur par couleur, lue pour un aller et retour jusqu'au fond | La lumière entrante et la vue se multiplient sans se connaître. La loi exacte, longueur d'onde par longueur d'onde, donnait deux teintes au même fond selon la façon de l'éclairer. Elle reste en place vue du bord |
@@ -4360,3 +4365,16 @@ Le mainteneur a validé ces cinq phases le 28 décembre 2026 sans attendre les e
 | 214, publier en un clic | Les trois jeux ouverts sur un vrai téléphone Android, le parcours chronométré d'une personne qui débute | |
 | 215, jouer entre amis | La partie à quatre appareils, avec un vrai téléphone Android | |
 | 216, une photo devient un objet | Des objets réels photographiés et pesés | Dans le studio simulé, volume à 10 % pour 7 objets sur 20 ; avec une seule photo, les trois dimensions à 10 % pour 5 objets sur 20 |
+
+## Coût de cent ragdolls (28 décembre 2026)
+
+Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même quand tous étaient au sol. Mesures : `banc_ragdolls`.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Articulations à moteur | Résolues par lots sans corps commun, sur tous les fils | Un seul fil portait tout. Mêmes poses au bit près. |
+| Lecture des appuis et des butées | `PhysicsDriver::look` lit le monde pour tous les corps en même temps ; les corrections restent l'une après l'autre | Rien ne change pendant la lecture. Si un corps écarte un objet, les suivants relisent. |
+| Premier tick | Un pilote qui arrive compte pour quinze corps | Les corps créés n'étaient pas encore comptés éveillés : tout ce tick tenait sur un seul fil. |
+| Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
+| Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
+| Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |

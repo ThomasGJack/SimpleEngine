@@ -247,6 +247,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Le ciel des reflets n'est plus recalculé deux fois trop souvent** dans une scène avec des vitres.
+- **Une vitre ne ralentit plus l'image.** Une vitre plate ou ses éclats vus de loin étaient calculés comme un prisme, pour rien. Un petit verre au loin coûte aussi moins, et la lumière concentrée garde moins de grain quand l'heure du jour avance.
+- **Cent corps au sol ne ralentissent plus le jeu.** Un corps tombé que rien ne pousse s'endort et ne coûte plus rien ; un choc, une poussée ou la perte de son appui le réveille. Pendant la chute, les articulations et la lecture des appuis se calculent sur tous les cœurs, sans changer un seul mouvement.
 - **Un feu dégage exactement la puissance demandée** : le calcul des flammes créait un peu de combustible, soit 5 % de chaleur de trop.
 - **Flammes et fumées plus légères à l'image.** Un feu se dessine en ne parcourant que sa colonne de flammes et de fumée, et plusieurs feux séparés ne passent plus par le tri des transparents.
 - **La lumière d'un feu suit l'heure sur une image à l'arrêt.** Passer du jour à la nuit sans lancer la partie laissait autour du feu la faible lumière du jour.

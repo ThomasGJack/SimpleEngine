@@ -48,14 +48,15 @@ use se_ecs::resource::Resource;
 use se_physics::convert::{exact, from_exact, pose_at};
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, PhysicsDriver, QueryFilter3d,
-    RayQuery3d, StaticCollider3d, StaticShape3d, nearest_in, ray_in, sunk_in, with_flesh,
+    RayQuery3d, StaticCollider3d, StaticShape3d, flesh_depth, nearest_in, ray_in, sunk_in,
+    with_flesh,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::anatomy::{BODY_MASS, BodyPart};
 use crate::body::{position, rotation};
 use crate::flesh::muscles::{self, JointTorque};
-use crate::flesh::pads::{ImpactTrace, Impulses, Pad, Softness};
+use crate::flesh::pads::{ImpactSample, ImpactTrace, Impulses, Pad, Softness};
 use crate::flesh::{BoneSkin, Build};
 use crate::getup::{Lying, getup_pose};
 use crate::ik::{align_hinge, two_bone_ik};
@@ -366,10 +367,22 @@ const SOFT_CCD: f32 = 0.08;
 const EXTRA_ITERATIONS: usize = 12;
 /// Dépassement d'une butée toléré avant de la corriger (degrés).
 const LIMIT_SLACK: f32 = 0.5;
+/// Points d'un membre où l'on cherche un objet qui l'aurait englouti (part de sa longueur).
+const ALONG: [f32; 3] = [0.0, 0.5, 1.0];
 /// Distance gardée entre l'axe d'un membre et la surface qu'il vient de franchir (m).
 const SKIN: f32 = 0.015;
 /// Vitesse sous laquelle un membre est posé (m/s).
 const REST_SPEED: f32 = 0.08;
+/// Rotation sous laquelle un objet est posé (rad/s).
+const REST_SPIN: f32 = 0.3;
+/// Durée au sol avant qu'un corps que rien ne pousse s'endorme (s).
+const HELD_AWAKE: f32 = 0.5;
+/// Vitesse du centre de masse sous laquelle son appui le tient (m/s) : bien moins que ce que la
+/// pesanteur donne en un sous-pas à un corps sans appui.
+const HELD_SPEED: f32 = 0.03;
+/// Écart à sa pose sous lequel un membre d'un corps couché est en place (m, rad).
+const IN_PLACE: f32 = 0.002;
+const IN_PLACE_TURN: f32 = 0.01;
 /// Vitesse sous laquelle le frottement arrête un membre d'un corps couché (m/s).
 const CREEP_SPEED: f32 = 0.3;
 /// Un corps dont le centre de masse bouge de moins que cela (m)…
@@ -621,6 +634,12 @@ struct Felt {
     trace: ImpactTrace,
     /// Couple lissé de chaque articulation, dans l'ordre des os (N·m), et son raidissement.
     torques: Vec<(Vec3, f32)>,
+    /// Lu d'avance pour le sous-pas en cours : le corps n'a rien à corriger ([`Rig::is_settled`]).
+    settled: bool,
+    /// Le corps dormait au début du dernier sous-pas.
+    slept: bool,
+    /// Le dernier sous-pas a écarté un objet du décor.
+    pushed_object: bool,
 }
 
 /// Masse, centre et inertie d'un membre dans le repère de son os.
@@ -1037,7 +1056,11 @@ impl Rig {
         let mut felt = self.felt();
         if let Some(sample) = felt.impulses.measure(world, &self.pads, h) {
             felt.trace.push(sample);
+        } else if felt.slept {
+            // Réveillé pendant le sous-pas où il dormait : cet élan aussi lui a été donné.
+            felt.trace.correct(self.momentum(world));
         }
+        felt.slept = false;
         // Le solveur garde l'impulsion de chaque moteur pendant son dernier petit pas, vue du
         // membre porteur : de signe contraire au couple reçu par le membre porté.
         let steps = world.integration_parameters.num_solver_iterations.max(1) as f32;
@@ -1052,6 +1075,58 @@ impl Rig {
             felt.0 += (Vec3::from(push) * -steps / h - felt.0) * k;
             let hertz = (motors[3].stiffness as f32).sqrt() / std::f32::consts::TAU;
             felt.1 += (muscles::brace(hertz) - felt.1) * k;
+        }
+    }
+
+    /// [`Rig::feel`] d'un corps endormi : son élan ne change pas, il reçoit donc de son appui
+    /// l'exact contraire de son poids, plus `stopped`, l'élan qui l'a arrêté.
+    fn feel_asleep(&self, world: &rp::PhysicsWorld, h: f32, stopped: Vec3) {
+        let mass: f32 = self.parts.iter().map(|p| p.mass).sum();
+        let mut felt = self.felt();
+        felt.slept = true;
+        felt.trace.push(ImpactSample {
+            dt: h,
+            impulse: gv(world.gravity) * -mass * h + stopped,
+            ..ImpactSample::default()
+        });
+    }
+
+    /// Lit d'avance ce que le sous-pas à venir va demander, sans rien changer au monde : tous les
+    /// corps regardent en même temps.
+    fn look(&self, world: &rp::PhysicsWorld, h: f32) {
+        if self.sleeps(world) {
+            self.forget_look();
+            return;
+        }
+        let settled = self.is_settled(world);
+        let mut felt = self.felt();
+        felt.impulses.look(world, &self.pads, h);
+        felt.settled = settled;
+    }
+
+    fn forget_look(&self) {
+        let mut felt = self.felt();
+        felt.impulses.forget_look();
+        felt.settled = false;
+    }
+
+    fn pushed_object(&self) -> bool {
+        self.felt().pushed_object
+    }
+
+    /// [`Rig::settle`] avant un sous-pas, sauf si [`Rig::look`] a vu qu'il ne changerait rien.
+    fn settle_looked(&self, world: &mut rp::PhysicsWorld) {
+        let known = {
+            let mut felt = self.felt();
+            felt.pushed_object = false;
+            std::mem::take(&mut felt.settled)
+        };
+        if !known {
+            self.settle(world);
+            let mut felt = self.felt();
+            if felt.pushed_object {
+                felt.impulses.forget_look();
+            }
         }
     }
 
@@ -1195,25 +1270,30 @@ impl Rig {
         (c / m, v / m)
     }
 
+    /// Os `k` au-delà de sa butée : son parent, et la rotation qui l'y ramène.
+    fn over_limit(&self, world: &rp::PhysicsWorld, k: usize) -> Option<(usize, Quat)> {
+        let part = &self.parts[k];
+        let up = part.parent?;
+        part.role.part()?;
+        let parent = self.part_pose(world, up).1 * part.parent_rest_rot.inverse();
+        let turned = self.part_pose(world, k).1 * part.rest_rot.inverse();
+        let angles = joints::joint_angles(parent, turned);
+        let kept = joints::clamp_joint(angles, part.role.limits(), LIMIT_SLACK)?;
+        Some((up, (parent * kept * turned.inverse()).normalize()))
+    }
+
     /// Butées osseuses. Celles du solveur sont des ressorts très raides, qu'un choc sur un
     /// membre léger dépasse un instant : le membre (et ce qu'il porte) revient sur sa butée et
     /// perd la vitesse qui l'y enfonçait. Le centre de masse du corps ne bouge pas.
     fn hold_limits(&self, world: &mut rp::PhysicsWorld) -> bool {
         let mut moved = Vec3::ZERO;
         let mut changed = false;
-        for (k, part) in self.parts.iter().enumerate() {
-            let (Some(up), Some(_)) = (part.parent, part.role.part()) else {
+        for k in 0..self.parts.len() {
+            let Some((up, fix)) = self.over_limit(world, k) else {
                 continue;
             };
-            let (joint, child) = self.part_pose(world, k);
-            let parent = self.part_pose(world, up).1 * part.parent_rest_rot.inverse();
-            let turned = child * part.rest_rot.inverse();
-            let angles = joints::joint_angles(parent, turned);
-            let Some(kept) = joints::clamp_joint(angles, part.role.limits(), LIMIT_SLACK) else {
-                continue;
-            };
+            let joint = self.part_pose(world, k).0;
             changed = true;
-            let fix = (parent * kept * turned.inverse()).normalize();
             let back = rotation_vector(Quat::IDENTITY, fix).normalize_or_zero();
             let spin = |k: usize| self.body(world, k).map_or(Vec3::ZERO, |b| gv(b.angvel()));
             let into = (spin(k) - spin(up)).dot(back).min(0.0);
@@ -1261,11 +1341,65 @@ impl Rig {
             .collect()
     }
 
+    /// `true` si la physique a endormi tous les membres.
+    fn sleeps(&self, world: &rp::PhysicsWorld) -> bool {
+        (0..self.parts.len()).all(|k| self.body(world, k).is_some_and(rp::RigidBody::is_sleeping))
+    }
+
+    /// `true` si rien de ce que le corps touche ne bouge : décor, objets posés, autres corps couchés.
+    fn is_left_alone(&self, world: &rp::PhysicsWorld) -> bool {
+        self.pads.iter().all(|pad| {
+            world.contact_pairs_with(pad.collider).all(|pair| {
+                let other = if pair.collider1 == pad.collider {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                };
+                (world.colliders.get(other))
+                    .and_then(rp::Collider::parent)
+                    .and_then(|b| world.bodies.get(b))
+                    .is_none_or(|b| {
+                        let (speed, spin) = (gv(b.linvel()).length(), gv(b.angvel()).length());
+                        // Un membre couché contre un autre frémit tant qu'aucun des deux ne dort.
+                        let limb = flesh_depth(&world.colliders[other]) > 0.0;
+                        b.is_fixed()
+                            || b.is_sleeping()
+                            || speed < REST_SPEED && spin < REST_SPIN
+                            || limb && speed < HOLD_SPEED
+                    })
+            })
+        })
+    }
+
+    /// Endort un corps couché que rien ne pousse, là où il est : le remettre d'abord dans sa pose
+    /// exacte, à moins d'un millimètre de là d'habitude, le réveillerait aussitôt.
+    fn falls_asleep(&self, world: &mut rp::PhysicsWorld) -> bool {
+        if self.center_of_mass(world).1.length() >= HELD_SPEED || !self.is_left_alone(world) {
+            return false;
+        }
+        for k in 0..self.parts.len() {
+            if let Some(b) = self.body_mut(world, k) {
+                b.sleep();
+            }
+        }
+        // Au réveil, les impulsions gardées par les contacts seront celles d'avant.
+        self.felt().impulses.pause();
+        true
+    }
+
     /// Remet chaque membre à la pose donnée par [`Rig::poses`], sans vitesse.
     fn put_back(&self, world: &mut rp::PhysicsWorld, poses: &[([f32; 3], [f32; 4])]) {
         for (k, (at, turn)) in poses.iter().enumerate() {
             if let Some(b) = self.body_mut(world, k) {
-                b.set_position(self.far_pose(v3(at), q4(turn)), true);
+                let pose = self.far_pose(v3(at), q4(turn));
+                // Déjà en place : le reposer au cheveu près relancerait ses contacts, et ceux de
+                // ses voisins couchés, qui ne s'endormiraient jamais.
+                let off = pose.inverse() * *b.position();
+                if off.translation.length() > IN_PLACE as rp::Real
+                    || off.rotation.to_scaled_axis().length() > IN_PLACE_TURN as rp::Real
+                {
+                    b.set_position(pose, true);
+                }
                 b.set_linvel(rv(Vec3::ZERO), true);
                 b.set_angvel(rv(Vec3::ZERO), true);
             }
@@ -1313,7 +1447,7 @@ impl Rig {
         let filter = solid(self.entity, self.origin);
         let mut changed = false;
         for (k, part) in self.parts.iter().enumerate() {
-            for along in [0.0, 0.5, 1.0] {
+            for along in ALONG {
                 let (joint, turn) = self.part_pose(world, k);
                 let at = joint + turn * part.tip * along;
                 let Some((object, out)) = sunk_in(world, at, &filter) else {
@@ -1336,10 +1470,40 @@ impl Rig {
                     }
                 }
                 self.shift(world, out * share);
+                self.felt().pushed_object = true;
                 changed = true;
             }
         }
         changed
+    }
+
+    /// `true` si [`Rig::settle`] ne changerait rien : mêmes questions, sans toucher au monde.
+    fn is_settled(&self, world: &rp::PhysicsWorld) -> bool {
+        let all = solid(self.entity, self.origin);
+        let fixed = QueryFilter3d {
+            fixed_only: true,
+            ..all
+        };
+        self.parts.iter().enumerate().all(|(k, part)| {
+            let (joint, turn) = self.part_pose(world, k);
+            let tip = joint + turn * part.tip;
+            self.over_limit(world, k).is_none()
+                && self.trunk_of(k).is_none_or(|up| {
+                    crossed(world, self.part_pose(world, up).0, joint, &fixed).is_none()
+                })
+                && crossed(world, joint, tip, &all).is_none()
+                && crossed(world, joint, tip, &fixed).is_none()
+                && ALONG
+                    .iter()
+                    .all(|along| sunk_in(world, joint + turn * part.tip * *along, &all).is_none())
+        })
+    }
+
+    /// Hanches et épaules sont écartées de l'axe du tronc : le tronc qui porte l'os `k`.
+    fn trunk_of(&self, k: usize) -> Option<usize> {
+        self.parts[k]
+            .parent
+            .filter(|&up| matches!(self.parts[up].role, Role::Pelvis | Role::Spine))
     }
 
     /// Un membre léger coincé sous tout le poids du corps finit par être enfoncé dans une marche :
@@ -1356,11 +1520,8 @@ impl Rig {
         };
         for (k, part) in self.parts.iter().enumerate() {
             let (joint, turn) = self.part_pose(world, k);
-            // Hanches et épaules sont écartées de l'axe du tronc : du tronc à l'articulation.
-            let trunk = part
-                .parent
-                .filter(|&up| matches!(self.parts[up].role, Role::Pelvis | Role::Spine));
-            if let (Some(up), false) = (trunk, bend) {
+            // Du tronc à l'articulation.
+            if let (Some(up), false) = (self.trunk_of(k), bend) {
                 let from = self.part_pose(world, up).0;
                 if let Some((out, _)) = crossed(world, from, joint, &filter) {
                     self.shift(world, out);
@@ -1910,11 +2071,26 @@ pub fn step(
     } else if !rag.held.is_empty() && rag.timer < rag.down_time && !impulse && !swept {
         // Au repos, le frottement tient tout : rien ne bouge tant que rien ne pousse le corps ni
         // ne lui retire son appui.
+        // Endormi, il ne coûte plus rien : la physique le réveille dès que quelque chose le touche
+        // ou que son appui disparaît.
+        if s.0.sleeps(physics.rapier()) {
+            return outcome;
+        }
         let (_, carried) = s.0.center_of_mass(physics.rapier());
         if carried.length() < HOLD_SPEED {
             s.0.supported(physics.rapier_mut(), |rig, world| {
                 rig.put_back(world, &rag.held);
             });
+            if rag.timer > HELD_AWAKE {
+                let driver = RagdollDriver {
+                    rig: Arc::clone(&s.0),
+                    balance: None,
+                    spin: None,
+                    held: true,
+                    resting: 0,
+                };
+                physics.set_driver(entity, Box::new(driver));
+            }
             return outcome;
         }
         rag.held.clear();
@@ -2275,6 +2451,8 @@ fn prepare_step(
         rig: Arc::clone(&s.0),
         balance,
         spin,
+        held: false,
+        resting: 0,
     };
     physics.set_driver(s.0.entity, Box::new(driver));
 }
@@ -2426,9 +2604,25 @@ impl PhysicsDriver for GuideDriver {
         SUBSTEP_RATE
     }
 
+    fn look(&mut self, world: &rp::PhysicsWorld, h: f32) {
+        self.rig.look(world, h);
+    }
+
+    fn moved_scenery(&self) -> bool {
+        self.rig.pushed_object()
+    }
+
+    fn forget_look(&mut self) {
+        self.rig.forget_look();
+    }
+
     fn before_substep(&mut self, world: &mut rp::PhysicsWorld, h: f32) {
+        if self.rig.sleeps(world) {
+            self.rig.feel_asleep(world, h, Vec3::ZERO);
+            return;
+        }
         self.rig.feel(world, h);
-        self.rig.supported(world, Rig::settle);
+        self.rig.supported(world, Rig::settle_looked);
         self.rig.press(world, h);
         let [linear, angular] = GUIDE_SPEED;
         let k = (h / GUIDE_LAG).min(1.0);
@@ -2468,6 +2662,10 @@ struct RagdollDriver {
     balance: Option<Balance>,
     /// Axe d'une roulade en cours.
     spin: Option<Vec3>,
+    /// Corps couché, tenu dans sa pose : il s'endort dès que rien autour de lui ne bouge.
+    held: bool,
+    /// Sous-pas commencés depuis que ce pilote est posé.
+    resting: u32,
 }
 
 impl PhysicsDriver for RagdollDriver {
@@ -2475,10 +2673,35 @@ impl PhysicsDriver for RagdollDriver {
         SUBSTEP_RATE
     }
 
+    fn look(&mut self, world: &rp::PhysicsWorld, h: f32) {
+        self.rig.look(world, h);
+    }
+
+    fn moved_scenery(&self) -> bool {
+        self.rig.pushed_object()
+    }
+
+    fn forget_look(&mut self) {
+        self.rig.forget_look();
+    }
+
     fn before_substep(&mut self, world: &mut rp::PhysicsWorld, h: f32) {
+        if self.rig.sleeps(world) {
+            self.rig.feel_asleep(world, h, Vec3::ZERO);
+            return;
+        }
         self.rig.feel(world, h);
+        // Au premier sous-pas, le corps vient d'être remis dans sa pose : il resterait éveillé.
+        self.resting += 1;
+        if self.held && self.resting >= 2 {
+            let momentum = self.rig.momentum(world);
+            if self.rig.falls_asleep(world) {
+                self.rig.feel_asleep(world, h, -momentum);
+                return;
+            }
+        }
         self.rig.supported(world, |rig, world| {
-            rig.settle(world);
+            rig.settle_looked(world);
             if let Some(balance) = &self.balance {
                 apply_balance(rig, world, balance, h);
             }

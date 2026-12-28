@@ -197,15 +197,29 @@ pub(super) unsafe fn solve_pass(
         stage = sync.sync(stage, virt.end);
     }
 
-    // Overflow + generic joints and soft-body particle attachments, solved exclusively by
+    // SimpleEngine: the overflow joints (motors, limits: every joint of a ragdoll), shared between
+    // the workers by runs that touch no common body. They used to wait for worker 0 alone.
+    if !group.joint_lots.is_empty() {
+        let stage_work = group.joint_lots.len();
+        let mut done = 0;
+        while let Some(claimed) = sync.claim(stage, &group.joint_lots, 1, worker_id) {
+            let claimed_len = claimed.len();
+            for lot in claimed {
+                for joint_id in ctx.joint_lots[lot].clone() {
+                    solve_joint(joint_id);
+                }
+            }
+            done += claimed_len;
+        }
+        sync.complete(stage, done, stage_work);
+        stage = sync.sync(stage, stage_work);
+    }
+
+    // Generic joints and soft-body particle attachments, solved exclusively by
     // worker 0 (they write body velocities, so no other worker may access solver bodies
     // concurrently: they wait at the barrier). Skipped entirely when empty (the jointless case).
-    if !group.joint_overflow.is_empty() || has_generic_joints || has_attachments {
+    if has_generic_joints || has_attachments {
         if worker_id == 0 {
-            for joint_id in group.joint_overflow.clone() {
-                solve_joint(joint_id);
-            }
-
             if has_attachments {
                 let soft = unsafe { &mut *ctx.soft_constraints };
                 let vs = unsafe { &mut *ctx.velocity_solver };

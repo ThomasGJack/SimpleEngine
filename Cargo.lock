@@ -5635,6 +5635,7 @@ dependencies = [
 name = "se_anim"
 version = "0.2.3"
 dependencies = [
+ "anyhow",
  "glam 0.34.3",
  "gltf",
  "image 0.25.9",
