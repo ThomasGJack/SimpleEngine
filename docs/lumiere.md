@@ -97,7 +97,7 @@ Les formules de matériau sont **les mêmes** que celles du temps réel : un seu
 - Personnages animés par un squelette ou des formes : absents (`skipped` les compte).
 - Herbe, particules, brouillard et foule : absents. L'eau et les cuves y sont depuis la phase 212 ; leur trouble absorbe la lumière sans la diffuser.
 - Peau, tissu, cheveux, shader personnalisé, couches Alliage, styles Trait et aplats : rendus avec le matériau standard (`simplified` les compte).
-- Lumière concentrée par le verre, l'eau et le métal poli : voir la section suivante et ses limites. Une vitre plate garde le calcul en ligne droite, exact pour elle.
+- Lumière concentrée par le verre, l'eau et le métal poli : voir la section suivante et ses limites. Une vitre plate garde le calcul en ligne droite, exact pour la lumière qui la traverse.
 - Reflet d'une lampe ou du soleil vu après un rebond mat : flouté (rugosité 0,35 au moins), sans perte d'énergie. Sans cela, l'image se couvre de points blancs.
 - Objets Maille : maillage simplifié utilisé pour les rayons, avec une couleur moyenne.
 
@@ -120,6 +120,7 @@ Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité,
 | Essai | Attendu | Mesuré |
 |---|---|---|
 | Cercle de ciel sous l'eau, demi-angle | 48,61° | 48,60° |
+| Vitre à 45° du soleil, éclairement du sol devant elle, en parts du soleil seul (28 décembre) | 1,0967 | 1,0961 |
 | Loupe, distance focale, écran avant puis après le foyer | 0,9681 m | 0,9682 et 0,9654 m |
 | Prisme, distance du rouge au bleu sur un mur à 2 m | 3,893 cm | 3,905 cm |
 | Fond d'une eau trouble, soleil à 40° | 0,5306 | 0,5355 |
@@ -157,6 +158,7 @@ Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit 6
 - La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.
 - Concentrent : l'eau, les cuves, le verre et le métal poli de moins de 1,5 m de rayon, sur des modèles immobiles ou déplacés d'un bloc. Pas les personnages, les objets déformés, ni les parois trop fines pour dévier la lumière.
 - Lampes : 8 au plus en référence et en ultra, 2 en haute. Au-delà, aucune ne concentre.
+- Le soleil renvoyé par une vitre plate sur le sol devant elle (10 % à 45°) manque en temps réel. L'image de référence le montre pour une vitre faite d'un cube aplati, pas pour un modèle déjà plat.
 - Un verre posé dans l'eau, ou un liquide dans un verre, n'emboîte pas les deux indices ; dans une cuve, seul le liquide du dessus plie la lumière.
 - Les vagues sont une hauteur : une vague qui se brise ne concentre pas comme la vraie.
 - Une mer réelle (phase 196) n'envoie pas de photons : la lumière qui danse sur son fond est dessinée, comme sans ray tracing.
