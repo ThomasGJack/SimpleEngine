@@ -21,6 +21,9 @@
 //!
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
+/// Essai : petits mondes sur le fil appelant.
+pub static ICI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub mod aabb;
 pub mod body_trials;
 mod boxes;

@@ -170,6 +170,7 @@ fn small_breaks(
 ) -> Result<()> {
     let mut models = SceneModels::new(std::env::temp_dir());
     let seen = std::cell::RefCell::new(Vec::<Vec<(String, f32)>>::new());
+    let frames_chrono = std::cell::RefCell::new(Vec::<String>::new());
     let mut run = |engine: &mut Engine, count: u32| -> Result<(Vec<f64>, Vec<f64>)> {
         let (mut ticks, mut frames) = (Vec::new(), Vec::new());
         for _ in 0..count {
@@ -186,6 +187,7 @@ fn small_breaks(
                 all.extend(p.passes.iter().map(|x| (format!("gpu {}", x.name), x.ms)));
                 all.extend(p.cpu_stages.iter().map(|x| (format!("cpu {}", x.name), x.ms)));
                 seen.borrow_mut().push(all);
+                frames_chrono.borrow_mut().push(se_render::chrono::show());
             }
         }
         Ok((ticks, frames))
@@ -204,6 +206,7 @@ fn small_breaks(
         }
     }
     seen.borrow_mut().clear();
+    frames_chrono.borrow_mut().clear();
     for blow in blows {
         let out = call(engine, "destruction_hit", blow.clone())?;
         if out["breaks"] != true {
@@ -214,6 +217,7 @@ fn small_breaks(
     for (k, image) in seen.borrow().iter().take(4).enumerate() {
         let hors = falling.1[k] - f64::from(image[1].1); let line: Vec<String> = image.iter().filter(|(_, ms)| *ms >= 0.1).map(|(n, ms)| format!("{n} {ms:.2}")).collect();
         println!("APRES CASSE {quality} image {k} ({:.2} ms, hors rendu {hors:.2}) : {}", falling.1[k], line.join(", "));
+        println!("CHRONO {quality} image {k} (0-4 envois des modeles, 5 pipelines, 6 gravats) : {}", frames_chrono.borrow()[k]);
     }
     run(engine, 3)?;
     let resting = run(engine, 40)?;
@@ -244,7 +248,10 @@ fn main() -> Result<()> {
         o.size.0,
         o.size.1
     );
-    for quality in &o.qualities {
+    for (rank, quality) in o.qualities.iter().enumerate() {
+        let here = rank % 2 == 1;
+        se_physics::ICI.store(here, std::sync::atomic::Ordering::Relaxed);
+        println!("---- passage {rank} : {}", if here { "ICI (un fil)" } else { "RESERVE (comme main)" });
         let mut engine = Engine::new(20.0)?;
         se_physics::register_physics_components(&mut engine.registry)?;
         se_physics::register_physics3d_components(&mut engine.registry)?;

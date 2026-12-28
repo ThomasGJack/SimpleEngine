@@ -31,6 +31,7 @@ fn timed<T>(create: impl FnOnce() -> T) -> T {
     #[cfg(not(target_arch = "wasm32"))]
     let _place = native::PLACES.take();
     let out = create();
+    crate::chrono::add(5, start);
     let ms = start.elapsed().as_secs_f32() * 1000.0;
     CREATED.with(|c| {
         let (count, total) = c.get();

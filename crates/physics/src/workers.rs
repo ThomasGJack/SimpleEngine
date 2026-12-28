@@ -109,7 +109,7 @@ impl Workers {
         work: impl FnOnce() -> R + Send,
     ) -> (R, usize) {
         let count = Self::count(wanted, active, self.load);
-        if count == 1 {
+        if count == 1 && crate::ICI.load(std::sync::atomic::Ordering::Relaxed) {
             // Ici même : réveiller un fil et y retrouver des caches froids coûtait de 0,1 à 0,2 ms
             // par tick, plus que bien des petits mondes.
             let started = std::time::Instant::now();

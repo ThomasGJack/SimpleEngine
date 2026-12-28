@@ -291,7 +291,7 @@ const PER_TASK: usize = 16;
 
 /// Morceaux par cœur pour un objet qui en a `pieces`.
 pub(crate) fn per_task(pieces: usize) -> usize {
-    if pieces < SHARED_FROM {
+    if pieces < SHARED_FROM && se_physics::ICI.load(std::sync::atomic::Ordering::Relaxed) {
         pieces.max(1)
     } else {
         PER_TASK

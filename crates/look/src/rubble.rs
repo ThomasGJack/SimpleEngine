@@ -411,15 +411,10 @@ impl RubbleViews {
         };
         // Une casse fait des dizaines de modèles à la même image : ils partent ensemble.
         let t = std::time::Instant::now();
-        if std::env::var_os("SEUL").is_none() { three.open_parcel(); }
+        if std::env::var_os("PAQUET").is_some() { three.open_parcel(); }
         let shown = self.show_all(scene, world, (gpu, three), &entities, now);
-        let a = t.elapsed().as_secs_f64() * 1e3;
         three.send_parcel(gpu);
-        let b = t.elapsed().as_secs_f64() * 1e3;
-        let t = std::time::Instant::now();
-        gpu.queue.submit([]);
-        let c = t.elapsed().as_secs_f64() * 1e3;
-        if b > 0.3 { println!("EXTRACT {a:.3} envoi {:.3} vidage {c:.3} | tampons {}", b - a, se_render::chrono::show()); }
+        se_render::chrono::add(6, t);
         shown
     }
 
