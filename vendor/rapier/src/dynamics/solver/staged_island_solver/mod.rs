@@ -173,6 +173,8 @@ struct GroupJointRanges {
 /// claimed indices, same-color body writes disjoint, worker 0 alone mutates joints/bodies/multibodies.
 struct SharedCtx<'a> {
     sync: &'a StageSync,
+    /// SimpleEngine: the single stage of the lone soft bodies, which runs beside the others.
+    solo_sync: &'a StageSync,
     /// The SIMD chunk layout as segments over the persistent bucket slices (and
     /// the overflow grouper's output); resolve with [`chunk_at`].
     chunk_segments: &'a [ChunkSegment],
@@ -318,6 +320,8 @@ pub(crate) struct StagedIslandSolver {
     /// pipeline falls back to its own pass otherwise.
     pub post_solve_ccd_active: Option<bool>,
     sync: StageSync,
+    /// SimpleEngine: see `SharedCtx::solo_sync`.
+    solo_sync: StageSync,
 }
 
 impl StagedIslandSolver {
@@ -356,6 +360,7 @@ impl StagedIslandSolver {
             num_contacts: AtomicUsize::new(0),
             post_solve_ccd_active: None,
             sync: StageSync::new(1),
+            solo_sync: StageSync::new(1),
         }
     }
 }

@@ -13,6 +13,12 @@ use se_physics::{
 };
 use se_rope::{Bridges, Ropes, install_ropes};
 
+/// Dit si la durée médiane d'un tick (ms) tient dans l'objectif de la phase 205.
+fn verdict(what: &str, median: f64, goal: f64) {
+    let held = if median < goal { "TENU" } else { "MANQUÉ" };
+    println!("  => {what} : {median:.3} ms pour {goal} ms, objectif {held}");
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(n) = std::env::args().nth(1) {
         se_core::set_worker_threads(n.parse()?);
@@ -81,6 +87,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             times[198],
             work.map(|w| w / 200),
         );
+        match count {
+            100 => verdict("100 cordes actives", times[100], 1.0),
+            1000 => verdict("1000 cordes au repos", times[100], 0.05),
+            _ => {}
+        }
         // Où en sont trois caisses : deux versions du calcul se comparent à ces chiffres.
         for id in [11_u64, 111, 209].into_iter().filter(|_| active) {
             let mut all = e.world.query::<(&EntityId, &Transform3d)>();
@@ -159,5 +170,6 @@ fn bridge() -> Result<(), Box<dyn std::error::Error>> {
         report.as_ref().map(|r| r.carried_kg),
         report.as_ref().map(|r| r.dip)
     );
+    verdict("pont de 200 m et dix voitures", times[100], 1.0);
     Ok(())
 }

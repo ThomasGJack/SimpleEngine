@@ -46,6 +46,7 @@ pub struct FleshCells {
     pub look: FleshLook,
     /// Change dès que la chair ou les os changent, et n'est jamais le même pour deux corps : une
     /// peau déjà calculée est reprise telle quelle. 0 : inconnue, calculée dans chaque passe.
+    /// Sans matrice (`count` à 0), elle suit les os seuls et garde l'ombre d'un corps immobile.
     pub key: u64,
 }
 
@@ -88,8 +89,16 @@ impl FleshLook {
 impl ModelInstance {
     /// Clé d'une peau que toutes les passes peuvent partager, 0 sinon.
     pub(super) fn skin_key(&self) -> u64 {
-        let plain = |f: &FleshCells| f.count > 0 && f.look == FleshLook::Skin;
-        match self.flesh.filter(plain) {
+        match self.flesh {
+            Some(f) if f.count > 0 => self.still_key(),
+            _ => 0,
+        }
+    }
+
+    /// Clé qui ne change pas tant que la peau reste la même, chair visible ou non ; 0 si rien ne
+    /// le dit.
+    pub(super) fn still_key(&self) -> u64 {
+        match self.flesh.filter(|f| f.look == FleshLook::Skin) {
             Some(f) if self.joints.is_some() && self.morph_weights.is_none() => f.key,
             _ => 0,
         }

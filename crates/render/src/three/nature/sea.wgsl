@@ -162,10 +162,10 @@ fn fs_spot(in: SeaOut) -> @location(0) vec4<u32> {
     let fold = cross(dpdy(in.world), dpdx(in.world));
     let to_eye = nature.camera.xyz - in.world;
     let ground = bed_at(in.rest.xy);
-    let far_and_deep = pack2x16float(vec2<f32>(max(length(to_eye), 1e-3), min(ground.x, 6e4)));
+    let far_and_deep = pack_halves(vec2<f32>(max(length(to_eye), 1e-3), min(ground.x, 6e4)));
     var more: u32;
     if in.rest.w > 0.0 {
-        more = 0x80000000u | (pack2x16float(vec2<f32>(ground.y, 0.0)) & 0xffffu);
+        more = 0x80000000u | (pack_halves(vec2<f32>(ground.y, 0.0)) & 0xffffu);
     } else {
         let flat = normalize(fold) * select(-1.0, 1.0, dot(fold, to_eye) > 0.0);
         more = pack_direction(flat) | (u32(clamp(in.rest.z / 0.25, 0.0, 1.0) * 127.0) << 24u);
@@ -195,14 +195,14 @@ fn fs_shown(in: Shown) -> LiquidOut {
     let far = nature.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
     let near = nature.inv_view_proj * vec4<f32>(in.ndc, 0.0, 1.0);
     let ray = normalize(far.xyz / far.w - near.xyz / near.w);
-    let parts = unpack2x16float(spot.z);
+    let parts = unpack_halves(spot.z);
     let world = nature.camera.xyz + ray * parts.x;
     let wet = (spot.w >> 31u) == 1u;
     var ground = vec2<f32>(parts.y, 0.0);
     var fold = vec3<f32>(0.0, 1.0, 0.0);
     var lip = 0.0;
     if wet {
-        ground.y = unpack2x16float(spot.w).x;
+        ground.y = unpack_halves(spot.w).x;
     } else {
         fold = unpack_direction(spot.w);
         lip = f32((spot.w >> 24u) & 127u) / 127.0 * 0.25;

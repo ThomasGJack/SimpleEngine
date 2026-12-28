@@ -2573,6 +2573,9 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Limite impossible | Appliquée au mieux, et la réponse dit ce que coûte le calcul le plus grossier | La refuser laisserait sans limite ; la promettre serait faux |
 | Vue des zones | Une boîte par zone, du bleu (grossier) au vert (au plus fin) ; rouge quand la limite fait dépasser l'erreur permise | Se lit sans légende, et le rouge ne sert qu'aux vrais défauts |
 | Objets mous sous un budget trop court (phase 184) | Deux niveaux de secours de plus : moins de sous-pas pendant un choc, forces plus approchées. Le coût prévu compte 2,5 fois un vol pour un objet posé, 4,3 fois pour un choc | Un choc coûte cinq fois un vol et le budget l'ignorait. Mesuré : pires pointes divisées par 2,6 ; ces niveaux ne servent que si une limite l'exige |
+| Un objet mou en plein choc (phase 184) | Les personnages et les objets rigides se calculent pendant ce temps, sur les autres cœurs, au lieu d'attendre qu'il ait fini | Un choc coûte cinq fois un vol et un seul cœur le calcule. Les deux parts ne partagent rien de mobile : même résultat au bit près, un pas de jeu de la scène complète passe de 38,1 à 35,3 ms sur les 4 cœurs du conteneur |
+| Charge qui double d'un coup (phase 184) | Quatre images de suite à plus de 1,2 fois le temps visé font baisser aussitôt la qualité, d'un palier par cinquième de temps à rendre ; au-delà de 3 fois, c'est un incident, ignoré | L'attente d'une demi-seconde puis d'une seconde par palier mettait plusieurs secondes à revenir sous le budget ; la phase demande 0,25 s. La remontée reste lente |
+| Banc de la ville (phase 184) | Le budget est le temps d'image de la ville elle-même, sans aucune marge, puis 16,6 ms ; la cadence d'une image plus courte que le budget est celle du budget | C'est le cas le plus dur : avec de la marge, doubler un système ne coûterait rien et l'essai ne prouverait rien |
 | Limite impossible à tenir | La tolérance s'arrête là où plus rien ne s'allège, et la limite manquée est annoncée | Tolérer davantage ne ferait rien gagner et retarderait le retour au détail normal |
 
 ## Scripts en ligne — 2026-12-23
@@ -2669,7 +2672,7 @@ Choix de l'étape 3 (copie dans `vendor/bevy_ecs`), le 25 décembre 2026 :
 | Réduction | Réflexion et dépendances inutiles retirées ; le code désactivé reste en place | La comparaison avec une nouvelle version de l'original reste simple |
 | Répartiteur | Le fil appelant travaille lui-même et n'appelle de l'aide que pour des systèmes longs (30 µs) ou beaucoup de petits (150 µs) | Réveiller un fil coûte cent fois plus qu'un petit système |
 | Systèmes qui s'attendent entre eux | Non garantis, écrit dans le `LISEZ-MOI.md` | Aucun système du moteur ne le fait, et c'est ce qui permet de ne pas réveiller de fil pour rien |
-| Part de l'ECS rendue par MCP | Temps passé autour des systèmes (lancement, conditions, commandes), mesuré un tick sur dix. Le parcours des objets reste compté dans les étapes | Le compilateur fond ce parcours dans chaque système : seul un profileur le sépare |
+| Part de l'ECS rendue par MCP | Temps passé autour des systèmes (lancement, conditions, commandes), mesuré un tick sur cent. Le parcours des objets reste compté dans les étapes | Le compilateur fond ce parcours dans chaque système : seul un profileur le sépare |
 | Suppression en masse | Lectures demandées d'avance au-delà de 16 384 objets de même composition | En dessous, tout tient dans le cache |
 
 Ce qui prenait du temps dans un tick de Ville RP (le lancement des systèmes n'y changeait rien), corrigé le même jour sans changer un bit de l'état du monde :
@@ -2839,7 +2842,9 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
 | Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Avec la hanche de la phase 190 : 13. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Peau calculée une fois | Un calcul GPU range la peau finie de chaque corps à la suite des os ; ombres, image et vitesse la relisent | Chaque passe refaisait le calcul pour chaque sommet : 10 ms pour cent corps sur RTX 5070 Ti, pour 4 permises. Même image, sauf quelques bords d'un pixel (0,03 %) : la peau est rangée sur 16 octets par sommet. Sans shader de calcul, ou au-delà de 128 Mo de peaux, l'ancien chemin reste |
-| Corps immobile | Ni sa chair, ni ses muscles, ni sa peau, ni son ombre ne sont refaits ; décor, muscles et finesse sont revérifiés toutes les 120 images, ou dès que sa pose change | Un objet qui touche un corps le fait bouger, ce qui le réveille aussitôt. Un décor qui s'approche sans le toucher peut attendre deux secondes |
+| Corps immobile | Ni sa chair, ni ses muscles, ni sa peau, ni son ombre ne sont refaits ; décor, muscles et finesse sont revérifiés toutes les 240 images, ou dès que sa pose change | Un objet qui touche un corps le fait bouger, ce qui le réveille aussitôt. Un décor qui s'approche sans le toucher peut attendre quatre secondes |
+| Corps immobile sans chair visible | Il garde une clé, comme les autres, et donc son ombre | Sur cent corps au repos, cinq n'ont rien d'écrasé à montrer : le moteur les croyait en mouvement et redessinait toutes les ombres à chaque image |
+| Coût sur RTX 5070 Ti, 1080p haute, 28 décembre 2026 (avec moins sans chair, toutes les ombres redessinées) | Dix corps en chute : 0,3 ms ; cent : 2,3 ms ; dix au repos : rien de mesurable | Processeur et carte graphique additionnés. Permis : 2, 4 et 0,1 ms. Cent au repos, avant le dernier allègement : 0,11 ms sans dessin, à remesurer |
 | Membre enfoncé dans un petit meuble qui bouge | Le corps et le meuble s'écartent, chacun selon son poids | Le bras devait plier le coude à l'envers pour en sortir : la butée l'y ramenait, et le poignet restait 2 cm dans un tabouret pendant trois ticks. Balayages de 1 200 chutes : 3 et 1 défauts au lieu de 5 et 4 |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
@@ -3041,7 +3046,9 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Équations des cordes | Matrice par blocs de trois inconnues ; ce qui ne change pas d'un passage à l'autre (inerties, flexions) n'est posé qu'une fois par pas | Mêmes positions à neuf décimales qu'avec la version terme par terme, et un pont calculé environ deux fois plus vite |
 | Fils de calcul des cordes | `se_physics::share` : un fil pour huit cordes éveillées environ, et le fil appelant commence sans attendre les autres | Un petit monde physique tourne sur un seul fil : les cordes, calculées dedans, n'en avaient qu'un aussi. Le résultat est le même au bit près sur un fil et sur quatre (testé) |
 | Corde qui heurte un coin | Après chaque pas, un brin fini à plus de 2 mm dans un solide, ou un point passé à travers, alors que le relevé des contacts ne le prévoyait pas : le pas est refait en deux moitiés, avec un nouveau relevé, cinq fois au plus. Une arête tout près d'un bout de brin reçoit aussi son point | Le relevé ne connaît que la vitesse au début du pas ; une ficelle légère tirée fort ou un point qui glisse d'un coin va bien plus loin. Avant : 53 lancers sur 738 à plus de 2 cm, jusqu'à 5 cm ; après : aucun, 8 mm au pire. Une corde qui pend ne paie rien |
-| 100 cordes qui se balancent | 4,5 ms par tick avant ces deux changements, 2,6 ms après, sur une machine partagée (Xeon à 2,1 GHz, quatre fils) | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
+| 100 cordes qui se balancent | 4,5 ms par tick avant ces deux changements, 2,6 ms après, sur une machine partagée (Xeon à 2,1 GHz, quatre fils) | Objectif : moins de 1 ms sur le PC fixe, tenu le 28 décembre 2026 (plus bas) |
+| 100 cordes, second allègement (28 décembre 2026) | Le calcul seul passe de 2,0 à 1,65 ms par tick sur un fil, au même résultat (Xeon à 2,3 GHz) : chemin direct pour un point relié au seul point d'avant, contacts lus sans être copiés | Tick entier : 1,4 à 1,5 ms sur quatre fils, dont une part pour Rapier. Le verdict vient de `scripts/mesure-cordes.ps1` sur le PC fixe |
+| Vitesse sur le PC fixe (28 décembre 2026, Ryzen 7 9800X3D, cinq passages) | Tick médian : 100 cordes actives 0,62 à 0,71 ms (99 % : 0,88 à 1,09), pont de 200 m avec dix voitures 0,09 à 0,12 ms, 1000 cordes au repos 0,022 à 0,027 ms | Objectifs tenus : 1 ms, 1 ms et 0,05 ms. Sur un seul fil, les 100 cordes demandent 1,49 ms : l'objectif tient par le partage entre les cœurs |
 | Méthode | Un système implicite par îlot, résolu exactement, brins, contacts et objets attachés ensemble | Une tonne au bout d'un câble léger diverge ou s'étire avec un calcul brin par brin |
 | Une seule brique | Le genre ne change que la fiche de matière | Sept cordes, un seul code à tester |
 | Masse, résistance | Fiches de fabricants (Katradis, Crosby, Marlow) et de la FAO | Valeurs publiées |
@@ -3316,7 +3323,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Où est le banc | `se_grains::laws`, douze essais, lus par la sonde `grains` du tableau de fidélité | Une seule mesure pour les essais automatiques, le tableau et l'outil MCP `fidelity_check` |
+| Où est le banc | `se_grains::laws`, treize essais, lus par la sonde `grains` du tableau de fidélité | Une seule mesure pour les essais automatiques, le tableau et l'outil MCP `fidelity_check` |
 | Adhérence d'une pâte | Elle colle au décor par défaut, et tient en traction jusqu'à trois fois son seuil | Une boue mouille le sol. Sans traction, un cylindre se vidait par le milieu et s'affaissait de 65 % |
 | Seuil d'une pâte | Plus grand cisaillement (Tresca), pas la moyenne de von Mises | La loi de Pashias est écrite ainsi ; une coulée sur une pente donne le même résultat avec les deux |
 | Paroi qui colle | La matière y est prolongée par son reflet, en sens inverse | Le noyau coupé au bord pesait 14 % de trop sur une cellule et demie : la boue épaisse partait jusqu'à quatre fois trop vite |
@@ -3332,7 +3339,27 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Boue sur la carte graphique | Mêmes garde-fous que le calcul exact : vitesse propre bornée contre un fond qui colle, dilatation bornée, grain ramené à la surface d'un pied ou d'une paroi ; zone élargie de 6 cellules | Sans eux, la boue pincée sous le pied jaillissait à 50 cm. Écart restant : la pointe qui sort soulève la boue à 15 cm en direct, 23 cm au calcul exact |
 | Force du sol pendant la partie | Celle du sol déformable de la phase 176, relevée à chaque pas de jeu ; au pied, le poids et 1,15 fois le poids quand il se pose | Assez léger pour tous les personnages. La courbe exacte d'un pas vient du banc |
 
-**Écart gardé en rouge : l'affaissement du cylindre de boue.** Le calcul donne 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près. Il ne bouge pas avec la finesse de la grille, et un moule soulevé lentement donne 48 à 49 %. La loi suppose que chaque tranche reste plate et glisse sans frotter, ce que ses auteurs appellent une simplification. Chamberlain et al. trouvent le même sens d'écart par un calcul en milieu continu. Ni le seuil, ni la durée de l'essai, ni la tolérance ne sont retouchés pour faire passer la ligne.
+**L'affaissement du cylindre de boue, repris le 2026-12-28.** Le calcul donnait 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près, et il ne s'arrêtait pas : 58 % au bout de 40 s. Trois erreurs de calcul en étaient la cause, et aucune propriété de la boue n'a changé.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Reflet de la matière sous un sol qui colle | Chaque grain le pose lui-même, à l'image exacte de chaque nœud | Lu entre les nœuds, il pesait 4 % de trop dès que le sol passait entre deux nœuds : la boue au repos était poussée sans fin. 6 % de temps de calcul en plus |
+| Place d'un grain de pâte | Le terme qui la corrigeait par la densité mesurée est retiré | Il compensait l'erreur du reflet. Sans elle, il accélérait la coulée épaisse |
+| Volume et grille d'une pâte | La densité mesurée ne corrige que ce qui se déforme (0,1 de déformation), et la grille ne se déplace que pour ce qui coule | Le volume ne dérive qu'en coulant. À l'arrêt, chaque déplacement de la grille secouait la boue et la faisait avancer un peu |
+| Largeur des coulées d'essai | 8 cellules entre les deux plans de reflet, au lieu de 4 | Partie de l'arrêt, la coulée épaisse finissait à 0,88 m/s sur 4 cellules, et à 0,75 sur 8, 12 et 16 |
+| Seconde référence du cylindre | Éléments finis (`tools/boue/affaissement.py`), même seuil et même viscosité, sans aucun code du moteur | La loi suppose des tranches qui restent plates. Ce calcul ne le suppose pas |
+
+| Essai | Avant | Maintenant | Référence |
+|---|---|---|---|
+| Cylindre après 8 s | 45 % | 43,2 % | loi 39,7 ± 4 ; éléments finis 43,0 |
+| Cylindre après 24 s | 51 % | 48,3 % | éléments finis 47,1 |
+| Boue de 38 Pa sur 10° | 0,845 m/s | 0,829 m/s | solution exacte 0,845 ± 0,042 |
+| Boue de 200 Pa sur 15°, déjà lancée, 3 s | 0,748 m/s | 0,741 m/s | solution exacte 0,754 ± 0,075 |
+| La même partie de l'arrêt, 20 s | non relevé | 0,724 m/s | solution exacte 0,754 ± 0,075 |
+
+**Ce que la ligne de la loi ne dit pas.** Elle est juste à la durée de l'essai, 8 s, inchangée. La boue s'affaisse encore un peu ensuite, dans les deux calculs : à 24 s, tous deux sortent des 10 % de la loi. C'est la loi qui est approchée, pas le moteur. Les deux lignes ajoutées au tableau comparent donc le moteur au second calcul, à 8 et à 24 s. Il reste un glissement très lent, de l'ordre de deux points d'écart au bout de 40 s.
+
+**Pas repris sur la carte graphique.** Elle lit toujours le reflet entre les nœuds. Les grains n'y vivent qu'une fraction de seconde autour d'un pied ou d'une roue, ou le temps d'un tour de banc.
 
 ## Lumière ultra moins chère (phase 173) — 2026-12-26
 
@@ -4270,3 +4297,15 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
 | Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
 | Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |
+
+## Phases validées sans tous leurs essais (28 décembre 2026)
+
+Le mainteneur a validé ces cinq phases le 28 décembre 2026 sans attendre les essais qui demandaient son matériel ou des personnes. Le code ne change pas ; ce tableau garde ce qui n'est pas prouvé.
+
+| Phase | Pas vérifié | Défaut connu |
+|---|---|---|
+| 175, réglage automatique | La Radeon 780M du PC portable : seule la RTX 5070 Ti est mesurée | |
+| 195, sons de référence | Dix objets réels enregistrés, un moteur à régime connu, l'essai à l'aveugle | Les notes durent trop longtemps : écart moyen de 50 % pour le verre à pied, 132 % pour la plaque pendue, 356 % pour la plaque de duralumin tenue par des élastiques, pour 25 % permis |
+| 214, publier en un clic | Les trois jeux ouverts sur un vrai téléphone Android, le parcours chronométré d'une personne qui débute | |
+| 215, jouer entre amis | La partie à quatre appareils, avec un vrai téléphone Android | |
+| 216, une photo devient un objet | Des objets réels photographiés et pesés | Dans le studio simulé, volume à 10 % pour 7 objets sur 20 ; avec une seule photo, les trois dimensions à 10 % pour 5 objets sur 20 |
