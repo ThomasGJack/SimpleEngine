@@ -8,8 +8,9 @@
 //!
 //! `--list yes` : chaque tick, avec sa part de physique et ses corps éveillés.
 //!
-//! « empreinte » résume la pose de tous les os à chaque tick depuis le départ : elle doit rester la même
-//! d'une partie à l'autre, d'une machine à l'autre et quel que soit le nombre de cœurs.
+//! « empreinte » résume la pose de tous les os à chaque tick depuis le départ : elle doit rester la
+//! même d'une partie à l'autre et quel que soit le nombre de cœurs. Elle diffère entre Windows et
+//! Linux.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
