@@ -179,7 +179,7 @@ fn recall_near(at: vec2<i32>, g: Guide, t: f32) -> Past {
             || !same_surface(read_guide(textureLoad(past_guide, q, 0)), g, t) {
             continue;
         }
-        let state = textureLoad(past_state, q, 0);
+        let state = kept_state(q);
         // Une longue moyenne compte plus qu'un pixel tout juste découvert.
         let w = min(state.xy, vec2<f32>(NEAR_PAST));
         if w.x < 0.5 {
@@ -220,7 +220,7 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32, mirror: bool) -> Past {
         if !same_surface(old, g, t) {
             continue;
         }
-        let state = textureLoad(past_state, q, 0);
+        let state = kept_state(q);
         if state.x < 0.5 {
             continue;
         }
@@ -560,7 +560,9 @@ fn shared_edge(p: vec2<i32>, t: f32, drawn: f32) -> bool {
 const SHARP_GROWTH: f32 = 0.5;
 
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
-// w 1 si la lumière calculée remplace la scène tramée.
+// w : 1 plus la part des tirages où le soleil arrive, négatif si la scène tramée reste, 0 sans lumière.
+// Au contour d'un corps animé, la gigue montre le sol une image sur deux : oublier sa part de soleil
+// dans l'autre rendait l'ombre du corps trop claire d'un pixel tout autour de lui.
 // Ce que le plein soleil apporte à une surface de normale `n` ; 0 si elle lui tourne le dos.
 fn sunlight(n: vec3<f32>) -> f32 {
     let facing = max(dot(n, params.sun_dir.xyz), 0.0);
@@ -569,7 +571,13 @@ fn sunlight(n: vec3<f32>) -> f32 {
 
 // Part de soleil rangée dans l'état d'un pixel (`cs_temporal`).
 fn sun_part(state: vec4<f32>) -> f32 {
-    return clamp(state.w - 1.0, 0.0, 1.0);
+    return clamp(abs(state.w) - 1.0, 0.0, 1.0);
+}
+
+// État d'un pixel à l'image précédente. Le signe de `w` ne dit que qui le dessinait alors.
+fn kept_state(p: vec2<i32>) -> vec4<f32> {
+    let state = textureLoad(past_state, p, 0);
+    return vec4<f32>(state.xyz, abs(state.w));
 }
 
 // Lumière diffuse gardée `past`, remise au point de vue de cette image : une surface mate renvoie
@@ -626,7 +634,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     // Alpha négatif : pixel laissé de côté par `cs_plan`, sa lumière est celle d'avant.
     let drawn_now = select(0.0, f32(params.size.w >> 1u), diffuse.a >= 0.0);
     diffuse = max(diffuse, vec4<f32>(0.0));
-    var state = vec4<f32>(drawn_now, drawn_now, reflected, f32(used));
+    var state = vec4<f32>(drawn_now, drawn_now, reflected, select(-1.0, 1.0, used));
     // Part des tirages gardés où le soleil atteint la surface.
     var sun = f32(struck < 0.0);
     if params.camera.w < 0.5 {
@@ -726,7 +734,6 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         // scène tramée reste pour cette image, sinon le pixel serait noir.
         state.w = 0.0;
     }
-    // Rangée avec le repère « pixel des rayons » : 0, ou 1 plus cette part.
     state.w *= 1.0 + sun;
     textureStore(diffuse_out, p, round_fairly(diffuse, p, 0u));
     textureStore(specular_out, p, round_fairly(specular, p, 1u));

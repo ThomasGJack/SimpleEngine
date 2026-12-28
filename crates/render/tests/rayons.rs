@@ -1159,3 +1159,97 @@ fn ultra_keeps_animated_bodies_close_to_the_ground() {
         );
     }
 }
+
+/// L'ombre d'un corps animé touche son contour : en « ultra », un liseré clair d'un pixel les
+/// séparait.
+#[test]
+fn ultra_animated_shadow_touches_the_feet() {
+    const SIDE: u32 = 256;
+    let mut r = match OffscreenRenderer::new(SIDE, SIDE) {
+        Ok(r) => r,
+        Err(e) if std::env::var_os("SE_REQUIRE_GPU").is_none() => {
+            eprintln!("pas de GPU, test ignoré : {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    if !r.gpu().ray_tracing().ray_query {
+        println!("carte sans ray tracing : rien à vérifier");
+        return;
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/personnage_lod0.glb"
+    );
+    let model = ModelData::from_glb_file(path).unwrap();
+    let mut stiff = model.clone();
+    stiff.skeleton = ModelData::cube(1.0, [1.0; 4]).skeleton;
+    for mesh in &mut stiff.meshes {
+        mesh.skin.clear();
+        mesh.morph_targets.clear();
+    }
+    let bodies = [&stiff, &model].map(|m| r.load_model(m).unwrap());
+    let ground = r
+        .load_model(&ModelData::plane(60.0, [0.42, 0.4, 0.36, 1.0]))
+        .unwrap();
+    // Les pieds et le début de l'ombre, à 15 m, à la longue-vue.
+    let camera = Camera3d {
+        fov_y: 0.05,
+        ..Camera3d::look_at(Vec3::new(0.0, 6.0, 13.7), Vec3::new(0.2, 0.1, 0.0))
+    };
+    let mut post = PostSettings::preset(Quality::Ultra);
+    post.exposure.auto = false;
+    post.bloom.enabled = false;
+    let mut shot = |body: Option<se_render::ModelId>, name: &str| {
+        let mut scene = vec![ModelInstance::new(ground, Mat4::IDENTITY)];
+        scene.extend(body.map(|b| ModelInstance::new(b, Mat4::IDENTITY)));
+        let mut image = None;
+        for i in 0..12 {
+            let frame = Frame3d {
+                post: post.clone(),
+                light: DirectionalLight {
+                    direction: Vec3::new(0.8, -0.8, -0.25),
+                    intensity: 3.0,
+                    ..DirectionalLight::default()
+                },
+                continuous: i > 0,
+                ..Frame3d::new(camera, &scene)
+            };
+            image = Some(r.render_3d(&frame).unwrap());
+        }
+        let image = image.unwrap();
+        save(&format!("pieds_{name}"), &image);
+        image
+    };
+    let empty = shot(None, "vide");
+    let [wanted, drawn] =
+        [(bodies[0], "rigide"), (bodies[1], "os")].map(|(b, name)| shot(Some(b), name));
+    let at = |image: &ImageData, i: usize| -> f32 {
+        let p = &image.rgba()[i * 4..i * 4 + 3];
+        p.iter().map(|v| f32::from(*v)).sum::<f32>() / 3.0
+    };
+    // Au contour, un pixel vaut un mélange du corps et de l'ombre : plus clair que ses deux
+    // voisins opposés, il laisse voir un sol en plein soleil.
+    let side = SIDE as usize;
+    let light = |i: usize| {
+        let around = [(i - 1, i + 1), (i - side, i + side)];
+        (around.iter()).any(|&(a, b)| at(&drawn, i) > at(&drawn, a).max(at(&drawn, b)) + 12.0)
+    };
+    let (mut dark, mut lit) = (0, 0);
+    for i in (side..side * (side - 1)).filter(|i| (1..side - 1).contains(&(i % side))) {
+        // Ombre nette du corps rigide, que les rayons voient, et tout autour d'elle.
+        if [i, i - 1, i + 1, i - side, i + side]
+            .iter()
+            .all(|&k| at(&wanted, k) < 0.85 * at(&empty, k))
+        {
+            dark += 1;
+            lit += u32::from(light(i));
+        }
+    }
+    println!("{lit} pixels clairs sur {dark}");
+    assert!(
+        dark > 2000,
+        "les pieds et l'ombre ne se voient pas ({dark})"
+    );
+    assert!(lit <= 3, "{lit} pixels clairs sur {dark}");
+}

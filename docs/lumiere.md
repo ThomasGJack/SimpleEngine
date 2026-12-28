@@ -583,7 +583,9 @@ Coût, RTX 5070 Ti, 1080p, « ultra », 100 cerfs proches (`banc_animaux_image`,
 
 Le marquage des surfaces ajoute 0,05 ms à la même scène (7,52 puis 7,57 ms, deux passages alternés) et 0,03 ms à la prairie vide. Sur les images des cerfs, les sabots et les museaux sont revenus, près comme loin.
 
-Reste à corriger : un liseré clair d'un pixel entre certains corps et leur ombre, et des ombres un peu hachées au loin, absents en « haute ».
+Au contour d'un corps, la gigue de l'anticrénelage montre le sol une image sur deux. La part de soleil du sol était oubliée dans l'autre, et son ombre n'était presque plus retirée : un liseré clair d'un pixel. Elle est maintenant gardée (`kept_state` de `raytrace/light.wgsl`). Test `ultra_animated_shadow_touches_the_feet` : 51 pixels clairs avant, 1 après.
+
+Sur la RTX 5070 Ti (1080p, 100 cerfs), le liseré a disparu des cerfs proches regardés, et les ombres au loin ne sont plus hachées : même cause, sur des ombres de quelques pixels. Temps d'une image : 7,56 ms, contre 7,54 avant. Images fixes seulement. Il reste, comme avant, de petites taches claires sous le ventre de certains cerfs lointains et des bois fins en pointillés au loin.
 
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
 
