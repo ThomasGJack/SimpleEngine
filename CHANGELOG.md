@@ -244,6 +244,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Cent corps au sol ne ralentissent plus le jeu.** Un corps tombé que rien ne pousse s'endort et ne coûte plus rien ; un choc, une poussée ou la perte de son appui le réveille. Pendant la chute, les articulations et la lecture des appuis se calculent sur tous les cœurs, sans changer un seul mouvement.
 - **Ombres gardées pour de bon.** Un objet immobile à la taille quelconque (un sol de 14,2 m) tremblait au dernier chiffre entre deux images, et toutes les ombres autour étaient redessinées pour rien. De même, un corps couché dont la chair ne s'écrase nulle part garde maintenant son ombre, et cent corps immobiles demandent moins de calcul.
 - **Un tas de boue ne s'étale plus sans fin (phase 188).** Dans le calcul exact des sols, la boue posée sur un sol glissait lentement, longtemps après être tombée. Un cylindre démoulé s'affaisse maintenant de 43 %, comme le dit un second calcul indépendant, et reste dans la tolérance de la loi publiée. La phase 188 est terminée.
 - **Relever la part de l'ECS ne ralentit plus le lancement des systèmes** : une mesure tous les cent ticks au lieu de dix, sans rien ajouter aux autres. `scripts/mesures-ecs.ps1` compare l'ECS d'origine et notre copie sur le même commit : compilation, vitesse et même résultat.
