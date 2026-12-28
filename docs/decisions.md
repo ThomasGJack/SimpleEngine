@@ -3097,11 +3097,15 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Limite de volumes | 12 au lieu de 8 | Dix feux à la fois, avec leurs fumées |
 | Qualités basse et moyenne | Hauteur, température dans la flamme et vitesse au pied et à 1,50 m promises partout ; battement, vitesse de 0,60 à 1,20 m et température au-dessus de la flamme promis à partir de « haute » | En basse, cellules de 5 cm : les bouffées sont trop lentes d'un tiers. En moyenne, l'axe est trop chaud de 23 à 31 % et trop rapide de 15 à 19 % entre 0,60 et 1,50 m. Le critère de la phase porte sur « haute » |
 | Qualité ultra | Réglée à part au-delà de 8 cellules par longueur de feu ; tout est promis, sauf la vitesse au point le plus haut (1,50 m à 60 kW, 2,86 m à 300 kW) | Les deux feux y tiennent onze critères sur douze ; à ce point, le gaz monte 17 % trop lentement pour 15 % admis. Corriger ce point fait sortir la température juste au-dessus de la flamme de sa tolérance |
-| Feu lointain | Hauteur et chaleur de la flamme gardées à 10 % près avec quatre fois moins de cellules ; sa fumée monte jusqu'à 40 % trop vite et ses bouffées sont plus lentes | De loin, seules la hauteur, la lumière et la chaleur se voient |
+| Feu lointain | Hauteur gardée à 12 % près avec quatre fois moins de cellules, 45 pas par seconde au lieu de 60 et deux fois moins d'itérations de pression ; ses bouffées sont plus lentes. Les pas de plusieurs feux se répartissent entre les images | De loin, seules la hauteur, la lumière et la chaleur se voient |
 | Air vide autour d'un feu | Marqué par une lumière nulle dans la grille d'éclairage de la fumée ; l'affichage y lit une texture au lieu de cinq | La plus grande part de la zone d'un feu est vide. Image identique à 0,06 % des pixels près |
 | Pas de l'affichage | Jamais plus courts que 0,6 cellule fine ; la qualité n'en donne plus que le nombre le plus grand | Des pas plus courts relisaient les mêmes cellules |
 | Coût d'un feu | Le profil de l'image compte aussi le calcul du gaz (« feux et fumées (calcul) ») | Ce calcul part avant l'image : la mesure l'oubliait |
+| Air calme | Là où il n'y a ni chaleur ni suie à deux cellules à la ronde, le gaz se déplace par l'interpolation de la carte graphique, un seul trajet par cellule | Le transport pesait 80 % du calcul. Plus près de la flamme, ce raccourci ralentissait les battements d'un tiers : la marge de deux cellules les rend |
+| Densités et tourbillons | Calculés une fois par pas et gardés dans un tampon déjà là | Chaque cellule les recalculait jusqu'à 48 fois. Avec l'air calme, le calcul du gaz est 1,9 fois plus léger pour un feu et 2,6 fois pour dix, mesuré sans carte graphique |
+| Lumière dans la fumée | Recalculée à chaque pas du feu, ou à chaque image quand l'horloge est arrêtée | Entre deux pas, la fumée n'a pas changé |
 | Précision des relevés | Un relevé de 30 s varie de 3 à 5 points d'un essai à l'autre | La flamme est turbulente : un écart d'un point sur la loi ne veut rien dire |
+
 ## Mécanique visible (phase 183) — 2026-12-25
 
 | Sujet | Décision | Raison |

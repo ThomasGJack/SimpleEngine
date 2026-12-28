@@ -2,7 +2,7 @@
 //! `cargo run --release -p se_render --example banc_feu -- [puissance kW] [diamètre m] [qualité] [secondes] [détail 0 à 1] [vent m/s à 2 m]`
 //!
 //! `-- cout [qualité] [images]` : temps de carte graphique par image en 1920 × 1080, pour un feu de
-//! camp proche puis dix feux, à comparer à la même image sans feu.
+//! camp proche puis dix feux, à comparer à la même image sans feu ; le détail de chaque étape suit.
 #![allow(clippy::unwrap_used)]
 
 use glam::{Mat4, Quat, Vec3};
@@ -54,15 +54,14 @@ fn cost(quality: Quality, images: u32) {
     let floor = [ModelInstance::new(cube, floor)];
     let near = campfire(1, Vec3::ZERO, 1.0);
     // Un feu proche, trois à une dizaine de mètres, six plus loin.
-    let ten = |shared: bool, finest: f32| -> Vec<VolumeSystem> {
+    let ten = |details: [f32; 3]| -> Vec<VolumeSystem> {
         (0..10)
             .map(|k| {
                 let (side, away) = ((k * 7 % 10) as f32 - 4.5, k as f32 * 3.0);
                 let detail = match k {
-                    _ if !shared => finest,
-                    0 => 1.0,
-                    1..4 => 0.7,
-                    _ => 0.5,
+                    0 => details[0],
+                    1..4 => details[1],
+                    _ => details[2],
                 };
                 campfire(k + 10, Vec3::new(side * away * 0.12, 0.0, -away), detail)
             })
@@ -71,10 +70,10 @@ fn cost(quality: Quality, images: u32) {
     let cases = [
         ("sans feu", Vec::new()),
         ("un feu à 3 m", vec![near]),
-        ("dix feux, détail partagé", ten(true, 1.0)),
-        ("dix feux, tous au plus fin", ten(false, 1.0)),
+        ("dix feux, détail partagé", ten([1.0, 0.7, 0.5])),
+        ("dix feux, tous au plus fin", ten([1.0; 3])),
         // Le dixième de cet écart est `REFERENCE_MS` de `se_client::fire_detail`.
-        ("dix feux, tous au plus gros", ten(false, 0.5)),
+        ("dix feux, tous au plus gros", ten([0.5; 3])),
         ("sans feu, de nouveau", Vec::new()),
     ];
     let camera = Camera3d::look_at(Vec3::new(0.4, 1.5, 3.0), Vec3::new(0.0, 0.8, 0.0));
