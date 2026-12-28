@@ -6,6 +6,8 @@ use glam::{Mat4, Vec3};
 use super::maps::Bend;
 use super::material::{MaterialOverride, ShadingModel};
 
+/// `pane_sun` : ce qu'une vitre renvoie en un point.
+pub(crate) const PANES_WGSL: &str = include_str!("panes.wgsl");
 /// Vitres suivies à la fois.
 pub(crate) const MOST_PANES: usize = 16;
 /// Taille à l'écran (rayon par distance) sous laquelle le reflet d'une vitre ne se voit plus ; il

@@ -1037,50 +1037,24 @@ fn split_light(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>, light: vec3<f3
 
 // --- Sources ------------------------------------------------------------------------------
 
-// Vitre plate où un point voit le soleil se refléter.
-struct PaneSun {
-    // Vers son image dans la vitre, et distance de la vitre (0 : aucune).
-    dir: vec3<f32>,
-    dist: f32,
-    // Côté de la vitre où est ce point.
-    side: vec3<f32>,
-    // Part du soleil qu'elle renvoie.
-    kept: vec3<f32>,
-};
+fn pane_row(i: u32) -> vec4<f32> {
+    return params.panes[i];
+}
 
-// Le soleil, vers `l`, renvoyé en `p` par une vitre plate. Une vitre est un miroir : son reflet se trouve
-// directement, sans photon ni grain. S'il y en a plusieurs, une est tirée au sort selon ce qu'elle renvoie.
+//#panes
+
+// S'il y a plusieurs vitres, une est tirée au sort selon ce qu'elle renvoie.
 fn pane_seen(p: vec3<f32>, l: vec3<f32>) -> PaneSun {
     var out: PaneSun;
     var total = 0.0;
     var chosen = 0.0;
     for (var i = 0u; i < min(params.pane_count.x, 16u); i++) {
-        let center = params.panes[4u * i];
-        let u = params.panes[4u * i + 1u];
-        let v = params.panes[4u * i + 2u];
-        let n = normalize(cross(u.xyz, v.xyz));
-        let away = dot(center.xyz - p, n);
-        let falls = dot(l, n);
-        // Le soleil et le point sont du même côté ; la face qui renvoie est la plus proche.
-        let gap = abs(away) - center.w;
-        if away * falls >= 0.0 || gap <= 0.0 {
-            continue;
-        }
-        let dir = l - 2.0 * falls * n;
-        let t = gap / abs(falls);
-        let at = p + dir * t - center.xyz;
-        if abs(dot(at, u.xyz)) > dot(u.xyz, u.xyz) || abs(dot(at, v.xyz)) > dot(v.xyz, v.xyz) {
-            continue;
-        }
-        // Les deux faces, et ce qui rebondit entre elles.
-        let r = fresnel_dielectric(abs(falls), v.w);
-        let glass = params.panes[4u * i + 3u].rgb;
-        let kept = u.w * (r + (1.0 - r) * (1.0 - r) * r * glass / max(1.0 - r * r, 1e-3));
-        let weight = luminance(kept);
+        let one = pane_sun(i, p, l);
+        let weight = luminance(one.kept);
         total += weight;
         if weight > 0.0 && (chosen <= 0.0 || rand() * total < weight) {
             chosen = weight;
-            out = PaneSun(dir, t, -sign(away) * n, kept);
+            out = one;
         }
     }
     if chosen > 0.0 {

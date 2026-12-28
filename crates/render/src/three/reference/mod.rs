@@ -32,7 +32,7 @@ use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::living::{LIVING_WGSL, LivingLook, Nature};
 use super::material::OverrideGpu;
-use super::panes::{MOST_PANES, PaneRaw};
+use super::panes::{MOST_PANES, PANES_WGSL, PaneRaw};
 use super::post::{AntiAliasing, PostSettings, ThinLens};
 use super::raytrace::SceneTlas;
 use super::renderer::MaterialUniform;
@@ -451,6 +451,7 @@ fn trace_source(reuse: bool, features: Features, throws: bool) -> String {
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
+        .replacen("//#panes", PANES_WGSL, 1)
         .replacen("//#shade", caustics::SHADE_WGSL, 1)
         .replacen("//#caustics", &caustics, 1)
         .replacen("//#wear", crate::three::wear::WEAR_WGSL, 1)
