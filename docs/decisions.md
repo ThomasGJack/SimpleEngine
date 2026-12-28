@@ -4363,7 +4363,7 @@ Le mainteneur a validé ces cinq phases le 28 décembre 2026 sans attendre les e
 
 Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même quand tous étaient au sol. Mesures : `banc_ragdolls`.
 
-Sur le PC fixe (28 décembre 2026, trois essais, sans dessin), pour cent corps : tick médian de 75-77 à 25 ms en chute (pire : 109-111 à 33-36 ms), et de 71-73 à 8 ms au repos (pire : 80-81 à 9 ms). Dix corps au repos : de 8 à 0,1 ms. Les poses de la chute sont les mêmes au bit près. Au repos, dix-huit corps sur cent restent éveillés : ils se touchent et se réveillent l'un l'autre.
+Sur le PC fixe (28 décembre 2026, trois essais, sans dessin), pour cent corps : tick médian de 75-77 à 25 ms en chute (pire : 109-111 à 33-36 ms), et de 71-73 à 8 ms au repos (pire : 80-81 à 9 ms). Dix corps au repos : de 8 à 0,1 ms. Les poses de la chute sont les mêmes au bit près. Au repos, dix-huit corps sur cent restent éveillés ; la cause n'est pas établie.
 
 | Sujet | Choix | Raison |
 |---|---|---|
