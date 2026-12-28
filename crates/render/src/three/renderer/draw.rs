@@ -1121,7 +1121,8 @@ impl Renderer3d {
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
-            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass, taa));
+            let view = (msaa, main_view_proj);
+            self.draw_liquids(gpu, encoder, frame, view, (late, has_glass, taa));
             self.mark_pass(gpu, encoder, "liquides");
         }
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).

@@ -111,27 +111,30 @@ fn check(passes: u32, seconds: Option<f64>) -> Result<()> {
         }
     }
     println!(
-        "\n| Scène | Image sans | Image avec | Ajouté | Tick | GPU | Calcul à part | Retards | Limite |"
+        "\n| Scène | Image sans | Image avec | Ajouté | Tick | GPU | Calcul à part | Eau ralentie | Retards | Limite |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
     for (case, [dry, wet]) in cases.iter().zip(&found) {
         let of = |all: &[Second], f: fn(&Second) -> f64| median(all.iter().map(f).collect());
         let (without, with) = (of(dry, |s| s.image.mean()), of(wet, |s| s.image.mean()));
         let added = with - without;
         let judged = if case.whole { with } else { added };
+        let late = wet.iter().map(|s| s.late_now).sum::<u32>();
         println!(
-            "| {} | {without:.2} | {with:.2} | {added:.2} | {:+.2} | {:+.2} | {:.2} | {} | {} {:.1} ms : {} |",
+            "| {} | {without:.2} | {with:.2} | {added:.2} | {:+.2} | {:+.2} | {:.2} | {:.0} % | {} | {} {:.1} ms : {} |",
             case.name,
             of(wet, |s| s.tick.mean()) - of(dry, |s| s.tick.mean()),
             of(wet, |s| s.gpu.mean()) - of(dry, |s| s.gpu.mean()),
             of(wet, |s| s.flow.mean()),
-            wet.iter().map(|s| s.late_now).sum::<u32>(),
+            100.0 * wet.iter().map(|s| s.slowed).sum::<f64>() / wet.len().max(1) as f64,
+            late,
             if case.whole { "image" } else { "ajouté" },
             case.limit,
-            if judged < case.limit {
-                "tenue"
-            } else {
-                "DÉPASSÉE"
+            // La médiane cache les à-coups.
+            match (judged < case.limit, late) {
+                (false, _) => "DÉPASSÉE",
+                (true, 0) => "tenue",
+                (true, _) => "tenue en moyenne, À-COUPS",
             }
         );
     }
