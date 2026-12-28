@@ -1,5 +1,5 @@
 // Phase 106 — Voûte : ce que ses shaders partagent avec les liquides, qui reflètent le ciel.
-// `air_r`, `air_m` (table de l'air) et `smooth_edge` sont déclarés par chaque shader.
+// Chaque shader déclare `smooth_edge` et lit la table de l'air à sa façon : `air_size`, `air_part`.
 
 struct Vault {
     // Matrice de l'image précédente, et position qu'y avait la caméra (w : inutilisé).
@@ -30,10 +30,10 @@ fn toward_sun() -> vec2<f32> {
 // Air sans nuage dans la direction `dir`, lu dans la table.
 fn table_air(dir: vec3<f32>) -> vec3<f32> {
     let rd = air_direction(dir);
-    let size = vec2<f32>(textureDimensions(air_r));
+    let size = air_size();
     let away = acos(clamp(dot(normalize(rd.xz + vec2<f32>(1e-7, 0.0)), toward_sun()), -1.0, 1.0)) / PI;
     let uv = (vec2<f32>(away, sqrt(rd.y)) * (size - 1.0) + 0.5) / size;
-    let r = textureSampleLevel(air_r, smooth_edge, uv, 0.0).rgb;
-    let m = textureSampleLevel(air_m, smooth_edge, uv, 0.0).rgb;
+    let r = air_part(uv, 0);
+    let m = air_part(uv, 1);
     return air_color(AirLight(r, m), dot(rd, nature.sun.xyz));
 }
