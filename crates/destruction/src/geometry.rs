@@ -181,39 +181,69 @@ impl Convex {
     /// Garde la partie où `normal · p ≤ offset`. La coupe reçoit l'étiquette `tag`. Renvoie
     /// `false` si le plan ne touche pas le polyèdre, laissé tel quel.
     pub fn clip(&mut self, normal: Vec3, offset: f32, tag: u32) -> bool {
-        let inside = |f: &Face| f.points.iter().all(|p| normal.dot(*p) - offset < 0.0);
+        self.clip_with(normal, offset, tag, &mut Scratch::default())
+    }
+
+    /// Comme [`Convex::clip`], avec les tampons des coupes précédentes.
+    pub(crate) fn clip_with(
+        &mut self,
+        normal: Vec3,
+        offset: f32,
+        tag: u32,
+        scratch: &mut Scratch,
+    ) -> bool {
+        let height = |p: Vec3| normal.dot(p) - offset;
+        let inside = |f: &Face| f.points.iter().all(|p| height(*p) < 0.0);
         // Le cas le plus courant d'une découpe : rien à refaire, rien à allouer.
-        if self.faces.iter().all(inside) {
+        let Some(first) = self.faces.iter().position(|f| !inside(f)) else {
             return false;
-        }
-        let mut rim: Vec<Vec3> = Vec::with_capacity(16);
-        // Un seul tampon, échangé avec les sommets de chaque face coupée.
-        let mut points: Vec<Vec3> = Vec::with_capacity(16);
+        };
+        let Scratch {
+            rim,
+            points,
+            sorted,
+            spare,
+        } = scratch;
+        rim.clear();
+        let mut at = 0;
         self.faces.retain_mut(|face| {
-            if inside(face) {
+            at += 1;
+            // Les faces d'avant viennent d'être vérifiées.
+            if at <= first || (at > first + 1 && inside(face)) {
                 return true;
             }
             points.clear();
-            let n = face.points.len();
-            for i in 0..n {
-                let (a, b) = (face.points[i], face.points[(i + 1) % n]);
-                let (da, db) = (normal.dot(a) - offset, normal.dot(b) - offset);
-                if da <= 0.0 {
-                    points.push(a);
-                }
-                if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) {
-                    let p = a + (b - a) * (da / (da - db));
-                    points.push(p);
-                    rim.push(p);
-                } else if da == 0.0 {
-                    rim.push(a);
+            if let Some(&start) = face.points.first() {
+                let (mut a, mut da) = (start, height(start));
+                for i in 1..=face.points.len() {
+                    let b = face.points.get(i).copied().unwrap_or(start);
+                    let db = height(b);
+                    if da <= 0.0 {
+                        points.push(a);
+                    }
+                    if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) {
+                        let p = a + (b - a) * (da / (da - db));
+                        points.push(p);
+                        rim.push(p);
+                    } else if da == 0.0 {
+                        rim.push(a);
+                    }
+                    (a, da) = (b, db);
                 }
             }
-            std::mem::swap(&mut face.points, &mut points);
-            face.points.len() >= 3
+            if points.len() >= 3 {
+                face.points.clear();
+                face.points.extend_from_slice(points);
+                return true;
+            }
+            spare.push(std::mem::take(&mut face.points));
+            false
         });
-        if let Some(points) = ordered_rim(&rim, normal) {
+        let mut points = spare.pop().unwrap_or_default();
+        if ordered_rim(rim, normal, sorted, &mut points) {
             self.faces.push(Face { points, tag });
+        } else {
+            spare.push(points);
         }
         true
     }
@@ -306,17 +336,31 @@ impl Convex {
             return None;
         }
         // Fermé : chaque arête est parcourue une fois dans chaque sens.
-        let mut edges: Vec<(u32, u32)> = triangles
-            .iter()
-            .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
-            .collect();
-        edges.sort_unstable();
-        let once = edges.windows(2).all(|w| w[0] != w[1]);
-        let both = edges
-            .iter()
-            .all(|&(a, b)| a != b && edges.binary_search(&(b, a)).is_ok());
-        let ball = points.len() + triangles.len() == edges.len() / 2 + 2;
-        (once && both && ball).then_some((points, triangles))
+        let edges = || {
+            triangles
+                .iter()
+                .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+        };
+        let paired = if points.len() <= 64 {
+            // `after[a]` : les sommets où mène une arête partie de `a`, un bit chacun.
+            let mut after = [0u64; 64];
+            let once = edges().all(|(a, b)| {
+                let (row, bit) = (&mut after[a as usize], 1 << b);
+                let new = a != b && *row & bit == 0;
+                *row |= bit;
+                new
+            });
+            once && edges().all(|(a, b)| after[b as usize] >> a & 1 == 1)
+        } else {
+            let mut sorted: Vec<(u32, u32)> = edges().collect();
+            sorted.sort_unstable();
+            sorted.windows(2).all(|w| w[0] != w[1])
+                && sorted
+                    .iter()
+                    .all(|&(a, b)| a != b && sorted.binary_search(&(b, a)).is_ok())
+        };
+        let ball = points.len() + triangles.len() == 3 * triangles.len() / 2 + 2;
+        (paired && ball).then_some((points, triangles))
     }
 
     /// Boîte englobante.
@@ -428,10 +472,27 @@ pub fn sphere_point(p: Vec3) -> Vec3 {
     )
 }
 
-/// Contour de la coupe, dans le sens direct autour de `normal`, sans points confondus.
-fn ordered_rim(rim: &[Vec3], normal: Vec3) -> Option<Vec<Vec3>> {
+/// Tampons gardés d'une coupe à l'autre : une découpe en fait des centaines.
+#[derive(Default)]
+pub(crate) struct Scratch {
+    rim: Vec<Vec3>,
+    points: Vec<Vec3>,
+    sorted: Vec<(f32, Vec3)>,
+    /// Listes de sommets des faces disparues, pour les suivantes.
+    spare: Vec<Vec<Vec3>>,
+}
+
+/// Contour de la coupe dans `out`, dans le sens direct autour de `normal`, sans points confondus.
+/// `false` s'il ne fait pas une face.
+fn ordered_rim(
+    rim: &[Vec3],
+    normal: Vec3,
+    sorted: &mut Vec<(f32, Vec3)>,
+    out: &mut Vec<Vec3>,
+) -> bool {
+    out.clear();
     if rim.len() < 3 {
-        return None;
+        return false;
     }
     let center = rim.iter().sum::<Vec3>() / rim.len() as f32;
     let size = rim
@@ -440,7 +501,7 @@ fn ordered_rim(rim: &[Vec3], normal: Vec3) -> Option<Vec<Vec3>> {
         .fold(0.0, f32::max)
         .sqrt();
     if size <= 0.0 {
-        return None;
+        return false;
     }
     let u = normal.any_orthogonal_vector().normalize_or_zero();
     let v = normal.normalize_or_zero().cross(u);
@@ -451,16 +512,17 @@ fn ordered_rim(rim: &[Vec3], normal: Vec3) -> Option<Vec<Vec3>> {
         let r = if s > 0.0 { x / s } else { 0.0 };
         if y >= 0.0 { 1.0 - r } else { 3.0 + r }
     };
-    let mut sorted: Vec<(f32, Vec3)> = rim.iter().map(|p| (angle(*p), *p)).collect();
+    sorted.clear();
+    sorted.extend(rim.iter().map(|p| (angle(*p), *p)));
     sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let same = 1e-4 * size;
-    let mut out: Vec<Vec3> = Vec::with_capacity(sorted.len());
-    for (_, p) in sorted {
+    out.reserve(sorted.len());
+    for &(_, p) in &*sorted {
         if out.iter().all(|q| q.distance_squared(p) > same * same) {
             out.push(p);
         }
     }
-    (out.len() >= 3).then_some(out)
+    out.len() >= 3
 }
 
 #[cfg(test)]

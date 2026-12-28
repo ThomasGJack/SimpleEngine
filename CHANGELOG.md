@@ -223,6 +223,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Un objet brisé n'est plus découpé deux fois** : l'affichage reprend les morceaux que la physique a déjà découpés. Ils sont identiques.
 - **Pierre, terre et crépi se dessinent plus vite, en qualité haute.** Leur reflet, très étalé, se tire des rayons déjà lancés pour la lumière au lieu d'en demander d'autres, et suit de plus près la loi du reflet.
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
 - **La qualité automatique réagit tout de suite à une charge qui saute (phase 184).** Quand l'image devient d'un coup nettement trop longue, elle baisse en quelques images d'autant de paliers qu'il faut, au lieu d'un palier par seconde et demie. Un chargement ou un shader compilé ne la trompe pas.
@@ -244,6 +245,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Une grande poutre de béton entaillée ne porte plus trop.** La machine d'essai la donnait jusqu'à 1,7 fois plus solide que ne le permet la physique. La fissure est maintenant calculée à partir de l'entaille : 326 des 330 lignes du tableau publié ConcreteTBF sont retrouvées à moins de 15 %, contre 284 avant.
 - **Verser de l'eau à côté d'une flaque de miel dans l'éditeur en pause.** `liquid_pour` refusait le second liquide tant que le jeu n'avait pas tourné ; chacun a maintenant sa place.
 - **Chute d'eau plus nette.** Une lame d'eau qui tombe ne montre plus de rayures ni de petits trous à la taille des cellules du calcul, et la nappe la rejoint sans liseré clair au bord.
 - **Ombres gardées pour de bon.** Un objet immobile à la taille quelconque (un sol de 14,2 m) tremblait au dernier chiffre entre deux images, et toutes les ombres autour étaient redessinées pour rien. De même, un corps couché dont la chair ne s'écrase nulle part garde maintenant son ombre, et cent corps immobiles demandent moins de calcul.
