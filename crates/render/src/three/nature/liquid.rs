@@ -323,7 +323,48 @@ struct FlowBuffers {
     mesh: Arc<FlowMesh>,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    /// Coins opposés de la boîte qui le contient.
+    bounds: (Vec3, Vec3),
     used: bool,
+}
+
+/// Bords d'un liquide à l'écran, en coordonnées normalisées (de -1 à 1).
+type Rect = (Vec2, Vec2);
+
+/// Marge autour d'un liquide (1/50 de l'image) : à travers lui, on voit un peu à côté.
+const ASIDE: f32 = 0.04;
+
+/// Place à l'écran de la boîte `low`-`high` ; `None` si elle touche le plan de l'œil.
+fn on_screen(view_proj: Mat4, (low, high): (Vec3, Vec3)) -> Option<Rect> {
+    let mut rect = (Vec2::MAX, Vec2::MIN);
+    for corner in 0..8 {
+        let far = glam::BVec3::new(corner & 1 != 0, corner & 2 != 0, corner & 4 != 0);
+        let at = view_proj * Vec3::select(far, high, low).extend(1.0);
+        if at.w < 1e-3 {
+            return None;
+        }
+        let at = Vec2::new(at.x, at.y) / at.w;
+        rect = (rect.0.min(at), rect.1.max(at));
+    }
+    Some((rect.0 - ASIDE, rect.1 + ASIDE))
+}
+
+/// Tour de dessin de chaque liquide, dans l'ordre donné : le même pour ceux qui ne se touchent pas à
+/// l'écran, le suivant pour celui qui en recouvre un autre. `None` : il peut être partout.
+fn turns(rects: &[Option<Rect>]) -> Vec<usize> {
+    let apart = |a: &Option<Rect>, b: &Option<Rect>| match (a, b) {
+        (Some(a), Some(b)) => a.1.cmplt(b.0).any() || b.1.cmplt(a.0).any(),
+        _ => false,
+    };
+    let mut turns: Vec<usize> = Vec::with_capacity(rects.len());
+    for (i, rect) in rects.iter().enumerate() {
+        let turn = (rects[..i].iter().zip(&turns))
+            .filter(|(before, _)| !apart(before, rect))
+            .map(|(_, turn)| turn + 1)
+            .max();
+        turns.push(turn.unwrap_or(0));
+    }
+    turns
 }
 
 /// Dessine les liquides par-dessus la scène opaque.
@@ -761,6 +802,13 @@ impl LiquidRenderer {
                         bytemuck::cast_slice(&mesh.indices),
                         wgpu::BufferUsages::INDEX,
                     ),
+                    bounds: (mesh.vertices.iter()).fold(
+                        (Vec3::MAX, Vec3::MIN),
+                        |(low, high), v| {
+                            let at = Vec3::from_array(v.position);
+                            (low.min(at), high.max(at))
+                        },
+                    ),
                     used: true,
                 });
                 buffers.used = true;
@@ -1157,6 +1205,36 @@ impl LiquidRenderer {
         order
     }
 
+    /// Regroupe `order` en tours : les liquides qui coulent et ne se touchent pas à l'écran lisent la
+    /// même copie de l'image. Ceux qui n'ont rien à dessiner sont retirés.
+    pub(crate) fn rounds(&self, mut order: Vec<Item>, view_proj: Mat4) -> Vec<Vec<Item>> {
+        let flow = |item: &Item| match item {
+            Item::Water(i, false) => match self.waters.get(*i) {
+                Some(Shape::Flow(keys)) => Some(keys),
+                _ => None,
+            },
+            _ => None,
+        };
+        order.retain(|item| flow(item).is_none_or(|keys| !keys.is_empty()));
+        let rects: Vec<_> = (order.iter())
+            .map(|item| {
+                let meshes = flow(item)?.iter().filter_map(|k| self.flows.get(k));
+                let bounds = meshes.map(|m| m.bounds);
+                let whole = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+                on_screen(view_proj, whole)
+            })
+            .collect();
+        let mut rounds: Vec<Vec<Item>> = Vec::new();
+        for (item, turn) in order.into_iter().zip(turns(&rects)) {
+            // Un tour ne dépasse jamais le dernier de plus d'un.
+            if turn >= rounds.len() {
+                rounds.push(Vec::new());
+            }
+            rounds[turn].push(item);
+        }
+        rounds
+    }
+
     /// Ciel que reflètent les étendues de `water` à l'écran, vues du dessus.
     pub(crate) fn mirrors_sky(view_proj: Mat4, eye: Vec3, water: &[WaterSurface]) -> Mirror {
         let frustum = Frustum::from_view_proj(view_proj);
@@ -1254,7 +1332,7 @@ impl LiquidRenderer {
         }
     }
 
-    /// Dessine un liquide ; [`Self::copy_image`] doit venir juste avant.
+    /// Dessine les liquides d'un tour ; [`Self::copy_image`] doit venir juste avant.
     pub(crate) fn draw(
         &self,
         gpu: &GpuContext,
@@ -1265,17 +1343,12 @@ impl LiquidRenderer {
             &SkyMirror<'_>,
             Option<&wgpu::TextureView>,
         ),
-        item: Item,
+        round: &[Item],
         targets: &LiquidTargets<'_>,
     ) {
-        let index = match item {
-            Item::Water(i, _) => i,
-            Item::Tank(i) => self.waters.len() + i,
-        };
-        let (Some(background), Some(tables), Some((_, group)), Some((_, pipelines))) = (
+        let (Some(background), Some(tables), Some((_, pipelines))) = (
             &self.background,
             &self.tables,
-            self.items.get(index),
             self.pipelines.iter().find(|(n, _)| *n == targets.msaa),
         ) else {
             return;
@@ -1311,11 +1384,13 @@ impl LiquidRenderer {
                 texture(11, targets.before.unwrap_or(&self.nothing_before)),
             ],
         });
-        if let (Some(Shape::Sea(rank)), SeaPipelines::Split { spots, .. }, Item::Water(..)) =
-            (self.waters.get(index), &pipelines.sea, item)
-        {
-            let depth = targets.depth;
-            (self.sea).draw_spots(encoder, depth, spots.get(), shared, *rank);
+        for item in round {
+            if let (Item::Water(index, _), SeaPipelines::Split { spots, .. }) =
+                (item, &pipelines.sea)
+                && let Some(Shape::Sea(rank)) = self.waters.get(*index)
+            {
+                (self.sea).draw_spots(encoder, targets.depth, spots.get(), shared, *rank);
+            }
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.liquid_pass"),
@@ -1333,9 +1408,22 @@ impl LiquidRenderer {
             multiview_mask: None,
         });
         pass.set_bind_group(0, shared, &[]);
-        pass.set_bind_group(1, group, &[]);
         pass.set_bind_group(2, &image_group, &[]);
         pass.set_bind_group(3, clouds, &[]);
+        for item in round {
+            self.draw_item(&mut pass, pipelines, *item);
+        }
+    }
+
+    fn draw_item(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines, item: Item) {
+        let index = match item {
+            Item::Water(i, _) => i,
+            Item::Tank(i) => self.waters.len() + i,
+        };
+        let Some((_, group)) = self.items.get(index) else {
+            return;
+        };
+        pass.set_bind_group(1, group, &[]);
         match item {
             Item::Water(_, inside) => {
                 if inside {
@@ -1350,11 +1438,11 @@ impl LiquidRenderer {
                     Some(Shape::Sea(rank)) => match &pipelines.sea {
                         SeaPipelines::Direct(sea) => {
                             pass.set_pipeline(sea.get());
-                            self.sea.draw(&mut pass, *rank);
+                            self.sea.draw(pass, *rank);
                         }
                         SeaPipelines::Split { shown, .. } => {
                             pass.set_pipeline(shown.get());
-                            self.sea.draw_shown(&mut pass, *rank);
+                            self.sea.draw_shown(pass, *rank);
                         }
                     },
                     Some(Shape::Flow(keys)) => {
@@ -1535,6 +1623,28 @@ mod tests {
             std::mem::size_of::<LiquidUniform>(),
             64 + 16 * 8 + 48 * 8 + 1024
         );
+    }
+
+    #[test]
+    fn liquids_apart_on_screen_share_a_turn() {
+        let rect = |x: f32| Some((Vec2::new(x, 0.0), Vec2::new(x + 0.2, 0.2)));
+        assert_eq!(turns(&[rect(-0.9), rect(-0.5), rect(0.0)]), [0, 0, 0]);
+        // Le troisième recouvre le premier, le quatrième recouvre le troisième.
+        let chained = [rect(0.0), rect(0.5), rect(0.1), rect(0.25)];
+        assert_eq!(turns(&chained), [0, 0, 1, 2]);
+        // Une étendue sans place connue passe seule, avant et après les autres.
+        assert_eq!(turns(&[rect(0.0), None, rect(0.5)]), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_box_behind_the_eye_has_no_place_on_screen() {
+        let view_proj = glam::camera::rh::proj::directx::perspective_infinite(1.0, 1.0, 0.1)
+            * glam::camera::rh::view::look_at_mat4(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let ahead = (Vec3::new(-1.0, -1.0, -6.0), Vec3::new(1.0, 1.0, -5.0));
+        let (low, high) = on_screen(view_proj, ahead).unwrap();
+        assert!(low.x < 0.0 && high.x > 0.0 && high.x < 1.0, "{low} {high}");
+        let around = (Vec3::splat(-1.0), Vec3::splat(1.0));
+        assert_eq!(on_screen(view_proj, around), None);
     }
 
     #[test]

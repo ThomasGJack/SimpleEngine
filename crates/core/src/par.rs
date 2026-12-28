@@ -76,6 +76,24 @@ where
     }
 }
 
+/// Comme [`par_aside`], pour un calcul qui revient à chaque tick : ses fils restent prêts, et tous ces
+/// calculs se partagent la moitié des cœurs. Le jeu ne les attend donc jamais pour ses propres
+/// morceaux. À appeler depuis un autre fil que celui du jeu.
+pub fn par_beside<R: Send>(work: impl FnOnce() -> R + Send) -> R {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    let pool = POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads((worker_threads() / 2).max(1))
+            .thread_name(|n| format!("à côté {n}"))
+            .build()
+            .ok()
+    });
+    match pool {
+        Some(pool) => pool.install(work),
+        None => work(),
+    }
+}
+
 /// Lance un long calcul à part, sur la moitié des cœurs au plus : ses [`par_for_each_mut`] ne
 /// prennent pas la place de ceux du jeu. Attend sa fin ; à appeler depuis un autre fil que celui
 /// du jeu. `at_once` calculs semblables se partagent ces cœurs.

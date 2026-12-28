@@ -108,9 +108,7 @@ impl Bulk {
             }
             sum
         };
-        let cells: Vec<u32> = (BLOCK as u32..soft.len() as u32).collect();
-        let found: Vec<Option<SkinPoint>> = se_core::par_map(&cells, 4096, |_, i| {
-            let i = *i as usize;
+        let point = |i: usize| -> Option<SkinPoint> {
             let around = corners(i);
             let values = around.map(|c| soft[c]);
             let wet = values.iter().filter(|v| **v < 0.0).count();
@@ -196,17 +194,31 @@ impl Bulk {
                 age: if count > 0.0 { old / count } else { 0.0 },
                 thread: free && through && thick < THREAD,
             })
+        };
+        // La surface ne passe que dans les blocs où elle change de côté, voisins compris.
+        let sides: Vec<(bool, bool)> = (soft.as_chunks::<BLOCK>().0.iter())
+            .map(|b| (b.iter().any(|v| *v < 0.0), b.iter().any(|v| *v >= 0.0)))
+            .collect();
+        let crossed: Vec<u32> = (1..sides.len() as u32)
+            .filter(|n| {
+                let near = grid.around(*n as usize).iter().map(|k| sides[*k as usize]);
+                let (wet, dry) = near.fold((false, false), |a, b| (a.0 | b.0, a.1 | b.1));
+                wet && dry
+            })
+            .collect();
+        let cells_of = |n: u32| n as usize * BLOCK..(n as usize + 1) * BLOCK;
+        let found: Vec<Vec<(u32, SkinPoint)>> = se_core::par_map(&crossed, 32, |_, n| {
+            (cells_of(*n))
+                .filter_map(|i| Some((i as u32, point(i)?)))
+                .collect()
         });
         let mut names = vec![NONE; soft.len()];
-        let mut points = Vec::new();
-        for (i, point) in cells.iter().zip(found) {
-            if let Some(point) = point {
-                names[*i as usize] = points.len() as u32;
-                points.push(point);
-            }
+        let mut points = Vec::with_capacity(found.iter().map(Vec::len).sum());
+        for (i, point) in found.into_iter().flatten() {
+            names[i as usize] = points.len() as u32;
+            points.push(point);
         }
-        let mut triangles = Vec::new();
-        for i in BLOCK..soft.len() {
+        let faces = |i: usize, triangles: &mut Vec<u32>| {
             let here = soft[i] < 0.0;
             for a in AXES {
                 let next = grid.up(a, i);
@@ -232,17 +244,27 @@ impl Bulk {
                     [a, c, b, a, d, c]
                 });
             }
-        }
+        };
+        let triangles = se_core::par_map(&crossed, 32, |_, n| {
+            let mut out = Vec::new();
+            for i in cells_of(*n) {
+                faces(i, &mut out);
+            }
+            out
+        })
+        .concat();
         // Une goutte seule ne remplit aucune cellule.
-        let loose = self
-            .parcels
-            .iter()
-            .filter(|p| {
-                let c = grid.index_of((self.gathered(p) / cell).floor().as_ivec3());
-                c < BLOCK || soft[c] > 0.35 * cell
-            })
-            .map(|p| self.droplet(p))
-            .collect();
+        let bunches: Vec<&[Parcel]> = self.parcels.chunks(1024).collect();
+        let loose = se_core::par_map(&bunches, 4, |_, bunch| {
+            (bunch.iter())
+                .filter(|p| {
+                    let c = grid.index_of((self.gathered(p) / cell).floor().as_ivec3());
+                    c < BLOCK || soft[c] > 0.35 * cell
+                })
+                .map(|p| self.droplet(p))
+                .collect::<Vec<_>>()
+        })
+        .concat();
         Skin {
             points,
             triangles,
@@ -296,15 +318,15 @@ fn mend(grid: &Grid, sharp: &[f32], soft: &mut [f32]) {
         let near = next(i);
         near < BLOCK || sharp[near] >= 0.0 || sharp[next(near)] >= 0.0
     };
-    for i in BLOCK..soft.len() {
-        if sharp[i] >= 0.0 || soft[i] <= sharp[i] {
-            continue;
+    se_core::par_for_each_mut(soft, CELLS, |i, soft| {
+        if i < BLOCK || sharp[i] >= 0.0 || *soft <= sharp[i] {
+            return;
         }
         let thin = |a| ends(i, &|c| grid.up(a, c)) && ends(i, &|c| grid.down(a, c));
         if AXES.into_iter().any(thin) {
-            soft[i] = sharp[i];
+            *soft = sharp[i];
         }
-    }
+    });
 }
 
 /// Distance à la surface qui enveloppe les particules (Zhu et Bridson, 2005) : un filet ou un film

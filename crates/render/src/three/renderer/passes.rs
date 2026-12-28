@@ -712,14 +712,15 @@ impl Renderer3d {
         }
     }
 
-    /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où les
-    /// précédents sont déjà dessinés, pour voir une cuve à travers une autre.
+    /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où sont déjà dessinés
+    /// ceux qu'il recouvre, pour voir une cuve à travers une autre ; ceux qui coulent sans se toucher à
+    /// l'écran partagent une copie.
     pub(super) fn draw_liquids(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
-        msaa: u32,
+        (msaa, view_proj): (u32, Mat4),
         (late, has_glass, lasting): (bool, bool, bool),
     ) {
         let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
@@ -732,11 +733,12 @@ impl Renderer3d {
                 slots.iter().all(|slot| slot.ready())
             });
         }
-        let last = order.len().saturating_sub(1);
+        let rounds = liquid.rounds(order, view_proj);
+        let last = rounds.len().saturating_sub(1);
         let around = (self.env.as_ref())
             .filter(|e| e.captured.iter().all(|c| *c))
             .map(|e| &e.cube_view);
-        for (i, item) in order.into_iter().enumerate() {
+        for (i, round) in rounds.iter().enumerate() {
             self.post.copy_depth(&gpu.device, encoder);
             let image = (
                 &targets.hdr[0],
@@ -762,7 +764,7 @@ impl Renderer3d {
                     &self.vault.mirror(),
                     around,
                 ),
-                item,
+                round,
                 &LiquidTargets {
                     depth: &targets.depth,
                     attachments: &attachments,
