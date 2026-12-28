@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody};
@@ -774,22 +775,29 @@ async fn put_object(
     State(s): State<Shared>,
     UrlPath(hash): UrlPath<String>,
     headers: HeaderMap,
-    body: Body,
+    mut body: Body,
 ) -> Response {
     let ready = with(&s, |d| {
         let owner = d.account(&headers)?;
         if !is_hex(&hash, 64) {
             return Err(bad("empreinte de fichier illisible"));
         }
-        let (today, most) = (now_unix() / 86_400, d.limits.daily_uploads);
+        let most = d.limits.game_bytes.max(MAX_IMAGE as u64);
+        let announced: Option<u64> = headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok()?.parse().ok());
+        if announced.is_some_and(|size| size > most) {
+            return Err(too_big(most));
+        }
+        let (today, daily) = (now_unix() / 86_400, d.limits.daily_uploads);
         if let Some(account) = d.accounts.get_mut(&owner) {
             if account.uploads.0 != today {
                 account.uploads = (today, 0);
             }
-            if account.uploads.1 >= most {
+            if account.uploads.1 >= daily {
                 return Err(no(
                     StatusCode::TOO_MANY_REQUESTS,
-                    format!("{most} fichiers envoyés aujourd'hui, le maximum : réessayer demain"),
+                    format!("{daily} fichiers envoyés aujourd'hui, le maximum : réessayer demain"),
                 ));
             }
             account.uploads.1 += 1;
@@ -797,12 +805,8 @@ async fn put_object(
         }
         d.save_accounts()?;
         let part = format!("{hash}.{}.part", random_id(4).map_err(broken)?);
-        let most = d.limits.game_bytes.max(MAX_IMAGE as u64);
         // La taille annoncée borne l'envoi : la place est gardée dès le début.
-        let limit = headers
-            .get(header::CONTENT_LENGTH)
-            .and_then(|v| v.to_str().ok()?.parse().ok())
-            .map_or(most, |size: u64| size.min(most));
+        let limit = announced.unwrap_or(most);
         if d.stored() + d.arriving + limit > d.limits.total_bytes {
             return Err(no(
                 StatusCode::INSUFFICIENT_STORAGE,
@@ -816,14 +820,57 @@ async fn put_object(
     });
     let (part, path, place) = match ready {
         Ok(ready) => ready,
-        Err(failure) => return reply(Err(failure)),
+        Err(failure) => {
+            // Qui attend le feu vert (« Expect ») n'envoie rien : lire serait le lui donner.
+            if !headers.contains_key(header::EXPECT) {
+                drain(&mut body).await;
+            }
+            return reply(Err(failure));
+        }
     };
-    let received = receive(body, &part, &hash, place.1).await;
+    let received = receive(&mut body, &part, &hash, place.1).await;
     let result = received.and_then(|()| std::fs::rename(&part, &path).map_err(broken));
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
+        drain(&mut body).await;
     }
     reply(result.map(|()| json!({ "stored": hash })))
+}
+
+fn too_big(limit: u64) -> Failure {
+    no(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        format!("fichier de plus de {} Mo", limit >> 20),
+    )
+}
+
+/// Lit et jette la suite d'un envoi refusé : fermer pendant que l'auteur envoie encore couperait la
+/// connexion avant qu'il ait lu pourquoi (Windows). 64 Mo ou 10 s au plus.
+async fn drain(body: &mut Body) {
+    let mut left = 64 * 1024 * 1024_usize;
+    let read = async {
+        while let Some(Ok(data)) = next_data(body).await {
+            left = left.saturating_sub(data.len());
+            if left == 0 {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(10), read).await;
+}
+
+/// Morceau suivant d'un envoi.
+async fn next_data(body: &mut Body) -> Option<Result<Bytes, axum::Error>> {
+    loop {
+        match std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await? {
+            Ok(frame) => {
+                if let Ok(data) = frame.into_data() {
+                    return Some(Ok(data));
+                }
+            }
+            Err(e) => return Some(Err(e)),
+        }
+    }
 }
 
 /// Place gardée pour un envoi, rendue à la fin, même si l'auteur coupe.
@@ -836,26 +883,18 @@ impl Drop for Arriving {
 }
 
 /// Écrit un envoi au fil de l'eau : sa taille et son empreinte sont vérifiées en route.
-async fn receive(mut body: Body, part: &Path, hash: &str, limit: u64) -> Result<(), Failure> {
+async fn receive(body: &mut Body, part: &Path, hash: &str, limit: u64) -> Result<(), Failure> {
     use sha2::Digest as _;
     if let Some(dir) = part.parent() {
         std::fs::create_dir_all(dir).map_err(broken)?;
     }
     let mut file = tokio::fs::File::create(part).await.map_err(broken)?;
     let (mut size, mut digest) = (0, sha2::Sha256::new());
-    while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
-        let Ok(data) = frame
-            .map_err(|e| bad(format!("envoi coupé : {e}")))?
-            .into_data()
-        else {
-            continue;
-        };
+    while let Some(data) = next_data(body).await {
+        let data = data.map_err(|e| bad(format!("envoi coupé : {e}")))?;
         size += data.len() as u64;
         if size > limit {
-            return Err(no(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                format!("fichier de plus de {} Mo", limit >> 20),
-            ));
+            return Err(too_big(limit));
         }
         digest.update(&data);
         file.write_all(&data).await.map_err(broken)?;

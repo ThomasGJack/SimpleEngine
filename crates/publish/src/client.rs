@@ -154,6 +154,10 @@ impl Service {
         if let Some(token) = &self.token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
+        // Un fichier refusé (trop gros, service plein) l'est avant de partir, pas au milieu.
+        if method == "PUT" {
+            request = request.header("Expect", "100-continue");
+        }
         let request = request.body(body).map_err(|e| self.fail(e))?;
         let mut response = self.agent.run(request).map_err(|e| self.fail(e))?;
         let status = response.status().as_u16();
