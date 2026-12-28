@@ -149,6 +149,11 @@ for apk in "$apks"/*.apk; do
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
   blocages "$out/$nom-complet.txt" "$paquet"
+  if grep -q "\[gpu\] erreur" "$journal"; then
+    echo "ÉCHEC : $nom, la carte graphique refuse un dessin"
+    grep -A12 "\[gpu\] erreur" "$journal" | head -40
+    echecs=$((echecs + 1))
+  fi
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
   adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
   tail -40 "$journal"

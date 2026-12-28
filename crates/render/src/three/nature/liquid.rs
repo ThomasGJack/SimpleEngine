@@ -983,7 +983,11 @@ impl LiquidRenderer {
                    (write, compare): (bool, wgpu::CompareFunction)| {
             let (device, layout) = (device.clone(), self.sea_layouts[layout].clone());
             Later::new(move || {
-                let more = [include_str!("sea_data.wgsl"), include_str!("sea.wgsl")];
+                let more = [
+                    include_str!("../half.wgsl"),
+                    include_str!("sea_data.wgsl"),
+                    include_str!("sea.wgsl"),
+                ];
                 let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("se_render.sea_shader"),
                     source: wgpu::ShaderSource::Wgsl(liquid_source(&more).into()),

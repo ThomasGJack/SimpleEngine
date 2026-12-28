@@ -91,7 +91,7 @@ const NO_PATH: vec4<u32> = vec4<u32>(0u);
 fn unpack_path(w: vec4<u32>, eye: vec3<f32>) -> Path {
     var out: Path;
     out.code = w.x >> 24u;
-    let light = unpack2x16float(w.w);
+    let light = unpack_halves(w.w);
     out.sum = light.x;
     out.all = light.y;
     out.clear = f32((w.x >> 17u) & 127u) * 100.0;
@@ -129,7 +129,7 @@ fn pack_path(p: Path) -> vec4<u32> {
         x | (clear << 17u) | (p.code << 24u),
         z | (u << 17u),
         y | (v << 16u),
-        pack2x16float(clamp(vec2<f32>(p.sum, p.all), vec2<f32>(-60000.0), vec2<f32>(60000.0))),
+        pack_halves(clamp(vec2<f32>(p.sum, p.all), vec2<f32>(-60000.0), vec2<f32>(60000.0))),
     );
 }
 

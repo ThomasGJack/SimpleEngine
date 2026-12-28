@@ -242,6 +242,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **La mer se dessine aussi sur une carte graphique simulée**, comme celle de l'émulateur Android : son calcul y était refusé en entier, et l'eau manquait.
+- **Le clavier du téléphone se ferme quand la partie en ligne s'ouvre.** Resté ouvert après la saisie d'un code, il cachait le jeu.
 - **Le serveur du jeu est de nouveau à portée du menu.** Depuis l'écran « Jouer entre amis », un jeu de course en ligne ne disait plus comment rejoindre son propre serveur : l'écran a un bouton « Rejoindre le serveur du jeu » quand le jeu en a un. Action d'écran `server`, pour un menu fait à la main.
 - **Un jeu trop lourd pour le service de publication est refusé avec la raison**, avant l'envoi. Sous Windows, la connexion se coupait sans explication.
 - **Une cuve d'eau posée sur le sol** a la bonne teinte, en temps réel comme dans l'image de référence, et ne change plus d'aspect pour un dixième de millimètre. Une cuve vide, seul liquide de la scène, ne ferme plus le jeu.
