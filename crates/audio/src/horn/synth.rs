@@ -5,10 +5,11 @@
 //! <https://core.ac.uk/download/201724596.pdf>. Le timbre des escargots et des sirènes de navire a
 //! été réglé sur les harmoniques mesurées de vrais avertisseurs (voir `docs/decisions.md`).
 
-use std::array::from_fn;
 use std::f64::consts::{PI, TAU};
 
-use super::design::{Horn, HornKind, HornNote};
+use glam::Vec4;
+
+use super::design::{Horn, HornKind, HornNote, MAX_NOTES};
 
 /// Fréquence du calcul (Hz) : les pavillons sont découpés en tranches d'un échantillon.
 pub(crate) const RATE: f64 = 48_000.0;
@@ -68,28 +69,104 @@ const ROOM: usize = 512;
 /// Pavillon : tranches dont la section change, l'onde se partage à chaque changement. Au bout,
 /// les graves repartent en arrière et les aigus sortent.
 ///
-/// Une onde avance d'une tranche par pas : c'est l'origine des tranches qui se déplace dans la
-/// mémoire, et chaque valeur se met à jour sur place. Le processeur en traite plusieurs à la fois.
+/// Une onde met un ou deux pas à traverser une tranche. À deux pas, les échantillons pairs et
+/// impairs ne se rencontrent jamais dans le pavillon : chacun a ses ondes et n'avance qu'à son tour,
+/// le calcul coûte moitié moins.
 #[derive(Clone)]
 struct Flare {
+    waves: Vec<Waves>,
+    /// Les ondes dont c'est le tour.
+    turn: usize,
+    /// Tranches moins une.
+    last: usize,
+    /// Partage de l'onde à chaque changement de section, complété par des zéros.
+    split: Vec<[f32; 4]>,
+    /// Impédance de la gorge.
+    z: f64,
+    /// Ce qui reste d'une onde après un aller dans le pavillon.
+    loss: f64,
+    mouth: Mouth,
+}
+
+/// Bouche d'un pavillon : elle renvoie les graves et laisse sortir les aigus.
+#[derive(Clone)]
+struct Mouth {
+    /// Inverse de l'impédance de la bouche.
+    open: f64,
+    k: f64,
+    y: f64,
+    u: f64,
+}
+
+/// Part des graves renvoyée par la bouche.
+const RETURNED: f64 = 0.985;
+
+impl Mouth {
+    /// Pression à un mètre, et onde renvoyée, quand l'onde `out` arrive à la bouche.
+    fn run(&mut self, out: f64) -> (f64, f64) {
+        self.y += (out - self.y) * self.k;
+        let back = -RETURNED * self.y;
+        let u = (out - back) * self.open;
+        let heard = AIR / (4.0 * PI) * (u - self.u) * RATE;
+        self.u = u;
+        (heard, back)
+    }
+}
+
+/// Ondes d'un pavillon dans les deux sens, une valeur par tranche.
+///
+/// Une onde avance d'une tranche à chaque tour : c'est l'origine des tranches qui se déplace dans
+/// la mémoire, et chaque valeur se met à jour sur place. Le processeur en traite plusieurs à la
+/// fois.
+#[derive(Clone)]
+struct Waves {
     /// La tranche `i` est en `ROOM - step + i`.
     forward: Vec<f32>,
     /// La tranche `i` est en `step + i`.
     backward: Vec<f32>,
     step: usize,
-    split: Vec<f32>,
-    /// Impédance de la gorge.
-    z: f64,
-    loss: f32,
-    mouth_z: f64,
-    mouth_k: f64,
-    mouth_y: f64,
-    mouth_u: f64,
+}
+
+impl Waves {
+    fn new(count: usize) -> Self {
+        Self {
+            forward: vec![0.0; count + ROOM + 4],
+            backward: vec![0.0; count + ROOM + 4],
+            step: 0,
+        }
+    }
+
+    /// Onde qui arrive à la bouche, `last` tranches plus loin que la gorge.
+    fn front(&mut self, last: usize) -> f32 {
+        if self.step == ROOM {
+            self.forward.copy_within(..=last, ROOM);
+            self.backward.copy_within(ROOM..=ROOM + last, 0);
+            self.step = 0;
+        }
+        self.forward[ROOM - self.step + last]
+    }
+
+    /// Avance d'une tranche, avec ce qui entre à la gorge et ce que renvoie la bouche, `last`
+    /// tranches plus loin.
+    fn advance(&mut self, split: &[[f32; 4]], last: usize, input: f32, back: f32) {
+        let (forward, _) = self.forward[ROOM - self.step..].as_chunks_mut::<4>();
+        let (backward, _) = self.backward[self.step + 1..].as_chunks_mut::<4>();
+        for ((x, y), split) in forward.iter_mut().zip(backward).zip(split) {
+            let (a, b) = (Vec4::from_array(*x), Vec4::from_array(*y));
+            let d = Vec4::from_array(*split) * (a - b);
+            *x = (a + d).to_array();
+            *y = (b + d).to_array();
+        }
+        self.step += 1;
+        self.forward[ROOM - self.step] = input;
+        self.backward[self.step + last] = back;
+    }
 }
 
 impl Flare {
-    fn new(length: f64, throat: f64, mouth: f64, cone: bool) -> Self {
-        let count = ((length / SPEED * RATE).round() as usize).max(6);
+    fn new(length: f64, throat: f64, mouth: f64, cone: bool, span: usize) -> Self {
+        let steps = ((length / SPEED * RATE).round() as usize).max(6) - 1;
+        let count = (steps as f64 / span as f64).round() as usize + 1;
         let radius = |i: usize| {
             let t = (i as f64 + 0.5) / count as f64;
             if cone {
@@ -98,58 +175,50 @@ impl Flare {
                 throat * (mouth / throat).powf(t)
             }
         };
-        let split = (0..count - 1)
-            .map(|i| {
-                let (a, b) = (radius(i).powi(2), radius(i + 1).powi(2));
-                ((a - b) / (a + b)) as f32
-            })
-            .collect();
+        let mut split = vec![[0.0; 4]; (count - 1).div_ceil(4)];
+        for i in 0..count - 1 {
+            let (a, b) = (radius(i).powi(2), radius(i + 1).powi(2));
+            split[i / 4][i % 4] = ((a - b) / (a + b)) as f32;
+        }
         let cutoff = (0.55 * SPEED / (TAU * mouth) * 1.6).min(0.45 * RATE);
         Self {
-            forward: vec![0.0; count + ROOM],
-            backward: vec![0.0; count + ROOM],
-            step: 0,
+            waves: vec![Waves::new(count); span],
+            turn: 0,
+            last: count - 1,
             split,
             z: AIR * SPEED / (PI * throat * throat),
-            loss: (-0.12 * length / count as f64).exp() as f32,
-            mouth_z: AIR * SPEED / (PI * mouth * mouth),
-            mouth_k: 1.0 - (-TAU * cutoff * DT).exp(),
-            mouth_y: 0.0,
-            mouth_u: 0.0,
+            loss: (-0.12 * length).exp(),
+            mouth: Mouth {
+                open: PI * mouth * mouth / (AIR * SPEED),
+                k: 1.0 - (-TAU * cutoff * DT).exp(),
+                y: 0.0,
+                u: 0.0,
+            },
         }
     }
 
     /// Onde qui revient à la gorge.
-    fn back(&self) -> f64 {
-        self.backward[self.step].into()
+    fn back(&self) -> f32 {
+        let waves = &self.waves[self.turn];
+        waves.backward[waves.step]
+    }
+
+    /// Onde qui arrive à la bouche, avant les pertes du trajet.
+    fn front(&mut self) -> f32 {
+        self.waves[self.turn].front(self.last)
+    }
+
+    /// Fait entrer `input` à la gorge et `back` à la bouche ; passe à l'échantillon suivant.
+    fn advance(&mut self, input: f32, back: f32) {
+        self.waves[self.turn].advance(&self.split, self.last, input, back);
+        self.turn = (self.turn + 1) % self.waves.len();
     }
 
     /// Fait entrer l'onde `input` à la gorge ; rend la pression à un mètre de la bouche.
     fn run(&mut self, input: f64) -> f64 {
-        let last = self.split.len();
-        if self.step == ROOM {
-            self.forward.copy_within(..=last, ROOM);
-            self.backward.copy_within(ROOM.., 0);
-            self.step = 0;
-        }
-        let first = ROOM - self.step;
-        let out = f64::from(self.forward[first + last]);
-        self.mouth_y += (out - self.mouth_y) * self.mouth_k;
-        let back = -0.985 * self.mouth_y;
-        let u = (out - back) / self.mouth_z;
-        let heard = AIR / (4.0 * PI) * (u - self.mouth_u) * RATE;
-        self.mouth_u = u;
-        let loss = self.loss;
-        let forward = &mut self.forward[first..first + last];
-        let backward = &mut self.backward[self.step + 1..=self.step + last];
-        for ((x, y), split) in forward.iter_mut().zip(backward).zip(&self.split) {
-            let d = split * (*x - *y);
-            *x = (*x + d) * loss;
-            *y = (*y + d) * loss;
-        }
-        self.step += 1;
-        self.forward[ROOM - self.step] = input as f32;
-        self.backward[self.step + last] = back as f32 * loss;
+        let out = f64::from(self.front()) * self.loss;
+        let (heard, back) = self.mouth.run(out);
+        self.advance(input as f32, (back * self.loss) as f32);
         heard
     }
 }
@@ -203,7 +272,7 @@ impl Electric {
             // La membrane d'une note plus haute est plus petite : elle vibre plus haut.
             let plate = 1300.0 * (hz / 420.0).max(0.7);
             Front::Shell {
-                flare: Flare::new(note.length.into(), 0.0075, note.mouth.into(), false),
+                flare: Flare::new(note.length.into(), 0.0075, note.mouth.into(), false, 1),
                 plate: [Ring::new(plate, PLATE_Q), Ring::new(plate * 1.83, PLATE_Q)],
             }
         };
@@ -272,7 +341,7 @@ impl Electric {
         push /= f64::from(OVER);
         match &mut self.front {
             Front::Shell { flare, plate } => {
-                let back = flare.back();
+                let back = f64::from(flare.back());
                 // De la chambre à la gorge, pas implicite : sinon le calcul s'emballe.
                 let q = AIR * SPEED * SPEED / CHAMBER / flare.z * DT;
                 self.chamber = (self.chamber + q * 2.0 * back) / (1.0 + q);
@@ -288,126 +357,203 @@ impl Electric {
     }
 }
 
-/// L'air comprimé décolle la membrane de son siège et passe par la fente ; l'onde du pavillon la
-/// commande en retour.
+/// Pas par tranche des pavillons à air : plus longs que ceux d'une voiture, ils y perdent moins d'un
+/// décibel par tiers d'octave.
+const AIR_SPAN: usize = 2;
+
+/// Notes à air comprimé calculées ensemble, par groupes de quatre.
+///
+/// L'air décolle chaque membrane de son siège et passe par la fente ; l'onde du pavillon la commande
+/// en retour.
 #[derive(Clone)]
-struct AirDriven {
-    flare: Flare,
-    throat: f64,
-    mass: f64,
-    stiffness: f64,
-    damping: f64,
-    pressure: f64,
-    cavity: f64,
-    inlet: f64,
-    rise: f64,
-    /// Surface côté chambre, surface côté gorge.
-    faces: [f64; 2],
-    /// Course à faire avant de quitter le siège.
-    rest: f64,
-    noise: Noise,
+struct Air {
+    groups: Vec<Four>,
+    flares: Vec<Flare>,
+    /// Ouverture de la valve, commune à toutes les notes, et le temps qu'elle prend (s).
     open: f64,
-    x: f64,
-    v: f64,
-    chamber: f64,
-    flow: f64,
-    hiss: f64,
+    rise: f64,
+    /// Souffle de chaque note.
+    noise: Vec<Noise>,
 }
 
-impl AirDriven {
-    fn new(horn: &Horn, note: HornNote, stiffness: Option<f64>) -> Self {
+/// Quatre membranes, une par voie ; une voie sans note reste muette.
+#[derive(Clone, Copy, Default)]
+struct Four {
+    /// Impédance de la gorge.
+    z: Vec4,
+    /// Tour de la fente (m), sur la racine de la masse volumique de l'air.
+    slit: Vec4,
+    pressure: Vec4,
+    /// 1,4 pas sur le volume de la chambre, pas sur la masse.
+    supple: Vec4,
+    light: Vec4,
+    inlet: Vec4,
+    /// Surface côté chambre, surface côté gorge.
+    faces: [Vec4; 2],
+    /// Force d'un débit sur la membrane, côté gorge.
+    gate: Vec4,
+    stiffness: Vec4,
+    damping: Vec4,
+    /// Course à faire avant de quitter le siège.
+    rest: Vec4,
+    x: Vec4,
+    v: Vec4,
+    chamber: Vec4,
+    flow: Vec4,
+    /// Pendant un échantillon : deux fois l'onde qui revient, air disponible, débit cumulé.
+    back: Vec4,
+    supply: Vec4,
+    total: Vec4,
+    /// Pertes d'un aller dans le pavillon, puis les quatre bouches (voir [`Mouth`]).
+    loss: Vec4,
+    open: Vec4,
+    k: Vec4,
+    y: Vec4,
+    u: Vec4,
+    hiss: Vec4,
+}
+
+impl Four {
+    /// Un pas de calcul de `dt` secondes.
+    #[inline]
+    fn step(&mut self, dt: f32) {
+        let s = Vec4::splat;
+        // Chaque ligne attend la précédente : ce qui ne dépend pas du débit se calcule d'abord.
+        let missing = self.supply - self.chamber;
+        let coming = self.inlet
+            * (missing.abs() * (2.0 / (AIR as f32 * 3.0)))
+                .sqrt()
+                .copysign(missing);
+        let swell = (s(ATMOSPHERE as f32) + self.chamber) * self.supple;
+        let seat = Vec4::select(
+            self.x.cmplt(Vec4::ZERO),
+            -2e6 * self.x - 40.0 * self.v,
+            Vec4::ZERO,
+        );
+        let own = seat + self.back * self.faces[1]
+            - self.stiffness * (self.x + self.rest)
+            - self.damping * self.v;
+        // Ce qui passe par la fente (Bernoulli) contre ce que le pavillon accepte.
+        let drive = 4.0 * (self.chamber - self.back).max(Vec4::ZERO);
+        let slit = self.slit * self.x.max(Vec4::ZERO);
+        let q = slit * slit;
+        let qz = q * self.z;
+        let u = 0.5 * ((qz * qz + q * drive).sqrt() - qz);
+        self.flow += (u - self.flow) * 0.31;
+        let u = self.flow;
+        self.total += u;
+        self.chamber = (self.chamber + swell * (coming - u)).max(Vec4::ZERO);
+        let push = self.chamber * self.faces[0] + u * self.gate;
+        self.v += (own + push) * self.light;
+        self.x += self.v * dt;
+    }
+}
+
+/// Une valeur par voie, sans passer par la mémoire : la relire d'un bloc ferait attendre.
+#[inline]
+fn four(lane: impl FnMut(usize) -> f32) -> Vec4 {
+    Vec4::from_array(std::array::from_fn(lane))
+}
+
+impl Air {
+    /// Pas de calcul par échantillon.
+    const OVER: u32 = 2;
+
+    fn new(horn: &Horn, notes: &[(HornNote, Option<f64>)]) -> Self {
         let a = &horn.air;
         let (mass, throat) = (f64::from(a.mass), f64::from(a.throat));
-        let hz = f64::from(note.hz);
-        let stiffness = stiffness.unwrap_or(mass * (TAU * hz * 1.35).powi(2));
+        let dt = DT / f64::from(Self::OVER);
         let pressure = f64::from(a.pressure) * 1e5;
         let back = PI * (f64::from(a.membrane).powi(2) - throat * throat) * 0.5;
+        let mut groups = vec![Four::default(); notes.len().div_ceil(4)];
+        let mut flares = Vec::new();
+        for (i, (note, known)) in notes.iter().enumerate() {
+            let stiffness = air_stiffness(horn, *note, *known);
+            let flare = Flare::new(
+                note.length.into(),
+                throat,
+                note.mouth.into(),
+                false,
+                AIR_SPAN,
+            );
+            let g = &mut groups[i / 4];
+            let [front, gate] = &mut g.faces;
+            for (lane, value) in [
+                (&mut g.z, flare.z),
+                (&mut g.slit, TAU * throat * 0.75 / AIR.sqrt()),
+                (&mut g.pressure, pressure),
+                (&mut g.supple, 1.4 * dt / f64::from(a.cavity)),
+                (&mut g.light, dt / mass),
+                (&mut g.inlet, a.inlet.into()),
+                (front, back),
+                (gate, PI * throat * throat),
+                (&mut g.gate, PI * throat * throat * flare.z),
+                (&mut g.stiffness, stiffness),
+                (&mut g.damping, 0.05 * (stiffness * mass).sqrt()),
+                (&mut g.loss, flare.loss),
+                (&mut g.open, flare.mouth.open * AIR / (4.0 * PI) * RATE),
+                (&mut g.k, flare.mouth.k),
+                (&mut g.rest, f64::from(a.seat) * pressure * back / stiffness),
+            ] {
+                lane[i % 4] = value as f32;
+            }
+            flares.push(flare);
+        }
         Self {
-            flare: Flare::new(note.length.into(), throat, note.mouth.into(), false),
-            throat,
-            mass,
-            stiffness,
-            damping: 0.05 * (stiffness * mass).sqrt(),
-            pressure,
-            cavity: a.cavity.into(),
-            inlet: a.inlet.into(),
-            rise: a.rise.into(),
-            faces: [back, PI * throat * throat],
-            rest: f64::from(a.seat) * pressure * back / stiffness,
-            noise: Noise(77 + note.hz as u32),
+            groups,
+            flares,
             open: 0.0,
-            x: 0.0,
-            v: 0.0,
-            chamber: 0.0,
-            flow: 0.0,
-            hiss: 0.0,
+            rise: a.rise.into(),
+            noise: notes
+                .iter()
+                .map(|(note, _)| Noise(77 + note.hz as u32))
+                .collect(),
         }
     }
 
-    /// Fait avancer `N` notes ensemble : le processeur calcule deux notes presque au prix d'une.
-    fn step<const N: usize>(mut notes: [&mut Self; N], held: bool) -> [f64; N] {
-        const OVER: u32 = 4;
-        let dt = DT / f64::from(OVER);
-        let back: [f64; N] = from_fn(|i| notes[i].flare.back());
-        let z: [f64; N] = from_fn(|i| notes[i].flare.z);
-        let supply: [f64; N] = from_fn(|i| {
-            let n = &mut *notes[i];
-            let (target, time) = if held { (1.0, n.rise) } else { (0.0, 0.012) };
-            n.open += (target - n.open) * dt / time;
-            n.pressure * n.open
-        });
-        let round: [f64; N] = from_fn(|i| TAU * notes[i].throat * 0.75);
-        let supple: [f64; N] = from_fn(|i| 1.4 * dt / notes[i].cavity);
-        let light: [f64; N] = from_fn(|i| dt / notes[i].mass);
-        let inlet: [f64; N] = from_fn(|i| notes[i].inlet);
-        let faces: [[f64; 2]; N] = from_fn(|i| notes[i].faces);
-        let stiffness: [f64; N] = from_fn(|i| notes[i].stiffness);
-        let damping: [f64; N] = from_fn(|i| notes[i].damping);
-        let rest: [f64; N] = from_fn(|i| notes[i].rest);
-        let mut x: [f64; N] = from_fn(|i| notes[i].x);
-        let mut v: [f64; N] = from_fn(|i| notes[i].v);
-        let mut chamber: [f64; N] = from_fn(|i| notes[i].chamber);
-        let mut flow: [f64; N] = from_fn(|i| notes[i].flow);
-        let mut mean = [0.0; N];
-        for _ in 0..OVER {
-            for i in 0..N {
-                let slit = round[i] * x[i].max(0.0);
-                // Ce qui passe par la fente (Bernoulli) contre ce que le pavillon accepte.
-                let drive = (chamber[i] - 2.0 * back[i]).max(0.0);
-                let q = slit * slit * (1.0 / AIR);
-                let u = 0.5 * ((q * (q * z[i] * z[i] + 4.0 * drive)).sqrt() - q * z[i]);
-                flow[i] += (u - flow[i]) * 0.17;
-                let u = flow[i];
-                mean[i] += u;
-                let gate = 2.0 * back[i] + z[i] * u;
-                let missing = supply[i] - chamber[i];
-                let coming = inlet[i]
-                    * (missing.abs() * (2.0 / (AIR * 3.0)))
-                        .sqrt()
-                        .copysign(missing);
-                chamber[i] += (ATMOSPHERE + chamber[i]) * supple[i] * (coming - u);
-                chamber[i] = chamber[i].max(0.0);
-                let seat = if x[i] < 0.0 {
-                    -2e6 * x[i] - 40.0 * v[i]
-                } else {
-                    0.0
-                };
-                let force = chamber[i] * faces[i][0] + gate * faces[i][1]
-                    - stiffness[i] * (x[i] + rest[i])
-                    - damping[i] * v[i]
-                    + seat;
-                v[i] += force * light[i];
-                x[i] += v[i] * dt;
+    /// Pression à un mètre de chaque note, à l'échantillon suivant.
+    fn step(&mut self, held: bool, out: &mut [f64]) {
+        let dt = (DT / f64::from(Self::OVER)) as f32;
+        let (target, time) = if held { (1.0, self.rise) } else { (0.0, 0.012) };
+        self.open += (target - self.open) * DT / (4.0 * time);
+        for (g, flares) in self.groups.iter_mut().zip(self.flares.chunks(4)) {
+            g.back = 2.0 * four(|i| flares.get(i).map_or(0.0, Flare::back));
+            g.supply = g.pressure * self.open as f32;
+            g.total = Vec4::ZERO;
+        }
+        // Un pas de tous les groupes, puis le suivant : le processeur les mène de front.
+        for _ in 0..Self::OVER {
+            for g in &mut self.groups {
+                g.step(dt);
             }
         }
-        from_fn(|i| {
-            let n = &mut *notes[i];
-            (n.x, n.v, n.chamber, n.flow) = (x[i], v[i], chamber[i], flow[i]);
-            n.hiss += (n.noise.next() - n.hiss) * 0.2;
-            let mean = mean[i] / f64::from(OVER);
-            n.flare.run(back[i] + z[i] * mean * (1.0 + 0.012 * n.hiss))
-        })
+        let notes = self.flares.chunks_mut(4).zip(self.noise.chunks_mut(4));
+        for ((g, (flares, noise)), out) in self.groups.iter_mut().zip(notes).zip(out.chunks_mut(4))
+        {
+            let puff = four(|i| noise.get_mut(i).map_or(0.0, |n| n.next() as f32));
+            let front = four(|i| flares.get_mut(i).map_or(0.0, Flare::front));
+            g.hiss += (puff - g.hiss) * 0.2;
+            let mean = g.total * (1.0 / Self::OVER as f32);
+            let input = 0.5 * g.back + g.z * mean * (1.0 + 0.012 * g.hiss);
+            let front = front * g.loss;
+            g.y += (front - g.y) * g.k;
+            let back = -(RETURNED as f32) * g.y;
+            let u = (front - back) * g.open;
+            let heard = u - g.u;
+            g.u = u;
+            let back = back * g.loss;
+            let (input, back, heard) = (input.to_array(), back.to_array(), heard.to_array());
+            for (i, (flare, out)) in flares.iter_mut().zip(out).enumerate() {
+                flare.advance(input[i], back[i]);
+                *out = heard[i].into();
+            }
+        }
     }
+}
+
+/// Raideur de la membrane d'une note à air : celle qu'on a trouvée, ou un premier essai.
+fn air_stiffness(horn: &Horn, note: HornNote, known: Option<f64>) -> f64 {
+    known.unwrap_or(f64::from(horn.air.mass) * (TAU * f64::from(note.hz) * 1.35).powi(2))
 }
 
 /// Roue dentée lancée par un petit moteur : chaque dent frappe la membrane.
@@ -426,7 +572,7 @@ struct Toothed {
 impl Toothed {
     fn new(note: HornNote) -> Self {
         Self {
-            flare: Flare::new(note.length.into(), 0.011, note.mouth.into(), true),
+            flare: Flare::new(note.length.into(), 0.011, note.mouth.into(), true, 1),
             teeth: note.hz.into(),
             rings: [
                 Ring::new(520.0, 1.6),
@@ -460,53 +606,61 @@ impl Toothed {
         };
         let [a, b, c] = &mut self.rings;
         let v = a.run(hit) * 1.3 + b.run(hit) + c.run(hit) * 0.8;
-        self.flare.run(self.flare.back() + v * 5200.0)
+        self.flare.run(f64::from(self.flare.back()) + v * 5200.0)
     }
 }
 
+/// Les notes d'un avertisseur.
 #[derive(Clone)]
-enum Tone {
-    Electric(Electric),
-    Air(AirDriven),
-    Toothed(Toothed),
+enum Tones {
+    Electric(Vec<Electric>),
+    Air(Air),
+    Toothed(Vec<Toothed>),
 }
 
-impl Tone {
-    fn new(horn: &Horn, note: HornNote, stiffness: Option<f64>) -> Self {
+impl Tones {
+    /// Une raideur absente est devinée.
+    fn new(horn: &Horn, notes: &[(HornNote, Option<f64>)]) -> Self {
         match horn.kind {
-            HornKind::Escargot | HornKind::Disque => {
-                Self::Electric(Electric::new(horn, note, stiffness))
+            HornKind::Escargot | HornKind::Disque => Self::Electric(
+                notes
+                    .iter()
+                    .map(|(note, stiffness)| Electric::new(horn, *note, *stiffness))
+                    .collect(),
+            ),
+            HornKind::Air => Self::Air(Air::new(horn, notes)),
+            HornKind::Dents => {
+                Self::Toothed(notes.iter().map(|(note, _)| Toothed::new(*note)).collect())
             }
-            HornKind::Air => Self::Air(AirDriven::new(horn, note, stiffness)),
-            HornKind::Dents => Self::Toothed(Toothed::new(note)),
         }
     }
 
-    fn step(&mut self, held: bool) -> f64 {
+    /// Pression à un mètre de chaque note, à l'échantillon suivant.
+    fn step(&mut self, held: bool, out: &mut [f64]) {
         match self {
-            Self::Electric(t) => t.step(held),
-            Self::Air(t) => {
-                let [y] = AirDriven::step([t], held);
-                y
+            Self::Electric(notes) => {
+                for (n, out) in notes.iter_mut().zip(out) {
+                    *out = n.step(held);
+                }
             }
-            Self::Toothed(t) => t.step(held),
+            Self::Air(notes) => notes.step(held, out),
+            Self::Toothed(notes) => {
+                for (n, out) in notes.iter_mut().zip(out) {
+                    *out = n.step(held);
+                }
+            }
         }
     }
 
-    /// Fait avancer deux notes d'un même avertisseur.
-    fn step_two(a: &mut Self, b: &mut Self, held: bool) -> [f64; 2] {
-        match (a, b) {
-            (Self::Air(a), Self::Air(b)) => AirDriven::step([a, b], held),
-            (a, b) => [a.step(held), b.step(held)],
-        }
-    }
-
-    fn stiffness(&self) -> Option<f64> {
-        match self {
-            Self::Electric(t) => Some(t.stiffness),
-            Self::Air(t) => Some(t.stiffness),
-            Self::Toothed(_) => None,
-        }
+    /// `count` échantillons de la seule première note, avertisseur tenu.
+    fn first(&mut self, count: usize) -> Vec<f64> {
+        (0..count)
+            .map(|_| {
+                let mut y = [0.0];
+                self.step(true, &mut y);
+                y[0]
+            })
+            .collect()
     }
 }
 
@@ -547,20 +701,25 @@ pub(crate) fn pitch(y: &[f64], low: f64, high: f64) -> Option<f64> {
     Some(RATE / (lag as f64 + shift))
 }
 
+/// Ouverture de la valve (s) quand on accorde ou qu'on mesure un avertisseur.
+const QUICK: f32 = 0.012;
+
 /// Accorde la membrane sur la note voulue, comme la vis de réglage d'un vrai avertisseur.
 fn tuned(horn: &Horn, note: HornNote) -> Option<f64> {
     let mut reference = horn.clone();
     reference.voltage = 13.0;
-    reference.air.rise = 0.012;
+    reference.air.rise = QUICK;
     let want = f64::from(note.hz);
-    let mut stiffness = Tone::new(&reference, note, None).stiffness()?;
+    let mut stiffness = match horn.kind {
+        HornKind::Escargot | HornKind::Disque => Electric::new(&reference, note, None).stiffness,
+        HornKind::Air => air_stiffness(&reference, note, None),
+        HornKind::Dents => return None,
+    };
     let (mut best, mut error) = (stiffness, f64::INFINITY);
     for _ in 0..9 {
-        let mut tone = Tone::new(&reference, note, Some(stiffness));
-        for _ in 0..7680 {
-            tone.step(true);
-        }
-        let heard: Vec<f64> = (0..5760).map(|_| tone.step(true)).collect();
+        let mut tone = Tones::new(&reference, &[(note, Some(stiffness))]);
+        tone.first(7680);
+        let heard = tone.first(5760);
         let Some(hz) = pitch(&heard, want * 0.4, want * 2.6) else {
             stiffness *= 1.12;
             continue;
@@ -581,11 +740,11 @@ fn tuned(horn: &Horn, note: HornNote) -> Option<f64> {
 #[derive(Clone)]
 struct Around {
     delays: [usize; 8],
-    fade: [f64; 8],
-    soft: [f64; 8],
-    lines: Vec<[f64; 8]>,
+    fade: [Vec4; 2],
+    soft: [Vec4; 2],
+    lines: Vec<[f32; 8]>,
     at: usize,
-    level: f64,
+    level: f32,
 }
 
 /// Mémoire des échos (échantillons, puissance de deux).
@@ -597,10 +756,11 @@ impl Around {
         let stretch = if far { 2.2 } else { 1.0 };
         let delays = [19.0, 23.0, 31.0, 37.0, 43.0, 53.0, 61.0, 73.0_f64]
             .map(|ms| ((ms * stretch * 0.001 * RATE).round() as usize).min(8000));
+        let fade = delays.map(|d| 0.001_f64.powf(d as f64 * DT / tail.max(0.05)) as f32);
         Self {
             delays,
-            fade: delays.map(|d| 0.001_f64.powf(d as f64 * DT / tail.max(0.05))),
-            soft: [0.0; 8],
+            fade: [Vec4::from_slice(&fade), Vec4::from_slice(&fade[4..])],
+            soft: [Vec4::ZERO; 2],
             lines: vec![[0.0; 8]; MEMORY],
             at: 0,
             level: if far { 0.056 } else { 0.035 },
@@ -608,46 +768,86 @@ impl Around {
     }
 
     fn run(&mut self, x: f64) -> f64 {
+        /// Un écho sur deux est retourné.
+        const TURNED: Vec4 = Vec4::new(1.0, -1.0, 1.0, -1.0);
         self.at = (self.at + 1) % MEMORY;
-        let (mut sum, mut out) = (0.0, 0.0);
-        for i in 0..8 {
-            let late = self.lines[(self.at + MEMORY - self.delays[i]) % MEMORY][i];
-            self.soft[i] += (late * self.fade[i] - self.soft[i]) * 0.45;
-            sum += self.soft[i];
-            out += if i % 2 == 1 {
-                -self.soft[i]
-            } else {
-                self.soft[i]
-            };
-        }
-        self.lines[self.at] = self.soft.map(|z| x + z - sum / 4.0);
-        out * self.level
+        let late: [f32; 8] =
+            std::array::from_fn(|i| self.lines[(self.at + MEMORY - self.delays[i]) % MEMORY][i]);
+        let [a, b] = &mut self.soft;
+        *a += (Vec4::from_slice(&late) * self.fade[0] - *a) * 0.45;
+        *b += (Vec4::from_slice(&late[4..]) * self.fade[1] - *b) * 0.45;
+        let both = *a + *b;
+        let add = Vec4::splat(x as f32 - 0.25 * both.element_sum());
+        let line = &mut self.lines[self.at];
+        (*a + add).write_to_slice(&mut line[..4]);
+        (*b + add).write_to_slice(&mut line[4..]);
+        f64::from(both.dot(TURNED) * self.level)
     }
-}
-
-/// Une note et ses deux rebonds.
-#[derive(Clone)]
-struct Mounted {
-    tone: Tone,
-    /// Pression de la note seule à cet instant.
-    now: f64,
-    past: Vec<f64>,
-    /// Retards du rebond sur la carrosserie et sur le sol (échantillons).
-    late: [usize; 2],
-    soft: [f64; 2],
 }
 
 /// Mémoire des rebonds (échantillons, puissance de deux).
 const BOUNCE: usize = 1024;
 
+/// Rebonds des notes sur la carrosserie et sur le sol.
+#[derive(Clone)]
+struct Bounces {
+    /// Ce que chaque note vient de jouer.
+    past: Vec<[f64; MAX_NOTES]>,
+    /// Retards de chaque note, par la carrosserie et par le sol (échantillons).
+    late: Vec<[usize; 2]>,
+    /// Toutes les notes s'adoucissent pareil : une fois suffit pour leur somme.
+    soft: [f64; 2],
+    /// Force des rebonds.
+    share: f64,
+    at: usize,
+}
+
+impl Bounces {
+    fn new(count: usize, big: bool) -> Self {
+        let late = (0..count).map(|i| {
+            let i = i as f64;
+            // Chemin en plus (m) : par la carrosserie, par le sol.
+            let extra = if big {
+                [0.5 + 0.13 * i, 2.3 + 0.17 * i]
+            } else {
+                [0.12 + 0.035 * i, 0.59 + 0.06 * i]
+            };
+            extra.map(|m| (m / SPEED * RATE).round() as usize)
+        });
+        Self {
+            past: vec![[0.0; MAX_NOTES]; BOUNCE],
+            late: late.collect(),
+            soft: [0.0; 2],
+            share: if big { 0.3 } else { 1.0 },
+            at: 0,
+        }
+    }
+
+    /// Somme des notes et de leurs rebonds.
+    fn run(&mut self, notes: &[f64]) -> f64 {
+        self.at = (self.at + 1) % BOUNCE;
+        let mut late = [0.0; 2];
+        for (i, (&y, [body, ground])) in notes.iter().zip(&self.late).enumerate() {
+            self.past[self.at][i] = y;
+            late[0] += self.past[(self.at + BOUNCE - body) % BOUNCE][i];
+            late[1] += self.past[(self.at + BOUNCE - ground) % BOUNCE][i];
+        }
+        self.soft[0] += (late[0] - self.soft[0]) * 0.35;
+        self.soft[1] += (late[1] - self.soft[1]) * 0.5;
+        let sum: f64 = notes.iter().sum();
+        (sum + self.share * (0.5 * self.soft[0] + 0.6 * self.soft[1])) / 1.3
+    }
+}
+
 /// Avertisseur prêt à sonner : accordé, et ramené au même niveau que les autres.
 #[derive(Clone)]
 pub struct HornSynth {
-    notes: Vec<Mounted>,
+    tones: Tones,
+    /// Pression de chaque note seule à cet instant.
+    now: Vec<f64>,
+    /// Absents d'un avertisseur qui n'est pas monté sur un véhicule.
+    bounces: Option<Bounces>,
     around: Option<Around>,
-    mounted: bool,
-    big: bool,
-    at: usize,
     held: bool,
     gain: f64,
     /// Niveau à deux mètres (dB).
@@ -671,29 +871,16 @@ impl HornSynth {
     pub fn new(horn: &Horn) -> Self {
         let horn = horn.safe();
         let big = horn.kind == HornKind::Air;
-        let samples = |m: f64| (m / SPEED * RATE).round() as usize;
-        let notes = horn.notes.iter().enumerate().map(|(i, note)| {
-            let i = i as f64;
-            // Chemin en plus (m) : par la carrosserie, par le sol.
-            let extra = if big {
-                [0.5 + 0.13 * i, 2.3 + 0.17 * i]
-            } else {
-                [0.12 + 0.035 * i, 0.59 + 0.06 * i]
-            };
-            Mounted {
-                tone: Tone::new(&horn, *note, tuned(&horn, *note)),
-                now: 0.0,
-                past: vec![0.0; BOUNCE],
-                late: extra.map(samples),
-                soft: [0.0; 2],
-            }
-        });
+        let tuned: Vec<_> = horn
+            .notes
+            .iter()
+            .map(|note| (*note, tuned(&horn, *note)))
+            .collect();
         let ready = Self {
-            notes: notes.collect(),
+            tones: Tones::new(&horn, &tuned),
+            now: vec![0.0; tuned.len()],
+            bounces: horn.mounted.then(|| Bounces::new(tuned.len(), big)),
             around: (horn.tail > 0.0).then(|| Around::new(horn.tail.into())),
-            mounted: horn.mounted,
-            big,
-            at: 0,
             held: false,
             gain: 1.0,
             level_db: 0.0,
@@ -701,20 +888,24 @@ impl HornSynth {
             loud: 0.0,
             volume: 1.0,
         };
-        let mut trial = ready.clone();
-        trial.held = true;
+        // Mesuré valve grande ouverte : une valve lente n'aurait pas fini de s'ouvrir, et l'avertisseur
+        // hurlerait ensuite.
+        let mut quick = horn.clone();
+        quick.air.rise = QUICK;
+        let mut trial = Self {
+            tones: Tones::new(&quick, &tuned),
+            held: true,
+            ..ready.clone()
+        };
         for _ in 0..12_000 {
             trial.pressure();
         }
         let sum: f64 = (0..12_000).map(|_| trial.pressure().powi(2)).sum();
         let rms = (sum / 12_000.0).sqrt();
-        let heard = ready.notes.iter().map(|n| {
-            let mut tone = n.tone.clone();
-            for _ in 0..12_000 {
-                tone.step(true);
-            }
-            let y: Vec<f64> = (0..5760).map(|_| tone.step(true)).collect();
-            pitch(&y, 40.0, 1200.0).unwrap_or(0.0) as f32
+        let heard = tuned.iter().map(|note| {
+            let mut tone = Tones::new(&quick, &[*note]);
+            tone.first(12_000);
+            pitch(&tone.first(5760), 40.0, 1200.0).unwrap_or(0.0) as f32
         });
         Self {
             heard: heard.collect(),
@@ -757,28 +948,11 @@ impl HornSynth {
     }
 
     fn pressure(&mut self) -> f64 {
-        self.at = (self.at + 1) % BOUNCE;
-        let share = if self.big { 0.3 } else { 1.0 };
-        let mut sum = 0.0;
-        let (pairs, alone) = self.notes.as_chunks_mut::<2>();
-        for [a, b] in pairs {
-            [a.now, b.now] = Tone::step_two(&mut a.tone, &mut b.tone, self.held);
-        }
-        for n in alone {
-            n.now = n.tone.step(self.held);
-        }
-        for n in &mut self.notes {
-            let y = n.now;
-            if !self.mounted {
-                sum += y;
-                continue;
-            }
-            n.past[self.at] = y;
-            let late = n.late.map(|d| n.past[(self.at + BOUNCE - d) % BOUNCE]);
-            n.soft[0] += (late[0] - n.soft[0]) * 0.35;
-            n.soft[1] += (late[1] - n.soft[1]) * 0.5;
-            sum += (y + share * (0.5 * n.soft[0] + 0.6 * n.soft[1])) / 1.3;
-        }
+        self.tones.step(self.held, &mut self.now);
+        let sum = match &mut self.bounces {
+            Some(bounces) => bounces.run(&self.now),
+            None => self.now.iter().sum(),
+        };
         let around = self.around.as_mut().map_or(0.0, |a| a.run(sum));
         sum + around
     }
@@ -794,6 +968,7 @@ impl HornSynth {
 
 #[cfg(test)]
 mod tests {
+    use super::super::design::AirParts;
     use super::*;
 
     /// Une seconde de son tenu, après `skip` s.
@@ -881,5 +1056,57 @@ mod tests {
         assert!(s.is_silent());
         let again = loud(&steady(&mut s, 0.3));
         assert!((again / first - 1.0).abs() < 0.2, "{first} puis {again}");
+    }
+
+    #[test]
+    fn no_air_horn_blows_up() {
+        // Des pièces tirées au hasard dans tout ce qu'une phrase ou un réglage permet, valve lente
+        // comprise : jamais plus fort que les autres avertisseurs.
+        let mut noise = Noise(12_345);
+        let mut pick =
+            |low: f32, high: f32| low * (high / low).powf((noise.next() as f32 + 1.0) / 2.0);
+        for i in 0..24 {
+            let mut horn = Horn::preset("paquebot").unwrap();
+            horn.notes.truncate(1);
+            let note = &mut horn.notes[0];
+            note.hz = pick(70.0, 700.0);
+            note.length = pick(0.12, 2.4);
+            note.mouth = pick(0.02, 0.25);
+            horn.air = AirParts {
+                pressure: pick(2.5, 9.0),
+                mass: pick(0.01, 2.0),
+                throat: pick(0.005, 0.045),
+                membrane: pick(0.03, 0.15),
+                seat: pick(0.02, 0.6),
+                cavity: pick(1e-5, 2e-3),
+                inlet: pick(2e-5, 6e-4),
+                rise: pick(0.005, 0.3),
+            };
+            let mut s = HornSynth::new(&horn);
+            let x = steady(&mut s, 0.5);
+            let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+            assert!(s.pressure().is_finite(), "{i} : {horn:?}");
+            assert!(rms < 2.0 * LEVEL as f32, "{i} : {rms}, {horn:?}");
+        }
+    }
+
+    #[test]
+    fn a_slow_valve_does_not_make_a_horn_scream() {
+        // Mesuré avant la fin de l'ouverture, cet avertisseur sortait quinze fois trop fort.
+        let mut horn = Horn::preset("train").unwrap();
+        horn.notes.truncate(1);
+        horn.air = AirParts {
+            pressure: 7.4,
+            mass: 0.83,
+            membrane: 0.0396,
+            throat: 0.0298,
+            seat: 0.3,
+            cavity: 5.4e-4,
+            inlet: 5.3e-4,
+            rise: 0.27,
+        };
+        let x = steady(&mut HornSynth::new(&horn), 0.5);
+        let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        assert!(rms < 2.0 * LEVEL as f32, "{rms}");
     }
 }

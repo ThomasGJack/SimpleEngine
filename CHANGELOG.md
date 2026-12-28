@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Klaxons, trompes et sirènes (phase 227).** Chaque véhicule a son avertisseur : deux notes pour une voiture, un accord pour un train, une sirène très grave pour un paquebot. Touche H ; à la manette, gâchette haute gauche dans une course, B dans une partie en ligne ; les autres joueurs l'entendent. Le son est calculé pièce par pièce, sans enregistrement. Un avertisseur à valve très lente ne sort plus beaucoup trop fort.
 - **Les assistants IA trouvent mieux les outils du moteur.** `find_tools` comprend une demande en français ou en anglais et place le bon outil parmi les cinq premiers bien plus souvent, avec ses arguments pour l'appeler aussitôt. Chaque outil porte aussi des mots-clés anglais, que cherchent Claude Code et Codex.
 - **Rien n'est plus coupé.** Claude Code s'arrête à 2 048 caractères par outil : la liste des effets d'image, trois fois plus longue, passe dans `get_render_settings {effect}`. Un contrôle automatique refuse un outil trop long, mal décrit ou qu'un logiciel d'IA rejetterait.
 - **Des erreurs qui remettent l'IA sur la voie** : arguments attendus rappelés après un appel raté, noms presque justes acceptés, réponses environ 20 % plus courtes.
