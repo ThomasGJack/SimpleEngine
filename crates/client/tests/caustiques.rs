@@ -260,7 +260,7 @@ fn a_flat_pane_sends_the_sun_back() {
     // De côté : une surface rugueuse y renvoie autant le soleil que son reflet. De face, elle renvoie
     // moins le second, ce qui cachait un reflet compté deux fois.
     let view = camera(Vec3::new(0.5, 1.0, 0.28), Vec3::new(0.0, 0.0, 0.28));
-    let both = [floor.clone(), pane];
+    let both = [floor, pane];
     let mut f = frame(&both, view, 0.0);
     f.light = sun(toward, 4.0);
     f.light.shadows = true;
