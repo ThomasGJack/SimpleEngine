@@ -465,6 +465,14 @@ fn glass_and_puffs(veil: bool) {
 fn both_ways_of_drawing_a_volume_agree() {
     let mut r = OffscreenRenderer::new(W, H).unwrap();
     let ground = floor(&mut r);
+    // Des poteaux devant, dans et derrière la flamme : la fumée s'arrête net à leur bord.
+    let mut scene = vec![ground];
+    for (x, z) in [(-0.5, 1.5), (0.1, 0.0), (0.5, -1.5)] {
+        let mut post = ground;
+        post.transform = Mat4::from_translation(Vec3::new(x, 1.5, z))
+            * Mat4::from_scale(Vec3::new(0.12, 3.0, 0.12));
+        scene.push(post);
+    }
     let volumes = [system(VolumeParams {
         size: Vec3::new(4.0, 6.0, 4.0),
         ..VolumeParams::default()
@@ -484,7 +492,7 @@ fn both_ways_of_drawing_a_volume_agree() {
                 transparency: PostSettings::preset(Quality::Medium).transparency,
                 ..post()
             },
-            ..Frame3d::new(camera(), std::slice::from_ref(&ground))
+            ..Frame3d::new(camera(), &scene)
         })
         .unwrap()
     };
@@ -493,7 +501,12 @@ fn both_ways_of_drawing_a_volume_agree() {
     save("volume_direct", &direct);
     save("volume_trie", &sorted);
     let gap = difference(&direct, &sorted);
+    let far = direct.rgba().iter().zip(sorted.rgba());
+    let far = far.filter(|(a, b)| a.abs_diff(**b) > 24).count() as f32;
+    let far = far / direct.rgba().len() as f32;
+    println!("{gap} niveaux, {far} de valeurs loin");
     assert!(gap < 1.0, "{gap} niveaux");
+    assert!(far < 0.002, "{far} de l'image");
 }
 
 /// Un nuage de six cents bouffées : la couche des voiles ressemble au dessin bouffée par bouffée,

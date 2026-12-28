@@ -6,7 +6,7 @@ const SLICES: u32 = 8u;
 @fragment
 fn fs_volume_oit(in: VolumeOut) -> OitOut {
     let opaque = textureLoad(oit_depth, vec2<i32>(in.clip.xy), 0).r;
-    let span = ray_span(in, opaque);
+    let span = ray_span(in.clip.xy, in.size, opaque);
     var out: OitOut;
     if span.far <= span.near {
         return out;

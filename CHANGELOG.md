@@ -245,6 +245,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Un feu dégage exactement la puissance demandée** : le calcul des flammes créait un peu de combustible, soit 5 % de chaleur de trop.
+- **Flammes et fumées plus légères à l'image.** Un feu se dessine en ne parcourant que sa colonne de flammes et de fumée, et plusieurs feux séparés ne passent plus par le tri des transparents.
 - **La lumière d'un feu suit l'heure sur une image à l'arrêt.** Passer du jour à la nuit sans lancer la partie laissait autour du feu la faible lumière du jour.
 - Une flamme éblouissante n'est plus jaune citron avec la courbe d'image par défaut (ACES) : elle pâlit vers le blanc, comme sur une photo.
 - **Un jeu trop lourd pour le service de publication est refusé avec la raison**, avant l'envoi. Sous Windows, la connexion se coupait sans explication.

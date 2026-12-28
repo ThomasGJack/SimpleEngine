@@ -20,6 +20,8 @@ use crate::GpuContext;
 const CLUSTERS: [u32; 3] = [4, 6, 4];
 const CLUSTER_COUNT: usize = (CLUSTERS[0] * CLUSTERS[1] * CLUSTERS[2]) as usize;
 const CLUSTER_BYTES: u64 = 80;
+/// Seize tranches de six entiers (`layers` de `light.wgsl`).
+const LAYER_BYTES: u64 = 16 * 6 * 4;
 /// Pas enregistrés par lot de commandes.
 const BATCH: u32 = 32;
 /// Itérations de pression (rouge + noir) par pas ; la solution du pas précédent sert de départ.
@@ -145,6 +147,8 @@ pub(super) struct GpuVolume {
     draw_uniform: wgpu::Buffer,
     obstacle_buffer: wgpu::Buffer,
     clusters: wgpu::Buffer,
+    /// Boîte de ce qu'il y a à voir, tranche par tranche.
+    layers: wgpu::Buffer,
     data: wgpu::BindGroup,
     start: wgpu::BindGroup,
     force: wgpu::BindGroup,
@@ -330,6 +334,7 @@ impl GpuVolume {
             CLUSTER_COUNT as u64 * CLUSTER_BYTES,
             storage | wgpu::BufferUsages::COPY_SRC,
         );
+        let layers = buffer("se_render.volume_layers", LAYER_BYTES, storage);
         let totals = buffer("se_render.volume_totals", 64, storage);
         let obstacle_buffer = obstacle_buffer(device);
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
@@ -370,7 +375,7 @@ impl GpuVolume {
                 entry(4, wgpu::BindingResource::TextureView(v0)),
                 entry(5, wgpu::BindingResource::TextureView(s0)),
                 entry(6, wgpu::BindingResource::TextureView(&light_view)),
-                entry(7, clusters.as_entire_binding()),
+                entry(7, layers.as_entire_binding()),
             ],
         });
         let source_height = (1.2 * grid.cell).max(0.15 * params.radius);
@@ -398,6 +403,7 @@ impl GpuVolume {
             draw_uniform,
             obstacle_buffer,
             clusters,
+            layers,
             data,
             draw,
             fields: [v0.clone(), s0.clone()],
@@ -1077,6 +1083,7 @@ impl GpuVolume {
         // Le premier emplacement du lot garde les réglages d'un pas : ceux de l'affichage le
         // remplacent (copie ordonnée après la simulation, déjà soumise).
         encoder.copy_buffer_to_buffer(&self.draw_uniform, 0, &self.uniforms, 0, SLOT);
+        encoder.clear_buffer(&self.layers, 0, None);
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.volume_light"),
@@ -1087,6 +1094,7 @@ impl GpuVolume {
                 entry(2, wgpu::BindingResource::TextureView(scene.point_shadows)),
                 entry(3, wgpu::BindingResource::Sampler(&pipelines.shadow)),
                 entry(4, wgpu::BindingResource::TextureView(&self.light_view)),
+                entry(5, self.layers.as_entire_binding()),
             ],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

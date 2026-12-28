@@ -566,6 +566,19 @@ fn auto_brightness(daylight: f32) -> f32 {
     (3.5 / daylight.max(3.5 / NIGHT_BRIGHTNESS)).max(1.0)
 }
 
+/// Voir [`VolumeRenderer::entangled`] ; `boxes` (coin bas, coin haut) du plus loin au plus proche.
+fn entangled(boxes: &[[Vec3; 2]], eye: Vec3) -> bool {
+    boxes.iter().enumerate().any(|(i, far)| {
+        boxes[i + 1..].iter().any(|near| {
+            // Un plan sépare les deux zones et l'œil n'est pas du côté de la lointaine : aucun
+            // rayon ne la traverse avant l'autre.
+            let below = far[1].cmple(near[0]) & eye.cmpge(far[1]);
+            let above = far[0].cmpge(near[1]) & eye.cmple(far[0]);
+            !(below | above).any()
+        })
+    })
+}
+
 impl VolumeRenderer {
     /// Crée les pipelines.
     pub(crate) fn new(gpu: &GpuContext, glass_layout: &wgpu::BindGroupLayout) -> Self {
@@ -811,15 +824,64 @@ impl VolumeRenderer {
                 target_size: [size.0 as f32, size.1 as f32, noise, noise],
             },
             depth,
+            size,
         );
+    }
+
+    /// Vrai si dessiner les volumes du plus loin au plus proche ne suffit pas : deux zones se
+    /// chevauchent, ou la plus lointaine peut en cacher une autre.
+    pub(crate) fn entangled(&self, eye: Vec3) -> bool {
+        let boxes: Vec<[Vec3; 2]> = self
+            .order
+            .iter()
+            .filter_map(|key| self.volumes.get(key))
+            .map(|v| [v.grid.origin, v.grid.origin + v.grid.size()])
+            .collect();
+        entangled(&boxes, eye)
+    }
+
+    /// Parcourt les volumes en demi-résolution, avant [`Self::draw`].
+    pub(crate) fn draw_half(&self, encoder: &mut wgpu::CommandEncoder, size: (u32, u32)) {
+        let Some(target) = self.pipelines.half_target.as_ref() else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.volume_half"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        // Un demi-pixel de large quand l'image a un nombre impair de pixels.
+        let [w, h] = [size.0, size.1].map(|s| s as f32 * 0.5);
+        pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
+        self.draw_with(&mut pass, &self.pipelines.half);
     }
 
     /// Dessine les volumes dans la passe tardive (rien d'autre de transparent dans l'image).
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
-        let Some(pipeline) = self.pipelines.direct(samples) else {
+        let (Some(direct), Some(target), Some(first)) = (
+            self.pipelines.direct(samples),
+            self.pipelines.half_target.as_ref(),
+            self.order.first().and_then(|key| self.volumes.get(key)),
+        ) else {
             return;
         };
-        self.draw_with(pass, pipeline);
+        pass.set_pipeline(&direct.join);
+        // Seulement pour la caméra, la même pour tous.
+        pass.set_bind_group(0, first.draw_group(), &[]);
+        pass.set_bind_group(1, &target.group, &[]);
+        pass.draw(0..3, 0..1);
+        self.draw_with(pass, &direct.edge);
     }
 
     /// Verse les volumes dans Vitrail (groupe 2 déjà posé par l'appelant).
@@ -852,6 +914,23 @@ mod tests {
             position: Vec3::new(1.0, 2.0, 3.0),
             params,
         }
+    }
+
+    #[test]
+    fn only_volumes_that_can_hide_each_other_are_sorted_per_pixel() {
+        let at = |x: f32, z: f32| {
+            let low = Vec3::new(x - 1.0, 0.0, z - 1.0);
+            [low, low + Vec3::new(2.0, 3.0, 2.0)]
+        };
+        let eye = Vec3::new(0.0, 1.5, 6.0);
+        assert!(!entangled(
+            &[at(0.0, -9.0), at(0.5, -4.0), at(0.0, 0.0)],
+            eye
+        ));
+        assert!(!entangled(&[at(-1.5, 0.0), at(1.5, 0.0)], eye));
+        // Zones qui se chevauchent, puis rangées à l'envers.
+        assert!(entangled(&[at(0.0, 0.0), at(0.5, 0.5)], eye));
+        assert!(entangled(&[at(0.0, 0.0), at(0.0, -4.0)], eye));
     }
 
     #[test]

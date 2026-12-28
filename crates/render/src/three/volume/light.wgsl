@@ -9,6 +9,23 @@
 @group(2) @binding(2) var point_shadow_map: texture_depth_2d_array;
 @group(2) @binding(3) var shadow_sampler: sampler_comparison;
 @group(2) @binding(4) var light_out: texture_storage_3d<rgba16float, write>;
+@group(2) @binding(5) var<storage, read_write> layers: array<atomic<u32>, 96>;
+
+// Agrandit la tranche du point d'indice `at` pour que l'affichage y passe. La lumière déborde d'une
+// cellule grossière tout autour, et le gaz avance de `v` cellules avant le prochain pas.
+fn mark_layer(at: vec3<f32>, v: vec3<f32>) {
+    let cells = vec3<f32>(P.dims.xyz);
+    let size = grid_size();
+    let lo = place_of(clamp(min(at, at + v) - 2.0, vec3<f32>(0.0), cells)) / size;
+    let hi = place_of(clamp(max(at, at + v) + 2.0, vec3<f32>(0.0), cells)) / size;
+    let first = 6u * min(u32(at.y / cells.y * f32(LAYERS)), LAYERS - 1u);
+    let from_low = vec3<u32>(ceil((1.0 - lo) * LAYER_UNITS));
+    let from_high = vec3<u32>(ceil(hi * LAYER_UNITS));
+    for (var a = 0u; a < 3u; a++) {
+        atomicMax(&layers[first + a], from_low[a]);
+        atomicMax(&layers[first + 3u + a], from_high[a]);
+    }
+}
 
 // Diffusions multiples (Wrenninge, 2013) : chaque diffusion de plus éclaire comme une
 // fumée deux fois plus claire, avec la part que l'albédo laisse passer.
@@ -46,6 +63,7 @@ fn cs_light(@builtin(global_invocation_id) gid: vec3<u32>) {
         textureStore(light_out, vec3<i32>(gid), vec4<f32>(0.0, 0.0, 0.0, 1.0));
         return;
     }
+    mark_layer(at, v);
     var fluence = vec3<f32>(0.0);
     // Flammes du volume : un paquet = une lampe étendue (dispersion au carré au dénominateur).
     for (var i = 0u; i < CLUSTERS.x * CLUSTERS.y * CLUSTERS.z; i++) {

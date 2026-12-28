@@ -53,13 +53,46 @@ pub(super) struct Pipelines {
     depth_layout: wgpu::BindGroupLayout,
     draw_module: wgpu::ShaderModule,
     draw_pipeline_layout: wgpu::PipelineLayout,
-    direct: Vec<(u32, RenderPipeline)>,
+    /// Volumes parcourus en demi-résolution, sans verre ni particules dans l'image.
+    pub(super) half: RenderPipeline,
+    pub(super) half_target: Option<HalfTarget>,
+    join_layout: wgpu::BindGroupLayout,
+    join_pipeline_layout: wgpu::PipelineLayout,
+    direct: Vec<(u32, Direct)>,
     pub(super) oit: RenderPipeline,
     pub(super) depth_group: Option<wgpu::BindGroup>,
     pub(super) view: wgpu::Buffer,
     pub(super) planck: wgpu::Buffer,
     pub(super) linear: wgpu::Sampler,
     pub(super) shadow: wgpu::Sampler,
+}
+
+/// Image des volumes en demi-résolution.
+pub(super) struct HalfTarget {
+    pub(super) view: wgpu::TextureView,
+    size: (u32, u32),
+    /// Profondeur de la scène et cette image, lues pour la remettre à la taille de l'image.
+    pub(super) group: wgpu::BindGroup,
+}
+
+/// Pose de l'image en demi-résolution sur la scène.
+pub(super) struct Direct {
+    pub(super) join: RenderPipeline,
+    /// Rayons des pixels au bord des objets.
+    pub(super) edge: RenderPipeline,
+}
+
+/// Couleur déjà multipliée par l'opacité.
+fn over() -> wgpu::BlendState {
+    let premultiplied = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: premultiplied,
+        alpha: premultiplied,
+    }
 }
 
 /// Sources WGSL des volumes (validées hors GPU par un test).
@@ -211,6 +244,7 @@ impl Pipelines {
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 ),
                 entry(4, S::COMPUTE, storage_3d()),
+                entry(5, S::COMPUTE, storage(false)),
             ],
         );
         let draw_layout = layout(
@@ -223,7 +257,7 @@ impl Pipelines {
                 entry(4, S::FRAGMENT, volume),
                 entry(5, S::FRAGMENT, volume),
                 entry(6, S::FRAGMENT, volume),
-                entry(7, S::VERTEX, storage(true)),
+                entry(7, S::VERTEX_FRAGMENT, storage(true)),
             ],
         );
         let depth_layout = layout(
@@ -236,6 +270,19 @@ impl Pipelines {
                     wgpu::TextureViewDimension::D2,
                 ),
             )],
+        );
+        let flat = |filterable| {
+            texture(
+                wgpu::TextureSampleType::Float { filterable },
+                wgpu::TextureViewDimension::D2,
+            )
+        };
+        let join_layout = layout(
+            "se_render.volume_join",
+            &[
+                entry(0, S::FRAGMENT, flat(false)),
+                entry(1, S::FRAGMENT, flat(true)),
+            ],
         );
         let pipeline_layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -255,6 +302,21 @@ impl Pipelines {
         let draw_pipeline_layout = pipeline_layout(
             "se_render.volume_draw",
             &[Some(&draw_layout), Some(&depth_layout)],
+        );
+        let join_pipeline_layout = pipeline_layout(
+            "se_render.volume_join",
+            &[Some(&draw_layout), Some(&join_layout)],
+        );
+        let half = effect_pipeline(
+            device,
+            ("se_render.volume_half", &draw_pipeline_layout),
+            (&draw, "vs_volume", "fs_volume_half"),
+            None,
+            Some(over()),
+            // Faces arrière : le volume reste visible quand la caméra est dedans.
+            Some(wgpu::Face::Front),
+            super::super::post::HDR_FORMAT,
+            None,
         );
         let oit_layout = pipeline_layout(
             "se_render.volume_oit",
@@ -297,7 +359,6 @@ impl Pipelines {
             "se_render.volume_oit",
             &oit_layout,
             (&draw, "vs_volume", "fs_volume_oit"),
-            // Faces arrière : le volume reste visible quand la caméra est dedans.
             Some(wgpu::Face::Front),
         );
         let planck = gas::planck_table();
@@ -329,6 +390,10 @@ impl Pipelines {
             depth_layout,
             draw_module: draw,
             draw_pipeline_layout,
+            half,
+            half_target: None,
+            join_layout,
+            join_pipeline_layout,
             direct: Vec::new(),
             oit,
             depth_group: None,
@@ -411,30 +476,40 @@ impl Pipelines {
         if self.direct.iter().any(|(s, _)| *s == samples) {
             return;
         }
-        let premultiplied = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
+        let pipeline = |label: &str, layout, vs, fs, cull| {
+            effect_pipeline(
+                device,
+                (label, layout),
+                (&self.draw_module, vs, fs),
+                Some(super::super::effects::read_depth(
+                    wgpu::CompareFunction::Always,
+                )),
+                Some(over()),
+                cull,
+                super::super::post::HDR_FORMAT,
+                Some(samples),
+            )
         };
-        let pipeline = effect_pipeline(
-            device,
-            ("se_render.volume", &self.draw_pipeline_layout),
-            (&self.draw_module, "vs_volume", "fs_volume"),
-            Some(super::super::effects::read_depth(
-                wgpu::CompareFunction::Always,
-            )),
-            Some(wgpu::BlendState {
-                color: premultiplied,
-                alpha: premultiplied,
-            }),
-            Some(wgpu::Face::Front),
-            super::super::post::HDR_FORMAT,
-            Some(samples),
-        );
-        self.direct.push((samples, pipeline));
+        let direct = Direct {
+            join: pipeline(
+                "se_render.volume_join",
+                &self.join_pipeline_layout,
+                "vs_join",
+                "fs_join",
+                None,
+            ),
+            edge: pipeline(
+                "se_render.volume_edge",
+                &self.draw_pipeline_layout,
+                "vs_volume",
+                "fs_volume_edge",
+                Some(wgpu::Face::Front),
+            ),
+        };
+        self.direct.push((samples, direct));
     }
 
-    pub(super) fn direct(&self, samples: u32) -> Option<&RenderPipeline> {
+    pub(super) fn direct(&self, samples: u32) -> Option<&Direct> {
         self.direct
             .iter()
             .find(|(s, _)| *s == samples)
@@ -446,6 +521,7 @@ impl Pipelines {
         gpu: &GpuContext,
         view: &ViewUniform,
         depth: &wgpu::TextureView,
+        size: (u32, u32),
     ) {
         gpu.queue
             .write_buffer(&self.view, 0, bytemuck::bytes_of(view));
@@ -457,5 +533,46 @@ impl Pipelines {
                 resource: wgpu::BindingResource::TextureView(depth),
             }],
         }));
+        let half = (size.0.div_ceil(2), size.1.div_ceil(2));
+        let view = match self.half_target.take() {
+            Some(target) if target.size == half => target.view,
+            _ => gpu
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("se_render.volume_half"),
+                    size: wgpu::Extent3d {
+                        width: half.0,
+                        height: half.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: super::super::post::HDR_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+        };
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_join"),
+            layout: &self.join_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+            ],
+        });
+        self.half_target = Some(HalfTarget {
+            view,
+            size: half,
+            group,
+        });
     }
 }

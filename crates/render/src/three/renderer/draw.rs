@@ -1006,7 +1006,7 @@ impl Renderer3d {
         // Phase 123 : dès que deux sortes de transparents se mélangent (verre, fumée,
         // particules), tout passe par Vitrail : l'ordre est juste au pixel près.
         let ordered = has_glass
-            || volumes > 1
+            || self.volumes.entangled(frame.camera.position)
             || (volumes > 0 && self.effects.has_particles())
             || self.effects.interleaved();
         let strands = self.prepare_strands(
@@ -1141,6 +1141,9 @@ impl Renderer3d {
                 depth,
                 self.post.frame_index(),
             );
+            if !ordered {
+                self.volumes.draw_half(encoder, size);
+            }
         }
         if late {
             if ordered {

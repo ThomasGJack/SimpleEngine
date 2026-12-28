@@ -122,6 +122,12 @@ struct Cluster {
 
 const CLUSTERS: vec3<u32> = vec3<u32>(4u, 6u, 4u);
 
+// Tranches horizontales du volume : l'affichage ne parcourt que ce qu'elles contiennent. Chacune
+// garde, en LAYER_UNITS-ièmes de la taille de la grille, l'écart de sa boîte au coin bas (LAYER_UNITS
+// moins le coin bas) puis son coin haut ; zéro partout : tranche vide.
+const LAYERS: u32 = 16u;
+const LAYER_UNITS: f32 = 65535.0;
+
 const T0: f32 = 293.15;
 const RHO0: f32 = 1.204;
 const GRAVITY: f32 = 9.81;
