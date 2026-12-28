@@ -416,22 +416,16 @@ fn an_account_has_limits_and_can_be_erased() {
     // Un envoi qui n'attend pas le feu vert, taille annoncée ou non, lit aussi la raison.
     let url = format!("{}/v1/objets/{}", server.url(), game.upload.pak);
     for announced in [true, false] {
-        let big = vec![7_u8; 5 * 1024 * 1024];
-        let mut reader = big.as_slice();
-        let body = if announced {
-            ureq::SendBody::from_owned_reader(std::fs::File::open(&game.pak).unwrap())
-        } else {
-            ureq::SendBody::from_reader(&mut reader)
-        };
+        let body = std::fs::File::open(&game.pak).unwrap();
         let mut request = ureq::put(&url).header("Authorization", format!("Bearer {key}"));
         if announced {
-            request = request.header("Content-Length", big.len().to_string());
+            request = request.header("Content-Length", (5 * 1024 * 1024).to_string());
         }
         let mut answer = request
             .config()
             .http_status_as_error(false)
             .build()
-            .send(body)
+            .send(ureq::SendBody::from_owned_reader(body))
             .unwrap();
         assert_eq!(answer.status().as_u16(), 413);
         assert!(answer.body_mut().read_to_string().unwrap().contains("4 Mo"));
