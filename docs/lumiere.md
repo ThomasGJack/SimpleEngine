@@ -589,6 +589,24 @@ Sur la RTX 5070 Ti (1080p, 100 cerfs), le liseré a disparu des cerfs proches re
 
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
 
+### Vue fixe sous un soleil qui avance (28 décembre 2026)
+
+En solo, le soleil avance à chaque tick, 20 fois par seconde. Entre deux pas, plusieurs images sont identiques. L'ultra les prenait pour une vue posée : davantage de tirages (règle de l'arrêt du 25 décembre), cinq passes de lissage au lieu de trois, et un anticrénelage qui repartait de zéro à chaque pas.
+
+- **Scène immobile :** elle ne l'est qu'après 24 images sans aucun changement (`CALM_FRAMES`, `raytrace/light.rs`). Une vue coupée repart tout de suite.
+- **Seuls le soleil et le ciel changent** (`posed`) : l'anticrénelage garde la moyenne de 16 images, bornée par les pixels voisins pour qu'un éclair se voie aussitôt, et le bord des objets reflétés n'est plus adouci.
+
+Essai `ultra_stays_steady_under_a_moving_sun`, 320 × 180, conteneur (niveaux sur 255) :
+
+| | Avant | Après |
+|---|---|---|
+| Écart d'une image à la suivante | 0,094 | 0,022 |
+| Écart à l'image posée, contours | 1,99 | 1,38 |
+| Écart à l'image posée, surfaces unies | 0,24 | 0,37 |
+| Temps des rayons (rendu logiciel) | 22,5 ms | 16,0 ms |
+
+Les surfaces unies gardent un peu plus de grain, faute de tirages : 0,13 niveau, invisible à l'œil.
+
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 
 Écart à la référence, ultra, 480 × 270, 512 rayons par pixel (conteneur) :

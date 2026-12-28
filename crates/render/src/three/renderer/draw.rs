@@ -1237,13 +1237,14 @@ impl Renderer3d {
             camera.depth_blur = false;
         }
 
-        let settled = self
+        let still = self
             .rt
             .as_ref()
             .and_then(|rt| rt.light.as_ref())
             .filter(|_| rt_light)
-            .map(|light| light.settled());
-        let settled = settled.map(|frames| self.settled_whole(frame, frames));
+            .map(|light| (light.settled(), light.posed()));
+        let posed = still.map_or(0, |(_, frames)| self.settled_whole(frame, frames));
+        let settled = still.map(|(frames, _)| frames.min(posed));
         let post_frame = PostFrame {
             view,
             proj,
@@ -1274,6 +1275,7 @@ impl Renderer3d {
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
             settled,
+            posed,
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.
