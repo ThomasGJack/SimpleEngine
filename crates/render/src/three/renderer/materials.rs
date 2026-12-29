@@ -235,7 +235,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
                     .replacen("//#panes", crate::three::panes::PANES_WGSL, 1)
                     .replacen(
                         "//#transmission",
-                        crate::three::raytrace::TRANSMISSION_WGSL,
+                        crate::three::raytrace::transmission_wgsl(),
                         1
                     ),
                 1

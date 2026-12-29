@@ -114,75 +114,63 @@ struct Hit {
 // Tout ce qui se voit dans un reflet : objets opaques et surfaces des lampes.
 const MASK_SEEN: u32 = 0x21u;
 
-fn trace_static(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
-    var out: Hit;
-    out.found = false;
-    var rq: RAY_QUERY_TYPE;
-    rayQueryInitialize(&rq, tlas, RayDesc(1u, MASK_SEEN, 0.001, t_max, origin, dir));
-    rayQueryProceed(&rq);
-    let h = rayQueryGetCommittedIntersection(&rq);
-    if h.kind == RAY_QUERY_INTERSECTION_NONE {
-        return out;
-    }
-    out.found = true;
-    out.t = h.t;
-    // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
-    //#hit_normal
-    out.material = materials[h.instance_custom_data + h.geometry_index];
-    return out;
-}
-
-fn trace_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
-    var out: Hit;
-    out.found = false;
-    var rq: RAY_QUERY_TYPE;
-    rayQueryInitialize(&rq, tlas_moving, RayDesc(1u, MASK_SEEN, 0.001, t_max, origin, dir));
-    rayQueryProceed(&rq);
-    let h = rayQueryGetCommittedIntersection(&rq);
-    if h.kind == RAY_QUERY_INTERSECTION_NONE {
-        return out;
-    }
-    out.found = true;
-    out.t = h.t;
-    // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
-    //#hit_normal
-    out.material = materials[h.instance_custom_data + h.geometry_index];
-    return out;
-}
-
-// Point touché le plus proche, décor immobile et objets qui bougent confondus.
+// Point touché le plus proche, décor immobile puis objets qui bougent. Une boucle et une seule requête :
+// deux recherches écrites à la suite doublent le programme, et chaque rayon le paie.
 fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
-    let still = trace_static(origin, dir, t_max);
-    let reach = max(select(t_max, still.t, still.found), 0.002);
-    if !meets_moving(origin, dir, reach) {
-        return still;
-    }
-    let moving = trace_moving(origin, dir, reach);
-    if moving.found && (!still.found || moving.t < still.t) {
-        return moving;
-    }
-    return still;
-}
-
-fn mask_blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> bool {
+    var out: Hit;
+    out.found = false;
+    var reach = t_max;
+    var material = 0u;
     var rq: RAY_QUERY_TYPE;
-    // 1 opaque | 4 arrêt au premier obstacle.
-    rayQueryInitialize(&rq, tlas, RayDesc(5u, mask, 0.001, t_max, origin, dir));
-    rayQueryProceed(&rq);
-    if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
-        return true;
+    for (var k = 0u; k < 2u; k++) {
+        if k == 0u {
+            rayQueryInitialize(&rq, tlas, RayDesc(1u, MASK_SEEN, 0.001, reach, origin, dir));
+        } else {
+            rayQueryInitialize(&rq, tlas_moving, RayDesc(1u, MASK_SEEN, 0.001, reach, origin, dir));
+        }
+        rayQueryProceed(&rq);
+        let h = rayQueryGetCommittedIntersection(&rq);
+        if h.kind != RAY_QUERY_INTERSECTION_NONE && (!out.found || h.t < out.t) {
+            out.found = true;
+            out.t = h.t;
+            // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
+            //#hit_normal
+            material = h.instance_custom_data + h.geometry_index;
+        }
+        reach = max(select(t_max, out.t, out.found), 0.002);
+        if k == 1u || !meets_moving(origin, dir, reach) {
+            break;
+        }
     }
-    if !meets_moving(origin, dir, t_max) {
-        return false;
+    if out.found {
+        out.material = materials[material];
     }
-    var moving: RAY_QUERY_TYPE;
-    rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, mask, 0.001, t_max, origin, dir));
-    rayQueryProceed(&moving);
-    return rayQueryGetCommittedIntersection(&moving).kind != RAY_QUERY_INTERSECTION_NONE;
+    return out;
 }
 
+fn mask_blocked(o: vec3<f32>, d: vec3<f32>, t: f32, mask: u32) -> bool {
+    return occluded(o, d, t);
+}
+
+// Vrai si un objet opaque coupe le rayon.
 fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
-    return mask_blocked(origin, dir, t_max, 0x01u);
+    var rq: RAY_QUERY_TYPE;
+    for (var k = 0u; k < 2u; k++) {
+        // 1 opaque | 4 arrêt au premier obstacle.
+        if k == 0u {
+            rayQueryInitialize(&rq, tlas, RayDesc(5u, 0x01u, 0.001, t_max, origin, dir));
+        } else {
+            rayQueryInitialize(&rq, tlas_moving, RayDesc(5u, 0x01u, 0.001, t_max, origin, dir));
+        }
+        rayQueryProceed(&rq);
+        if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
+            return true;
+        }
+        if k == 1u || !meets_moving(origin, dir, t_max) {
+            break;
+        }
+    }
+    return false;
 }
 
 fn anything_moves() -> bool {
@@ -191,7 +179,7 @@ fn anything_moves() -> bool {
 
 // Faux si le rayon passe à côté de tout ce qui bouge : `tlas_moving` n'est alors pas fouillée.
 fn meets_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
-    if true {
+    if !anything_moves() {
         return false;
     }
     // Une direction nulle sur un axe donnerait 0 / 0.
@@ -207,141 +195,7 @@ fn let_by(i: u32) -> vec3<f32> {
     return materials[i].through;
 }
 
-// Rang du matériau touché : les maillages opaques d'un modèle partagent une instance.
-fn material_of(hit: RayIntersection) -> u32 {
-    return hit.instance_custom_data + hit.geometry_index;
-}
-
-// Phase 121 : part de chaque couleur laissée par les objets transparents entre un point et une
-// lampe : le verre teinte la lumière. Demande `mask_blocked(origin, dir, t_max, mask) -> bool`,
-// `meets_moving(origin, dir, t_max) -> bool` (le rayon peut toucher `tlas_moving`), `tlas`, `tlas_moving` et `materials`.
-// Demande aussi `let_by(i) -> vec3<f32>`, part laissée par chaque face du matériau `i` vue droit devant.
-//
-// Part de chaque couleur laissée par la face touchée. `through` compte le reflet d'une face vue droit
-// devant ; en biais, le verre plat renvoie plus et laisse moins (Fresnel). Lot 33 : `flags`, écrit par
-// `MeshData::flat_glass`, dit comment ses faces sont tournées.
-fn face_lets(hit: RayIntersection, origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-    let i = material_of(hit);
-    let through = let_by(i);
-    let flags = materials[i].flags;
-    if (flags & 12u) == 0u {
-        return through;
-    }
-    let to_object = hit.world_to_object;
-    // Normale dans l'objet : écrite dans `flags`, ou celle du cube au point touché.
-    var n = unpack_flat(flags >> 12u);
-    if (flags & 8u) != 0u {
-        let at = abs(to_object * vec4<f32>(origin + dir * hit.t, 1.0));
-        n = select(vec3<f32>(0.0), vec3<f32>(1.0), at >= vec3<f32>(max(at.x, max(at.y, at.z))));
-    }
-    let turned = n * mat3x3<f32>(to_object[0], to_object[1], to_object[2]);
-    let c = min(abs(dot(turned, dir)) / max(length(turned), 1e-20), 1.0);
-    let ior = 1.0 + f32((flags >> 4u) & 255u) / 128.0;
-    let inside = sqrt(max(1.0 - (1.0 - c * c) / (ior * ior), 0.0));
-    let s = (c - ior * inside) / (c + ior * inside);
-    let p = (ior * c - inside) / (ior * c + inside);
-    let r = (ior - 1.0) / (ior + 1.0);
-    return through * (1.0 - 0.5 * (s * s + p * p)) / (1.0 - r * r);
-}
-
-// Direction rangée en deux fois 10 bits (octaèdre).
-fn unpack_flat(bits: u32) -> vec3<f32> {
-    let e = vec2<f32>(f32(bits & 1023u), f32((bits >> 10u) & 1023u)) / 511.0 - 1.0;
-    let n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
-    let back = max(-n.z, 0.0);
-    return vec3<f32>(n.xy - select(vec2<f32>(-back), vec2<f32>(back), n.xy >= vec2<f32>(0.0)), n.z);
-}
-
-// Ici, un objet transparent est déjà connu sur le chemin. Le parcours s'arrête quand il ne reste
-// plus un millième de la lumière.
-fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
-    var through = vec3<f32>(1.0);
-    // 2 = toutes les faces sont proposées une à une, sans en retenir aucune.
-    var rq: ray_query;
-    rayQueryInitialize(&rq, tlas, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
-    for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&rq); i++) {
-        through *= face_lets(rayQueryGetCandidateIntersection(&rq), origin, dir);
-    }
-    if !meets_moving(origin, dir, t_max) {
-        return through;
-    }
-    var moving: ray_query;
-    rayQueryInitialize(&moving, tlas_moving, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
-    for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&moving); i++) {
-        through *= face_lets(rayQueryGetCandidateIntersection(&moving), origin, dir);
-    }
-    return through;
-}
-
-// Comme `mask_blocked` pour les objets opaques puis `light_filtered`, en un seul parcours quand
-// rien ne gêne, le cas de presque toute surface au soleil : opaques et transparents sont cherchés
-// ensemble, et le premier obstacle trouvé dit s'il arrête tout.
-fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
-    var any: ray_query;
-    // 1 opaque | 4 arrêt au premier obstacle.
-    rayQueryInitialize(&any, tlas, RayDesc(5u, 0x03u, 0.001, t_max, origin, dir));
-    rayQueryProceed(&any);
-    let hit = rayQueryGetCommittedIntersection(&any);
-    var found = hit.kind != RAY_QUERY_INTERSECTION_NONE;
-    if found && all(let_by(material_of(hit)) <= vec3<f32>(0.0)) {
-        return vec3<f32>(0.0);
-    }
-    if !found && meets_moving(origin, dir, t_max) {
-        var moving: ray_query;
-        rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, 0x03u, 0.001, t_max, origin, dir));
-        rayQueryProceed(&moving);
-        let other = rayQueryGetCommittedIntersection(&moving);
-        found = other.kind != RAY_QUERY_INTERSECTION_NONE;
-        if found && all(let_by(material_of(other)) <= vec3<f32>(0.0)) {
-            return vec3<f32>(0.0);
-        }
-    }
-    if !found {
-        return vec3<f32>(1.0);
-    }
-    if mask_blocked(origin, dir, t_max, 0x01u) {
-        return vec3<f32>(0.0);
-    }
-    return light_filtered(origin, dir, t_max);
-}
-
-// Une lampe posée dans son ampoule, un globe ou un phare fermé : sa lumière en sort. Au-delà de cette
-// distance (m), l'objet qui l'entoure est une pièce ou un meuble, et il l'arrête.
-const LAMP_CASE: f32 = 0.3;
-
-// Distance à fouiller vers une lampe, sans l'objet fermé qui la contient : vu d'elle, il montre
-// d'abord l'envers d'une face. Même règle que les cartes d'ombre, qui ne dessinent pas l'envers.
-// Il est cherché en premier, sur un trajet très court : presque toute lampe a son globe, et le long
-// trajet n'est alors parcouru qu'une fois.
-fn lamp_reach(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> f32 {
-    let lamp = origin + dir * t_max;
-    let reach = min(LAMP_CASE, t_max);
-    // 1 opaque.
-    var still: ray_query;
-    rayQueryInitialize(&still, tlas, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
-    rayQueryProceed(&still);
-    var hit = rayQueryGetCommittedIntersection(&still);
-    if meets_moving(lamp, -dir, reach) {
-        var moving: ray_query;
-        rayQueryInitialize(&moving, tlas_moving, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
-        rayQueryProceed(&moving);
-        let other = rayQueryGetCommittedIntersection(&moving);
-        let none = hit.kind == RAY_QUERY_INTERSECTION_NONE;
-        if other.kind != RAY_QUERY_INTERSECTION_NONE && (none || other.t < hit.t) {
-            hit = other;
-        }
-    }
-    if hit.kind == RAY_QUERY_INTERSECTION_NONE || hit.front_face {
-        return t_max;
-    }
-    return max(t_max - hit.t * 1.001 - 1e-3, 0.002);
-}
-
-// Comme `light_past` jusqu'à une lampe, sans l'objet fermé qui la contient.
-fn lamp_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
-    return light_past(origin, dir, lamp_reach(origin, dir, t_max));
-}
-
+//#transmission
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     if params.sky.w < 0.5 {
@@ -450,7 +304,7 @@ struct Lit {
 fn lamp_drawn(p: vec3<f32>, n: vec3<f32>) -> Lit {
     var out: Lit;
     let count = params.full.z;
-    if true {
+    if count == 0u {
         return out;
     }
     let tries = min(count, LAMP_CANDIDATES);
@@ -540,7 +394,7 @@ fn shade(first: vec3<f32>, first_dir: vec3<f32>, first_hit: Hit) -> vec3<f32> {
         }
         c += share * seen;
         let f0 = mix(vec3<f32>(0.04), hit.material.color, hit.material.metallic);
-        if true {
+        if k == 1u || max(f0.r, max(f0.g, f0.b)) <= 0.2 {
             break;
         }
         share = f0;

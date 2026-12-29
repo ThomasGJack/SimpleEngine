@@ -128,7 +128,9 @@ const MASK_LAMP: u8 = 0x20;
 const MASK_TRANSPARENT: u8 = 0x02;
 
 /// Lumière qui traverse les objets transparents, sur les ombres et les reflets ray tracés.
-pub(crate) const TRANSMISSION_WGSL: &str = include_str!("transmission.wgsl");
+pub(crate) fn transmission_wgsl() -> &'static str {
+    crate::live_wgsl("transmission.wgsl", include_str!("transmission.wgsl"))
+}
 
 /// Structures d'accélération de la scène.
 pub(crate) struct RayTracer {

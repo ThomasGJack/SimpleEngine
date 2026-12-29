@@ -386,7 +386,7 @@ pub(crate) fn hybrid_source(vertex_return: bool) -> String {
         .replacen("//#bounce_max", &bounce_max_source(), 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
-        .replacen("//#transmission", super::TRANSMISSION_WGSL, 1)
+        .replacen("//#transmission", super::transmission_wgsl(), 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
         .replacen("//#lueur", &lueur::pbr_block(), 1);
     if vertex_return {
