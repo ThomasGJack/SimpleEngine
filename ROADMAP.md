@@ -39,7 +39,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
-| [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Ramener le coût d'une averse complète de 1,6 ms à moins de 1 ms par image. |
+| [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Ramener le coût d'une averse complète de 1,3 ms à moins de 1 ms par image. |
 <!-- /avancement -->
 
 ## Règles

@@ -3,6 +3,7 @@
 
 use glam::{Mat4, Vec3};
 
+use super::cull::Frustum;
 use super::maps::Bend;
 use super::material::{MaterialOverride, ShadingModel};
 
@@ -28,6 +29,66 @@ pub(crate) struct PaneRaw {
     v: [f32; 4],
     /// Ce qui reste de la lumière après un aller et retour dans le verre.
     glass: [f32; 4],
+}
+
+/// Faisceau de soleil qu'une vitre renvoie, pour écarter d'un coup d'œil les points qu'il n'éclaire
+/// pas (`pane_reaches`, `shadow_rt.wgsl`). Chaque ligne s'applique à un point mesuré depuis la caméra.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct PaneBeam {
+    /// Où le rayon renvoyé quitte la vitre : de -1 à 1 sur sa largeur, puis sur sa hauteur.
+    across: [f32; 4],
+    along: [f32; 4],
+    /// Distance à la face éclairée.
+    gap: [f32; 4],
+    /// Ce que la taille du soleil ajoute aux deux premières, par mètre de `gap`.
+    slack: [f32; 4],
+}
+
+impl PaneRaw {
+    /// Faisceau renvoyé quand le soleil est vers `sun`, avec un disque de tangente `cone`, vu de `eye`.
+    /// `None` : il passe hors de `view`.
+    pub(crate) fn beam(&self, sun: Vec3, cone: f32, eye: Vec3, view: &Frustum) -> Option<PaneBeam> {
+        // La marge couvre les arrondis du calcul exact.
+        let spread = cone + 1e-4;
+        let [center, u, v] = [self.center, self.u, self.v].map(|r| Vec3::from_slice(&r));
+        let n = u.cross(v).normalize_or_zero();
+        let n = if n.dot(sun) < 0.0 { -n } else { n };
+        let falls = n.dot(sun);
+        if falls <= 2.0 * spread {
+            // Soleil rasant : le calcul exact décide partout.
+            let nothing = [0.0; 4];
+            return Some(PaneBeam {
+                across: nothing,
+                along: nothing,
+                gap: [0.0, 0.0, 0.0, 1.0],
+                slack: nothing,
+            });
+        }
+        let sent = 2.0 * falls * n - sun;
+        let corners = [u + v, u - v, v - u, -u - v].map(|c| center + c);
+        if view.misses_beam(&corners, sent, 2.0 * spread) {
+            return None;
+        }
+        let from = center - eye;
+        let mut slack = 0.0_f32;
+        let mut row = |side: Vec3| {
+            let part = side / side.length_squared();
+            let slope = sun.dot(part) / falls;
+            let wide = spread * (part.length() + slope.abs()) / (falls - spread);
+            slack = slack.max(wide);
+            let across = part + n * slope;
+            across
+                .extend(-across.dot(from) - self.center[3] * slope)
+                .to_array()
+        };
+        Some(PaneBeam {
+            across: row(u),
+            along: row(v),
+            gap: n.extend(-n.dot(from) - self.center[3]).to_array(),
+            slack: [slack, 0.0, 0.0, 0.0],
+        })
+    }
 }
 
 /// Choix des vitres d'une image : les plus grandes, vues de la caméra.
@@ -116,5 +177,66 @@ mod tests {
         assert_eq!(rows.len(), MOST_PANES);
         assert!(rows.iter().all(|p| p.u[3] == 0.0));
         assert_eq!(std::mem::size_of::<PaneRaw>(), 64);
+    }
+
+    /// Un point que la vitre éclaire vraiment n'est jamais écarté ; la plupart des autres le sont.
+    #[test]
+    fn a_beam_never_misses_a_lit_point() {
+        let eye = Vec3::new(3.0, 1.6, 9.0);
+        let turn = glam::Mat3::from_rotation_y(0.4) * glam::Mat3::from_rotation_x(0.2);
+        let [u, v] = [Vec3::X * 1.2, Vec3::Y * 0.7].map(|a| turn * a);
+        let center = Vec3::new(-2.0, 2.0, -1.0);
+        let pane = PaneRaw {
+            center: center.extend(0.004).to_array(),
+            u: u.extend(1.0).to_array(),
+            v: v.extend(1.5).to_array(),
+            glass: [1.0; 4],
+        };
+        let n = turn * Vec3::Z;
+        let sun = Vec3::new(0.3, 0.8, 0.5).normalize();
+        let cone = 0.005;
+        let all = Frustum::from_view_proj(Mat4::ZERO);
+        let beam = pane.beam(sun, cone, eye, &all).unwrap();
+        let at = |row: [f32; 4], p: Vec3| Vec3::from_slice(&row).dot(p - eye) + row[3];
+        let (mut lit, mut kept) = (0, 0);
+        let steps = 120;
+        for k in 0..steps * steps {
+            let p = Vec3::new(
+                (k % steps) as f32 * 0.1 - 8.0,
+                -1.0,
+                (k / steps) as f32 * 0.1 - 3.0,
+            );
+            // Le calcul de `pane_sun`, aux bords du disque du soleil.
+            let exact = [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z].iter().any(|side| {
+                let l = (sun + side.cross(sun) * cone).normalize();
+                let falls = l.dot(n);
+                let gap = (p - center).dot(n) - 0.004;
+                let q = p + (l - 2.0 * falls * n) * (gap / falls) - center;
+                gap > 0.0
+                    && q.dot(u).abs() <= u.length_squared()
+                    && q.dot(v).abs() <= v.length_squared()
+            });
+            let gap = at(beam.gap, p);
+            let reach = 1.01 + beam.slack[0] * gap;
+            let seen = gap > -0.001
+                && at(beam.across, p).abs() <= reach
+                && at(beam.along, p).abs() <= reach;
+            assert!(seen || !exact, "point éclairé écarté : {p}");
+            lit += u32::from(exact);
+            kept += u32::from(seen);
+        }
+        assert!(
+            lit > 100 && kept < lit * 13 / 10,
+            "{lit} éclairés, {kept} gardés"
+        );
+        // Le faisceau descend vers +Z : au-dessus de la vitre, une caméra tournée vers le ciel ne le
+        // voit pas.
+        let looks = |from: Vec3, to: Vec3| {
+            let camera = crate::Camera3d::look_at(from, from + to);
+            let view = camera.projection(1.5) * camera.view();
+            pane.beam(sun, cone, eye, &Frustum::from_view_proj(view))
+        };
+        assert!(looks(center + n * 0.5, Vec3::new(0.0, -1.0, 1.0)).is_some());
+        assert!(looks(center + Vec3::Y * 2.0, Vec3::new(0.0, 1.0, 0.1)).is_none());
     }
 }

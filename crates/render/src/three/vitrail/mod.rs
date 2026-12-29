@@ -147,6 +147,7 @@ impl Vitrail {
                 buffer_entry(2, true),
                 buffer_entry(3, true),
                 uniform_entry(4),
+                texture_entry(5),
             ],
         });
         let composite_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -359,6 +360,10 @@ impl Vitrail {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(depth),
                 },
             ],
         });

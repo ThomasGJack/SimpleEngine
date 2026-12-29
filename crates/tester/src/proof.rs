@@ -103,7 +103,7 @@ fn still_impossible(game: &mut Game<'_>, lens: &Lens, suspect: &Suspect) -> bool
     near && now.as_deref() != Some("absent") && (start.is_none() || now == start)
 }
 
-/// Prouve un soupçon, ou l'écarte (`None`).
+/// Prouve un soupçon, ou l'écarte (`None`). `step` reçoit le nom de chaque étape qui commence.
 ///
 /// # Errors
 /// Partie impossible à relancer ou à enregistrer.
@@ -112,15 +112,19 @@ pub fn prove(
     lens: &Arc<Lens>,
     suspect: &Suspect,
     painter: &mut Option<Painter>,
+    step: &dyn Fn(&'static str),
 ) -> Result<Option<Proof>, TesterError> {
+    step("joue la partie");
     let shown = shows(game, lens, suspect, &suspect.moves, true)?;
     let session = game.engine.stop_recording()?;
     if !shown {
         return Ok(None);
     }
+    step("prend l'image");
     let picture = painter
         .as_mut()
         .and_then(|paint| paint(&mut game.engine).ok());
+    step("cherche une sortie");
     if suspect.kind == Kind::Stuck
         && free(game, lens, |game, held| {
             game.play(held, None);
@@ -128,6 +132,7 @@ pub fn prove(
     {
         return Ok(None);
     }
+    step("rejoue la partie enregistrée");
     let replays = game
         .engine
         .replay_session(&session, ReplayOptions::default())
