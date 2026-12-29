@@ -56,6 +56,8 @@ pub(crate) enum SceneWrite {
     Filter,
     /// Couleur seule.
     Overlay,
+    /// Profondeur seule.
+    Nothing,
 }
 
 /// Cibles des pipelines de la passe HDR : couleur, normale + rugosité, lumière indirecte,
@@ -79,14 +81,14 @@ pub(crate) fn scene_targets(
                 SceneWrite::Filter => Some(FILTER_BLEND),
                 _ => None,
             },
-            write_mask: mask(write != SceneWrite::Overlay),
+            write_mask: mask(!matches!(write, SceneWrite::Overlay | SceneWrite::Nothing)),
         })
     };
     [
         Some(wgpu::ColorTargetState {
             format: HDR_FORMAT,
             blend,
-            write_mask: wgpu::ColorWrites::ALL,
+            write_mask: mask(write != SceneWrite::Nothing),
         }),
         Some(wgpu::ColorTargetState {
             format: NORMAL_FORMAT,

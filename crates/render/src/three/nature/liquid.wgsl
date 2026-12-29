@@ -592,7 +592,7 @@ struct LiquidOut {
 const SILT: vec3<f32> = vec3<f32>(0.27, 0.19, 0.11);
 
 struct WaterOut {
-    @builtin(position) clip: vec4<f32>,
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) crest: f32,
@@ -956,6 +956,15 @@ struct Skin {
     steps_up: i32,
     steps_down: i32,
 };
+
+// Profondeur seule d'une surface fermée : la lumière n'est ensuite calculée qu'une fois par pixel. Même
+// rejet que `water_light`.
+@fragment
+fn fs_depth(in: WaterOut) {
+    if dot(normalize(in.normal), nature.camera.xyz - in.world) < 0.0 {
+        discard;
+    }
+}
 
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {

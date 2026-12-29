@@ -5,7 +5,7 @@
 //! cargo run --release -p client --example banc_ecoulement -- [--liquids honey,water]
 //!     [--seconds 6] [--rate 15] [--quality ultra] [--size 1280x720] [--cells 40000]
 //!     [--png dossier] [--scene cascade|poses] [--dry yes] [--exact yes] [--beside 4]
-//!     [--check 3]
+//!     [--check 3 [--only vingt]]
 //! ```
 //!
 //! `--scene cascade` : au lieu des becs, un ruisseau de 8 l/s tombe d'une marche de 50 cm, de la
@@ -16,7 +16,8 @@
 //!
 //! `--check 3` : le bilan de la phase 185, en trois passages : chaque scène sans puis avec ses
 //! liquides, et ce qu'ils ajoutent à l'image face à la limite visée. Seul `--seconds` y change encore
-//! quelque chose : la durée de chaque scène.
+//! quelque chose : la durée de chaque scène. `--only vingt` : seulement les scènes dont le nom contient
+//! ce mot.
 //!
 //! `--rate` : débit de chaque bec (ml/s). Sans `--png`, le banc tient le rythme de 60 images par
 //! seconde et mesure ; avec, il enregistre chaque image à la place.
@@ -87,8 +88,16 @@ fn median(mut all: Vec<f64>) -> f64 {
 }
 
 /// Le bilan : `passes` fois chaque scène, sans puis avec ses liquides.
-fn check(passes: u32, seconds: Option<f64>) -> Result<()> {
+fn check(passes: u32, seconds: Option<f64>, only: Option<&str>) -> Result<()> {
     let mut cases = cases();
+    if let Some(only) = only {
+        cases.retain(|c| c.name.contains(only));
+        if cases.is_empty() {
+            bail!(
+                "--only : aucune scène « {only} » ; scènes : miel et eau, cinq liquides, vingt posés, cascade 1080p"
+            );
+        }
+    }
     for case in &mut cases {
         case.trial.seconds = seconds.unwrap_or(case.trial.seconds);
     }
@@ -155,16 +164,18 @@ fn check(passes: u32, seconds: Option<f64>) -> Result<()> {
             .collect();
         added.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         println!("{} :", case.name);
-        for (ms, name) in added.iter().take(8) {
+        for (ms, name) in added.iter().take(14) {
             println!("  {ms:+.2} {name}");
         }
     }
     Ok(())
 }
 
-fn parse() -> Result<(PourTrial, Option<u32>, Option<f64>)> {
+type Options = (PourTrial, Option<u32>, Option<f64>, Option<String>);
+
+fn parse() -> Result<Options> {
     let mut o = PourTrial::default();
-    let (mut passes, mut seconds) = (None, None);
+    let (mut passes, mut seconds, mut only) = (None, None, None);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -195,17 +206,18 @@ fn parse() -> Result<(PourTrial, Option<u32>, Option<f64>)> {
             "--dry" => o.dry = value == "yes",
             "--exact" => o.exact = value == "yes",
             "--beside" => se_core::set_beside_threads(value.parse()?),
+            "--only" => only = Some(value),
             "--check" => passes = Some(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene, --dry, --exact, --beside, --check"
+                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene, --dry, --exact, --beside, --check, --only"
             ),
         }
     }
-    Ok((o, passes, seconds))
+    Ok((o, passes, seconds, only))
 }
 
 fn main() -> Result<()> {
-    let (o, passes, seconds) = parse()?;
+    let (o, passes, seconds, only) = parse()?;
     let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
     println!(
         "{}, {}x{}, qualité {}, {} fils",
@@ -217,7 +229,7 @@ fn main() -> Result<()> {
     );
     if let Some(passes) = passes {
         drop(renderer);
-        return check(passes, seconds);
+        return check(passes, seconds, only.as_deref());
     }
     run(&mut renderer, &o, |line| println!("  {line}"))?;
     Ok(())

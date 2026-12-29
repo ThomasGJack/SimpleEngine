@@ -282,6 +282,8 @@ pub(crate) struct LiquidTargets<'a> {
 struct Pipelines {
     water: Later<RenderPipeline>,
     flow: Later<RenderPipeline>,
+    /// Profondeur des gouttes, puis leur lumière là où elle est la même.
+    beads: [Later<RenderPipeline>; 2],
     tank: Later<RenderPipeline>,
     inside: Later<RenderPipeline>,
     /// Mers : tout d'un coup en MSAA ; sinon l'éventail, puis la lumière.
@@ -630,6 +632,11 @@ fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// Essai jetable : ce que l'on retire du dessin pour en mesurer le prix.
+fn essai() -> String {
+    std::env::var("SE_ESSAI").unwrap_or_default()
+}
+
 /// Shader des liquides : ils reflètent aussi les nuages du ciel vivant.
 /// `more` : ce que la mer y ajoute.
 fn liquid_source(more: &[&str]) -> String {
@@ -641,7 +648,16 @@ fn liquid_source(more: &[&str]) -> String {
         include_str!("liquid.wgsl"),
     ];
     parts.extend(more);
-    source(&parts.join("\n"))
+    let mut all = source(&parts.join("\n"));
+    match essai().as_str() {
+        "plat" => {
+            all = all.replace("fn fs_water(in: WaterOut) -> LiquidOut {", "fn fs_water(in: WaterOut) -> LiquidOut {\n    var flat: LiquidOut;\n    flat.color = vec4<f32>(0.2, 0.3, 0.4, UNDER_WATER);\n    flat.normal = vec4<f32>(in.normal, 2.0);\n    return flat;\n}\nfn unused_water(in: WaterOut) -> LiquidOut {");
+        }
+        "reflet" => all = all.replace("skin.steps_up = 40;", "skin.steps_up = 0;"),
+        "fond" => all = all.replace("skin.steps_down = 40;", "skin.steps_down = 0;"),
+        _ => {}
+    }
+    all
 }
 
 impl LiquidRenderer {
@@ -1288,6 +1304,24 @@ impl LiquidRenderer {
                 None,
                 &[Some(FLOW_LAYOUT)],
             ),
+            beads: [
+                make(
+                    "se_render.liquid_bead_depth",
+                    ("vs_flow", "fs_depth"),
+                    SceneWrite::Nothing,
+                    less,
+                    None,
+                    &[Some(FLOW_LAYOUT)],
+                ),
+                make(
+                    "se_render.liquid_beads",
+                    ("vs_flow", "fs_water"),
+                    SceneWrite::Surface,
+                    (false, wgpu::CompareFunction::Equal),
+                    None,
+                    &[Some(FLOW_LAYOUT)],
+                ),
+            ],
             // Faces arrière : une seule fois par pixel, caméra dedans ou dehors.
             tank: make(
                 "se_render.liquid_tank",
@@ -1323,6 +1357,7 @@ impl LiquidRenderer {
         for (_, p) in self.pipelines.iter().filter(|(n, _)| *n == samples) {
             p.water.plan(jobs);
             p.flow.plan(jobs);
+            p.beads.iter().for_each(|b| b.plan(jobs));
             p.tank.plan(jobs);
             p.inside.plan(jobs);
         }
@@ -1339,6 +1374,9 @@ impl LiquidRenderer {
                 if wanted {
                     slot.plan(jobs);
                 }
+            }
+            if kinds.flowing {
+                p.beads.iter().for_each(|b| b.plan(jobs));
             }
             if kinds.seas {
                 p.sea.slots().iter().for_each(|slot| slot.plan(jobs));
@@ -1361,7 +1399,7 @@ impl LiquidRenderer {
             return vec![&p.tank];
         };
         let mut slots = match water.get(i) {
-            Some(w) if w.flowing.is_some() => vec![&p.flow],
+            Some(w) if w.flowing.is_some() => vec![&p.flow, &p.beads[0], &p.beads[1]],
             Some(w) if w.living_sea().is_some() => {
                 let mut slots = p.sea.slots();
                 slots.extend(self.sea.slots());
@@ -1667,14 +1705,25 @@ impl LiquidRenderer {
                         }
                     },
                     Some(Shape::Flow(keys)) => {
-                        pass.set_pipeline(pipelines.flow.get());
-                        for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
-                            pass.set_vertex_buffer(0, flow.vertices.slice(..));
-                            pass.set_index_buffer(
-                                flow.indices.slice(..),
-                                wgpu::IndexFormat::Uint16,
-                            );
-                            pass.draw_indexed(0..flow.mesh.indices.len() as u32, 0, 0..1);
+                        let essai = essai();
+                        if essai == "vide" {
+                            return;
+                        }
+                        let stages = if essai == "prof" {
+                            vec![&pipelines.beads[0], &pipelines.beads[1]]
+                        } else {
+                            vec![&pipelines.flow]
+                        };
+                        for stage in stages {
+                            pass.set_pipeline(stage.get());
+                            for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
+                                pass.set_vertex_buffer(0, flow.vertices.slice(..));
+                                pass.set_index_buffer(
+                                    flow.indices.slice(..),
+                                    wgpu::IndexFormat::Uint16,
+                                );
+                                pass.draw_indexed(0..flow.mesh.indices.len() as u32, 0, 0..1);
+                            }
                         }
                     }
                     None => {}
