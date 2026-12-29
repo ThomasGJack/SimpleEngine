@@ -13,6 +13,7 @@
 //! GPU sans ray tracing matériel : le rendu garde SSAO, SSR et la carte d'ombre.
 
 use crate::three::pipelines::{ComputePipeline, Job, Later, RenderPipeline};
+use crate::three::profile::GpuTimer;
 use glam::{Mat4, Vec3};
 use serde::Serialize;
 
@@ -972,8 +973,10 @@ impl HybridTracer {
         g: &GBuffer<'_>,
         f: &RtFrame,
         req: &HybridRequest,
+        timer: &mut GpuTimer,
     ) -> Option<HybridOutput> {
-        let mut out = self.run_stage(gpu, encoder, scene, g, f, req)?;
+        let labels = ["rayons : tracé", "rayons : lissage"];
+        let mut out = self.run_stage(gpu, encoder, scene, g, f, req, (timer, labels))?;
         if req.half_resolution && req.reflections {
             // Une carrosserie ou une vitre montre des détails d'un pixel.
             std::mem::swap(&mut self.stage, &mut self.smooth);
@@ -984,8 +987,9 @@ impl HybridTracer {
                 smooth_only: true,
                 ..*req
             };
+            let labels = ["reflets nets : tracé", "reflets nets : lissage"];
             out.smooth = self
-                .run_stage(gpu, encoder, scene, g, f, &sharp)
+                .run_stage(gpu, encoder, scene, g, f, &sharp, (timer, labels))
                 .and_then(|o| o.reflections);
             std::mem::swap(&mut self.stage, &mut self.smooth);
         }
@@ -1064,6 +1068,7 @@ impl HybridTracer {
         g: &GBuffer<'_>,
         f: &RtFrame,
         req: &HybridRequest,
+        (timer, labels): (&mut GpuTimer, [&'static str; 2]),
     ) -> Option<HybridOutput> {
         if !(req.reflections || req.ao || req.bounce) {
             return None;
@@ -1114,6 +1119,7 @@ impl HybridTracer {
             [&t.raw_refl, &t.raw_ao, &t.raw_bounce, &t.probes],
         );
         Self::dispatch(encoder, self.hybrid.get(), &trace, None, size);
+        timer.mark(encoder, labels[0]);
 
         let reset = f.reset || self.stage.prev_view_proj.is_none();
         let still = req.rays_multiplier > 1;
@@ -1177,6 +1183,7 @@ impl HybridTracer {
                 ping = 1 - ping;
             }
         }
+        timer.mark(encoder, labels[1]);
         let out = HybridOutput {
             reflections: req.reflections.then_some(refl),
             ao: req.ao.then_some(ao),

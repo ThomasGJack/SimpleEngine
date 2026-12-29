@@ -511,6 +511,7 @@ impl Renderer3d {
             let sky = (self.nature.uniform(), self.nature.sky_key());
             rt.sky
                 .update(gpu, encoder, sky, (self.post.frame_index(), every));
+            self.timer.mark(encoder, "rayons : ciel");
         }
         let lamps = near_lamps(frame, f.camera, &self.light_profiles);
         let scene = RayScene {
@@ -520,7 +521,9 @@ impl Renderer3d {
             lamps: &lamps,
             lueur: self.lueur.bindings(),
         };
-        let out = rt.hybrid.run_hybrid(gpu, encoder, &scene, &g, f, &req);
+        let out = rt
+            .hybrid
+            .run_hybrid(gpu, encoder, &scene, &g, f, &req, &mut self.timer);
         (out, false)
     }
 

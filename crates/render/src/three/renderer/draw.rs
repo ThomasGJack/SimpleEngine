@@ -1221,7 +1221,7 @@ impl Renderer3d {
             }
             let path = rt_path && self.reference_error.is_none();
             let out = self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame);
-            self.mark_pass(gpu, encoder, "rayons : reflets, occlusion et rebonds");
+            self.mark_pass(gpu, encoder, "rayons : fin");
             out
         } else {
             if let Some(rt) = self.rt.as_mut() {
