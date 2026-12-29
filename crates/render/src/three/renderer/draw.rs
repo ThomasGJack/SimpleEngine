@@ -472,8 +472,14 @@ impl Renderer3d {
                 )
                 .is_some();
         if tlas_built && rt_hybrid && rts.reflections {
-            // Le shader des surfaces laisse aux rayons les reflets assez nets.
-            plan.uniform.gi_spacing[3] = rts.reflection_roughness;
+            // Le shader des surfaces laisse aux rayons les reflets assez nets. Négatif : aucun
+            // liquide ne relira leur luminance, il peut se passer de les chercher.
+            let read = !frame.water.is_empty() || !frame.tanks.is_empty();
+            plan.uniform.gi_spacing[3] = if read {
+                rts.reflection_roughness
+            } else {
+                -rts.reflection_roughness
+            };
         }
         if tlas_built
             && !caustics.is_empty()
