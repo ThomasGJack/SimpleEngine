@@ -641,8 +641,8 @@ struct Live {
     times: Vec<f64>,
     /// Quand chacune a été montrée.
     moments: Vec<Moment>,
-    /// Temps du moteur de rendu dans chacune, et total passé à la faire (ms).
-    parts: Vec<[f64; 2]>,
+    /// Dans chacune (ms) : moteur de rendu, attente de la surface, total passé à la faire.
+    parts: Vec<[f64; 3]>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
 }
@@ -690,9 +690,11 @@ impl Live {
                 Moment::AfterTick => "après un tick",
                 Moment::Between => "entre deux",
             };
-            let [render, whole] = self.parts[i];
+            let [render, wait, whole] = self.parts[i];
+            let before = i.checked_sub(1).map_or(0.0, |b| self.times[b]);
             format!(
-                "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1})",
+                "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1} et attente de \
+                 la surface {wait:.1} ; image d'avant {before:.1})",
                 self.times[i]
             )
         };
@@ -700,7 +702,7 @@ impl Live {
         list.join(" ; ")
     }
 
-    fn count(&mut self, at: Instant, moment: Moment, part: [f64; 2]) {
+    fn count(&mut self, at: Instant, moment: Moment, part: [f64; 3]) {
         self.moments.push(moment);
         self.parts.push(part);
         let gap = at.saturating_duration_since(self.last_shown);
@@ -754,7 +756,7 @@ impl Live {
                         );
                         if drawn {
                             last = at;
-                            parts.push([render_ms(renderer), at.elapsed().as_secs_f64() * 1e3]);
+                            parts.push(parts_of(renderer, at));
                         }
                         drawn
                     },
@@ -809,17 +811,19 @@ impl Live {
         } else {
             Moment::Between
         };
-        let part = [render_ms(renderer), drawn_at.elapsed().as_secs_f64() * 1e3];
+        let part = parts_of(renderer, drawn_at);
         self.count(Instant::now(), moment, part);
         Ok(())
     }
 }
 
-/// Temps du processeur de la dernière image dans le moteur de rendu (ms).
-fn render_ms(renderer: &mut WindowRenderer) -> f64 {
-    renderer
+/// Où passe la dernière image, commencée à `at` (ms) : rendu, attente de la surface, total.
+fn parts_of(renderer: &mut WindowRenderer, at: Instant) -> [f64; 3] {
+    let render = renderer
         .renderer_3d()
-        .map_or(0.0, |three| f64::from(three.profile().cpu_ms))
+        .map_or(0.0, |three| f64::from(three.profile().cpu_ms));
+    let wait = f64::from(renderer.surface_wait_ms());
+    [render, wait, at.elapsed().as_secs_f64() * 1e3]
 }
 
 fn mean(times: &[f64]) -> f64 {
