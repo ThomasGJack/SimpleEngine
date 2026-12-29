@@ -89,23 +89,39 @@ fn relief_corner(i: u32, j: u32, wave: u32) -> f32 {
     return f32(h >> 8u) / 16777216.0 - 0.5;
 }
 
-// Défauts du sol en `p` (0 à 4096 m), en écarts types : `relief` de `soil.rs`.
-fn ground_relief(p: vec2<f32>) -> f32 {
-    var sum = 0.0;
+// Un étage des défauts du sol, de `wave` mètres, en écarts types.
+fn relief_wave(p: vec2<f32>, wave: u32) -> f32 {
+    let q = p / f32(wave);
+    let i = vec2<u32>(floor(q));
+    let t = fract(q);
+    let f = t * t * (3.0 - 2.0 * t);
+    let mask = 4096u / wave - 1u;
+    let a = i & vec2<u32>(mask);
+    let b = (i + 1u) & vec2<u32>(mask);
+    let low = mix(relief_corner(a.x, a.y, wave), relief_corner(b.x, a.y, wave), f.x);
+    let high = mix(relief_corner(a.x, b.y, wave), relief_corner(b.x, b.y, wave), f.x);
+    return mix(low, high, f.y) * sqrt(f32(wave) / 15.0) / 0.2145;
+}
+
+// Profondeurs (mm) au-delà desquelles une flaque ne change plus d'aspect : sèche, ou pleine.
+const POOL_DRY: f32 = -0.7;
+const POOL_FULL: f32 = 1.5;
+
+// Profondeur d'eau (mm) sur les défauts du sol en `p` (0 à 4096 m) : `level` moins `rough` fois
+// `relief` de `soil.rs`. Les grands défauts d'abord : dès que les petits ne peuvent plus rien changer
+// à l'image, ils ne sont pas cherchés. `full` : profondeur où la flaque est pleine.
+fn pool_depth(p: vec2<f32>, level: f32, rough: f32, full: f32) -> f32 {
+    // Ce que les étages qui restent peuvent encore ajouter ou retirer, au plus (écarts types).
+    var left = array<f32, 4>(2.6587, 1.4549, 0.6037, 0.0);
+    var depth = level;
     for (var k = 0u; k < 4u; k++) {
-        let wave = 8u >> k;
-        let q = p / f32(wave);
-        let i = vec2<u32>(floor(q));
-        let t = fract(q);
-        let f = t * t * (3.0 - 2.0 * t);
-        let mask = 4096u / wave - 1u;
-        let a = i & vec2<u32>(mask);
-        let b = (i + 1u) & vec2<u32>(mask);
-        let low = mix(relief_corner(a.x, a.y, wave), relief_corner(b.x, a.y, wave), f.x);
-        let high = mix(relief_corner(a.x, b.y, wave), relief_corner(b.x, b.y, wave), f.x);
-        sum += mix(low, high, f.y) * sqrt(f32(wave) / 15.0);
+        depth -= rough * relief_wave(p, 8u >> k);
+        let margin = rough * left[k];
+        if depth + margin < POOL_DRY || depth - margin > full {
+            break;
+        }
     }
-    return sum / 0.2145;
+    return depth;
 }
 
 fn water_cell(i: vec2<i32>) -> vec4<f32> {
@@ -113,7 +129,7 @@ fn water_cell(i: vec2<i32>) -> vec4<f32> {
 }
 
 // Eau au sol en `p`. x : film (0 à 1), y : profondeur (mm), négative au-dessus de l'eau.
-fn ground_water(p: vec3<f32>, around: f32) -> vec2<f32> {
+fn ground_water(p: vec3<f32>, around: f32, away: f32) -> vec2<f32> {
     let place = p.xz + cloud_data.water.xy;
     let at = place - floor(place / 4096.0) * 4096.0;
     // Loin de la caméra : la même route plate partout.
@@ -140,7 +156,7 @@ fn ground_water(p: vec3<f32>, around: f32) -> vec2<f32> {
     if level < -3.5 * rough {
         return vec2<f32>(film, -100.0);
     }
-    return vec2<f32>(film, level - rough * ground_relief(at));
+    return vec2<f32>(film, pool_depth(at, level, rough, max(POOL_FULL, 0.6 + 0.01 * away)));
 }
 
 // Pente de l'eau sous les gouttes qui tombent : chaque goutte ouvre un rond de vaguelettes, qui
@@ -304,8 +320,9 @@ fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, roughness: f32, meta
     }
     var wet = 0.0;
     var depth = -100.0;
+    let away = distance(p, cloud_data.eye.xyz);
     if n.y > 0.2 {
-        let ground = ground_water(p, around);
+        let ground = ground_water(p, around, away);
         depth = select(-100.0, ground.y, n.y > 0.97);
         // Le bord d'une flaque reste humide : la route sèche de ses bosses vers ses creux.
         wet = max(ground.x, 0.8 * smoothstep(-0.7, 0.0, depth)) * open * smoothstep(0.2, 0.6, n.y);
@@ -321,7 +338,6 @@ fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, roughness: f32, meta
     var out = WetSurface(mix(base, soaked, film * porous), mix(roughness, min(roughness, 0.25), film * 0.75), 0.0, vec2<f32>(0.0));
     if depth > 0.0 {
         // Une lame d'eau noie les grains du sol, puis fait miroir. De loin, son bord se lisse.
-        let away = distance(p, cloud_data.eye.xyz);
         out.puddle = smoothstep(0.0, 0.6 + 0.01 * away, depth) * open;
         out.roughness = mix(out.roughness, 0.03, out.puddle);
         if cloud_data.water.w > 0.0 {

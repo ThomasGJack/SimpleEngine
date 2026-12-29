@@ -16,7 +16,8 @@ struct Params {
     // Lumière ambiante sans Lueur.
     ambient: vec4<f32>,
     // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution,
-    // 8 reflets des seules surfaces lisses, 16 reflets des autres, 32 lumière des rebonds, 64 des objets bougent).
+    // 8 reflets des seules surfaces lisses, 16 reflets des autres, 32 lumière des rebonds, 64 des objets bougent,
+    // 128 rebonds de l'image déjà connus).
     opts: vec4<u32>,
     // x : portée AO (m), y : rugosité max des reflets, z : rayons AO,
     // w : écart d'un modèle simplifié affiché, en part de la distance.
@@ -63,6 +64,9 @@ struct HitMaterial {
 @group(0) @binding(12) var bounce_out: texture_storage_2d<rgba16float, write>;
 // La même, telle que le shader de la surface l'a lue dans les sondes de Lueur.
 @group(0) @binding(21) var probes_out: texture_storage_2d<rgba16float, write>;
+// Les deux mêmes, déjà lissées, quand cette image les a calculées à mi-résolution.
+@group(0) @binding(22) var bounce_tex: texture_2d<f32>;
+@group(0) @binding(23) var probes_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 // Portée d'un reflet (m).
@@ -301,12 +305,19 @@ fn lamp_light(i: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 // un lampadaire ne coûte aucun rayon.
 const LAMP_FAINT: f32 = 0.002;
 
-// Éclairement des lampes : une seule est tirée, en proportion de ce qu'elle apporte, et ombrée.
-// `lit` : éclairement déjà reçu du soleil et des alentours.
-fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
+// Lumière à ombrer : direction, distance et éclairement sans obstacle.
+struct Lit {
+    dir: vec3<f32>,
+    reach: f32,
+    light: vec3<f32>,
+};
+
+// Une lampe tirée au hasard, en proportion de ce qu'elle apporte ; `light` compte pour toutes.
+fn lamp_drawn(p: vec3<f32>, n: vec3<f32>) -> Lit {
+    var out: Lit;
     let count = params.full.z;
     if count == 0u {
-        return vec3<f32>(0.0);
+        return out;
     }
     let tries = min(count, LAMP_CANDIDATES);
     var kept = 0u;
@@ -329,55 +340,83 @@ fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
         }
     }
     if kept_weight <= 0.0 {
-        return vec3<f32>(0.0);
+        return out;
     }
     let center = lamps[2u * kept].xyz;
     let shape = lamp_shape(u32(lamps[2u * kept + 1u].w + 0.5));
     let d = lamp_surface_point(shape, center, p - center, vec2<f32>(rand(), rand())) - p;
     let dist = length(d);
-    let light = kept_light * (total / kept_weight) * (f32(count) / f32(tries));
-    if all(light < LAMP_FAINT * lit) {
-        return light;
-    }
-    return light * lamp_past(p, d / dist, max(dist - 0.02, 0.001));
+    out.dir = d / dist;
+    out.reach = max(dist - 0.02, 0.001);
+    out.light = kept_light * (total / kept_weight) * (f32(count) / f32(tries));
+    return out;
 }
 
 // Lumière émise et diffusée par une surface touchée ; `around` : lumière indirecte qu'elle reçoit.
+// Le soleil puis une lampe, dans une boucle : la recherche des obstacles, longue, n'est écrite qu'une
+// fois dans le programme.
 fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial, around: vec3<f32>) -> vec3<f32> {
     let origin = p + n * 0.01;
     var e = vec3<f32>(0.0);
-    if params.sun_dir.w > 0.0 {
-        let to_light = -normalize(params.sun_dir.xyz);
-        let n_dot_l = dot(n, to_light);
-        if n_dot_l > 0.0 {
-            e += params.sun_color.rgb * (params.sun_dir.w * n_dot_l / PI * light_past(origin, to_light, 2000.0));
+    for (var k = 0u; k < 2u; k++) {
+        var lit: Lit;
+        if k == 0u {
+            lit.dir = -normalize(params.sun_dir.xyz);
+            lit.reach = 2000.0;
+            lit.light = params.sun_color.rgb * (params.sun_dir.w * max(dot(n, lit.dir), 0.0));
+        } else {
+            lit = lamp_drawn(origin, n);
+            if all(lit.light < LAMP_FAINT * (e + around) * PI) {
+                e += lit.light / PI;
+                continue;
+            }
+            if all(lit.light <= vec3<f32>(0.0)) {
+                continue;
+            }
+            lit.reach = lamp_reach(origin, lit.dir, lit.reach);
         }
+        if all(lit.light <= vec3<f32>(0.0)) {
+            continue;
+        }
+        e += lit.light / PI * light_past(origin, lit.dir, lit.reach);
     }
-    e += lamps_received(origin, n, (e + around) * PI) / PI;
     let light = e + around;
     // Reflet d'une surface vue dans un reflet : lumière moyenne autour d'elle.
     let f0 = mix(vec3<f32>(0.04), m.color, m.metallic);
     return abs(m.emission) + light * (m.color * (1.0 - m.metallic) + f0 * m.roughness);
 }
 
-// Lumière d'une surface touchée vers `-dir`. Un métal montre ce qu'il reflète : un rayon de plus.
-fn shade(p: vec3<f32>, dir: vec3<f32>, hit: Hit) -> vec3<f32> {
-    var c = matte(p, hit.normal, hit.material, gathered(p + hit.normal * 0.01, hit.normal));
-    let f0 = mix(vec3<f32>(0.04), hit.material.color, hit.material.metallic);
-    if max(f0.r, max(f0.g, f0.b)) > 0.2 {
-        let next_dir = glossy_dir(-dir, hit.normal, hit.material.roughness);
+// Lumière d'une surface touchée vers `-dir`. Un métal montre ce qu'il reflète : un rayon de plus, et
+// le chemin s'arrête là. Une boucle et non deux calculs à la suite : le compilateur recopie tout
+// l'éclairage à chaque endroit qui le demande, et la taille du programme ralentit chaque rayon, même
+// quand aucun métal n'est touché.
+fn shade(first: vec3<f32>, first_dir: vec3<f32>, first_hit: Hit) -> vec3<f32> {
+    var p = first;
+    var dir = first_dir;
+    var hit = first_hit;
+    var c = vec3<f32>(0.0);
+    var share = vec3<f32>(1.0);
+    for (var k = 0u; k < 2u; k++) {
         let origin = p + hit.normal * 0.01;
-        let next = trace(origin, next_dir, 1000.0);
-        var seen = sky(next_dir);
-        if next.found {
-            let q = origin + next_dir * next.t;
-            // Second métal : la lumière autour de lui, le chemin s'arrête là.
-            let around = gathered(q + next.normal * 0.01, next.normal);
-            seen = matte(q, next.normal, next.material, around)
-                + around * next.material.color
-                    * (next.material.metallic * (1.0 - next.material.roughness));
+        let around = gathered(origin, hit.normal);
+        var seen = matte(p, hit.normal, hit.material, around);
+        if k == 1u {
+            // Second métal : la lumière autour de lui.
+            seen += around * hit.material.color * (hit.material.metallic * (1.0 - hit.material.roughness));
         }
-        c += f0 * seen;
+        c += share * seen;
+        let f0 = mix(vec3<f32>(0.04), hit.material.color, hit.material.metallic);
+        if k == 1u || max(f0.r, max(f0.g, f0.b)) <= 0.2 {
+            break;
+        }
+        share = f0;
+        dir = glossy_dir(-dir, hit.normal, hit.material.roughness);
+        hit = trace(origin, dir, 1000.0);
+        if !hit.found {
+            c += share * sky(dir);
+            break;
+        }
+        p = origin + dir * hit.t;
     }
     return c;
 }
@@ -458,6 +497,10 @@ fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughnes
     return out;
 }
 
+// Pipeline des seuls reflets nets, à pleine résolution : sans les rebonds ni l'occlusion, le
+// compilateur garde bien moins de choses à la fois.
+override SHARP_ONLY: bool = false;
+
 // Pixel du G-buffer lu pour un pixel de sortie (coin du bloc 2×2 à mi-résolution).
 fn source_pixel(id: vec2<u32>) -> vec2<u32> {
     let scale = select(1u, 2u, (params.opts.w & 4u) != 0u);
@@ -509,16 +552,16 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     // Pierre, terre, crépi : leur reflet s'étale sur tout le demi-espace que les rebonds regardent
     // déjà, et compte pour quelques centièmes. Un rayon de plus n'y apprendrait rien.
     let specular = textureLoad(specular_tex, vec2<i32>(src), 0);
-    let dull = known && (params.opts.w & 32u) != 0u && roughness >= DULL
+    let dull = !SHARP_ONLY && known && (params.opts.w & 32u) != 0u && roughness >= DULL
         && max(specular.r, max(specular.g, specular.b)) < DULL_STRENGTH;
     var dull_seen = vec4<f32>(0.0);
-    if (params.opts.w & 32u) != 0u && known {
+    if !SHARP_ONLY && (params.opts.w & 32u) != 0u && known {
         let b = bounced(p, origin, n, v, roughness, count, start.yx);
         dull_seen = vec4<f32>(b.glossy, b.seen_at);
         ao.x = b.open;
         bounce = vec4<f32>(b.light, 1.0);
         probes = vec4<f32>(b.probes, 1.0);
-    } else if (params.opts.w & 2u) != 0u {
+    } else if !SHARP_ONLY && (params.opts.w & 2u) != 0u {
         // Occlusion ambiante : rayons cosinus courts, arrêt au premier obstacle.
         var open = 0.0;
         for (var i = 0u; i < count; i++) {
@@ -538,7 +581,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     if (params.opts.w & 1u) != 0u {
         var out = vec4<f32>(0.0);
         let max_rough = params.tune.y;
-        let asked = select((params.opts.w & 8u) == 0u, (params.opts.w & 16u) == 0u, roughness < SMOOTH);
+        let asked = select((params.opts.w & 8u) == 0u, (params.opts.w & 16u) == 0u, shows_detail(n, roughness));
         let reflective = asked && specular.a > 0.0;
         if reflective && roughness <= max_rough {
             let rays = max(params.full.w, 1u);
@@ -629,6 +672,14 @@ fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
 fn corrected(p: vec3<f32>, n: vec3<f32>, pixel: vec2<i32>) -> vec3<f32> {
     if (lueur.frame.y & 129u) != 129u || textureLoad(specular_tex, pixel, 0).a <= 0.0 {
         return vec3<f32>(0.0);
+    }
+    if (params.opts.w & 128u) != 0u {
+        // La correction que l'image va recevoir (`fs_lighting`) : le reflet montre la même lumière.
+        let bounce = textureLoad(bounce_tex, pixel / 2, 0);
+        if bounce.a > 0.5 {
+            let known = max(textureLoad(probes_tex, pixel / 2, 0).rgb, vec3<f32>(1e-5));
+            return textureLoad(indirect_tex, pixel, 0).rgb * (min(bounce.rgb / known, vec3<f32>(BOUNCE_MAX)) - 1.0);
+        }
     }
     let rough = lueur_ambient(p, n);
     let better = lueur_irradiance(p, n, n, -1.0);

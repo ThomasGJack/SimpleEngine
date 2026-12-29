@@ -56,7 +56,8 @@ struct Lights {
     point_vp: array<mat4x4<f32>, 96>,
     // xyz : première sonde de GI, w : force.
     gi_origin: vec4<f32>,
-    // xyz : écart des sondes, w : rugosité maximale des reflets ray tracés (0 : sans).
+    // xyz : écart des sondes, w : rugosité maximale des reflets ray tracés (0 : sans ;
+    // négative : aucun liquide ne relit leur luminance).
     gi_spacing: vec4<f32>,
     // xyz : nombre de sondes, w : 1 si la lumière indirecte diffuse est tracée depuis l'écran.
     gi_counts: vec4<f32>,
@@ -914,6 +915,7 @@ fn varnished(in: VertexOut, cn: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f3
     let varnish = brdf_view(vec3<f32>(0.0), 0.0, coat_roughness, max(dot(cn, v), 1e-4));
     let fc = varnish.specular_albedo.x * coat;
     let under = 1.0 - fc;
+    mirror_shown = coat < 0.25;
     let env = indirect_light(in.world_pos, cn, v, varnish, vec3<f32>(0.0), 0.0, coat_roughness).env;
     let shine = (brdf_eval(varnish, cn, v, l).specular * shadow * scene.light_color.rgb
         + mapped_point_lights(in.world_pos, cn, v, varnish, false, vec3<f32>(0.0))) * coat;
@@ -1162,11 +1164,18 @@ fn scene_out(color: vec3<f32>, alpha: f32, n: vec3<f32>, roughness: f32) -> Frag
 // Part du reflet que ce shader ajoute lui-même : les reflets ray tracés apportent le reste
 // (surfaces assez lisses).
 fn reflection_kept(roughness: f32) -> f32 {
-    let limit = lights.gi_spacing.w;
-    if limit <= 0.0 || scene.camera_pos.w > 0.5 {
+    let limit = abs(lights.gi_spacing.w);
+    if limit == 0.0 || scene.camera_pos.w > 0.5 {
         return 1.0;
     }
     return select(smoothstep(limit * 0.75, limit, roughness), 0.0, limit >= 1.0);
+}
+
+// Vrai si la recherche du reflet dans la scène (`lueur_reflection`) sert à quelque chose : ce shader
+// en garde une part, ou un liquide de l'image doit la refléter (`gi_spacing.w` positif). Sinon les
+// rayons la remplacent en entier, et ses 48 pas sur chaque pixel d'un sol mouillé seraient perdus.
+fn mirror_searched(roughness: f32) -> bool {
+    return mirror_shown || lights.gi_spacing.w >= 0.0 || reflection_kept(roughness) > 0.0;
 }
 
 // Luminance du reflet laissé aux rayons, sur 8 bits et jamais nulle. Il n'est ajouté qu'après les
@@ -1402,6 +1411,9 @@ fn under_water(p: vec3<f32>, up: f32, light: vec3<f32>, open: vec3<f32>) -> vec3
 // Part de lumière réfléchie sous laquelle une matière vivante ne cherche pas son reflet par un rayon
 // (`living_pbr.wgsl`) ; 0 : elle le cherche toujours.
 var<private> mirror_least: f32;
+// Le reflet entre tel quel dans la couleur (verre, dessin stylisé, dessous d'un vernis) : les rayons
+// ne le remplacent pas.
+var<private> mirror_shown: bool;
 
 fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
@@ -1449,7 +1461,7 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
             * lights.sky.w
             + flash * smoothstep(-0.1, 0.2, reflected.y);
     }
-    if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 {
+    if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 && mirror_searched(roughness) {
         // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache
         // monde au point touché (le SSR de l'écran passe par-dessus).
         var part = 1.0 - roughness / 0.6;
@@ -2291,6 +2303,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         // Vue de diagnostic (SE_LUEUR_DEBUG=1) : irradiance indirecte seule.
         return scene_out(lueur_received(in.world_pos, n, v).rgb / PI, 1.0, n, roughness);
     }
+    mirror_shown = shading == 4u || styled || coat > 0.0;
     var indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
     if DETAIL {
         // Creux que la lumière indirecte atteint mal. Les lampes et le soleil ont leurs ombres.
