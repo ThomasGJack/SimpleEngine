@@ -312,7 +312,13 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
         }
     }
     let n = f64::from(o.frames);
-    println!("  {name} : dernière voiture à {:.0} m", game.last_car().z);
+    let rays = renderer.renderer_3d()?.ray_tracing_stats();
+    println!(
+        "  {name} : dernière voiture à {:.0} m, {} objets pour les rayons, structures refaites {:?} fois",
+        game.last_car().z,
+        rays.instances,
+        rays.rebuilds
+    );
     out.gpu /= n;
     out.cpu /= n;
     out.tick /= f64::from(ticks.max(1));
@@ -381,7 +387,7 @@ fn main() -> Result<()> {
     let mut passes: Vec<_> = passes.into_iter().collect();
     let gap = |p: &[f64; 2]| p[1] - p[0];
     passes.sort_by(|a, b| gap(&b.1).abs().total_cmp(&gap(&a.1).abs()));
-    for (name, p) in passes.iter().filter(|p| gap(&p.1).abs() > 0.005) {
+    for (name, p) in passes.iter().filter(|p| p.1[0].max(p.1[1]) > 0.005) {
         println!(
             "  {:+7.3} ms  ({:.3} au sec, {:.3} mouillé)  {name}",
             gap(p),
