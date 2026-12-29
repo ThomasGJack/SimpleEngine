@@ -4,12 +4,14 @@
 //! ```text
 //! cargo run --release -p client --example banc_ecoulement -- [--liquids honey,water]
 //!     [--seconds 6] [--rate 15] [--quality ultra] [--size 1280x720] [--cells 40000]
-//!     [--png dossier] [--scene cascade|poses] [--dry yes] [--exact yes] [--check 3]
+//!     [--png dossier] [--scene cascade|poses] [--dry yes] [--exact yes] [--beside 4]
+//!     [--check 3]
 //! ```
 //!
 //! `--scene cascade` : au lieu des becs, un ruisseau de 8 l/s tombe d'une marche de 50 cm, de la
 //! nappe au volume et du volume à la nappe. `--scene poses` : vingt fonds de liquide endormis.
 //!
+//! `--beside` : fils réservés aux liquides (d'office : [`se_core::par_beside`]).
 //! `--dry yes` : le même décor sans liquide. `--exact yes` : calcul complet, tout au plus fin.
 //!
 //! `--check 3` : le bilan de la phase 185, en trois passages : chaque scène sans puis avec ses
@@ -192,9 +194,10 @@ fn parse() -> Result<(PourTrial, Option<u32>, Option<f64>)> {
             },
             "--dry" => o.dry = value == "yes",
             "--exact" => o.exact = value == "yes",
+            "--beside" => se_core::set_beside_threads(value.parse()?),
             "--check" => passes = Some(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene, --dry, --exact, --check"
+                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene, --dry, --exact, --beside, --check"
             ),
         }
     }

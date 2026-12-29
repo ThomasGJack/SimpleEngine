@@ -745,6 +745,8 @@ impl Renderer3d {
                 Some(areas) => self.post.copy_depth_in(&gpu.device, encoder, areas),
                 None => self.post.copy_depth(&gpu.device, encoder),
             }
+            self.timer
+                .mark(encoder, "liquides (copie de la profondeur)");
             let image = (
                 &targets.hdr[0],
                 targets.post_depth(),
@@ -752,6 +754,8 @@ impl Renderer3d {
                 &targets.indirect,
             );
             liquid.copy_image(gpu, encoder, image, changed);
+            self.timer.mark(encoder, "liquides (copie de l'image)");
+            liquid.reduce_image(encoder, changed);
             if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
                 match changed {
                     Some(areas) => {
@@ -763,7 +767,7 @@ impl Renderer3d {
                     None => self.vitrail.composite(&mut pass, 1),
                 }
             }
-            self.timer.mark(encoder, "liquides (copie de l'image)");
+            self.timer.mark(encoder, "liquides (copies réduites)");
             // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
             let Some(attachments) = self.scene_attachments(None, late || i < last) else {
                 return;

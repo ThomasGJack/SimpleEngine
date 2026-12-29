@@ -1011,7 +1011,15 @@ fn a_window_reflects_what_really_stands_in_front_of_it() {
     let mut post = settings(true);
     post.exposure.auto = false;
     let mut shot = |name: &str, instances: &[ModelInstance]| {
-        let mut f = frame(instances, post.clone(), camera);
+        // Le rendu logiciel (lavapipe) tombe quand un rayon traverse deux vitres d'une même structure.
+        // Dans une scène peuplée, la seconde vitre, qui vient d'arriver, reste dans celle des objets
+        // qui bougent.
+        let instances: Vec<_> = instances
+            .iter()
+            .cloned()
+            .chain(hidden(cube, 2_001))
+            .collect();
+        let mut f = frame(&instances, post.clone(), camera);
         // Le soleil éclaire la face du mur tournée vers la vitre.
         f.light.direction = Vec3::new(0.1, -0.8, 1.0).normalize();
         let image = settle(&mut renderer, &f, 4);
