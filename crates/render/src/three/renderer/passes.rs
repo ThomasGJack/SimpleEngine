@@ -1032,7 +1032,7 @@ impl Renderer3d {
             let sets = |variant: PbrVariant| {
                 let rt = match (rt_group, &self.rt, g.shader) {
                     (Some(group), Some(rt), None) => {
-                        for_variant(&rt.pipelines, variant).map(|set| (group, set))
+                        for_variant(rt.sets(self.drawn_panes), variant).map(|set| (group, set))
                     }
                     _ => None,
                 };

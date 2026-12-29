@@ -81,6 +81,8 @@ type Family = (Option<ShaderId>, bool);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Source {
     rays: bool,
+    /// Soleil renvoyé par les vitres ; ne compte qu'avec `rays`.
+    panes: bool,
     /// Relief creusé montré.
     relief: bool,
     msaa: u32,
@@ -117,6 +119,7 @@ impl Renderer3d {
             rays: self.rt.is_some()
                 && self.drawn_rays
                 && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows()),
+            panes: self.drawn_panes,
             relief: settings.relief.enabled,
             msaa: if lit_by_rays {
                 1
@@ -132,7 +135,7 @@ impl Renderer3d {
             .rt
             .as_ref()
             .filter(|_| source.rays && shader.is_none())
-            .map(|rt| &rt.pipelines);
+            .map(|rt| rt.sets(source.panes));
         let custom = shader.and_then(|id| self.custom.get(&id));
         let sets = traced
             .or(custom.map(|c| &c.pipelines))
@@ -335,6 +338,40 @@ impl Renderer3d {
         }
     }
 
+    /// Des vitres plates de `frame` renvoient-elles le soleil ? Pour préparer les bons pipelines
+    /// avant la première image, qui décide ensuite elle-même.
+    pub(super) fn wants_panes(&self, frame: &Frame3d<'_>) -> bool {
+        let rays = frame.post.sanitized().ray_tracing;
+        self.rt.is_some()
+            && rays.enabled
+            && rays.caustics
+            && !rays.wants_path_lighting()
+            && !self
+                .sun_panes(frame.camera.position, frame.instances)
+                .is_empty()
+    }
+
+    /// Soleil renvoyé par les vitres dans cette image, dont les ombres sont par rayons et qui
+    /// voudrait `wanted`. Tant que les pipelines de l'autre sorte ne sont pas prêts, ceux d'avant
+    /// servent : une vitre apparue renvoie le soleil un peu plus tard.
+    pub(super) fn ready_panes(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        wanted: bool,
+    ) -> bool {
+        if self.patient || self.loading_frame || self.drawn_panes == wanted {
+            return wanted;
+        }
+        let source = Source {
+            rays: true,
+            panes: wanted,
+            ..self.source(frame, settings)
+        };
+        self.source_ready(gpu, frame, source) == wanted
+    }
+
     /// L'éclairage ultra peut se passer des ombres par rayons de l'image ordinaire : les
     /// pipelines sans elles sont prêts.
     pub(super) fn ready_without_rays(&mut self, gpu: &GpuContext, frame: &Frame3d<'_>) -> bool {
@@ -343,6 +380,7 @@ impl Renderer3d {
         }
         let source = Source {
             rays: false,
+            panes: self.drawn_panes,
             relief: frame.post.relief.enabled,
             msaa: 1,
         };
@@ -353,6 +391,7 @@ impl Renderer3d {
     pub(super) fn common_material_jobs(&self, settings: &PostSettings) -> Vec<Job> {
         let source = Source {
             rays: self.rt.is_some() && settings.ray_tracing.wants_shadows(),
+            panes: self.drawn_panes,
             relief: settings.relief.enabled,
             msaa: self.post.msaa_for(settings.msaa),
         };
@@ -663,7 +702,8 @@ mod tests {
     }
 
     /// La nuit tombe en « haut », puis un verre apparaît : sans ombre du soleil, les matières
-    /// changent de pipelines, et l'image d'avant sert jusqu'à ce qu'ils soient prêts.
+    /// changent de pipelines, et l'image d'avant sert jusqu'à ce qu'ils soient prêts. Au jour, une
+    /// vitre plate en change encore, puis s'en va.
     #[test]
     fn nightfall_and_dawn_never_stop_the_game() {
         let Ok(r) = OffscreenRenderer::new(160, 90) else {
@@ -687,7 +727,21 @@ mod tests {
             }),
             ..ModelInstance::new(cube, Mat4::from_translation(Vec3::X * 2.0))
         };
-        let (one, two) = ([plain], [plain, glass]);
+        let pane = ModelInstance {
+            material: Some(MaterialOverride {
+                shading: ShadingModel::Glass,
+                base_color: [0.9, 0.95, 1.0, 0.1],
+                opacity: 0.1,
+                roughness: 0.0,
+                ..MaterialOverride::default()
+            }),
+            ..ModelInstance::new(
+                cube,
+                Mat4::from_translation(Vec3::X * -2.0)
+                    * Mat4::from_scale(Vec3::new(1.0, 1.0, 0.005)),
+            )
+        };
+        let (one, two, three_kinds) = ([plain], [plain, glass], [plain, glass, pane]);
         let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO);
         let mut day = Frame3d {
             continuous: true,
@@ -719,7 +773,7 @@ mod tests {
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         // Dessine jusqu'à ce que tout se montre avec la sorte d'ombres voulue.
-        let mut until = |frame: &Frame3d<'_>, rays: bool| {
+        let mut until = |frame: &Frame3d<'_>, rays: bool, panes: bool| {
             let started = std::time::Instant::now();
             loop {
                 let mut encoder = gpu
@@ -733,27 +787,28 @@ mod tests {
                 let p = three.profile();
                 assert_eq!(p.pipelines_created, 0, "{}", p.summary());
                 let all = p.instances as usize == frame.instances.len();
-                if all && three.drawn_rays == rays {
+                if all && three.drawn_rays == rays && (!rays || three.drawn_panes == panes) {
                     break;
                 }
                 assert!(started.elapsed().as_secs() < 120, "rien ne change");
             }
         };
-        until(&day, true);
-        until(&night, false);
+        until(&day, true, false);
+        until(&night, false, false);
         until(
             &Frame3d {
                 instances: &two,
                 ..night.clone()
             },
             false,
+            false,
         );
-        until(
-            &Frame3d {
-                instances: &two,
+        for (instances, panes) in [(&two[..], false), (&three_kinds, true), (&two, false)] {
+            let frame = Frame3d {
+                instances,
                 ..day.clone()
-            },
-            true,
-        );
+            };
+            until(&frame, true, panes);
+        }
     }
 }

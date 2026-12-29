@@ -4,7 +4,8 @@
 // x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image, w = 1 : des objets animés manquent aux rayons), le TAA et le
 // temps lissent la pénombre. Deuxième ligne, x : écart d'un modèle simplifié à l'écran, en tangente ;
 // y : 1 si `tlas_moving` n'est pas vide, z : nombre de vitres. Les deux suivantes : boîte de ce qui bouge ; treize
-// lignes : eau dont la lumière est lancée en photons (`caustics/shade.wgsl`) ; puis quatre par vitre (`panes.wgsl`).
+// lignes : eau dont la lumière est lancée en photons (`caustics/shade.wgsl`) ; puis quatre par vitre (`panes.wgsl`), et
+// quatre pour son faisceau (`pane_reaches`).
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(31) var tlas_moving: acceleration_structure;
 struct HitMaterial {
@@ -21,7 +22,7 @@ struct HitMaterial {
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
 // Reflets des vitres (rgb) et distance de la vitre (a, 0 : aucun).
 @group(0) @binding(36) var glass_seen: texture_2d<f32>;
-@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 81>;
+@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 145>;
 
 // Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
 // parfois dessous : sans cet écart, un terrain lointain se couvre de points d'ombre. Il reste sous la
@@ -88,8 +89,20 @@ fn pane_row(i: u32) -> vec4<f32> {
     return rt_shadow_rows[17u + i];
 }
 
-//#panes
+// La vitre `i` peut-elle renvoyer le soleil au point `p`, mesuré depuis la caméra ? Sans erreur quand
+// elle répond non ; le calcul exact (`pane_sun`) suit un oui.
+fn pane_reaches(i: u32, p: vec3<f32>) -> bool {
+    let first = 81u + 4u * i;
+    let gap = dot(rt_shadow_rows[first + 2u], vec4<f32>(p, 1.0));
+    if gap <= -0.001 {
+        return false;
+    }
+    let reach = 1.01 + rt_shadow_rows[first + 3u].x * gap;
+    return abs(dot(rt_shadow_rows[first], vec4<f32>(p, 1.0))) <= reach
+        && abs(dot(rt_shadow_rows[first + 1u], vec4<f32>(p, 1.0))) <= reach;
+}
 
+//#panes
 
 //#transmission
 
@@ -150,13 +163,16 @@ fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footpri
     return lit / f32(count);
 }
 
-// Lot 33 : soleil renvoyé en `p` par la vitre la plus claire, avec les deux ombres du trajet : jusqu'à
+// Lot 33, seulement avec `PANES` : soleil renvoyé en `p` par la vitre la plus claire, avec les deux ombres du trajet : jusqu'à
 // la vitre, puis d'elle au soleil. Un seul tirage dans le disque du soleil : son bord est flou comme le
 // vrai. Un autre verre entre le point et la vitre est ignoré : il ôterait un dixième d'un reflet qui en
 // vaut lui-même un, et le chercher par un rayon court plante le rendu logiciel (lavapipe), comme lancer
 // ces rayons dans la boucle.
 fn pane_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>) -> PaneLight {
     let dark = PaneLight(vec3<f32>(0.0), vec3<f32>(0.0));
+    if !PANES {
+        return dark;
+    }
     let count = min(u32(rt_shadow_rows[1].z), 16u);
     if count == 0u {
         return dark;
@@ -170,7 +186,11 @@ fn pane_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f3
     let l = normalize(axis + (b1 * cos(turn) + cross(axis, b1) * sin(turn)) * (sqrt(u.y) * rt_shadow_rows[0].x));
     var pane: PaneSun;
     var most = 0.0;
+    let seen = p - scene.camera_pos.xyz;
     for (var i = 0u; i < count; i++) {
+        if !pane_reaches(i, seen) {
+            continue;
+        }
         let one = pane_sun(i, p, l);
         let sent = one.kept.g * dot(n, one.dir);
         if one.dist > 0.0 && sent > most {

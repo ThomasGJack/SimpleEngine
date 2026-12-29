@@ -379,6 +379,8 @@ pub struct Renderer3d {
     /// La dernière image a dessiné ses matières avec les ombres par rayons. Le réglage ne suffit
     /// pas : la nuit, sans ombre du soleil ni d'une lampe, elles s'en passent.
     drawn_rays: bool,
+    /// La dernière image a cherché le soleil renvoyé par les vitres ([`RtState::pane_pipelines`]).
+    drawn_panes: bool,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
     drawn_source: Option<(
         readiness::Source,

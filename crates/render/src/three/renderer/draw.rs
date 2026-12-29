@@ -7,6 +7,7 @@ use crate::three::caustics::{CASTS_SUN, CausticPlan, WATER_ROWS};
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
+use crate::three::panes::MOST_PANES;
 
 /// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
 /// en part de la distance à la caméra.
@@ -489,6 +490,15 @@ impl Renderer3d {
                 .collect();
             rt.tracer.mark(gpu, marks);
         }
+        // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
+        let panes = if rt_shadows && rts.enabled && rts.caustics && sun_shadows && !rt_light {
+            self.sun_panes(frame.camera.position, &order)
+        } else {
+            Vec::new()
+        };
+        if rt_shadows && self.rt.is_some() {
+            self.drawn_panes = self.ready_panes(gpu, frame, &settings, !panes.is_empty());
+        }
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
             let cone = if rts.enabled {
                 (rts.shadow_softness.to_radians() * 0.5).tan()
@@ -513,16 +523,25 @@ impl Renderer3d {
                 64,
                 bytemuck::cast_slice(&caustics.rows()),
             );
-            // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
-            let panes = if rts.enabled && rts.caustics && sun_shadows && !rt_light {
-                self.sun_panes(frame.camera.position, &order)
-            } else {
-                Vec::new()
+            // Celles dont le faisceau passe hors du champ n'éclairent aucun pixel.
+            let (panes, beams): (Vec<_>, Vec<_>) = {
+                let (sun, eye) = (
+                    -Vec3::from_slice(&plan.uniform.sun_dir).normalize_or_zero(),
+                    frame.camera.position,
+                );
+                let seen = Frustum::from_view_proj(proj * view);
+                (panes.into_iter())
+                    .filter_map(|pane| Some((pane, pane.beam(sun, cone, eye, &seen)?)))
+                    .unzip()
             };
             if !panes.is_empty() {
                 let after = (4 + WATER_ROWS as u64) * 16;
-                gpu.queue
-                    .write_buffer(&rt.shadow_params, after, bytemuck::cast_slice(&panes));
+                for (at, bytes) in [
+                    (after, bytemuck::cast_slice(&panes)),
+                    (after + MOST_PANES as u64 * 64, bytemuck::cast_slice(&beams)),
+                ] {
+                    gpu.queue.write_buffer(&rt.shadow_params, at, bytes);
+                }
             }
             gpu.queue.write_buffer(
                 &rt.shadow_params,

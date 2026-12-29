@@ -52,6 +52,14 @@ impl Frustum {
         Self { planes, count }
     }
 
+    /// Un faisceau sans fin, parti de `corners` vers `dir` (de longueur 1, à `spread` près), passe-t-il
+    /// tout entier d'un même côté hors de la pyramide ?
+    pub(crate) fn misses_beam(&self, corners: &[Vec3], dir: Vec3, spread: f32) -> bool {
+        self.planes[..self.count].iter().any(|p| {
+            p.xyz().dot(dir) < -spread && corners.iter().all(|c| p.xyz().dot(*c) + p.w < -0.01)
+        })
+    }
+
     /// Sphère (centre, rayon) contre la pyramide.
     #[must_use]
     pub fn sphere(&self, center: Vec3, radius: f32) -> Side {

@@ -1901,6 +1901,10 @@ override DETAIL: bool = false;
 /// Peau, yeux, dents et cheveux (phase 193). À `false`, ce code disparaît aussi du shader.
 override LIVING: bool = false;
 
+/// Soleil renvoyé par les vitres plates (`pane_light`). À `false`, ce code disparaît aussi du shader :
+/// une scène sans vitre ne le paie pas.
+override PANES: bool = false;
+
 // Ce que les cartes disent du pixel.
 struct Detail {
     color: vec4<f32>,
