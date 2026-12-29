@@ -1098,26 +1098,34 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         // Une image en temps réel ne connaît les photons que sur ce que voit la caméra.
         photon_bit = select(0u, 256u, HAS_CAUSTICS || spread_bounce == 0u);
-        var facing = m;
-        facing.f0 *= sun_mirrored;
-        var f = material_eval(facing, s, v, l) * params.sun_color.rgb;
-        var start = fiber_leave(origin, s.position, l);
+        var lit = m;
+        if HAS_PANES {
+            lit.f0 *= sun_mirrored;
+        }
+        var f = vec3<f32>(0.0);
+        var start = origin;
         var toward = l;
         var reach = FAR;
+        var kept = vec3<f32>(1.0);
         var pane: PaneSun;
-        // Droit vers le soleil, puis vers une vitre qui le renvoie, puis d'elle au soleil. Une seule place
-        // dans le programme pour les trois : chaque copie de ce calcul coûte.
-        for (var leg = 0u; leg < select(1u, 3u, HAS_PANES); leg++) {
+        // Droit vers le soleil, puis vers une vitre qui le renvoie, puis d'elle au soleil. Chaque calcul
+        // n'est écrit qu'une fois pour les trois : une copie de plus coûte à tout le programme, même
+        // dans une scène sans vitre.
+        for (var leg = 0u; leg < select(1u, 3u, HAS_PANES && params.pane_count.x > 0u); leg++) {
             if leg == 1u {
                 pane = pane_seen(origin, l);
                 if pane.dist <= 0.0 {
                     break;
                 }
-                f = material_eval(m, s, v, pane.dir) * params.sun_color.rgb * pane.kept;
-                start = fiber_leave(origin, s.position, pane.dir);
+                lit.f0 = m.f0;
+                kept = pane.kept;
                 toward = pane.dir;
                 reach = max(pane.dist * 0.999 - 1e-4, 0.0);
-            } else if leg == 2u {
+            }
+            if leg < 2u {
+                f = material_eval(lit, s, v, toward) * params.sun_color.rgb * kept;
+                start = fiber_leave(origin, s.position, toward);
+            } else {
                 start = leave(origin + pane.dir * pane.dist, pane.side);
                 toward = l;
                 reach = FAR;
@@ -1829,7 +1837,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     g.diffuse = body.diffuse * ((1.0 - f) * s.opacity);
                     g.diffuse_scale = body.diffuse_scale;
                     g.relief = body.relief;
-                    if floor_roughness > 0.0 {
+                    if HAS_PANES && floor_roughness > 0.0 {
                         sun_mirrored = 1.0 - pane_counted(s.position);
                     }
                     radiance += through * direct_ideal(s, v, g);
