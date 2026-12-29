@@ -282,7 +282,7 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
                             -30.0,
                             f32::from(i / 50),
                         )) * Mat4::from_scale(Vec3::splat(0.01)),
-                        ..first.clone()
+                        ..*first
                     }));
                 }
                 let mut f = f.clone();
