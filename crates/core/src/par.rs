@@ -87,14 +87,22 @@ pub fn par_aside<R: Send>(at_once: usize, work: impl FnOnce() -> R + Send) -> R 
     }
 }
 
-/// Fils réservés aux calculs à côté du jeu ; 0 : ils se servent de ceux du jeu.
-static BESIDE_THREADS: AtomicUsize = AtomicUsize::new(0);
+/// Fils réservés aux calculs à côté du jeu : choisis selon la machine tant que rien ne les fixe.
+static BESIDE_THREADS: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// Fils réservés d'office : quatre à partir de seize fils de calcul, aucun en dessous. Mesuré sur
+/// seize fils (phase 184) : huit font dépasser plus souvent le temps visé, et sur quatre cœurs un
+/// seul fil de plus rallonge déjà quelques images.
+const fn beside_by_default(workers: usize) -> usize {
+    if workers >= 16 { 4 } else { 0 }
+}
 
 /// Réserve des calculs à côté du jeu, créée au premier.
 static BESIDE: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
 
-/// Fixe les fils réservés à [`par_beside`] (`0`, d'office : ceux du jeu). À appeler avant le
-/// premier calcul : la réserve ne change plus ensuite.
+/// Fixe les fils réservés à [`par_beside`] (`0` : ceux du jeu). Sans cet appel, quatre sur une
+/// machine d'au moins seize fils, aucun sinon. À appeler avant le premier calcul : la réserve ne
+/// change plus ensuite.
 pub fn set_beside_threads(threads: usize) {
     BESIDE_THREADS.store(threads, Ordering::Relaxed);
 }
@@ -103,8 +111,12 @@ pub fn set_beside_threads(threads: usize) {
 /// [`set_beside_threads`] lui réserve, partagés entre tous ces calculs. Attend sa fin ; à appeler
 /// depuis un autre fil que celui du jeu. Le résultat ne dépend pas du nombre de fils.
 pub fn par_beside<R: Send>(work: impl FnOnce() -> R + Send) -> R {
-    let threads = BESIDE_THREADS.load(Ordering::Relaxed);
-    if threads == 0 || worker_threads() <= 1 {
+    let workers = worker_threads();
+    let threads = match BESIDE_THREADS.load(Ordering::Relaxed) {
+        usize::MAX => beside_by_default(workers),
+        chosen => chosen,
+    };
+    if threads == 0 || workers <= 1 {
         return work();
     }
     let pool = BESIDE.get_or_init(|| {
@@ -244,6 +256,12 @@ mod tests {
         });
         assert_eq!(seq, par);
         assert!(par_map(&[] as &[u8], 1, |_, x| *x).is_empty());
+    }
+
+    #[test]
+    fn small_machines_reserve_no_thread_beside_the_game() {
+        assert_eq!([1, 4, 8, 15].map(beside_by_default), [0; 4]);
+        assert_eq!([16, 32].map(beside_by_default), [4; 2]);
     }
 
     #[test]

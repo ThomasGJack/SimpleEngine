@@ -7,7 +7,8 @@
 //!     [--beside 4]
 //! ```
 //!
-//! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu).
+//! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu ;
+//! sans cette option, comme dans un jeu).
 //!
 //! - `cost` : la scène entière, puis sans chaque système : la différence est son prix ; puis sans
 //!   aucun de ceux qui se servent du détail variable, qui doivent tenir ensemble en 4 ms ;

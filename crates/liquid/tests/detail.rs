@@ -521,3 +521,25 @@ fn water_goes_from_the_dam_to_the_glass() {
     assert!(drunk > 0.02, "le verre n'a que {drunk} m d'eau");
     assert!(worst < 1e-3, "{worst}");
 }
+
+/// Les fils réservés aux liquides changent le temps de calcul, jamais le liquide.
+#[test]
+fn threads_of_their_own_do_not_change_the_liquid() {
+    let pour = |threads: usize| {
+        se_core::set_beside_threads(threads);
+        let mut engine = engine(40_000);
+        look_from(&mut engine, Vec3::new(0.0, 0.2, 0.3));
+        let puddle = poured(&mut engine, 1, "water", Vec3::ZERO, 6e-5);
+        for _ in 0..10 {
+            engine.tick();
+        }
+        let drops = engine.world.get::<LiquidDrops>(puddle).unwrap();
+        assert!(drops.count() > 5_000, "{} points", drops.count());
+        drops.flowing_skin(0.0).unwrap().1.skin.clone()
+    };
+    let shared = pour(0);
+    assert!(
+        shared == pour(3),
+        "le liquide dépend des fils qui le calculent"
+    );
+}
