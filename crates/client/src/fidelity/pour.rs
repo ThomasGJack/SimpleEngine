@@ -376,6 +376,8 @@ pub struct Second {
     pub slowed: f64,
     /// Cellules de liquide à la fin de la seconde.
     pub cells: usize,
+    /// Tours de dessin par image : autant de copies de l'image, entière ou en partie.
+    pub turns: f64,
     /// Images en retard depuis le début, et pendant cette seconde.
     pub late: u32,
     pub late_now: u32,
@@ -476,6 +478,9 @@ pub fn run(
                 ("processeur", &profile.cpu_stages),
             ] {
                 for pass in passes {
+                    if pass.name == "liquides (copie de l'image)" {
+                        now.turns += 1.0 / RATE;
+                    }
                     let name = format!("{place} : {}", pass.name);
                     *now.stages.entry(name).or_default() += f64::from(pass.ms) / RATE;
                 }
@@ -521,13 +526,15 @@ pub fn run(
         now.late = late;
         say(&format!(
             "{second:2} s : image {}, dont tick {}, GPU {} ; écoulement {} dans son fil, {} \
-             cellules, {late} images en retard, eau ralentie de {:.0} %",
+             cellules, {late} images en retard, eau ralentie de {:.0} %, {:.1} \
+             tours de dessin",
             now.image,
             now.tick,
             now.gpu,
             now.flow,
             now.cells,
-            now.slowed * 100.0
+            now.slowed * 100.0,
+            now.turns
         ));
         out.push(now);
     }
