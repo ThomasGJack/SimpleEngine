@@ -372,12 +372,12 @@ pub(crate) fn bounce_max_source() -> String {
 
 /// Source WGSL du débruitage.
 fn denoise_source() -> String {
-    include_str!("denoise.wgsl").replacen("//#smooth", &smooth_source(), 1)
+    crate::live_wgsl("denoise.wgsl", include_str!("denoise.wgsl")).replacen("//#smooth", &smooth_source(), 1)
 }
 
 /// Source WGSL de la passe de tracé selon la lecture des sommets touchés.
 pub(crate) fn hybrid_source(vertex_return: bool) -> String {
-    let src = &include_str!("hybrid.wgsl")
+    let src = &crate::live_wgsl("hybrid.wgsl", include_str!("hybrid.wgsl"))
         .replacen("//#smooth", &smooth_source(), 1)
         .replacen("//#bounce_max", &bounce_max_source(), 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)

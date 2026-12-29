@@ -26,7 +26,7 @@ pub(crate) const LEAF_WGSL: &str = include_str!("leaf.wgsl");
 
 /// Shader PBR avec les formules communes insérées à leurs marqueurs.
 pub(crate) fn material_source() -> String {
-    include_str!("pbr.wgsl")
+    crate::live_wgsl("pbr.wgsl", include_str!("pbr.wgsl"))
         .replacen("//#override", OVERRIDE_WGSL, 1)
         .replacen(
             "//#brdf",

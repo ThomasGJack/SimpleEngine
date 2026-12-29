@@ -170,3 +170,11 @@ pub type CustomDraw<'a> = dyn FnMut(
         (u32, u32),
     ) -> Result<(), RenderError>
     + 'a;
+
+/// ESSAI, jamais livré : un shader de `$SE_LIVE` s'il y est, sinon celui du moteur.
+pub(crate) fn live_wgsl(name: &str, own: &'static str) -> &'static str {
+    std::env::var("SE_LIVE")
+        .ok()
+        .and_then(|root| std::fs::read_to_string(format!("{root}/{name}")).ok())
+        .map_or(own, |s| Box::leak(s.into_boxed_str()))
+}
