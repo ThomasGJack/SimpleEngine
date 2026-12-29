@@ -3,12 +3,15 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_pluie -- [--quality high] [--size 1920x1080]
-//!     [--frames 300] [--rounds 3] [--rain 20] [--png dossier] [--without gerbes,gouttes]
+//!     [--frames 300] [--rounds 3] [--rain 20] [--png dossier] [--objects 1900]
+//!     [--without gerbes,gouttes]
 //! ```
+//!
+//! `--objects` ajoute autant de petits objets cachés sous la route : les rayons les rangent aussi.
 //!
 //! `--without` retire un morceau de l'averse, pour savoir ce qu'il coûte : `gerbes` (eau des
 //! roues), `gouttes` (gouttes et éclaboussures), `rideaux` (pluie lointaine sous les nuages),
-//! `reflets` (reflets tracés, au sec comme sous la pluie).
+//! `flaques` (l'eau des creux et ses ronds ; le sol reste mouillé), `reflets` (reflets tracés, au sec comme sous la pluie).
 //!
 //! Sec et mouillé alternent, pour qu'une carte qui chauffe ou change de fréquence ne fausse pas
 //! l'écart. Critère de la phase : moins de 1 ms de plus en « haute » 1080p sur le PC fixe.
@@ -18,13 +21,13 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
 use client::view3d::{SceneModels, with_offscreen_frame};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::prelude::{Entity, With};
 use se_ecs::{Camera3d, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
-use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
+use se_render::{ModelInstance, OffscreenRenderer, PostSettings, Quality, RenderError};
 use serde_json::{Value, json};
 
 /// Images avant la mesure.
@@ -43,10 +46,11 @@ struct Options {
     rain: f32,
     png: Option<PathBuf>,
     without: Vec<String>,
+    objects: u16,
 }
 
 /// Morceaux que `--without` sait retirer.
-const PARTS: [&str; 4] = ["gerbes", "gouttes", "rideaux", "reflets"];
+const PARTS: [&str; 5] = ["gerbes", "gouttes", "rideaux", "flaques", "reflets"];
 
 impl Options {
     fn lacks(&self, part: &str) -> bool {
@@ -63,6 +67,7 @@ fn parse() -> Result<Options> {
         rain: 20.0,
         png: None,
         without: Vec::new(),
+        objects: 0,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -83,6 +88,7 @@ fn parse() -> Result<Options> {
             "--frames" => o.frames = value.parse::<u32>()?.max(1),
             "--rounds" => o.rounds = value.parse::<u32>()?.max(1),
             "--rain" => o.rain = value.parse()?,
+            "--objects" => o.objects = value.parse()?,
             "--png" => o.png = Some(value.into()),
             "--without" => {
                 o.without = value.split(',').map(str::to_owned).collect();
@@ -94,7 +100,7 @@ fn parse() -> Result<Options> {
                 }
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --rain, --png, --without"
+                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --rain, --png, --objects, --without"
             ),
         }
     }
@@ -268,13 +274,29 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
         let time = frame as f32 / 60.0;
         let image =
             with_offscreen_frame(renderer, o.size, &mut game.engine, &mut models, |r, f| {
+                let mut all = f.instances.to_vec();
+                if let Some(first) = f.instances.first() {
+                    all.extend((0..o.objects).map(|i| ModelInstance {
+                        transform: Mat4::from_translation(Vec3::new(
+                            f32::from(i % 50),
+                            -30.0,
+                            f32::from(i / 50),
+                        )) * Mat4::from_scale(Vec3::splat(0.01)),
+                        ..*first
+                    }));
+                }
                 let mut f = f.clone();
+                f.instances = &all;
                 f.post = post.clone();
                 f.time = time;
                 let mut clouds = f.clouds.cloned();
                 if let Some(clouds) = &mut clouds {
                     if o.lacks("gerbes") {
                         clouds.water.wheels.clear();
+                    }
+                    if o.lacks("flaques") {
+                        clouds.water.tiles.clear();
+                        (clouds.water.pond, clouds.water.rings) = (-100.0, 0.0);
                     }
                     if o.lacks("rideaux") {
                         clouds.stratus.rain = 0.0;
@@ -308,7 +330,13 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
         }
     }
     let n = f64::from(o.frames);
-    println!("  {name} : dernière voiture à {:.0} m", game.last_car().z);
+    let rays = renderer.renderer_3d()?.ray_tracing_stats();
+    println!(
+        "  {name} : dernière voiture à {:.0} m, {} objets pour les rayons, structures refaites {:?} fois",
+        game.last_car().z,
+        rays.instances,
+        rays.rebuilds
+    );
     out.gpu /= n;
     out.cpu /= n;
     out.tick /= f64::from(ticks.max(1));
@@ -326,6 +354,9 @@ fn aim(world: &mut se_ecs::world::World, camera: Entity, at: Vec3) {
 fn main() -> Result<()> {
     let o = parse()?;
     let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
+    // En « ultra », le programme de lumière taillé à la scène dès la première image, comme pour un
+    // joueur dont la partie a commencé.
+    renderer.renderer_3d()?.fit_light_now = true;
     println!(
         "{}, {}x{}, {}, {} mm/h, {} fois {} images",
         renderer.gpu().adapter_summary(),
@@ -377,7 +408,7 @@ fn main() -> Result<()> {
     let mut passes: Vec<_> = passes.into_iter().collect();
     let gap = |p: &[f64; 2]| p[1] - p[0];
     passes.sort_by(|a, b| gap(&b.1).abs().total_cmp(&gap(&a.1).abs()));
-    for (name, p) in passes.iter().filter(|p| gap(&p.1).abs() > 0.005) {
+    for (name, p) in passes.iter().filter(|p| p.1[0].max(p.1[1]) > 0.005) {
         println!(
             "  {:+7.3} ms  ({:.3} au sec, {:.3} mouillé)  {name}",
             gap(p),

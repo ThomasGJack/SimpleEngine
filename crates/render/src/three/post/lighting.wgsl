@@ -53,7 +53,7 @@ fn rt_fetch(tex: texture_2d<f32>, uv: vec2<f32>, z: f32, n: vec3<f32>, traced: b
 
 // Reflet ray tracé du pixel.
 fn rt_reflection(pixel: vec2<i32>, uv: vec2<f32>, z: f32, n: vec3<f32>, roughness: f32) -> vec3<f32> {
-    if rt_flag(8u) && roughness < SMOOTH {
+    if rt_flag(8u) && shows_detail(n, roughness) {
         return textureLoad(smooth_tex, pixel, 0).rgb;
     }
     return rt_fetch(aux2_tex, uv, z, n, true).rgb;

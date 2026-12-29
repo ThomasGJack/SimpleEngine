@@ -226,14 +226,18 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
+- **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
 - **Un objet se brise en moins de temps.** La découpe et les formes de collision des morceaux se font en un seul passage, partagé entre les cœurs, avec moins de mémoire. Les morceaux et leur chute sont identiques.
-- **Une averse plus légère à dessiner (phase 194)** : les rideaux de pluie lointains, les gouttes hors de l'image et la brume des roues demandent moins de calcul, sans changement visible.
+- **Une averse plus légère à dessiner (phase 194)** : rideaux de pluie, brume des roues, flaques et murs mouillés demandent moins de calcul. Les surfaces brillantes d'une scène sèche en profitent aussi. Les reflets par rayons demandent moins de calcul par tous les temps.
+- **L'eau levée par les roues ressemble à de l'eau (phase 194)** : des filets qui se défont en gouttes, et une brume qui s'effiloche, au lieu d'une dentelle régulière. Une flaque montre aussi les façades avec la lumière qu'elles ont à l'écran.
 - **Un objet brisé n'est plus découpé deux fois** : l'affichage reprend les morceaux que la physique a déjà découpés. Ils sont identiques.
 - **Pierre, terre et crépi se dessinent plus vite, en qualité haute.** Leur reflet, très étalé, se tire des rayons déjà lancés pour la lumière au lieu d'en demander d'autres, et suit de plus près la loi du reflet.
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
 - **La qualité automatique réagit tout de suite à une charge qui saute (phase 184).** Quand l'image devient d'un coup nettement trop longue, elle baisse en quelques images d'autant de paliers qu'il faut, au lieu d'un palier par seconde et demie. Un chargement ou un shader compilé ne la trompe pas.
 - **Un objet mou qui se tasse sur place ne fait plus perdre d'image.** Avec les rayons matériels, sa forme changeait sans que la structure qui le contient soit refaite : la carte graphique refusait l'image entière.
+- **La qualité automatique tient mieux le temps visé (phase 184).** Elle compte la durée réelle de l'image, et plus seulement le travail de la carte graphique, et réagit en un huitième de seconde à une hausse modeste. Effet pas encore établi sur le PC fixe.
+- **Poser plusieurs drapeaux pareils ne fige plus l'image (phase 184).** Chacun refaisait toute sa coupe, 5,6 ms pièce dans le conteneur ; ils la partagent. La surface des objets mous se calcule aussi sur plusieurs cœurs.
 - **Un liquide versé en masse gêne moins l'image (phase 184).** Sur un ordinateur d'au moins seize fils, les liquides ont leurs propres fils. Quand leur quantité double d'un coup sur le PC fixe, l'image la plus longue passe de 21-25 ms à 14. Le liquide reste identique.
 - **Les objets mous et les gouttes se dessinent pour moins de processeur (phase 184).** Dans le conteneur, la surface arrondie d'un objet mou se calcule 3 fois plus vite et la peau des gouttes 3,6 fois plus vite, sans changement visible.
 - **Image de référence et luxmètre prêts plus vite.** Le moteur ne prépare que les parties de la lumière utiles à la scène : sans carte graphique, la première mesure de lux passe de 3 minutes à 1 et demande trois fois moins de mémoire, avec les mêmes valeurs.
@@ -254,6 +258,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
+- **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.
+- **Le testeur de jeux ne rend plus un rapport vide sur un ordinateur très chargé** : il garde toujours du temps pour vérifier les défauts qu'il a vus.
 - **Sous un ciel fermé, plus de faux soleil dans les reflets (phase 194).** Les façades reflétées par une rue mouillée et la lumière qui rebondit restaient éclairées en plein soleil ; la qualité « ultra » montrait même des ombres nettes sous la pluie. L'image est juste, et demande moins de rayons.
 - **La gerbe d'une voiture dans une flaque** est faite de paquets de gouttes au lieu de boules de coton.
 - **Le ciel des reflets n'est plus recalculé deux fois trop souvent** dans une scène avec des vitres.
@@ -331,7 +338,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un filet d'eau ou de miel est net.** Il dévie la lumière comme un cylindre et non plus comme une bille : plus de morceaux de ciel qui le hachent. L'eau qui avance sur un sol sec a un bord lisse au lieu de marches d'escalier.
 - **Une cascade reste à sa vitesse, et des flaques côte à côte coûtent bien moins.** Sur une machine en retard, l'eau ne s'entasse plus dans la chute. Vingt flaques se dessinent en deux tours au plus au lieu de neuf environ.
 - **Une cascade ne fige plus le jeu.** Quand l'eau prenait du retard, le jeu l'attendait une fois, puis à chaque tick, sans s'en remettre. Il ne l'attend plus jamais : elle rattrape les ticks sautés si la machine le peut, sinon elle devient un peu plus grossière. Un calcul trop long pour un tick remplit de pas entiers les ticks qu'il prend, et l'eau d'un filet peut devenir aussi grossière que ses voisines : l'eau ne tombe plus à mi-vitesse pour un léger retard. Le banc d'écoulement dit de combien elle a ralenti.
-- **Des flaques voisines se dessinent plus vite.** L'image n'est plus recopiée en entier pour chacune, seulement là où la précédente l'a changée.
+- **Des flaques voisines se dessinent plus vite.** L'image n'est plus recopiée en entier pour chacune, seulement là où la précédente l'a changée. Autour d'elles, le verre est éclairé une fois par image au lieu de deux.
 - **L'eau ne traverse plus les parois et n'explose plus.** Aux deux bouts d'une chute qui vient de s'ouvrir, l'eau passait à travers le bord ; et une poche d'eau sans air, serrée contre un seau qu'on soulève, partait à une vitesse absurde.
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
 - **Rejoindre un serveur qui a des mods n'attend plus devant rien.** Les mods se téléchargeaient avant l'ouverture de la fenêtre ; ils arrivent maintenant derrière l'écran de chargement, qui compte leurs mégaoctets.

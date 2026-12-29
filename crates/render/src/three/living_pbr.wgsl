@@ -250,6 +250,7 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
         shine += myriade_shade(in.clip.xy, in.world_pos, s.normal, v, bare);
     }
     mirror_least = select(0.0, DULL, at.nature == LIVING_SKIN && s.film <= 0.0);
+    mirror_shown = s.film > 0.0;
     var indirect = indirect_light(in.world_pos, s.normal, v, m, s.color, 0.0, s.roughness);
     indirect.diffuse *= s.open;
     // Une bouche fermée ou le coin d'une paupière ne reflète pas le ciel.

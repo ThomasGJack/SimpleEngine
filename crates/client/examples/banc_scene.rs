@@ -389,6 +389,8 @@ struct Cost {
 }
 
 struct Played {
+    /// Temps du processeur par étape de l'image, cumulés.
+    stages: Vec<(String, f64)>,
     costs: Vec<Cost>,
     shared: Vec<Shared>,
 }
@@ -405,6 +407,23 @@ struct Shared {
 }
 
 impl Played {
+    fn stage(&self, name: &str) -> f64 {
+        let found = self.stages.iter().find(|(known, _)| known == name);
+        found.map_or(0.0, |(_, sum)| sum / self.costs.len().max(1) as f64)
+    }
+
+    /// Étapes de l'image que `without` paie le moins : où va le prix d'un système.
+    fn dearer(&self, again: &Self, without: &Self) -> String {
+        let more =
+            |name: &str| f64::midpoint(self.stage(name), again.stage(name)) - without.stage(name);
+        let mut all: Vec<_> = self.stages.iter().map(|(n, _)| (n, more(n))).collect();
+        all.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let list: Vec<String> = (all.iter().take(5))
+            .map(|(name, ms)| format!("{name} {ms:+.2}"))
+            .collect();
+        list.join(", ")
+    }
+
     fn mean(&self, of: impl Fn(&Cost) -> f64) -> f64 {
         self.costs.iter().map(of).sum::<f64>() / self.costs.len().max(1) as f64
     }
@@ -426,6 +445,7 @@ impl Played {
 fn play(renderer: &mut OffscreenRenderer, o: &Options, counts: &Counts) -> Result<Played> {
     let mut game = Game::new(o, counts, false)?;
     let mut out = Played {
+        stages: Vec::new(),
         costs: Vec::new(),
         shared: Vec::new(),
     };
@@ -442,6 +462,17 @@ fn play(renderer: &mut OffscreenRenderer, o: &Options, counts: &Counts) -> Resul
         let tick = start.elapsed().as_secs_f64() * 1e3;
         game.draw(renderer, o.size, false)?;
         let cpu = start.elapsed().as_secs_f64() * 1e3;
+        let profile = renderer.renderer_3d()?.profile();
+        // Ce qui précède le moteur de rendu : lire le monde, préparer chaque objet.
+        let before = (cpu - tick - f64::from(profile.cpu_ms)).max(0.0);
+        let stages = profile.cpu_stages.iter();
+        let stages = stages.map(|s| (s.name.as_str(), f64::from(s.ms)));
+        for (name, ms) in stages.chain([("préparation de la scène", before)]) {
+            match out.stages.iter_mut().find(|(known, _)| known == name) {
+                Some((_, sum)) => *sum += ms,
+                None => out.stages.push((name.to_owned(), ms)),
+            }
+        }
         renderer.gpu().wait_idle()?;
         out.costs.push(Cost {
             cpu,
@@ -543,6 +574,7 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
         println!(
             "    {name:<12} coûtent {c:+6.2} ms de processeur (dont tick {t:+5.2}), {g:+6.2} ms de carte par image"
         );
+        println!("        hors tick : {}", whole.dearer(&again, without));
     }
     println!("    somme        {cpu:+6.2} ms de processeur, {gpu:+6.2} ms de carte par image");
     // Retirées d'un coup : la somme des différences compterait leur bruit plusieurs fois.
@@ -553,6 +585,7 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
         more(|c| c.cpu),
         more(|c| c.gpu)
     );
+    println!("        hors tick : {}", whole.dearer(&again, &bare));
     Ok(())
 }
 
@@ -581,6 +614,11 @@ fn double(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Pendant un tick, une image sort au rythme de l'écran. Sur un écran à 60 images/s, elle durerait
+/// 12,5 ms et dépasserait d'office un budget plus court : l'essai joue au moins sur un écran rapide.
+const FAST_SCREEN: Duration = Duration::from_micros(5_556);
+/// Une image longue dépasse le budget de ce facteur.
+const LONG: f64 = 1.5;
 /// Images de la moyenne qui dit si le budget est tenu.
 const SMOOTH: usize = 6;
 /// Dépassement admis : celui que la qualité automatique laisse passer.
@@ -601,8 +639,20 @@ struct Live {
     gap: Duration,
     /// Durées (ms) entre deux images montrées.
     times: Vec<f64>,
+    /// Quand chacune a été montrée.
+    moments: Vec<Moment>,
+    /// Dans chacune (ms) : moteur de rendu, attente de la surface, total passé à la faire.
+    parts: Vec<[f64; 3]>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
+}
+
+/// Moment d'une image par rapport aux ticks.
+#[derive(Clone, Copy, PartialEq)]
+enum Moment {
+    Beside,
+    AfterTick,
+    Between,
 }
 
 impl Live {
@@ -623,11 +673,38 @@ impl Live {
             last_shown: now,
             gap,
             times: Vec::new(),
+            moments: Vec::new(),
+            parts: Vec::new(),
             beside: 0,
         })
     }
 
-    fn count(&mut self, at: Instant) {
+    /// Les cinq images les plus longues : rang, moment, durée, et ce que l'image y prend. Le reste
+    /// est une attente : fin du tick, carte graphique.
+    fn longest(&self) -> String {
+        let mut all: Vec<usize> = (0..self.times.len()).collect();
+        all.sort_by(|a, b| self.times[*b].total_cmp(&self.times[*a]));
+        let say = |i: usize| {
+            let moment = match self.moments[i] {
+                Moment::Beside => "pendant un tick",
+                Moment::AfterTick => "après un tick",
+                Moment::Between => "entre deux",
+            };
+            let [render, wait, whole] = self.parts[i];
+            let before = i.checked_sub(1).map_or(0.0, |b| self.times[b]);
+            format!(
+                "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1} et attente de \
+                 la surface {wait:.1} ; image d'avant {before:.1})",
+                self.times[i]
+            )
+        };
+        let list: Vec<String> = all.into_iter().take(5).map(say).collect();
+        list.join(" ; ")
+    }
+
+    fn count(&mut self, at: Instant, moment: Moment, part: [f64; 3]) {
+        self.moments.push(moment);
+        self.parts.push(part);
         let gap = at.saturating_duration_since(self.last_shown);
         self.times.push(gap.as_secs_f64() * 1e3);
         self.last_shown = at;
@@ -660,6 +737,7 @@ impl Live {
                 }
                 let extraction = started.elapsed();
                 let (clock, mut last) = (self.clock, self.last_drawn);
+                let mut parts = Vec::new();
                 let engine = &mut self.engine;
                 let (spent, images) = run_beside(
                     last + self.gap,
@@ -678,6 +756,7 @@ impl Live {
                         );
                         if drawn {
                             last = at;
+                            parts.push(parts_of(renderer, at));
                         }
                         drawn
                     },
@@ -685,8 +764,8 @@ impl Live {
                 ticked = Some(spent + extraction * 2);
                 self.last_drawn = last;
                 self.beside += images.len();
-                for at in images {
-                    self.count(at);
+                for (at, part) in images.into_iter().zip(parts) {
+                    self.count(at, Moment::Beside, part);
                 }
                 self.shown = Some(shown);
             }
@@ -727,9 +806,24 @@ impl Live {
             goal: None,
             overlay: None,
         });
-        self.count(Instant::now());
+        let moment = if ticked.is_some() {
+            Moment::AfterTick
+        } else {
+            Moment::Between
+        };
+        let part = parts_of(renderer, drawn_at);
+        self.count(Instant::now(), moment, part);
         Ok(())
     }
+}
+
+/// Où passe la dernière image, commencée à `at` (ms) : rendu, attente de la surface, total.
+fn parts_of(renderer: &mut WindowRenderer, at: Instant) -> [f64; 3] {
+    let render = renderer
+        .renderer_3d()
+        .map_or(0.0, |three| f64::from(three.profile().cpu_ms));
+    let wait = f64::from(renderer.surface_wait_ms());
+    [render, wait, at.elapsed().as_secs_f64() * 1e3]
 }
 
 fn mean(times: &[f64]) -> f64 {
@@ -842,7 +936,7 @@ impl Surge {
             budget: options.budget,
             window: None,
             renderer: None,
-            gap: Duration::from_secs_f64(0.75 / 60.0),
+            gap: FAST_SCREEN * 3 / 4,
             live: None,
             stage: Stage::Warm(0),
             cases: cases.into_iter(),
@@ -866,11 +960,13 @@ impl Surge {
         renderer.set_vsync(false);
         let screen = window.current_monitor();
         if let Some(mhz) = screen.and_then(|m| m.refresh_rate_millihertz()) {
-            self.gap = Duration::from_secs_f64(1e3 / f64::from(mhz.max(20_000))) * 3 / 4;
+            let screen = Duration::from_secs_f64(1e3 / f64::from(mhz.max(20_000)));
+            println!("écran à {:.0} images/s", 1.0 / screen.as_secs_f64());
+            self.gap = screen.min(FAST_SCREEN) * 3 / 4;
         }
         let (gw, gh) = renderer.size();
         println!(
-            "fenêtre {gw}x{gh}, écran à {:.0} images/s, {}, {} fils",
+            "fenêtre {gw}x{gh}, images pendant un tick au rythme d'un écran à {:.0} images/s, {}, {} fils",
             0.75 / self.gap.as_secs_f64(),
             renderer.gpu().adapter_summary(),
             se_core::worker_threads()
@@ -912,6 +1008,8 @@ impl Surge {
         match self.stage {
             Stage::Warm(0) => {
                 live.times.clear();
+                live.moments.clear();
+                live.parts.clear();
                 if let Some(profile) = &mut self.profile {
                     profile.errors = renderer.gpu().health.report().validation_errors;
                 }
@@ -925,6 +1023,8 @@ impl Surge {
             }
             Stage::Before(since) if since.elapsed() >= length => {
                 self.before = std::mem::take(&mut live.times);
+                live.moments.clear();
+                live.parts.clear();
                 match self.case {
                     Some((_, to)) => {
                         live.beside = 0;
@@ -944,6 +1044,19 @@ impl Surge {
             Stage::After(since) if since.elapsed() >= length => {
                 if let (Some((name, _)), Some(budget)) = (self.case, self.budget) {
                     report(name, f64::from(budget), &self.before, &live.times);
+                    let long = |moment: Moment| {
+                        let images = live.times.iter().zip(&live.moments);
+                        let of = images.filter(|(_, m)| **m == moment);
+                        of.filter(|(ms, _)| **ms > f64::from(budget) * LONG).count()
+                    };
+                    println!(
+                        "{:<12} images de plus de {LONG} budget : {} pendant un tick, {} juste après, {} entre deux",
+                        "",
+                        long(Moment::Beside),
+                        long(Moment::AfterTick),
+                        long(Moment::Between)
+                    );
+                    println!("{:<12} les plus longues : {}", "", live.longest());
                     println!(
                         "{:<12} {} images, dont {} montrées pendant un tick ; ajout des objets : {:.2} ms",
                         "",

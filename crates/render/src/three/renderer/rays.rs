@@ -106,6 +106,9 @@ pub(super) struct RtState {
         wgpu::PipelineLayout,
     ),
     pub(super) pipelines: PbrSets,
+    /// Les mêmes, avec le soleil renvoyé par les vitres plates : ce code coûte du temps GPU même
+    /// quand aucune vitre n'est là.
+    pub(super) pane_pipelines: PbrSets,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
     pub(super) programs: TracePrograms,
@@ -123,6 +126,17 @@ pub(super) struct RtState {
     pub(super) glass: GlassMirror,
     /// Dessin de la vitre la plus proche (statique, avec squelette).
     pub(super) glass_front: [RenderPipeline; 2],
+}
+
+impl RtState {
+    /// Pipelines des matières, avec ou sans le soleil renvoyé par les vitres.
+    pub(super) fn sets(&self, panes: bool) -> &PbrSets {
+        if panes {
+            &self.pane_pipelines
+        } else {
+            &self.pipelines
+        }
+    }
 }
 
 impl Renderer3d {
@@ -512,6 +526,7 @@ impl Renderer3d {
             let sky = (self.nature.uniform(), self.nature.sky_key());
             rt.sky
                 .update(gpu, encoder, sky, (self.post.frame_index(), every));
+            self.timer.mark(encoder, "rayons : ciel");
         }
         let lamps = near_lamps(frame, f.camera, &self.light_profiles);
         let scene = RayScene {
@@ -521,7 +536,9 @@ impl Renderer3d {
             lamps: &lamps,
             lueur: self.lueur.bindings(),
         };
-        let out = rt.hybrid.run_hybrid(gpu, encoder, &scene, &g, f, &req);
+        let out = rt
+            .hybrid
+            .run_hybrid(gpu, encoder, &scene, &g, f, &req, &mut self.timer);
         (out, false)
     }
 

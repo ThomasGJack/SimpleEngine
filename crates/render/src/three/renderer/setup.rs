@@ -368,6 +368,7 @@ impl Renderer3d {
                     module,
                     layouts: (plain, morph, glass),
                     pipelines: Vec::new(),
+                    pane_pipelines: Vec::new(),
                     scene_layout: rt_scene,
                     reference: None,
                     programs: TracePrograms::new(device, DEPTH_FORMAT),
@@ -379,7 +380,7 @@ impl Renderer3d {
                     glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: (4 + WATER_ROWS + 4 * MOST_PANES) as u64 * 16,
+                        size: (4 + WATER_ROWS + 8 * MOST_PANES) as u64 * 16,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),
@@ -393,7 +394,7 @@ impl Renderer3d {
                 &glass_pipeline_layout,
             );
             let mut base = PbrSets::new();
-            add_pbr_set(&mut base, device, layouts, &shader, variant);
+            add_pbr_set(&mut base, device, layouts, (&shader, false), variant);
             (
                 base,
                 outline_set(device, &pipeline_layout, &shader, 1),
@@ -672,6 +673,7 @@ impl Renderer3d {
             spare_sources: Vec::new(),
             spare_liquids: Vec::new(),
             drawn_rays: true,
+            drawn_panes: false,
             drawn_source: None,
             loading_frame: true,
             warming: false,
@@ -791,7 +793,7 @@ impl Renderer3d {
         self.liquid.get_or_insert_with(|| {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
-        self.rain.wake(&gpu.device, self.nature.over_layouts());
+        self.rain.wake(gpu, self.nature.over_layouts());
         if let Some(rt) = &mut self.rt {
             (rt.caustics).get_or_insert_with(|| CausticScreen::new(&gpu.device));
         }
@@ -857,7 +859,10 @@ impl Renderer3d {
         }
         let mut jobs = Vec::new();
         let custom = self.custom.values().map(|c| &c.pipelines);
-        let traced = self.rt.iter().map(|rt| &rt.pipelines);
+        let traced = self.rt.iter().flat_map(|rt| {
+            let panes = self.drawn_panes.then_some(&rt.pane_pipelines);
+            std::iter::once(&rt.pipelines).chain(panes)
+        });
         for (variant, set) in std::iter::once(&self.base)
             .chain(custom)
             .chain(traced)
@@ -938,6 +943,7 @@ impl Renderer3d {
         // Ensemble, sur tous les cœurs : le dessin les créerait un par un.
         let start = crate::clock::Instant::now();
         if frame.continuous {
+            self.drawn_panes = self.wants_panes(frame);
             self.plan_pipelines(gpu, &frame.post);
             let mut shown = Vec::new();
             self.trace_jobs(&frame.post.sanitized(), &mut shown);
@@ -1038,19 +1044,27 @@ impl Renderer3d {
             &self.pbr_morph_layout,
             &self.pbr_glass_layout,
         );
-        add_pbr_set(&mut self.base, device, layouts, &self.base_module, variant);
+        add_pbr_set(
+            &mut self.base,
+            device,
+            layouts,
+            (&self.base_module, false),
+            variant,
+        );
         for custom in self.custom.values_mut() {
             add_pbr_set(
                 &mut custom.pipelines,
                 device,
                 layouts,
-                &custom.module,
+                (&custom.module, false),
                 variant,
             );
         }
         if let Some(rt) = self.rt.as_mut() {
             let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
-            add_pbr_set(&mut rt.pipelines, device, layouts, &rt.module, variant);
+            for (sets, panes) in [(&mut rt.pipelines, false), (&mut rt.pane_pipelines, true)] {
+                add_pbr_set(sets, device, layouts, (&rt.module, panes), variant);
+            }
         }
     }
 

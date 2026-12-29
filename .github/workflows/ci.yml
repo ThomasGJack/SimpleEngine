@@ -91,10 +91,11 @@ jobs:
 
   deja-teste:
     # Fusion d'une PR d'intégration dans main : si main a exactement le contenu que la CI de
-    # cette PR vient de tester, refaire les tests occuperait le PC fixe pour rien. Au moindre
+    # cette PR vient de tester, refaire les tests occuperait le PC fixe pour rien. De même pour une PR
+    # marquée prête après une suite complète lancée à la main sur le même commit. Au moindre
     # doute (commit simple, contenu différent, CI absente ou rouge, API muette), `oui` reste
     # vide et « Clippy et tests » tourne en entier. Voir docs/ci.md, « Une CI par fusion ».
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     name: Contenu déjà testé
     runs-on: ubuntu-latest
     timeout-minutes: 5

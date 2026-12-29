@@ -71,6 +71,7 @@ mod planet;
 mod post;
 mod profile;
 mod rain;
+mod rain_grain;
 mod raytrace;
 mod reference;
 mod renderer;

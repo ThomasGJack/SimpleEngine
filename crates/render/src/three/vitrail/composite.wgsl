@@ -22,6 +22,14 @@ fn decode_rgb9e5(x: u32) -> vec3<f32> {
     return vec3<f32>(f32(x & 511u), f32((x >> 9u) & 511u), f32((x >> 18u) & 511u)) * scale;
 }
 @group(0) @binding(4) var<uniform> oit: OitParams;
+@group(0) @binding(5) var depth_tex: texture_2d<f32>;
+
+// Profondeur (24 bits) au-delà de laquelle un fragment est caché. Les listes peuvent dater d'avant le
+// dessin des liquides : un verre derrière l'eau y est encore. Même marge que `fs_oit`.
+fn hidden_from(px: vec2<u32>) -> u32 {
+    let opaque = textureLoad(depth_tex, vec2<i32>(px), 0).r;
+    return min(u32(clamp(opaque, 0.0, 1.0) * 16777215.0) + 18u, 0xffffffu);
+}
 
 struct FsIn {
     @builtin(position) clip: vec4<f32>,
@@ -68,6 +76,10 @@ fn fs_composite(in: FsIn) -> FsOut {
     var left = min(oit.extra.x, MAX_LAYERS);
     var last = vec2<u32>(0u);
     var started = false;
+    var hidden = 0u;
+    if first != 0u {
+        hidden = hidden_from(px);
+    }
     while first != 0u && left > 0u {
         var z4 = vec4<u32>(NO_LAYER);
         var rank4 = vec4<u32>(0u);
@@ -77,9 +89,9 @@ fn fs_composite(in: FsIn) -> FsOut {
             let node = 3u * (index - 1u);
             let z = nodes[node + 1u] & 0xffffffu;
             index = nodes[node + 2u];
-            // Déjà mélangé, ou plus loin que les quatre gardés. À profondeur égale, l'ordre de la
+            // Caché, déjà mélangé, ou plus loin que les quatre gardés. À profondeur égale, l'ordre de la
             // liste décide.
-            if (started && (z < last.x || (z == last.x && rank <= last.y))) || z >= z4.w {
+            if z > hidden || (started && (z < last.x || (z == last.x && rank <= last.y))) || z >= z4.w {
                 continue;
             }
             if z < z4.x {
@@ -148,9 +160,14 @@ fn fs_filter(in: FsIn) -> FsOut {
     var t = max(textureLoad(reveal_tex, vec2<i32>(px), 0).rgb, vec3<f32>(1e-6));
     if oit.info.x == 1u {
         var index = heads[2u + px.y * oit.info.y + px.x];
+        var hidden = 0u;
+        if index != 0u {
+            hidden = hidden_from(px);
+        }
         for (var guard = 0u; guard < 4096u && index != 0u; guard++) {
             let base = 3u * (index - 1u);
-            if (nodes[base + 1u] >> 24u) == 0u {
+            let packed = nodes[base + 1u];
+            if (packed >> 24u) == 0u && (packed & 0xffffffu) <= hidden {
                 t *= decode_rgb9e5(nodes[base]);
             }
             index = nodes[base + 2u];

@@ -7,6 +7,7 @@ use crate::three::caustics::{CASTS_SUN, CausticPlan, WATER_ROWS};
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
+use crate::three::panes::MOST_PANES;
 
 /// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
 /// en part de la distance à la caméra.
@@ -60,7 +61,7 @@ impl Renderer3d {
             self.clock += f64::from(dt);
         }
         let measured = if self.profile.gpu_timing {
-            self.profile.gpu_ms
+            image_time(self.profile.gpu_ms, dt)
         } else {
             dt * 1000.0
         };
@@ -472,8 +473,14 @@ impl Renderer3d {
                 )
                 .is_some();
         if tlas_built && rt_hybrid && rts.reflections {
-            // Le shader des surfaces laisse aux rayons les reflets assez nets.
-            plan.uniform.gi_spacing[3] = rts.reflection_roughness;
+            // Le shader des surfaces laisse aux rayons les reflets assez nets. Négatif : aucun
+            // liquide ne relira leur luminance, il peut se passer de les chercher.
+            let read = !frame.water.is_empty() || !frame.tanks.is_empty();
+            plan.uniform.gi_spacing[3] = if read {
+                rts.reflection_roughness
+            } else {
+                -rts.reflection_roughness
+            };
         }
         if tlas_built
             && !caustics.is_empty()
@@ -488,6 +495,15 @@ impl Renderer3d {
                 .filter(|(_, flags)| *flags != 0)
                 .collect();
             rt.tracer.mark(gpu, marks);
+        }
+        // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
+        let panes = if rt_shadows && rts.enabled && rts.caustics && sun_shadows && !rt_light {
+            self.sun_panes(frame.camera.position, &order)
+        } else {
+            Vec::new()
+        };
+        if rt_shadows && self.rt.is_some() {
+            self.drawn_panes = self.ready_panes(gpu, frame, &settings, !panes.is_empty());
         }
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
             let cone = if rts.enabled {
@@ -513,16 +529,25 @@ impl Renderer3d {
                 64,
                 bytemuck::cast_slice(&caustics.rows()),
             );
-            // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
-            let panes = if rts.enabled && rts.caustics && sun_shadows && !rt_light {
-                self.sun_panes(frame.camera.position, &order)
-            } else {
-                Vec::new()
+            // Celles dont le faisceau passe hors du champ n'éclairent aucun pixel.
+            let (panes, beams): (Vec<_>, Vec<_>) = {
+                let (sun, eye) = (
+                    -Vec3::from_slice(&plan.uniform.sun_dir).normalize_or_zero(),
+                    frame.camera.position,
+                );
+                let seen = Frustum::from_view_proj(proj * view);
+                (panes.into_iter())
+                    .filter_map(|pane| Some((pane, pane.beam(sun, cone, eye, &seen)?)))
+                    .unzip()
             };
             if !panes.is_empty() {
                 let after = (4 + WATER_ROWS as u64) * 16;
-                gpu.queue
-                    .write_buffer(&rt.shadow_params, after, bytemuck::cast_slice(&panes));
+                for (at, bytes) in [
+                    (after, bytemuck::cast_slice(&panes)),
+                    (after + MOST_PANES as u64 * 64, bytemuck::cast_slice(&beams)),
+                ] {
+                    gpu.queue.write_buffer(&rt.shadow_params, at, bytes);
+                }
             }
             gpu.queue.write_buffer(
                 &rt.shadow_params,
@@ -1120,6 +1145,7 @@ impl Renderer3d {
                 }
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                self.timer.mark(encoder, "liquides (verre)");
             }
             let view = (msaa, main_view_proj);
             self.draw_liquids(gpu, encoder, frame, view, (late, has_glass, taa));
@@ -1164,8 +1190,14 @@ impl Renderer3d {
         if late {
             if ordered {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
-                let view = (size, msaa, true);
-                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                // Le verre éclairé avant les liquides ressert, sauf s'il se mêle à de la fumée ou des
+                // particules : ses listes savent ce que les liquides cachent depuis.
+                let alone = volumes == 0 && !self.effects.has_particles();
+                let exact = settings.transparency.mode == crate::TransparencyMode::Exact;
+                if !(has_liquid && has_glass && alone && exact) {
+                    let view = (size, msaa, true);
+                    self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                }
                 self.timer
                     .mark(encoder, "décals, verre et fumée (éclairage)");
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
@@ -1227,7 +1259,7 @@ impl Renderer3d {
             }
             let path = rt_path && self.reference_error.is_none();
             let out = self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame);
-            self.mark_pass(gpu, encoder, "rayons : reflets, occlusion et rebonds");
+            self.mark_pass(gpu, encoder, "rayons : fin");
             out
         } else {
             if let Some(rt) = self.rt.as_mut() {

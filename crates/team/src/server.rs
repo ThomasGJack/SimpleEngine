@@ -8,7 +8,9 @@ mod showcase;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -176,7 +178,7 @@ async fn signed_in(State(app): State<App>, mut request: Request, next: Next) -> 
 
 /// Lit d'avance le corps d'une petite demande. Une demande refusée sans lire son corps fait
 /// fermer la connexion, et la suivante, envoyée dessus au même moment, serait perdue. Pour un
-/// gros envoi, la réponse annonce cette fermeture.
+/// gros envoi, la réponse annonce cette fermeture, et part une fois l'envoi lu.
 async fn whole_body(request: Request, next: Next) -> Response {
     let length = request
         .headers()
@@ -195,13 +197,65 @@ async fn whole_body(request: Request, next: Next) -> Response {
             _ => (StatusCode::REQUEST_TIMEOUT, [(header::CONNECTION, "close")]).into_response(),
         };
     }
-    let mut response = next.run(Request::from_parts(parts, body)).await;
+    // Qui attend le feu vert (« Expect ») n'envoie rien : lire serait le lui donner.
+    let waits = parts.headers.contains_key(header::EXPECT);
+    let body = SharedBody(Arc::new(Mutex::new(body)));
+    let shared = Body::new(body.clone());
+    let mut response = next.run(Request::from_parts(parts, shared)).await;
     if !response.status().is_success() {
+        if !waits {
+            drain(body).await;
+        }
         response
             .headers_mut()
             .insert(header::CONNECTION, HeaderValue::from_static("close"));
     }
     response
+}
+
+/// Corps d'une demande, encore lisible après la réponse.
+#[derive(Clone)]
+struct SharedBody(Arc<Mutex<Body>>);
+
+impl axum::body::HttpBody for SharedBody {
+    type Data = axum::body::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        let mut body = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Pin::new(&mut *body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        let body = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        let body = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        body.size_hint()
+    }
+}
+
+/// Lit et jette la suite d'un envoi refusé : fermer pendant que l'auteur envoie encore couperait la
+/// connexion avant qu'il ait lu pourquoi (Windows). 64 Mo ou 10 s au plus.
+async fn drain(mut body: SharedBody) {
+    use axum::body::HttpBody;
+    let mut left = BIG_LIST;
+    let read = async {
+        while let Some(Ok(frame)) =
+            std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await
+        {
+            left = left.saturating_sub(frame.data_ref().map_or(0, |d| d.len()));
+            if left == 0 {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(10), read).await;
 }
 
 /// En-têtes de sécurité de toutes les réponses.
