@@ -447,7 +447,9 @@ impl Bulk {
         steps
     }
 
-    fn longest_step(&self) -> f32 {
+    /// Plus long pas de calcul que le liquide permet maintenant (s).
+    #[must_use]
+    pub fn longest_step(&self) -> f32 {
         let pace = self
             .parcels
             .iter()

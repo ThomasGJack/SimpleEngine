@@ -83,7 +83,7 @@ const STUCK: f32 = 3.0;
 const CATCH_UP: f32 = 3.0;
 /// Plus grosses cellules d'un versement allégé, en rayons de filet. Une chute va jusqu'à la limite
 /// admise à son ouverture : une lame plus grossière se voit moins qu'une eau qui tombe au ralenti.
-const THICKEST: f32 = 0.8;
+const THICKEST: f32 = 1.0;
 const THICKEST_FALL: f32 = 2.5 / super::falls::WORST;
 /// Endroits, sur la largeur d'une chute, où passe l'eau qu'elle ne peut pas montrer.
 const WIDTHS: u32 = 8;
@@ -132,6 +132,7 @@ pub(super) struct Full {
     slow: u32,
     /// Pas allongés, le temps que la machine suive.
     hurried: bool,
+    pace: Pace,
     /// Le calcul a pris du retard : la dernière image reste, sans revenir en arrière.
     held: bool,
     /// Temps de jeu passé sans que le liquide avance (s).
@@ -174,6 +175,7 @@ impl Full {
             eased: 0.0,
             slow: 0,
             hurried: false,
+            pace: Pace::default(),
             held: false,
             skipped: 0.0,
             lost: 0.0,
@@ -270,11 +272,43 @@ struct Outcome {
     parcels: Arc<Vec<Parcel>>,
     shown: Vec<Shown>,
     seconds: f32,
+    pace: Pace,
     /// Temps de jeu calculé (s).
     span: f32,
     extent: Extent,
     /// Du liquide est tombé trop loin de sa source : il est perdu.
     lost: bool,
+}
+
+/// Ce que coûte un calcul : ses pas, et ce qui n'en dépend pas.
+#[derive(Clone, Copy, Default)]
+struct Pace {
+    /// Plus long pas possible (s de jeu).
+    step: f32,
+    /// Durée d'un pas, puis du reste (s).
+    each: f32,
+    rest: f32,
+}
+
+impl Pace {
+    /// Temps de jeu à calculer (s), entre un tick `dt` et `most`. Rendu entre deux ticks, un calcul
+    /// attend le suivant, et un pas écourté coûte autant qu'un pas entier : le meilleur remplit de
+    /// pas entiers les ticks qu'il prend de toute façon.
+    fn span(self, dt: f32, most: f32) -> f32 {
+        let steps = |span: f32| (span / self.step.max(1e-4) - 0.01).ceil().max(1.0);
+        let speed = |span: f32| {
+            let seconds = steps(span) * self.each + self.rest;
+            span / (seconds / (FILLED * dt)).ceil().max(1.0)
+        };
+        let whole = (1..=16).map(|n| n as f32 * self.step);
+        let mut best = dt;
+        for span in whole.chain([most]).filter(|s| *s > dt && *s <= most) {
+            if speed(span) > 1.01 * speed(best) {
+                best = span;
+            }
+        }
+        best
+    }
 }
 
 /// Particules voisines dont la vitesse est moyennée pour savoir si le liquide va quelque part.
@@ -501,6 +535,7 @@ pub(super) fn step(
                 full.held = false;
                 full.coming = 0.0;
                 full.cost = (each, bulk.effort().cells);
+                full.pace = result.pace;
                 full.slow = if late {
                     full.slow + (each / dt).ceil().min(STUCK) as u32
                 } else {
@@ -553,7 +588,12 @@ pub(super) fn step(
         // peu moins vite.
         let (span, slower) = blob.full.as_mut().map_or((dt, 1.0), |f| {
             let skipped = std::mem::take(&mut f.skipped);
-            let more = skipped.min(CATCH_UP * dt).min(ahead(f.cost.0, dt));
+            let most = dt + skipped.min(CATCH_UP * dt);
+            let more = if f.cost.0 < SHARE * dt {
+                most - dt
+            } else {
+                f.pace.span(dt, most) - dt
+            };
             f.lost += skipped - more;
             // Un calcul très en retard a déjà laissé passer une partie de l'eau.
             (dt + more, (dt + more) / (dt + skipped.min(CATCH_UP * dt)))
@@ -863,17 +903,6 @@ fn foot(slot: &super::Spout, gravity: Vec3, waters: &[Pool], liquid: &str) -> Op
         })
 }
 
-/// Secondes de jeu qu'un calcul peut faire en plus de son tick `dt`, quand un tick lui en coûte `each`.
-/// Rendu entre deux ticks, il attend le suivant : trop long pour un seul, il remplit les ticks qu'il
-/// prend de toute façon, au lieu d'en perdre la fin.
-fn ahead(each: f32, dt: f32) -> f32 {
-    if each < SHARE * dt {
-        return f32::INFINITY;
-    }
-    let ticks = (each / (FILLED * dt)).ceil();
-    (ticks * FILLED * dt / each - 1.0).max(0.0) * dt
-}
-
 /// Retire du liquide ce qui a rejoint une eau plus grande.
 fn sink(bulk: &mut Bulk, waters: &[Pool], liquid: &str, solids: &[NearSolid]) -> Vec<Parcel> {
     if waters.is_empty() {
@@ -952,13 +981,16 @@ fn launch(
         let moving = solids.iter().any(|s| !s.fixed);
         let cell = bulk.cell();
         let mut shown = Vec::with_capacity(slices as usize);
+        let (mut steps, mut stepping) = (0, 0.0);
         for i in 0..slices {
             if moving {
                 bulk.walls_changed();
             }
             // Les corps continuent leur mouvement pendant le tick.
             let ahead = -(i as f32 + 0.5) * slice;
-            bulk.advance(slice, &|p| around(&solids, p, ahead, cell));
+            let begin = clock.elapsed();
+            steps += bulk.advance(slice, &|p| around(&solids, p, ahead, cell));
+            stepping += (clock.elapsed() - begin).as_secs_f32();
             // Un tick rattrapé est déjà passé : personne ne verra sa peau.
             let early = (slices - 1 - i) as f32 * slice;
             if early > tick - 1e-4 {
@@ -975,10 +1007,16 @@ fn launch(
         if let Some(home) = home {
             (bulk.parcels).retain(|p| home.distance_squared(p.at) < LOST * LOST);
         }
+        let seconds = clock.elapsed().as_secs_f32();
         let result = Outcome {
             parcels: Arc::new(bulk.parcels.clone()),
             shown,
-            seconds: clock.elapsed().as_secs_f32(),
+            seconds,
+            pace: Pace {
+                step: bulk.longest_step(),
+                each: stepping / steps.max(1) as f32,
+                rest: seconds - stepping,
+            },
             span: dt,
             extent: Extent::of(&bulk.parcels),
             lost: bulk.parcels.len() < before,
@@ -1031,15 +1069,28 @@ mod tests {
     #[test]
     fn a_long_computation_fills_the_ticks_it_takes() {
         let dt = 1.0 / 60.0;
-        // Vitesse de l'eau, sur les ticks que le calcul prend.
-        let pace = |each: f32| {
-            let span = dt + ahead(each * dt, dt).min(CATCH_UP * dt);
-            let ticks = (each * span / dt).ceil();
-            span / dt / ticks
+        // Vitesse de l'eau quand un pas d'un tick prend `each` tick.
+        let speed = |each: f32, step: f32| {
+            let pace = Pace {
+                step: step * dt,
+                each: each * dt,
+                rest: 0.1 * dt,
+            };
+            let span = pace.span(dt, (1.0 + CATCH_UP) * dt);
+            let steps = (span / pace.step - 0.01).ceil();
+            assert!(span >= dt && (steps * pace.step - span).abs() < 1e-3 * dt || span == dt);
+            span / dt / (steps * each + 0.1).ceil()
         };
-        assert!(pace(0.5) > 1.0);
-        for (each, least) in [(0.9, 0.9), (1.1, 0.7), (1.3, 0.6), (2.0, 0.4), (2.9, 0.27)] {
-            assert!(pace(each) >= least, "{each} tick : {}", pace(each));
+        for (each, step, least) in [
+            (0.5, 1.0, 0.99),
+            (0.8, 1.0, 0.74),
+            (1.1, 1.0, 0.6),
+            (1.3, 1.0, 0.6),
+            (2.0, 1.0, 0.4),
+            (0.8, 0.7, 0.6),
+        ] {
+            let speed = speed(each, step);
+            assert!(speed >= least, "{each} tick par pas de {step} : {speed}");
         }
     }
 
