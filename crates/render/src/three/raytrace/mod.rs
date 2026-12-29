@@ -246,19 +246,6 @@ fn hashes_of(instances: &[TraceKey], sides: &[bool]) -> [u64; 2] {
     hashes
 }
 
-/// Sous ce nombre d'objets, la structure entière se refait en un instant : dès que l'un d'eux bouge,
-/// tous sont réunis dans celle du décor, et un rayon n'en fouille qu'une au lieu de deux.
-const ONE_STRUCTURE: usize = 2_000;
-
-/// Répartition à construire : celle de [`Sides`], ou une seule structure pour une petite scène.
-fn share(instances: &[TraceKey], split: ([u64; 2], Vec<bool>)) -> ([u64; 2], Vec<bool>) {
-    if instances.len() > ONE_STRUCTURE || !split.1.contains(&true) {
-        return split;
-    }
-    let sides = vec![false; instances.len()];
-    (hashes_of(instances, &sides), sides)
-}
-
 impl Sides {
     /// Range chaque objet de l'image : `true` s'il est mobile. Renvoie aussi les empreintes
     /// (décor, mobiles).
@@ -577,7 +564,7 @@ impl RayTracer {
         // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
         // Phase 65 : le décor et les objets mobiles ont chacun la leur ; une voiture qui roule
         // ne fait plus refaire celle des dizaines de milliers d'objets immobiles.
-        let (keys, sides) = share(instances, self.sides.split(instances));
+        let (keys, sides) = self.sides.split(instances);
         let moving = instances.iter().zip(&sides).filter(|(_, side)| **side);
         self.moving_box = box_of(moving.map(|(key, _)| bounds(key)));
         // Phase 149 : relevé même si les TLAS sont gardées (le rang des objets peut changer).
@@ -919,25 +906,6 @@ mod tests {
             parts.split(&parked);
         }
         assert_eq!(parts.split(&parked).1, [false; 3]);
-    }
-
-    /// Une petite scène où quelque chose bouge tient dans une seule structure, refaite à chaque pas ;
-    /// une grande garde les deux.
-    #[test]
-    fn a_small_scene_that_moves_has_one_structure() {
-        let mut parts = Sides::default();
-        let street = |x: f32| [at(0, x), at(1, 0.0)];
-        let (first, sides) = share(&street(0.0), parts.split(&street(0.0)));
-        assert_eq!(sides, [false; 2]);
-        let (next, sides) = share(&street(0.1), parts.split(&street(0.1)));
-        assert_eq!(sides, [false; 2]);
-        assert_ne!(first[0], next[0]);
-        let mut town: Vec<_> = (0..=ONE_STRUCTURE).map(|i| at(1, i as f32)).collect();
-        parts.split(&town);
-        town[0] = at(1, -0.1);
-        let split = parts.split(&town);
-        assert_eq!(share(&town, split.clone()), split);
-        assert!(split.1[0]);
     }
 
     #[test]
