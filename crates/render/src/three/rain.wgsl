@@ -214,6 +214,15 @@ fn splash(v: u32, index: u32) -> Drop {
     return Drop(clip, uv, light, vec4<f32>(1.0, age, r.z * 41.0 + start.y * 13.0, 0.0), clip.w);
 }
 
+// Ce qui cache moins que cela n'est pas dessiné ; sous `THIN`, un grain ne lit pas sa matière.
+const FAINT: f32 = 0.0015;
+const THIN: f32 = 0.001;
+
+// Inverse de `smoothstep(0.0, 1.0, x)`.
+fn rising(y: f32) -> f32 {
+    return 0.5 - sin(asin(1.0 - 2.0 * clamp(y, 0.0, 1.0)) / 3.0);
+}
+
 fn wheel_spray(v: u32, index: u32) -> Drop {
     let w = index / PER_WHEEL;
     let i = index % PER_WHEEL;
@@ -282,17 +291,23 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
         return hidden();
     }
     // Le grain s'étire le long de sa course pendant la pose, et pâlit d'autant.
-    // Le carré laisse le bord du disque, où il n'y a presque plus rien à voir.
-    let uv = (corner(v) * 2.0 - 1.0) * 0.92;
     let round = radius / pixel_at(clip.w);
     let tail = nature.view_proj * vec4<f32>(p - (velocity - rain.camera.xyz) * rain.field.y, 1.0);
     var along = (clip.xy / clip.w - tail.xy / max(tail.w, 0.3)) * rain.motion.zw * 0.5;
     let long = min(length(along), 3.0 * round);
     along = select(vec2<f32>(1.0, 0.0), along / max(length(along), 1e-6), long > 1e-3);
     let across = vec2<f32>(-along.y, along.x);
+    let pale = alpha * round / (round + 0.5 * long);
+    // Le carré laisse le bord du disque, où il n'y a presque plus rien à voir : il s'arrête là où
+    // même le point le plus clair de la matière ne serait pas dessiné. `least` : `body` à ce bord.
+    var least = max(THIN, FAINT * GRAIN_MEAN) / pale;
+    if !sheet {
+        least = max(THIN / pale, (0.1 + 0.9 * rising(FAINT / (0.8 * pale))) / (0.25 + 0.75 / GRAIN_MEAN));
+    }
+    let uv = (corner(v) * 2.0 - 1.0) * min(1.0 - rising(least), 0.92);
     let shift = 2.0 * (along * uv.x * (round + 0.5 * long) + across * uv.y * round) / rain.motion.zw;
     let kind = vec4<f32>(select(2.0, 3.0, sheet), age / life, q.y * 50.0, radius);
-    let light = vec4<f32>(drop_light(p), alpha * round / (round + 0.5 * long));
+    let light = vec4<f32>(drop_light(p), pale);
     return Drop(clip + vec4<f32>(shift * clip.w, 0.0, 0.0), uv, light, kind, clip.w);
 }
 
@@ -353,7 +368,7 @@ fn fs_rain(in: Drop) -> Veil {
         // Bords nuls au bord du carré, quel que soit le bruit.
         let body = smoothstep(1.0, 0.0, r);
         // Presque rien à voir : inutile de lire la matière.
-        if alpha * body * soft < 0.001 {
+        if alpha * body * soft < THIN {
             discard;
         }
         // Une lame d'eau garde sa taille réelle, filets et gouttes ; une brume s'étire avec le grain.
@@ -367,7 +382,7 @@ fn fs_rain(in: Drop) -> Veil {
         let wisp = smoothstep(0.1, 1.0, body * (0.25 + 0.75 * grain.r)) * 0.8;
         alpha = min(alpha * soft * select(wisp, body * water, sheet), 0.95);
     }
-    if alpha < 0.0015 {
+    if alpha < FAINT {
         discard;
     }
     return Veil(vec4<f32>(in.light.rgb * alpha, alpha), vec4<f32>(alpha), vec4<f32>(alpha));
