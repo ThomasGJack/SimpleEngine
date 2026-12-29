@@ -16,7 +16,8 @@ struct Params {
     // Lumière ambiante sans Lueur.
     ambient: vec4<f32>,
     // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution,
-    // 8 reflets des seules surfaces lisses, 16 reflets des autres, 32 lumière des rebonds, 64 des objets bougent).
+    // 8 reflets des seules surfaces lisses, 16 reflets des autres, 32 lumière des rebonds, 64 des objets bougent,
+    // 128 rebonds de l'image déjà connus).
     opts: vec4<u32>,
     // x : portée AO (m), y : rugosité max des reflets, z : rayons AO,
     // w : écart d'un modèle simplifié affiché, en part de la distance.
@@ -61,6 +62,9 @@ struct HitMaterial {
 @group(0) @binding(12) var bounce_out: texture_storage_2d<rgba16float, write>;
 // La même, telle que le shader de la surface l'a lue dans les sondes de Lueur.
 @group(0) @binding(21) var probes_out: texture_storage_2d<rgba16float, write>;
+// Les deux mêmes, déjà lissées, quand cette image les a calculées à mi-résolution.
+@group(0) @binding(22) var bounce_tex: texture_2d<f32>;
+@group(0) @binding(23) var probes_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 // Portée d'un reflet (m).
@@ -627,6 +631,14 @@ fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
 fn corrected(p: vec3<f32>, n: vec3<f32>, pixel: vec2<i32>) -> vec3<f32> {
     if (lueur.frame.y & 129u) != 129u || textureLoad(specular_tex, pixel, 0).a <= 0.0 {
         return vec3<f32>(0.0);
+    }
+    if (params.opts.w & 128u) != 0u {
+        // La correction que l'image va recevoir (`fs_lighting`) : le reflet montre la même lumière.
+        let bounce = textureLoad(bounce_tex, pixel / 2, 0);
+        if bounce.a > 0.5 {
+            let known = max(textureLoad(probes_tex, pixel / 2, 0).rgb, vec3<f32>(1e-5));
+            return textureLoad(indirect_tex, pixel, 0).rgb * (min(bounce.rgb / known, vec3<f32>(BOUNCE_MAX)) - 1.0);
+        }
     }
     let rough = lueur_ambient(p, n);
     let better = lueur_irradiance(p, n, n, -1.0);

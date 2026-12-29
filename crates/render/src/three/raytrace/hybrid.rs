@@ -536,6 +536,8 @@ impl HybridTracer {
                 storage(12, RT_FORMAT),
                 tex(20),
                 storage(21, RT_FORMAT),
+                tex(22),
+                tex(23),
             ]
             .into_iter()
             .chain(lueur::pbr_layout_entries(wgpu::ShaderStages::COMPUTE))
@@ -777,7 +779,10 @@ impl HybridTracer {
         params: &wgpu::Buffer,
         // Reflets, occlusion et rebonds écrits.
         [refl, ao, bounce, probes]: [&wgpu::TextureView; 4],
+        // Rebonds déjà lissés de cette image, et ce qu'en disaient les sondes.
+        known: Option<&[wgpu::TextureView; 2]>,
     ) -> wgpu::BindGroup {
+        let [lit, guess] = known.map_or([g.indirect; 2], |k| [&k[0], &k[1]]);
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -812,6 +817,8 @@ impl HybridTracer {
             view_entry(12, bounce),
             view_entry(20, g.indirect),
             view_entry(21, probes),
+            view_entry(22, lit),
+            view_entry(23, guess),
         ];
         entries.extend(scene.lueur.entries());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -976,7 +983,7 @@ impl HybridTracer {
         timer: &mut GpuTimer,
     ) -> Option<HybridOutput> {
         let labels = ["rayons : tracé", "rayons : lissage"];
-        let mut out = self.run_stage(gpu, encoder, scene, g, f, req, (timer, labels))?;
+        let mut out = self.run_stage(gpu, encoder, scene, g, f, req, None, (timer, labels))?;
         if req.half_resolution && req.reflections {
             // Une carrosserie ou une vitre montre des détails d'un pixel.
             std::mem::swap(&mut self.stage, &mut self.smooth);
@@ -989,7 +996,16 @@ impl HybridTracer {
             };
             let labels = ["reflets nets : tracé", "reflets nets : lissage"];
             out.smooth = self
-                .run_stage(gpu, encoder, scene, g, f, &sharp, (timer, labels))
+                .run_stage(
+                    gpu,
+                    encoder,
+                    scene,
+                    g,
+                    f,
+                    &sharp,
+                    out.bounce.as_ref(),
+                    (timer, labels),
+                )
                 .and_then(|o| o.reflections);
             std::mem::swap(&mut self.stage, &mut self.smooth);
         }
@@ -1041,6 +1057,7 @@ impl HybridTracer {
                 g,
                 &self.glass_params,
                 [seen, glass.none(), &self.unused[0], &self.unused[1]],
+                None,
             ),
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("se_render.rt_glass_group"),
@@ -1068,6 +1085,7 @@ impl HybridTracer {
         g: &GBuffer<'_>,
         f: &RtFrame,
         req: &HybridRequest,
+        known: Option<&[wgpu::TextureView; 2]>,
         (timer, labels): (&mut GpuTimer, [&'static str; 2]),
     ) -> Option<HybridOutput> {
         if !(req.reflections || req.ao || req.bounce) {
@@ -1088,7 +1106,8 @@ impl HybridTracer {
             | (u32::from(req.smooth_only) << 3)
             | (u32::from(req.half_resolution) << 4)
             | (u32::from(req.bounce) << 5)
-            | (u32::from(scene.tlas.any_moving) << 6);
+            | (u32::from(scene.tlas.any_moving) << 6)
+            | (u32::from(known.is_some()) << 7);
         self.write_lamps(gpu, scene.lamps);
         let params = self.trace_params(
             f,
@@ -1117,6 +1136,7 @@ impl HybridTracer {
             g,
             &self.stage.params,
             [&t.raw_refl, &t.raw_ao, &t.raw_bounce, &t.probes],
+            known,
         );
         Self::dispatch(encoder, self.hybrid.get(), &trace, None, size);
         timer.mark(encoder, labels[0]);
