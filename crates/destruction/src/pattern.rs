@@ -285,18 +285,30 @@ fn cube_root(x: f32) -> f32 {
     r
 }
 
-/// Morceaux découpés d'affilée par un même cœur : en dessous, en réveiller un autre coûte plus
-/// qu'il ne fait gagner.
-const CELLS_PER_TASK: usize = 16;
-
 thread_local! {
     /// Tampons d'une découpe, gardés d'un morceau et d'une casse à l'autre.
     static CARVING: RefCell<(Vec<(f32, u32)>, Scratch)> = RefCell::default();
 }
 
-/// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
-fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
-    let reach = |cell: &Convex, site: Vec3| {
+/// Une paroi à découper et ses germes.
+struct Part {
+    solid: Convex,
+    sites: Vec<Vec3>,
+    /// Numéro du premier morceau.
+    first: u32,
+    metric: Vec3,
+}
+
+/// Cellule de Voronoï du germe `i` de `part`.
+fn cell(part: &Part, i: usize) -> Convex {
+    let Part {
+        solid,
+        sites,
+        first,
+        metric,
+    } = part;
+    let (metric, site) = (*metric, sites[i]);
+    let reach = |cell: &Convex| {
         cell.faces
             .iter()
             .flat_map(|f| &f.points)
@@ -304,7 +316,7 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             .fold(0.0, f32::max)
             .sqrt()
     };
-    let cell_of = |i: usize, site: Vec3, order: &mut Vec<(f32, u32)>, scratch: &mut Scratch| {
+    CARVING.with_borrow_mut(|(order, scratch)| {
         order.clear();
         order.extend(
             sites
@@ -315,7 +327,7 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
         );
         order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut cell = solid.to_carve();
-        let mut radius = reach(&cell, site);
+        let mut radius = reach(&cell);
         for &(d2, j) in &*order {
             // Plus loin que deux rayons, un germe ne coupe plus rien.
             if d2 > 4.0 * radius * radius {
@@ -325,13 +337,10 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             let normal = (other - site) * metric * metric;
             let offset = normal.dot((other + site) * 0.5);
             if cell.clip_with(normal, offset, first + j, scratch) {
-                radius = reach(&cell, site);
+                radius = reach(&cell);
             }
         }
         cell
-    };
-    se_core::par_map(sites, CELLS_PER_TASK, |i, &site| {
-        CARVING.with_borrow_mut(|(order, scratch)| cell_of(i, site, order, scratch))
     })
 }
 
@@ -378,84 +387,123 @@ pub fn half_extents(shape: &ColliderShape3d) -> Vec3 {
     shape.half_size()
 }
 
+/// En dessous, un seul fil taille tous les morceaux.
+const ALONE: usize = 24;
+/// Morceaux pris d'un coup par un fil, et fils qui viennent aider l'appelant.
+const BLOCK: usize = 3;
+const HELPERS: usize = 3;
+
+impl Shard {
+    fn of(mut shape: Convex, boxy: bool, size: (Vec3, f32), anchors: Anchors) -> Self {
+        let (volume, center) = shape.volume();
+        let anchored = anchored(&shape, boxy, size, anchors);
+        let mut neighbors: Vec<u16> = shape
+            .faces
+            .iter()
+            .filter(|f| f.tag < OUTER)
+            .map(|f| f.tag as u16)
+            .collect();
+        neighbors.sort_unstable();
+        neighbors.dedup();
+        shape.recenter(center);
+        Self {
+            radius: shape.radius_from(Vec3::ZERO),
+            shape,
+            center,
+            volume,
+            neighbors,
+            anchored,
+        }
+    }
+}
+
 impl Pattern {
     /// Découpe `rubble`. Coûteux (quelques millisecondes pour 200 morceaux) : à garder.
     #[must_use]
     pub fn new(rubble: &Rubble) -> Self {
+        Self::shaped(rubble, |_| ()).0
+    }
+
+    /// Comme [`Pattern::new`], avec `shape` appliqué à chaque morceau dès qu'il est taillé, par
+    /// le même fil.
+    pub(crate) fn shaped<T: Send + Sync>(
+        rubble: &Rubble,
+        shape: impl Fn(&Shard) -> T + Sync,
+    ) -> (Self, Vec<T>) {
         let mut parts = Convex::parts_of(&rubble.shape);
         let half = half_extents(&rubble.shape);
         let origin = Vec3::from(rubble.origin);
         let count = usize::from(rubble.pieces.clamp(1, MAX_PIECES));
         let mut random = Random(u64::from(rubble.seed) ^ 0x5e5e_1190_0000_0000);
-        if let Cut::Slices(grid) = rubble.cut
-            && let [solid] = parts.as_slice()
-        {
-            let sites = slices(solid, grid);
-            return Self::finish(cells(solid, &sites, 0, Vec3::ONE), rubble, false);
-        }
-        if let (Some(t), [solid]) = (rubble.shell, parts.as_slice())
-            && t < 0.95 * half.min_element()
-        {
-            parts = solid.walls(t);
-        }
-        let joined = parts.len() > 1;
-        let mut raw: Vec<Convex> = Vec::with_capacity(count);
-        if parts.len() >= count {
-            // Plus de parois que de morceaux demandés : une paroi par morceau.
-            raw = parts;
+        let mut cuts: Vec<Part> = Vec::new();
+        let mut joined = false;
+        if let (Cut::Slices(grid), 1) = (rubble.cut, parts.len()) {
+            cuts.extend(parts.into_iter().map(|solid| Part {
+                sites: slices(&solid, grid),
+                solid,
+                first: 0,
+                metric: Vec3::ONE,
+            }));
         } else {
-            let volumes: Vec<f32> = parts.iter().map(|p| p.volume().0).collect();
-            let total: f32 = volumes.iter().sum();
-            let (mut done, mut seen) = (0, 0.0);
-            for (part, volume) in parts.iter().zip(&volumes) {
-                seen += volume;
-                // Partage au prorata du volume, somme exacte.
-                let target = ((seen / total) * count as f32 + 0.5) as usize;
-                let share = target.min(count).saturating_sub(done).max(1);
-                done += share;
-                let (lo, hi) = part.bounds();
-                let metric = metric((rubble.cut, rubble.grain), hi - lo);
-                let sites = sites(part, share, origin, (rubble.cut, metric), &mut random);
-                let first = raw.len() as u32;
-                raw.extend(cells(part, &sites, first, metric));
+            if let (Some(t), [solid]) = (rubble.shell, parts.as_slice())
+                && t < 0.95 * half.min_element()
+            {
+                parts = solid.walls(t);
+            }
+            joined = parts.len() > 1;
+            if parts.len() >= count {
+                // Plus de parois que de morceaux demandés : une paroi par morceau.
+                cuts.extend(parts.into_iter().enumerate().map(|(i, solid)| Part {
+                    solid,
+                    sites: vec![Vec3::ZERO],
+                    first: i as u32,
+                    metric: Vec3::ONE,
+                }));
+            } else {
+                let volumes: Vec<f32> = parts.iter().map(|p| p.volume().0).collect();
+                let total: f32 = volumes.iter().sum();
+                let (mut done, mut seen, mut first) = (0, 0.0, 0);
+                for (part, volume) in parts.into_iter().zip(&volumes) {
+                    seen += volume;
+                    // Partage au prorata du volume, somme exacte.
+                    let target = ((seen / total) * count as f32 + 0.5) as usize;
+                    let share = target.min(count).saturating_sub(done).max(1);
+                    done += share;
+                    let (lo, hi) = part.bounds();
+                    let metric = metric((rubble.cut, rubble.grain), hi - lo);
+                    let sites = sites(&part, share, origin, (rubble.cut, metric), &mut random);
+                    let next = first + sites.len() as u32;
+                    cuts.push(Part {
+                        solid: part,
+                        sites,
+                        first,
+                        metric,
+                    });
+                    first = next;
+                }
             }
         }
-        Self::finish(raw, rubble, joined)
-    }
-
-    fn finish(raw: Vec<Convex>, rubble: &Rubble, joined: bool) -> Self {
+        let order: Vec<(u32, u32)> = (0u32..)
+            .zip(&cuts)
+            .flat_map(|(p, part)| (0..part.sites.len() as u32).map(move |i| (p, i)))
+            .collect();
         let boxy = matches!(rubble.shape, ColliderShape3d::Box { .. });
         let foot = rubble.shape.bounds().0.y;
-        let half = half_extents(&rubble.shape);
-        let shards = raw
-            .into_iter()
-            .map(|mut shape| {
-                let (volume, center) = shape.volume();
-                let anchored = anchored(&shape, boxy, (half, foot), rubble.anchors);
-                let mut neighbors: Vec<u16> = shape
-                    .faces
-                    .iter()
-                    .filter(|f| f.tag < OUTER)
-                    .map(|f| f.tag as u16)
-                    .collect();
-                neighbors.sort_unstable();
-                neighbors.dedup();
-                shape.recenter(center);
-                Shard {
-                    radius: shape.radius_from(Vec3::ZERO),
-                    shape,
-                    center,
-                    volume,
-                    neighbors,
-                    anchored,
-                }
-            })
-            .collect();
+        // Réveiller un fil coûte autant que tailler une dizaine de morceaux.
+        let helpers = if order.len() < ALONE { 0 } else { HELPERS };
+        let made = se_core::par_map_with_help(order.len(), BLOCK, helpers, |k| {
+            let (part, i) = order[k];
+            let raw = cell(&cuts[part as usize], i as usize);
+            let shard = Shard::of(raw, boxy, (half, foot), rubble.anchors);
+            let shaped = shape(&shard);
+            (shard, shaped)
+        });
+        let (shards, shaped) = made.into_iter().unzip();
         let mut pattern = Self { shards, half };
         if joined {
             pattern.join_walls();
         }
-        pattern
+        (pattern, shaped)
     }
 
     /// Relie les morceaux de deux parois voisines d'un objet creux ou composé (ils se touchent sans
