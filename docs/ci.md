@@ -79,7 +79,10 @@ Quand `main` reçoit exactement le contenu que la CI de la PR d'intégration vie
 « Clippy et tests » n'est pas refait : il occuperait le PC fixe 30 minutes pour le même résultat.
 `scripts/ci-deja-teste.sh` exige que le commit soit une fusion, que son arbre git soit celui de la
 PR, que `main` ait déjà été dans la PR et que la CI de cette PR soit réussie, depuis une branche
-`chore/integration-lot-*` ou `chore/version-*` de ce dépôt. Une seule condition manquante, et la CI complète tourne. Le
+`chore/integration-lot-*` ou `chore/version-*` de ce dépôt. Une suite complète lancée à la main (« Run
+workflow ») sur le dernier commit de la branche compte aussi : si elle est verte, marquer la PR prête ne
+refait pas les tests. C'est la voie à prendre quand le PC fixe est occupé (champ « runner » =
+`ubuntu-latest`, 3 à 4 h). Une seule condition manquante, et la CI complète tourne. Le
 format, l'audit des failles et le client navigateur tournent toujours.
 
 ### Briques non Rust
