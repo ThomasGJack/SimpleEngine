@@ -581,6 +581,11 @@ fn double(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Pendant un tick, une image sort au rythme de l'écran. Sur un écran à 60 images/s, elle durerait
+/// 12,5 ms et dépasserait d'office un budget plus court : l'essai joue au moins sur un écran rapide.
+const FAST_SCREEN: Duration = Duration::from_micros(5_556);
+/// Une image longue dépasse le budget de ce facteur.
+const LONG: f64 = 1.5;
 /// Images de la moyenne qui dit si le budget est tenu.
 const SMOOTH: usize = 6;
 /// Dépassement admis : celui que la qualité automatique laisse passer.
@@ -601,8 +606,18 @@ struct Live {
     gap: Duration,
     /// Durées (ms) entre deux images montrées.
     times: Vec<f64>,
+    /// Quand chacune a été montrée.
+    moments: Vec<Moment>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
+}
+
+/// Moment d'une image par rapport aux ticks.
+#[derive(Clone, Copy, PartialEq)]
+enum Moment {
+    Beside,
+    AfterTick,
+    Between,
 }
 
 impl Live {
@@ -623,11 +638,13 @@ impl Live {
             last_shown: now,
             gap,
             times: Vec::new(),
+            moments: Vec::new(),
             beside: 0,
         })
     }
 
-    fn count(&mut self, at: Instant) {
+    fn count(&mut self, at: Instant, moment: Moment) {
+        self.moments.push(moment);
         let gap = at.saturating_duration_since(self.last_shown);
         self.times.push(gap.as_secs_f64() * 1e3);
         self.last_shown = at;
@@ -686,7 +703,7 @@ impl Live {
                 self.last_drawn = last;
                 self.beside += images.len();
                 for at in images {
-                    self.count(at);
+                    self.count(at, Moment::Beside);
                 }
                 self.shown = Some(shown);
             }
@@ -727,7 +744,12 @@ impl Live {
             goal: None,
             overlay: None,
         });
-        self.count(Instant::now());
+        let moment = if ticked.is_some() {
+            Moment::AfterTick
+        } else {
+            Moment::Between
+        };
+        self.count(Instant::now(), moment);
         Ok(())
     }
 }
@@ -842,7 +864,7 @@ impl Surge {
             budget: options.budget,
             window: None,
             renderer: None,
-            gap: Duration::from_secs_f64(0.75 / 60.0),
+            gap: FAST_SCREEN * 3 / 4,
             live: None,
             stage: Stage::Warm(0),
             cases: cases.into_iter(),
@@ -866,11 +888,13 @@ impl Surge {
         renderer.set_vsync(false);
         let screen = window.current_monitor();
         if let Some(mhz) = screen.and_then(|m| m.refresh_rate_millihertz()) {
-            self.gap = Duration::from_secs_f64(1e3 / f64::from(mhz.max(20_000))) * 3 / 4;
+            let screen = Duration::from_secs_f64(1e3 / f64::from(mhz.max(20_000)));
+            println!("écran à {:.0} images/s", 1.0 / screen.as_secs_f64());
+            self.gap = screen.min(FAST_SCREEN) * 3 / 4;
         }
         let (gw, gh) = renderer.size();
         println!(
-            "fenêtre {gw}x{gh}, écran à {:.0} images/s, {}, {} fils",
+            "fenêtre {gw}x{gh}, images pendant un tick au rythme d'un écran à {:.0} images/s, {}, {} fils",
             0.75 / self.gap.as_secs_f64(),
             renderer.gpu().adapter_summary(),
             se_core::worker_threads()
@@ -912,6 +936,7 @@ impl Surge {
         match self.stage {
             Stage::Warm(0) => {
                 live.times.clear();
+                live.moments.clear();
                 if let Some(profile) = &mut self.profile {
                     profile.errors = renderer.gpu().health.report().validation_errors;
                 }
@@ -925,6 +950,7 @@ impl Surge {
             }
             Stage::Before(since) if since.elapsed() >= length => {
                 self.before = std::mem::take(&mut live.times);
+                live.moments.clear();
                 match self.case {
                     Some((_, to)) => {
                         live.beside = 0;
@@ -944,6 +970,18 @@ impl Surge {
             Stage::After(since) if since.elapsed() >= length => {
                 if let (Some((name, _)), Some(budget)) = (self.case, self.budget) {
                     report(name, f64::from(budget), &self.before, &live.times);
+                    let long = |moment: Moment| {
+                        let images = live.times.iter().zip(&live.moments);
+                        let of = images.filter(|(_, m)| **m == moment);
+                        of.filter(|(ms, _)| **ms > f64::from(budget) * LONG).count()
+                    };
+                    println!(
+                        "{:<12} images de plus de {LONG} budget : {} pendant un tick, {} juste après, {} entre deux",
+                        "",
+                        long(Moment::Beside),
+                        long(Moment::AfterTick),
+                        long(Moment::Between)
+                    );
                     println!(
                         "{:<12} {} images, dont {} montrées pendant un tick ; ajout des objets : {:.2} ms",
                         "",

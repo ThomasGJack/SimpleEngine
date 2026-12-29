@@ -33,8 +33,8 @@ fn tested_with(bench: &mut Bench, options: Options) -> Arc<Report> {
     let mut shown = String::new();
     while let Some((status, _)) = desk.progress(&assets).running {
         let line = format!(
-            "{} : {:.0} s de jeu, {} parties, {} zones, {} soupçons",
-            status.stage, status.played, status.games, status.zones, status.suspects
+            "{} : {:.0} s de jeu, {} parties, {} zones, {} soupçons {:?}",
+            status.stage, status.played, status.games, status.zones, status.suspects, status.doing
         );
         if line != shown {
             println!("{:4} s {line}", started.elapsed().as_secs());

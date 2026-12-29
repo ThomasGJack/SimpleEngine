@@ -156,6 +156,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/comparer-versions.ps1` | Compile plusieurs versions du moteur à part et mesure chaque étape de la carte graphique sur le même jeu (`banc_jeu`), en alternant les versions ; `-Ciel` ajoute la mesure de la Voûte |
 | `scripts/mesure-detail-variable.ps1` | Phase 184 : toutes les mesures du détail variable sur un PC avec carte graphique (`-Parties scene,ville,socle,mous`), dans un clone à part, avec un journal |
 | `scripts/compare-image-scene.ps1` | Phase 184 : trois versions du moteur alternées sur la scène complète, temps d'image et coût de chaque passe |
+| `scripts/compare-charge-doublee.ps1` | Phase 184 : charge doublée d'un coup, avec et sans le dernier changement de la qualité automatique, passages alternés |
 | `scripts/perf-check.sh` / `scripts/perf-check.ps1` | Phase 63 : banc `perf_bench` (1000 sprites, release) comparé à `perf/baseline-<os>-<arch>.seperf` (créée au premier lancement, ignorée par git) ; code 1 en cas de régression |
 | `scripts/paquet-ville-rp.ps1` | Phase 65 : archive Windows de la démo Ville RP (client `dist`, assets utiles, `multijoueur.toml`) et son empreinte |
 | `scripts/dev-postgres.sh` | PostgreSQL local jetable (`start`/`stop`/`url`) pour `se_persist` et le test de reconnexion |

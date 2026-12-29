@@ -61,7 +61,7 @@ impl Renderer3d {
             self.clock += f64::from(dt);
         }
         let measured = if self.profile.gpu_timing {
-            self.profile.gpu_ms
+            image_time(self.profile.gpu_ms, dt)
         } else {
             dt * 1000.0
         };
@@ -1139,6 +1139,7 @@ impl Renderer3d {
                 }
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                self.timer.mark(encoder, "liquides (verre)");
             }
             let view = (msaa, main_view_proj);
             self.draw_liquids(gpu, encoder, frame, view, (late, has_glass, taa));
@@ -1183,8 +1184,14 @@ impl Renderer3d {
         if late {
             if ordered {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
-                let view = (size, msaa, true);
-                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                // Le verre éclairé avant les liquides ressert, sauf s'il se mêle à de la fumée ou des
+                // particules : ses listes savent ce que les liquides cachent depuis.
+                let alone = volumes == 0 && !self.effects.has_particles();
+                let exact = settings.transparency.mode == crate::TransparencyMode::Exact;
+                if !(has_liquid && has_glass && alone && exact) {
+                    let view = (size, msaa, true);
+                    self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                }
                 self.timer
                     .mark(encoder, "décals, verre et fumée (éclairage)");
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);

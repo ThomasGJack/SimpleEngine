@@ -789,6 +789,7 @@ impl Renderer3d {
                     before: self.post.last_image().filter(|_| lasting),
                 },
             );
+            self.timer.mark(encoder, "liquides (dessin)");
         }
     }
 

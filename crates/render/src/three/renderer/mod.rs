@@ -35,7 +35,7 @@ use std::sync::Arc;
 use glam::{DVec3, Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
-use crate::three::budget::{BudgetController, apply_level, far_update_period};
+use crate::three::budget::{BudgetController, apply_level, far_update_period, image_time};
 use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
