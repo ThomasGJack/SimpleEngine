@@ -226,7 +226,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
-- **Le reflet du soleil dans les vitres ne pèse plus sur les scènes sans vitre**, et moins sur les autres, à image identique.
+- **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
 - **Un objet se brise en moins de temps.** La découpe et les formes de collision des morceaux se font en un seul passage, partagé entre les cœurs, avec moins de mémoire. Les morceaux et leur chute sont identiques.
 - **Une averse plus légère à dessiner (phase 194)** : les rideaux de pluie lointains, les gouttes hors de l'image et la brume des roues demandent moins de calcul, sans changement visible.
