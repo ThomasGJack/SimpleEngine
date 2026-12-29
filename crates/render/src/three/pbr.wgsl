@@ -693,6 +693,10 @@ fn smooth_normal(n: vec3<f32>) -> vec3<f32> {
     return select(n, shell, any(shell != vec3<f32>(0.0)));
 }
 
+// Part du soleil sous laquelle un nuage le cache tout à fait : ni son ombre ni son retour par les
+// vitres ne sont cherchés.
+const SUNLESS: f32 = 0.002;
+
 // `footprint` : dérivées de `world_pos` à l'écran, à calculer avant toute condition.
 fn sun_shadow_over(
     world_pos: vec3<f32>,
@@ -2223,12 +2227,13 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Dos au soleil, l'ombre ne change rien et n'est pas cherchée. Le tissu prend la lumière un peu
     // au-delà, le vernis suit une autre normale.
     var shadow = vec3<f32>(0.0);
-    if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) || leaf > 0.0 {
+    let sunny = cloud_shadow(in.world_pos);
+    if sunny > SUNLESS
+        && (n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) || leaf > 0.0) {
         // Une feuille éclairée par derrière cherche son ombre du côté du soleil.
         let lit_n = select(n, leaf_n * sign(dot(leaf_n, l) + 1e-6), leaf > 0.0);
         let lit = select(max(n_dot_l_raw, 0.0), abs(dot(leaf_n, l)), leaf > 0.0);
-        shadow = sun_shadow_over(in.world_pos, lit_n, lit, in.clip.xy, footprint)
-            * cloud_shadow(in.world_pos);
+        shadow = sun_shadow_over(in.world_pos, lit_n, lit, in.clip.xy, footprint) * sunny;
         if RELIEF {
             shadow *= d.sun;
         }
@@ -2273,10 +2278,13 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         default: {}
     }
     var direct = (diffuse + specular * shadow) * scene.light_color.rgb;
-    let sent = pane_light(in.world_pos, smooth_normal(n), in.clip.xy, footprint);
+    var sent = PaneLight(vec3<f32>(0.0), vec3<f32>(0.0));
+    if sunny > SUNLESS {
+        sent = pane_light(in.world_pos, smooth_normal(n), in.clip.xy, footprint);
+    }
     if any(sent.kept > vec3<f32>(0.0)) {
         let mirrored = brdf_eval(m, n, v, sent.dir);
-        direct += (mirrored.diffuse + mirrored.specular) * sent.kept * scene.light_color.rgb * cloud_shadow(in.world_pos);
+        direct += (mirrored.diffuse + mirrored.specular) * sent.kept * scene.light_color.rgb * sunny;
     }
     direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct);
     if myriade_on {
