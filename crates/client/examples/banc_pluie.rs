@@ -3,8 +3,11 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_pluie -- [--quality high] [--size 1920x1080]
-//!     [--frames 300] [--rounds 3] [--rain 20] [--png dossier] [--without gerbes,gouttes]
+//!     [--frames 300] [--rounds 3] [--rain 20] [--png dossier] [--objects 1900]
+//!     [--without gerbes,gouttes]
 //! ```
+//!
+//! `--objects` ajoute autant de petits objets cachés sous la route : les rayons les rangent aussi.
 //!
 //! `--without` retire un morceau de l'averse, pour savoir ce qu'il coûte : `gerbes` (eau des
 //! roues), `gouttes` (gouttes et éclaboussures), `rideaux` (pluie lointaine sous les nuages),
@@ -18,13 +21,13 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
 use client::view3d::{SceneModels, with_offscreen_frame};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::prelude::{Entity, With};
 use se_ecs::{Camera3d, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
-use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
+use se_render::{ModelInstance, OffscreenRenderer, PostSettings, Quality, RenderError};
 use serde_json::{Value, json};
 
 /// Images avant la mesure.
@@ -43,6 +46,7 @@ struct Options {
     rain: f32,
     png: Option<PathBuf>,
     without: Vec<String>,
+    objects: u16,
 }
 
 /// Morceaux que `--without` sait retirer.
@@ -63,6 +67,7 @@ fn parse() -> Result<Options> {
         rain: 20.0,
         png: None,
         without: Vec::new(),
+        objects: 0,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -83,6 +88,7 @@ fn parse() -> Result<Options> {
             "--frames" => o.frames = value.parse::<u32>()?.max(1),
             "--rounds" => o.rounds = value.parse::<u32>()?.max(1),
             "--rain" => o.rain = value.parse()?,
+            "--objects" => o.objects = value.parse()?,
             "--png" => o.png = Some(value.into()),
             "--without" => {
                 o.without = value.split(',').map(str::to_owned).collect();
@@ -94,7 +100,7 @@ fn parse() -> Result<Options> {
                 }
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --rain, --png, --without"
+                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --rain, --png, --objects, --without"
             ),
         }
     }
@@ -268,7 +274,19 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
         let time = frame as f32 / 60.0;
         let image =
             with_offscreen_frame(renderer, o.size, &mut game.engine, &mut models, |r, f| {
+                let mut all = f.instances.to_vec();
+                if let Some(first) = f.instances.first() {
+                    all.extend((0..o.objects).map(|i| ModelInstance {
+                        transform: Mat4::from_translation(Vec3::new(
+                            f32::from(i % 50),
+                            -30.0,
+                            f32::from(i / 50),
+                        )) * Mat4::from_scale(Vec3::splat(0.01)),
+                        ..first.clone()
+                    }));
+                }
                 let mut f = f.clone();
+                f.instances = &all;
                 f.post = post.clone();
                 f.time = time;
                 let mut clouds = f.clouds.cloned();
