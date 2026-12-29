@@ -83,7 +83,23 @@ struct SoftView {
     before: Vec<Vec3>,
     now: Vec<Vec3>,
     shown: Vec<Vec3>,
+    /// La peau de `shown` reste à faire, puis à envoyer.
+    moved: bool,
+    vertices: Vec<Vertex3d>,
+    bounds: (Vec3, Vec3),
     tick: u64,
+}
+
+impl SoftView {
+    /// Refait la peau pour les points montrés, et la boîte qui la contient.
+    fn follow(&mut self) {
+        self.skin.vertices(&self.shown, &mut self.vertices);
+        let start = (Vec3::MAX, Vec3::MIN);
+        self.bounds = self.vertices.iter().fold(start, |(lo, hi), v| {
+            let p = Vec3::from(v.position);
+            (lo.min(p), hi.max(p))
+        });
+    }
 }
 
 struct WholeView {
@@ -113,8 +129,6 @@ pub struct RubbleViews {
     plain: Option<ModelId>,
     /// Emplacements à réutiliser.
     free: Vec<ModelId>,
-    /// Sommets du corps mou en cours, gardés d'une image à l'autre.
-    skin: Vec<Vertex3d>,
 }
 
 fn model_data(vertices: Vec<Vertex3d>, indices: Vec<u32>) -> ModelData {
@@ -464,6 +478,19 @@ impl RubbleViews {
                 };
                 look.push(scene, entity, model, place.seen_from(scene.origin).matrix());
             }
+        }
+        self.follow_softs(gpu, three)
+    }
+
+    /// Refait ensemble, sur tous les cœurs, les peaux qui ont bougé, puis les envoie.
+    fn follow_softs(&mut self, gpu: &GpuContext, three: &mut Renderer3d) -> Result<()> {
+        let views = self.softs.values_mut();
+        let mut moved: Vec<&mut SoftView> = views.filter(|v| v.moved).collect();
+        se_core::par_for_each_mut(&mut moved, 1, |_, view| view.follow());
+        for view in moved {
+            three.update_mesh_vertices(gpu, view.model, 0, &view.vertices)?;
+            three.set_model_bounds(view.model, view.bounds);
+            view.moved = false;
         }
         Ok(())
     }
@@ -820,6 +847,9 @@ impl RubbleViews {
                     before: Vec::new(),
                     now: Vec::new(),
                     shown: rest,
+                    moved: false,
+                    vertices: Vec::new(),
+                    bounds: (Vec3::ZERO, Vec3::ZERO),
                     tick: u64::MAX,
                 }
             }
@@ -860,15 +890,7 @@ impl RubbleViews {
         let center = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
         let local: Vec<Vec3> = points.iter().map(|p| *p - center).collect();
         if local != view.shown {
-            let vertices = &mut self.skin;
-            view.skin.vertices(&local, vertices);
-            three.update_mesh_vertices(gpu, view.model, 0, vertices)?;
-            let start = (Vec3::MAX, Vec3::MIN);
-            let bounds = vertices.iter().fold(start, |(lo, hi), v| {
-                let p = Vec3::from(v.position);
-                (lo.min(p), hi.max(p))
-            });
-            three.set_model_bounds(view.model, bounds);
+            view.moved = true;
             view.shown = local;
         }
         look.push(
@@ -1190,6 +1212,27 @@ mod tests {
                 }
             }
             assert!(fast.next().is_none());
+        }
+    }
+
+    /// Durée des peaux de huit boules, l'une après l'autre puis ensemble. À lancer à la main.
+    #[test]
+    #[ignore = "mesure"]
+    fn cost_of_eight_skins() {
+        let mesh = SoftMesh::new(
+            &SoftBody::new(ColliderShape3d::Sphere { radius: 0.3 }),
+            Vec3::ONE,
+        );
+        let skin = SkinMesh::new(&mesh);
+        let mut out = vec![Vec::new(); 8];
+        for chunk in [8, 1] {
+            let mut best = f64::MAX;
+            for _ in 0..300 {
+                let start = std::time::Instant::now();
+                se_core::par_for_each_mut(&mut out, chunk, |_, v| skin.vertices(&mesh.points, v));
+                best = best.min(start.elapsed().as_secs_f64() * 1e3);
+            }
+            println!("par {chunk} : {best:.3} ms, {} sommets", out[0].len());
         }
     }
 }

@@ -56,6 +56,8 @@ struct FlagState {
     shape: String,
     model: ModelId,
     cloth: OutfitId,
+    /// Coupe prête à simuler : le prochain tissu de mêmes réglages la reprend.
+    wear: Wear,
     /// Origine de la simulation dans le monde.
     anchor: DVec3,
     /// Position du coin et placement à la dernière image calculée.
@@ -295,10 +297,14 @@ impl FlagSystem {
         renderer: &mut Renderer3d,
         owner: usize,
         cloth: &WindCloth,
-        shape: &str,
-    ) -> Result<(ModelId, OutfitId)> {
-        let cut = cut(cloth)?;
-        let data = sheet(cloth, &cut)?;
+        (key, shape): (&str, &str),
+    ) -> Result<(ModelId, OutfitId, Wear)> {
+        // Couper un tissu prend des millisecondes : dix drapeaux pareils n'ont qu'une coupe.
+        let same = self.states.values().find(|s| s.key == key);
+        let wear = match same {
+            Some(state) => state.wear.clone(),
+            None => Wear::new(Arc::new(cut(cloth)?), None, None, None),
+        };
         let key = (owner, shape.to_owned());
         let known = self
             .free
@@ -309,7 +315,7 @@ impl FlagSystem {
             Some(id) => id,
             // Toujours en mémoire vidéo : la simulation écrit dans son tampon. Un modèle suivi par
             // le streaming n'en aurait pas quand le budget est plein.
-            None => renderer.load_dynamic_model(gpu, &data, None)?,
+            None => renderer.load_dynamic_model(gpu, &sheet(cloth, &wear.shape)?, None)?,
         };
         let buffer = renderer
             .mesh_vertex_buffer(model, 0)
@@ -317,16 +323,15 @@ impl FlagSystem {
             .clone();
         let output = Output {
             buffer,
-            map: Arc::new((0..cut.rest.len() as u32).collect()),
+            map: Arc::new((0..wear.shape.rest.len() as u32).collect()),
         };
-        let wear = Wear::new(Arc::new(cut), None, None, None);
         let mast = self.masts.entry(owner).or_insert_with(|| Mast {
             loom: GpuLoom::new(gpu),
             time: None,
         });
         let added = (mast.loom).add(gpu, None, std::slice::from_ref(&wear), vec![Some(output)]);
         let failure = match added {
-            Ok(Some(id)) => return Ok((model, id)),
+            Ok(Some(id)) => return Ok((model, id, wear)),
             Ok(None) => anyhow::anyhow!("plus de place sur la carte graphique pour un drapeau"),
             Err(e) => e.into(),
         };
@@ -463,13 +468,14 @@ impl FlagSystem {
                 |s: &FlagState| s.key != key || s.model.0 as usize >= renderer.model_count();
             if self.states.get(&id).is_none_or(stale) {
                 self.release(id, detail, system);
-                match self.create(gpu, renderer, owner, cloth, &shape) {
-                    Ok((model, cloth)) => {
+                match self.create(gpu, renderer, owner, cloth, (&key, &shape)) {
+                    Ok((model, cloth, wear)) => {
                         let state = FlagState {
                             key,
                             shape,
                             model,
                             cloth,
+                            wear,
                             anchor: at,
                             at,
                             bone: Mat4::IDENTITY,
@@ -709,6 +715,65 @@ mod tests {
             assert_eq!(shown.len(), 1);
             assert_eq!(three.model_count(), count + 1);
         }
+    }
+
+    /// Dix drapeaux posés d'un coup ne figent pas l'image : ils n'ont qu'une coupe.
+    #[test]
+    fn flags_alike_share_one_cut() {
+        let mut renderer = match se_render::OffscreenRenderer::new(64, 36) {
+            Ok(r) => r,
+            Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+                eprintln!("test GPU ignoré : {e}");
+                return;
+            }
+            Err(e) => panic!("GPU requis (SE_REQUIRE_GPU=1) : {e}"),
+        };
+        let start = std::time::Instant::now();
+        let alone = cut(&WindCloth::default()).unwrap();
+        println!("une coupe : {:.2} ms", start.elapsed().as_secs_f64() * 1e3);
+        let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
+        let mut system = FlagSystem::default();
+        let heavy = WindCloth {
+            density: 0.3,
+            ..WindCloth::default()
+        };
+        let mut world = se_ecs::world::World::new();
+        let flags: Vec<Flag> = [WindCloth::default(), WindCloth::default(), heavy]
+            .into_iter()
+            .map(|cloth| Flag {
+                entity: world.spawn_empty().id(),
+                cloth,
+                placement: Mat4::IDENTITY,
+            })
+            .collect();
+        let moment = Moment {
+            wind: None,
+            time: 0.0,
+            eyes: Vec::new(),
+            capture: false,
+        };
+        let (mut detail, mut shown) = (Detail::default(), Vec::new());
+        system.simulate(
+            gpu,
+            three,
+            &flags,
+            &moment,
+            DVec3::ZERO,
+            &mut detail,
+            &mut shown,
+        );
+        assert_eq!(system.last_error, None);
+        assert_eq!(shown.len(), 3);
+        let shape = |k: usize| {
+            let mut all = system.states.iter();
+            let found = all.find(|((_, e), _)| *e == flags[k].entity).unwrap();
+            Arc::clone(&found.1.wear.shape)
+        };
+        assert!(Arc::ptr_eq(&shape(0), &shape(1)));
+        assert!(!Arc::ptr_eq(&shape(0), &shape(2)), "un autre poids");
+        assert_eq!(shape(0).rest, alone.rest);
+        // Chacun flotte dans son propre maillage.
+        assert_ne!(shown[0].model, shown[1].model);
     }
 
     #[test]
