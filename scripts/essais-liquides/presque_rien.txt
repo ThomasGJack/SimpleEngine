@@ -1,0 +1,5 @@
+<<<fn environment(dir: vec3<f32>) -> vec3<f32> {===fn environment(dir: vec3<f32>) -> vec3<f32> { return vec3<f32>(0.3, 0.4, 0.6) + 0.1 * dir; } fn environment_off(dir: vec3<f32>) -> vec3<f32> {>>>
+<<<skin.steps_up = 40;===skin.steps_up = 0;>>>
+<<<skin.steps_down = 40;===skin.steps_down = 0;>>>
+<<<let clouds = cloud_shadow(in.world);
+    let light = illumination_under(in.world, clouds);===let clouds = 1.0; let light = vec3<f32>(1.0);>>>

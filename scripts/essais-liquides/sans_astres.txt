@@ -1,0 +1,1 @@
+<<<let stars = heavens_light(dir, SUN_DISK * nature.tint.w);===let stars = vec3<f32>(0.0);>>>

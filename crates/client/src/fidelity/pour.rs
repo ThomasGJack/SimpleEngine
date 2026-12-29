@@ -536,6 +536,14 @@ pub fn run(
             now.slowed * 100.0,
             now.turns
         ));
+        for (name, ms) in &now.stages {
+            if ["liquides", "Voûte", "verre"]
+                .iter()
+                .any(|n| name.contains(n))
+            {
+                say(&format!("   {ms:.2} {name}"));
+            }
+        }
         out.push(now);
     }
     Ok(out)

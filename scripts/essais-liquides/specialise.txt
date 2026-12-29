@@ -1,0 +1,15 @@
+<<<let running = liquid.center.w > 1.5;===let running = true;>>>
+<<<let beads = liquid.center.w > 2.5;===let beads = true;>>>
+<<<let speed = length(in.stream.xy);===let speed = 0.0;>>>
+<<<let ice = liquid.flow.w;===let ice = 0.0;>>>
+<<<if in.stream.w > 0.0 {
+            // Bulles===if false {
+            // Bulles>>>
+<<<let running = skin.running;===let running = true;>>>
+<<<let beads = skin.beads;===let beads = true;>>>
+<<<let calm = skin.calm;===let calm = 0.0;>>>
+<<<let restless = skin.restless;===let restless = 0.0;>>>
+<<<let churned = skin.churned;===let churned = 0.0;>>>
+<<<if skin.slopes > 0.0 &&===if false &&>>>
+<<<return liquid.center.w <= 1.5 &&===return false &&>>>
+<<<return liquid.center.w < 1.5 &&===return false &&>>>

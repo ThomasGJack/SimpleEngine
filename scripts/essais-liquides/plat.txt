@@ -1,0 +1,1 @@
+<<<fn fs_water(in: WaterOut) -> LiquidOut {===fn fs_water(in: WaterOut) -> LiquidOut { var flat: LiquidOut; flat.color = vec4<f32>(0.2, 0.3, 0.4, UNDER_WATER); flat.normal = vec4<f32>(in.normal, 2.0); return flat; } fn unused_water(in: WaterOut) -> LiquidOut {>>>

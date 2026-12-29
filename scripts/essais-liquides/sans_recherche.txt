@@ -1,0 +1,2 @@
+<<<skin.steps_up = 40;===skin.steps_up = 0;>>>
+<<<skin.steps_down = 40;===skin.steps_down = 0;>>>

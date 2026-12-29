@@ -641,7 +641,28 @@ fn liquid_source(more: &[&str]) -> String {
         include_str!("liquid.wgsl"),
     ];
     parts.extend(more);
-    source(&parts.join("\n"))
+    essai(source(&parts.join("\n")))
+}
+
+/// Essai jetable : `SE_ESSAI` nomme un fichier de remplacements à faire dans le shader, chacun écrit
+/// `<<<` ancien `===` nouveau `>>>`.
+fn essai(mut all: String) -> String {
+    let Some(rules) = std::env::var_os("SE_ESSAI").and_then(|f| std::fs::read_to_string(f).ok())
+    else {
+        return all;
+    };
+    for rule in rules.split("<<<").skip(1) {
+        let rule = rule.split(">>>").next().unwrap_or_default();
+        if let Some((old, new)) = rule.split_once("===") {
+            let (old, new) = (old.trim(), new.trim());
+            println!(
+                "essai : {} endroit(s) pour « {old} »",
+                all.matches(old).count()
+            );
+            all = all.replace(old, new);
+        }
+    }
+    all
 }
 
 impl LiquidRenderer {
@@ -1457,7 +1478,8 @@ impl LiquidRenderer {
         rounds
     }
 
-    /// Ciel que reflètent les étendues de `water` à l'écran, vues du dessus.
+    /// Ciel que reflètent les étendues de `water` à l'écran, vues du dessus ; à défaut, celui des
+    /// liquides versés.
     pub(crate) fn mirrors_sky(view_proj: Mat4, eye: Vec3, water: &[WaterSurface]) -> Mirror {
         let frustum = Frustum::from_view_proj(view_proj);
         let shown = |w: &&WaterSurface| {
@@ -1476,7 +1498,16 @@ impl LiquidRenderer {
             all_rough &= rough(w);
         }
         match (any, all_rough) {
-            (false, _) => Mirror::None,
+            (false, _) => {
+                let poured = |w: &WaterSurface| {
+                    (w.flowing.as_ref()).is_some_and(|f| f.drops && !f.meshes.is_empty())
+                };
+                if water.iter().any(poured) {
+                    Mirror::Around
+                } else {
+                    Mirror::None
+                }
+            }
             (true, false) => Mirror::Still,
             (true, true) => Mirror::Rough,
         }
