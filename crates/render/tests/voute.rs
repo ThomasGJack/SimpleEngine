@@ -524,7 +524,8 @@ fn a_lake_reflects_the_same_sky() {
     }
 }
 
-/// Un liquide versé reflète de tous les côtés le ciel du calcul complet (phase 185).
+/// Un liquide versé reflète de tous les côtés le ciel du calcul complet (phase 185). Même marge que
+/// pour un lac : le ciel vu à travers la boule est lui aussi repris d'une image à l'autre.
 #[test]
 fn a_poured_liquid_reflects_the_same_sky() {
     let Some(r) = renderer(W / 2, H / 2) else {
@@ -543,7 +544,7 @@ fn a_poured_liquid_reflects_the_same_sky() {
         let now = inside(&bare, &truth, &image);
         println!("{name} : {now:?}");
         assert!(
-            now.0 < 3.0 && now.1 < now.0.max(1.0) * 20.0,
+            now.0 < 5.0 && now.1 < now.0.max(1.0) * 20.0,
             "{name} : {now:?}"
         );
     }
