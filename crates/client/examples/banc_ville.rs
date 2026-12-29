@@ -42,9 +42,10 @@ const READY: u32 = 5;
 const SIDE: f32 = 300.0;
 /// Systèmes doublés tour à tour, et combien de chacun (la pluie en mm/h).
 const SYSTEMS: [(&str, u32); 4] = [
-    ("foule", 400),
-    ("voitures", 150),
-    ("pluie", 20),
+    ("foule", 1500),
+    // Le double doit tenir dans les rues, qui en acceptent environ 750.
+    ("voitures", 350),
+    ("pluie", 50),
     ("incendies", 4),
 ];
 /// Perte de cadence admise (%).

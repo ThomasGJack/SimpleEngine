@@ -3,7 +3,7 @@
 use super::caustics_pass::CausticUse;
 use super::skin_pass::SkinWay;
 use super::*;
-use crate::three::caustics::{CASTS_SUN, CausticPlan};
+use crate::three::caustics::{CASTS_SUN, CausticPlan, WATER_ROWS};
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
@@ -519,6 +519,17 @@ impl Renderer3d {
                 64,
                 bytemuck::cast_slice(&caustics.rows()),
             );
+            // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
+            let panes = if rts.enabled && rts.caustics && sun_shadows && !rt_light {
+                self.sun_panes(frame.camera.position, &order)
+            } else {
+                Vec::new()
+            };
+            if !panes.is_empty() {
+                let after = (4 + WATER_ROWS as u64) * 16;
+                gpu.queue
+                    .write_buffer(&rt.shadow_params, after, bytemuck::cast_slice(&panes));
+            }
             gpu.queue.write_buffer(
                 &rt.shadow_params,
                 0,
@@ -529,7 +540,7 @@ impl Renderer3d {
                     f32::from(u8::from(animated)),
                     lod_gap(&settings, focal),
                     f32::from(u8::from(moves)),
-                    0.0,
+                    panes.len() as f32,
                     0.0,
                     lo.x,
                     lo.y,
@@ -1116,7 +1127,8 @@ impl Renderer3d {
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
-            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass, taa));
+            let view = (msaa, main_view_proj);
+            self.draw_liquids(gpu, encoder, frame, view, (late, has_glass, taa));
             self.mark_pass(gpu, encoder, "liquides");
         }
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).

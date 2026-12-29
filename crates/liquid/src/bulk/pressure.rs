@@ -12,6 +12,11 @@ const DEEP: usize = 1000;
 const ROUNDS: usize = 300;
 /// Erreur acceptée, rapportée au départ.
 const ERROR: f64 = 1e-3;
+/// Au-delà de tant de fois l'erreur de départ (au carré), le calcul s'emballe.
+const RUNAWAY: f64 = 1e6;
+/// Part dont le liquide se comprime alors : une poche fermée dont les parois avancent n'a sinon
+/// aucune solution.
+const SQUEEZE: f32 = 1e-4;
 /// Part d'un tassement rattrapée à chaque pas, et tassement compté au plus.
 const CATCH_UP: f32 = 0.2;
 const CROWDED: f32 = 0.3;
@@ -96,7 +101,7 @@ pub(super) fn by_diagonal(
 
 /// Gradient conjugué : cherche `x` tel que `row(state, x, i) = goal[i]`, où `prepare` met `state` à
 /// jour pour chaque vecteur essayé. `ease` approche la solution d'un reste et rend leur produit.
-/// Rend le nombre de tours.
+/// Rend le nombre de tours, `rounds` s'il s'est emballé.
 pub(super) fn solve<S: Sync>(
     x: &mut [f32],
     goal: &[f32],
@@ -118,6 +123,7 @@ pub(super) fn solve<S: Sync>(
         0.0
     });
     let mut size = ease(&rest, &mut eased);
+    let most = RUNAWAY * size.max(wanted / (error * error));
     let mut way = eased.clone();
     let mut pushed = vec![0.0; n];
     for round in 0..rounds {
@@ -146,6 +152,9 @@ pub(super) fn solve<S: Sync>(
             0.0
         });
         let next = ease(&rest, &mut eased);
+        if next.is_nan() || next > most {
+            return rounds;
+        }
         let keep = (next / size) as f32;
         size = next;
         for (w, e) in way.iter_mut().zip(&eased) {
@@ -200,6 +209,39 @@ impl Grid {
             std::mem::swap(&mut self.pressure, &mut self.balance);
         }
         rounds
+    }
+
+    /// Cherche les pressions `x` qui donnent `goal`, à peu près s'il n'y en a pas ; rend le nombre de
+    /// tours.
+    fn settle(&self, rows: &[Row], goal: &[f32], x: &mut [f32]) -> usize {
+        let rounds = self.balance_out(rows, goal, x);
+        if rounds < ROUNDS {
+            return rounds;
+        }
+        let rows: Vec<Row> = (rows.iter())
+            .map(|row| Row {
+                diagonal: row.diagonal * (1.0 + SQUEEZE),
+                inverse: row.inverse / (1.0 + SQUEEZE),
+                ..*row
+            })
+            .collect();
+        x.fill(0.0);
+        rounds + self.balance_out(&rows, goal, x)
+    }
+
+    fn balance_out(&self, rows: &[Row], goal: &[f32], x: &mut [f32]) -> usize {
+        let limits = (ROUNDS, ERROR);
+        let row = |(): &(), v: &[f32], i: usize| rows[i].times(v, i);
+        if rows.len() < DEEP {
+            let inverse = by_diagonal(|i| rows[i].inverse);
+            return solve(x, goal, &mut (), |(), _| {}, row, inverse, limits);
+        }
+        let place = (self.liquid.iter())
+            .map(|i| self.cell_at(*i as usize))
+            .collect();
+        let mut levels = Levels::new(rows.to_vec(), place);
+        let ease = |rest: &[f32], out: &mut [f32]| levels.cycle(rest, out);
+        solve(x, goal, &mut (), |(), _| {}, row, ease, limits)
     }
 
     /// `catch_up` : part d'un tassement rattrapée.
@@ -271,20 +313,7 @@ impl Grid {
             .iter()
             .map(|i| grid.pressure[*i as usize])
             .collect();
-        let limits = (ROUNDS, ERROR);
-        let rounds = if rows.len() < DEEP {
-            let inverse = by_diagonal(|i| rows[i].inverse);
-            let row = |(): &(), v: &[f32], i: usize| rows[i].times(v, i);
-            solve(&mut x, &goal, &mut (), |(), _| {}, row, inverse, limits)
-        } else {
-            let place = (grid.liquid.iter())
-                .map(|i| grid.cell_at(*i as usize))
-                .collect();
-            let mut levels = Levels::new(rows.clone(), place);
-            let row = |(): &(), v: &[f32], i: usize| rows[i].times(v, i);
-            let ease = |rest: &[f32], out: &mut [f32]| levels.cycle(rest, out);
-            solve(&mut x, &goal, &mut (), |(), _| {}, row, ease, limits)
-        };
+        let rounds = self.settle(&rows, &goal, &mut x);
         self.pressure.fill(0.0);
         for (i, p) in self.liquid.iter().zip(&x) {
             self.pressure[*i as usize] = if p.is_finite() { *p } else { 0.0 };
@@ -332,5 +361,39 @@ impl Grid {
             self.velocity[a] = velocity;
         }
         rounds
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Une rangée de cellules sans air au bout, où il entre plus d'eau qu'il n'en sort : la pression
+    /// monte partout, sans jamais pousser plus fort que cette eau.
+    #[test]
+    fn a_closed_pocket_that_shrinks_keeps_a_sane_pressure() {
+        let count = 600_u32;
+        let rows: Vec<Row> = (0..count)
+            .map(|i| {
+                let near = [i.saturating_sub(1), (i + 1).min(count - 1), i, i, i, i];
+                let link = near.map(|n| if n == i { 0.0 } else { 1.0 });
+                let diagonal: f32 = link.iter().sum();
+                Row {
+                    near,
+                    link,
+                    inverse: 1.0 / diagonal,
+                    diagonal,
+                }
+            })
+            .collect();
+        let goal: Vec<f32> = (0..count)
+            .map(|i| if i % 7 == 0 { 0.3 } else { 0.0 })
+            .collect();
+        let mut x = vec![0.0; rows.len()];
+        let rounds = Grid::new(0.01).settle(&rows, &goal, &mut x);
+        let push = x.windows(2).map(|w| (w[1] - w[0]).abs());
+        let push = push.fold(0.0, f32::max);
+        println!("poche fermée : {rounds} tours, poussée {push}");
+        assert!(push.is_finite() && push < goal.iter().sum(), "{push}");
     }
 }

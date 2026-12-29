@@ -190,9 +190,8 @@ impl Drop for Arrivals {
         self.queue.stop.store(true, Ordering::Relaxed);
         // Sans destinataire, un fil bloqué sur un envoi repart et s'arrête.
         *self.ready.lock() = None;
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
+        // Les fils ne sont pas attendus : un gros modèle en cours de lecture retiendrait la fenêtre
+        // plusieurs secondes. Ils ne touchent pas à la carte graphique et s'arrêtent après lui.
     }
 }
 

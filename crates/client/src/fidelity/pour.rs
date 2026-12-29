@@ -372,6 +372,8 @@ pub struct Second {
     pub gpu: Times,
     /// Calcul du liquide, dans son fil.
     pub flow: Times,
+    /// Temps de jeu que l'eau n'a pas suivi pendant cette seconde (s) : elle a coulé au ralenti.
+    pub slowed: f64,
     /// Cellules de liquide à la fin de la seconde.
     pub cells: usize,
     /// Images en retard depuis le début, et pendant cette seconde.
@@ -435,6 +437,7 @@ pub fn run(
     let frame = Duration::from_secs_f64(1.0 / RATE);
     let mut due = Instant::now() + frame;
     let mut late = 0;
+    let mut slowed = 0.0;
     let mut out = Vec::new();
     for second in 1..=(o.seconds.ceil() as u32) {
         let mut now = Second::default();
@@ -497,6 +500,11 @@ pub fn run(
                 .collect();
             now.flow
                 .add(f64::from(costs.iter().fold(0.0_f32, |m, c| m.max(c.0))) * 1e3);
+            let behind = (query.iter(&engine.world))
+                .map(|d| f64::from(d.slowed()))
+                .fold(0.0, f64::max);
+            now.slowed += (behind - slowed).max(0.0);
+            slowed = behind;
             now.cells = costs.iter().map(|c| c.1).sum();
             if o.png.is_none() {
                 let clock = Instant::now();
@@ -513,8 +521,13 @@ pub fn run(
         now.late = late;
         say(&format!(
             "{second:2} s : image {}, dont tick {}, GPU {} ; écoulement {} dans son fil, {} \
-             cellules, {late} images en retard",
-            now.image, now.tick, now.gpu, now.flow, now.cells
+             cellules, {late} images en retard, eau ralentie de {:.0} %",
+            now.image,
+            now.tick,
+            now.gpu,
+            now.flow,
+            now.cells,
+            now.slowed * 100.0
         ));
         out.push(now);
     }

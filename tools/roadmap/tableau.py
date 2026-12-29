@@ -58,12 +58,15 @@ def cards(on_board=()):
         if now:
             status = {"cours": "En cours", "mesure": "Dernières mesures"}[now["etat"]]
         why = re.search(r"^- \*\*Pourquoi :\*\* (.+)$", body, flags=re.M)
+        # Une phase validée sans tous ses essais le dit sur sa carte.
+        untested = re.search(r"^- \*\*Validée par décision du mainteneur[^*]*:\*\* (.+)$", body, flags=re.M)
+        left = now["reste"] if now else f"Validée sans tous les essais. {untested[1][0].upper()}{untested[1][1:]}" if done and untested else ""
         heading = f"[x] Phase {number} — {title}" if done else f"[ ] Phase {number} — {title}"
         anchor = re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
         found.append({
             "number": number, "title": title, "status": status,
             "wave": wave_of.get(number, "Suites et nouvelle génération"),
-            "left": now["reste"] if now else "", "why": why[1] if why else "",
+            "left": left, "why": why[1] if why else "",
             "url": f"{BLOB}#{anchor}",
         })
     known = {str(c["number"]) for c in found}

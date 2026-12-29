@@ -603,6 +603,12 @@ fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u
 const PI: f32 = 3.14159265;
 
 // Phase 24 : ombres ray tracées (variante RT) ou -1 = cascades.
+// Soleil renvoyé par une vitre : direction d'où il arrive, et part qui en reste.
+struct PaneLight {
+    dir: vec3<f32>,
+    kept: vec3<f32>,
+};
+
 //#raytrace
 
 // Disque de Poisson (16 points) pour PCF / PCSS.
@@ -680,6 +686,12 @@ fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>
 
 // Départ des rayons d'ombre, en part du décalage habituel : un visage garde l'ombre de ses paupières.
 var<private> ray_start: f32 = 1.0;
+// Normale lissée du maillage, sans le relief de la matière ; nulle : celle donnée à `sun_shadow_over`.
+var<private> shell: vec3<f32> = vec3<f32>(0.0);
+
+fn smooth_normal(n: vec3<f32>) -> vec3<f32> {
+    return select(n, shell, any(shell != vec3<f32>(0.0)));
+}
 
 // `footprint` : dérivées de `world_pos` à l'écran, à calculer avant toute condition.
 fn sun_shadow_over(
@@ -2207,6 +2219,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     if toon {
         specular = vec3<f32>(step(0.5, max(specular.r, max(specular.g, specular.b)) / max(n_dot_l_raw, 1e-4))) * 0.6 * n_dot_l;
     }
+    shell = select(normalize(in.normal), n, leaf > 0.0);
     // Dos au soleil, l'ombre ne change rien et n'est pas cherchée. Le tissu prend la lumière un peu
     // au-delà, le vernis suit une autre normale.
     var shadow = vec3<f32>(0.0);
@@ -2260,6 +2273,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         default: {}
     }
     var direct = (diffuse + specular * shadow) * scene.light_color.rgb;
+    let sent = pane_light(in.world_pos, smooth_normal(n), in.clip.xy, footprint);
+    if any(sent.kept > vec3<f32>(0.0)) {
+        let mirrored = brdf_eval(m, n, v, sent.dir);
+        direct += (mirrored.diffuse + mirrored.specular) * sent.kept * scene.light_color.rgb * cloud_shadow(in.world_pos);
+    }
     direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct);
     if myriade_on {
         direct += myriade_light;

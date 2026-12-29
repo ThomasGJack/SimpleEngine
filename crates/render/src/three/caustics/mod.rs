@@ -7,8 +7,8 @@
 //!   lancer : l'erreur tend vers 0 ;
 //! - en temps réel, dans les pixels de l'écran, puis lissés dans le temps ([`screen`]).
 //!
-//! Les rayons d'ombre s'arrêtent sur ces mêmes surfaces : aucune lumière ne compte deux fois. Une vitre
-//! plate, qui ne dévie rien, garde le trajet tout droit de la phase 121.
+//! Les rayons d'ombre s'arrêtent sur ces mêmes surfaces : aucune lumière ne compte deux fois. Un
+//! modèle de vitre déjà plat, qui ne dévie rien, garde le trajet tout droit de la phase 121.
 
 mod plan;
 mod screen;

@@ -22,6 +22,8 @@ const MOST: i64 = 4_000_000;
 /// microsecondes, un lot plus court se finit plus vite sur place.
 const BLOCKS: usize = 256;
 pub(super) const CELLS: usize = 16_384;
+/// Particules par lot quand elles sont seulement lues ou copiées.
+const BUNCH: usize = 4096;
 /// Une particule reste à cette distance d'une paroi, en cellules.
 const SKIN: f32 = 0.1;
 /// Part de noyau hors des parois sous laquelle une cellule est dans la paroi.
@@ -318,16 +320,23 @@ impl Grid {
     /// Place les blocs autour du liquide, range les particules par bloc et relève les parois.
     pub fn fit(&mut self, parcels: &mut Vec<Parcel>, nozzles: &[Nozzle], walls: &Walls) {
         let cell = self.cell;
-        parcels.retain(|p| p.at.is_finite() && p.velocity.is_finite());
+        let sound = |p: &Parcel| p.at.is_finite() && p.velocity.is_finite();
+        let bunches: Vec<&[Parcel]> = parcels.chunks(BUNCH).collect();
+        let lost = se_core::par_map(&bunches, 2, |_, bunch| !bunch.iter().all(sound));
+        if lost.contains(&true) {
+            parcels.retain(sound);
+        }
         if parcels.is_empty() {
             return;
         }
         let bounds = |parcels: &[Parcel]| {
-            let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
-            for p in parcels {
-                low = low.min(p.at);
-                high = high.max(p.at);
-            }
+            let bunches: Vec<&[Parcel]> = parcels.chunks(BUNCH).collect();
+            let boxes = se_core::par_map(&bunches, 2, |_, bunch| {
+                let start = (Vec3::MAX, Vec3::MIN);
+                (bunch.iter()).fold(start, |(low, high), p| (low.min(p.at), high.max(p.at)))
+            });
+            let (low, high) = (boxes.into_iter())
+                .fold((Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
             let side = IVec3::splat(SIDE);
             let low = ((low / cell).floor().as_ivec3() - MARGIN).div_euclid(side);
             let high = ((high / cell).floor().as_ivec3() + MARGIN + 1).div_euclid(side) + 1;
@@ -415,12 +424,16 @@ impl Grid {
         }
         self.ranges.clear();
         self.ranges.extend(starts.windows(2).map(|w| (w[0], w[1])));
-        self.sorted.resize(parcels.len(), Parcel::default());
-        for (p, (home, _)) in parcels.iter().zip(&found) {
+        // Leur ordre d'abord, puis leur copie, bien plus lourde.
+        let mut order = vec![0_u32; parcels.len()];
+        for (n, (home, _)) in (0_u32..).zip(&found) {
             let slot = &mut starts[*home as usize];
-            self.sorted[*slot as usize] = *p;
+            order[*slot as usize] = n;
             *slot += 1;
         }
+        self.sorted.resize(parcels.len(), Parcel::default());
+        let loose = &*parcels;
+        se_core::par_fill(&order, &mut self.sorted, BUNCH, |_, n| loose[*n as usize]);
         std::mem::swap(parcels, &mut self.sorted);
         // Ce qui sert de départ au pas suivant suit les blocs.
         let count = blocks * BLOCK;
@@ -439,13 +452,14 @@ impl Grid {
                 continue;
             }
             let mut moved = vec![0.0; count];
-            for (to, n) in moved.as_chunks_mut::<BLOCK>().0.iter_mut().zip(&from) {
-                if *n != VOID
-                    && let Some(old) = kept.as_chunks::<BLOCK>().0.get(*n as usize)
+            let old = kept.as_chunks::<BLOCK>().0;
+            se_core::par_for_each_mut(moved.as_chunks_mut::<BLOCK>().0, BLOCKS, |n, to| {
+                if from[n] != VOID
+                    && let Some(old) = old.get(from[n] as usize)
                 {
                     *to = *old;
                 }
-            }
+            });
             *kept = moved;
         }
         self.pressure.resize(count, 0.0);
@@ -464,9 +478,17 @@ impl Grid {
     fn look(&mut self, nozzles: &[Nozzle], walls: &Walls) {
         // Le débit ne change pas la forme d'un bec.
         let shapes = nozzles.iter().map(|n| Nozzle { rate: None, ..*n });
-        if !self.nozzles.iter().copied().eq(shapes.clone()) {
-            self.known_walls.clear();
-            self.nozzles = shapes.collect();
+        let shapes: Vec<Nozzle> = shapes.collect();
+        // Le bord d'une chute change à chaque tick : seuls les blocs qu'il touche sont relevés.
+        let (old, cell) = (std::mem::replace(&mut self.nozzles, shapes), self.cell);
+        let changed: Vec<&Nozzle> = (old.iter().filter(|n| !self.nozzles.contains(n)))
+            .chain(self.nozzles.iter().filter(|n| !old.contains(n)))
+            .collect();
+        if !changed.is_empty() {
+            self.known_walls.retain(|corner, _| {
+                let middle = (corner.as_vec3() + SIDE as f32 / 2.0) * cell;
+                changed.iter().all(|n| !n.reaches(middle, cell))
+            });
         }
         let blocks = self.corners.len();
         if self.known_walls.len() > 4 * blocks + 4096 {
@@ -501,20 +523,19 @@ impl Grid {
             }
         });
         self.known_walls.extend(new.into_iter().zip(found));
-        self.wall.clear();
-        self.wall_velocity.clear();
-        self.wall.resize(BLOCK, [1.0; 5]);
+        self.wall.resize(blocks * BLOCK, [1.0; 5]);
+        let (corners, known) = (&self.corners, &self.known_walls);
+        let known = |n: usize| (n > 0).then(|| known.get(&corners[n])).flatten();
+        let walls = self.wall.as_chunks_mut::<BLOCK>().0;
+        se_core::par_for_each_mut(walls, BLOCKS, |n, out| {
+            *out = known(n).map_or([[1.0; 5]; BLOCK], |w| *w.far);
+        });
         self.wall_velocity.resize(blocks * BLOCK, Vec3::ZERO);
-        for (n, corner) in self.corners.iter().enumerate().skip(1) {
-            if let Some(known) = self.known_walls.get(corner) {
-                self.wall.extend_from_slice(known.far.as_slice());
-                if let Some(v) = &known.velocity {
-                    self.wall_velocity[n * BLOCK..][..BLOCK].copy_from_slice(v.as_slice());
-                }
-            } else {
-                self.wall.resize((n + 1) * BLOCK, [1.0; 5]);
-            }
-        }
+        let speeds = self.wall_velocity.as_chunks_mut::<BLOCK>().0;
+        se_core::par_for_each_mut(speeds, BLOCKS, |n, out| {
+            let moves = known(n).and_then(|w| w.velocity.as_deref());
+            *out = moves.map_or([Vec3::ZERO; BLOCK], |v| *v);
+        });
     }
 
     /// Dépose le mouvement des particules sur les faces.

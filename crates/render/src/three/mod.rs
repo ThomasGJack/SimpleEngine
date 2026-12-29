@@ -65,6 +65,7 @@ mod myriade;
 mod nature;
 mod occlusion;
 mod panels;
+mod panes;
 mod pipelines;
 mod planet;
 mod post;

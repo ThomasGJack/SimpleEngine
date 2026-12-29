@@ -73,10 +73,14 @@ const REACH: f32 = 4.0;
 /// Part d'un tick que le calcul peut prendre, et ticks de suite au-delà avant de l'alléger.
 const SHARE: f32 = 0.7;
 const SLOW: u32 = 6;
-/// Ticks au bout desquels le jeu attend tout de même un calcul en retard.
-const PATIENCE: f32 = 6.0;
-/// Plus grosses cellules d'un versement allégé, en rayons de filet.
+/// Un calcul très en retard compte pour tant de ticks lents au plus : deux de suite l'allègent.
+const STUCK: f32 = 3.0;
+/// Ticks sautés qu'un calcul rattrape d'un coup, au plus.
+const CATCH_UP: f32 = 3.0;
+/// Plus grosses cellules d'un versement allégé, en rayons de filet. Une chute va jusqu'à la limite
+/// admise à son ouverture : une lame plus grossière se voit moins qu'une eau qui tombe au ralenti.
 const THICKEST: f32 = 0.8;
+const THICKEST_FALL: f32 = 2.0 / super::falls::WORST;
 /// Gouttes enregistrées au plus.
 const SAVED: usize = 1500;
 
@@ -102,7 +106,7 @@ pub(super) struct Full {
     parcels: Arc<Vec<Parcel>>,
     cell: f32,
     shown: Arc<Vec<Shown>>,
-    /// Durée du dernier calcul (s), et cellules de liquide.
+    /// Durée du dernier calcul (s) par tick de jeu, et cellules de liquide.
     cost: (f32, usize),
     /// Finesse demandée, et la plus fine que cette machine tient.
     notch: u8,
@@ -122,6 +126,10 @@ pub(super) struct Full {
     slow: u32,
     /// Le calcul a pris du retard : la dernière image reste, sans revenir en arrière.
     held: bool,
+    /// Temps de jeu passé sans que le liquide avance (s).
+    skipped: f32,
+    /// Part de ce temps jamais rattrapée, depuis le début (s).
+    lost: f32,
 }
 
 impl std::fmt::Debug for Full {
@@ -158,6 +166,8 @@ impl Full {
             eased: 0.0,
             slow: 0,
             held: false,
+            skipped: 0.0,
+            lost: 0.0,
         }
     }
 
@@ -194,6 +204,10 @@ impl Full {
 
     pub fn cost(&self) -> (f32, usize) {
         self.cost
+    }
+
+    pub fn lost(&self) -> f32 {
+        self.lost
     }
 
     /// Peau à dessiner `behind` secondes avant la fin du tick, et son avance sur cet instant.
@@ -247,6 +261,8 @@ struct Outcome {
     parcels: Arc<Vec<Parcel>>,
     shown: Vec<Shown>,
     seconds: f32,
+    /// Temps de jeu calculé (s).
+    span: f32,
     extent: Extent,
     /// Du liquide est tombé trop loin de sa source : il est perdu.
     lost: bool,
@@ -315,17 +331,11 @@ struct Work {
     solids: Vec<NearSolid>,
     region: (Vec3, Vec3),
     extent: Extent,
-    /// Heure du lancement.
-    since: Instant,
 }
 
 impl Work {
-    /// `true` si le jeu tourne au rythme réel et que le calcul n'a pas fini à temps. Le liquide
-    /// coule alors un peu moins vite, au lieu de retenir toute l'image.
-    fn is_late(&self, dt: f32) -> bool {
-        let past = self.since.elapsed().as_secs_f32();
+    fn is_running(&self) -> bool {
         matches!(&self.state, State::Busy(job) if !job.is_finished())
-            && (0.7 * dt..PATIENCE * dt).contains(&past)
     }
 }
 
@@ -404,9 +414,12 @@ pub(super) fn step(
     let eases = !(world.get_resource::<Detail>()).is_some_and(|d| d.settings().everything);
     let mut arrived = Vec::new();
     for (n, (entity, blob)) in blobs.iter_mut().enumerate() {
-        if live && works.0.get(entity).is_some_and(|w| w.is_late(dt)) {
+        // Au rythme réel, le jeu n'attend jamais l'eau : une seule attente retarde l'image, le tick
+        // suivant arrive aussitôt, attend à son tour, et la partie n'en sort plus.
+        if live && works.0.get(entity).is_some_and(Work::is_running) {
             if let Some(full) = &mut blob.full {
                 full.held = true;
+                full.skipped += dt;
             }
             continue;
         }
@@ -459,7 +472,7 @@ pub(super) fn step(
             }
             let still = STILL / (1.0 + matter.viscosity / 1e-5).sqrt();
             blob.calm = if result.extent.mean < still {
-                blob.calm + dt
+                blob.calm + result.span
             } else {
                 0.0
             };
@@ -468,19 +481,27 @@ pub(super) fn step(
                 full.shown = Arc::new(result.shown);
                 full.held = false;
                 full.coming = 0.0;
-                full.cost = (result.seconds, bulk.effort().cells);
-                full.slow = if live && result.seconds > SHARE * dt {
-                    full.slow + 1
+                let each = result.seconds * dt / result.span;
+                full.cost = (each, bulk.effort().cells);
+                full.slow = if live && each > SHARE * dt {
+                    full.slow + (each / dt).ceil().min(STUCK) as u32
                 } else {
                     0
                 };
-                full.eased = if result.seconds < EASY * dt {
-                    full.eased + dt
+                full.eased = if each < EASY * dt {
+                    full.eased + result.span
                 } else {
                     0.0
                 };
-                let largest = (blob.spout).map_or(COARSE, |s| THICKEST * s.radius);
-                if full.slow >= SLOW && bulk.cell() < largest {
+                let largest = (blob.spout).map_or(COARSE, |s| {
+                    let widest = if s.half == Vec3::ZERO {
+                        THICKEST
+                    } else {
+                        THICKEST_FALL
+                    };
+                    widest * s.radius
+                });
+                if full.slow >= SLOW && bulk.cell() * 2.0_f32.cbrt() <= 1.001 * largest {
                     (full.slow, full.eased) = (0, 0.0);
                     full.least = full.notch + 1;
                 } else if full.eased > EASED && full.least > 0 {
@@ -497,29 +518,34 @@ pub(super) fn step(
                 blob.calm = 0.0;
             }
         }
-        if let Some(full) = &mut blob.full {
-            // Plus gros tout de suite, plus fin un cran à la fois.
-            let wanted = notches[n].max(full.least);
-            if wanted < full.notch {
-                blob.calm = 0.0;
-            }
-            while full.notch < wanted {
-                bulk.coarsen();
-                (full.notch, same) = (full.notch + 1, None);
-            }
-            if full.notch > wanted {
-                bulk.refine();
-                (full.notch, same) = (full.notch - 1, None);
-            }
+        // Plus gros tout de suite, plus fin un cran à la fois ; le fil du calcul s'en charge.
+        let notch = blob.full.as_ref().map_or(0, |f| {
+            notches[n].max(f.least).max(f.notch.saturating_sub(1))
+        });
+        let now = blob.full.as_ref().map_or(0, |f| f.notch);
+        if notch < now {
+            blob.calm = 0.0;
         }
         let spout = blob.spout.take();
+        // Les ticks sautés se rattrapent si la machine va plus vite que le jeu ; sinon l'eau coule un
+        // peu moins vite.
+        let span = blob.full.as_mut().map_or(dt, |f| {
+            let skipped = std::mem::take(&mut f.skipped);
+            let more = if f.cost.0 < SHARE * dt {
+                skipped.min(CATCH_UP * dt)
+            } else {
+                0.0
+            };
+            f.lost += skipped - more;
+            dt + more
+        });
         // Ce que la source a donné sort en entier, même si le calcul précédent était en retard.
         let given = blob.full.as_ref().map_or(0.0, |f| f.given);
         let pouring = given > 0.0;
         bulk.nozzles = (spout.iter())
             .map(|s| Nozzle {
                 open: pouring,
-                rate: Some((given / f64::from(dt)) as f32),
+                rate: Some((given / f64::from(span)) as f32),
                 ..nozzle_of(s)
             })
             .collect();
@@ -554,7 +580,8 @@ pub(super) fn step(
                 _ => extent.ball(),
             };
         }
-        let region = region(&bulk, extent, dt);
+        let widest = bulk.cell() * (f32::from(notch.saturating_sub(now)) / 3.0).exp2();
+        let region = region(&bulk, extent, span, widest);
         let solids = world
             .get_resource::<Physics3d>()
             .map(|p| p.solids_near(region.0, region.1, &QueryFilter3d::solid_ground()))
@@ -566,13 +593,15 @@ pub(super) fn step(
             bulk.walls_changed();
             blob.calm = 0.0;
         }
-        let state = if blob.calm >= REST && !pouring {
+        let state = if blob.calm >= REST && !pouring && notch == now {
             Some(State::Idle(bulk))
         } else {
-            launch(bulk, solids.clone(), (home, dresser.clone()), dt)
+            let dressing = (home, dresser.clone());
+            launch(bulk, solids.clone(), dressing, (now, notch), (span, live))
         };
         if let (Some(State::Busy(_)), Some(full)) = (&state, &mut blob.full) {
             (full.coming, full.given) = (full.given, 0.0);
+            full.notch = notch;
         }
         // Sans fil pour le calculer, il sera refait des particules gardées.
         if let Some(state) = state {
@@ -583,7 +612,6 @@ pub(super) fn step(
                     solids,
                     region,
                     extent,
-                    since: Instant::now(),
                 },
             );
         }
@@ -649,7 +677,10 @@ fn choose(world: &mut World, blobs: &[(Entity, LiquidDrops)], budget: usize, dt:
             let (at, radius) = f.ball;
             let blunt = BLUNT * f.finest;
             let pixels = eye.map_or(1e3, |e| e.pixels(at.as_dvec3(), radius, blunt));
-            (f.notch, (f.grains / 8.0) as f32, pixels)
+            // Les particules gardées datent d'avant le changement de cran en cours.
+            let finer = f.cell / (f.finest * (f32::from(f.notch) / 3.0).exp2());
+            let cells = (f.grains / 8.0) as f32 * finer.powi(3);
+            (f.notch, cells, pixels)
         });
         let asleep = blob.is_asleep();
         // Endormi, il ne coûte rien : inutile de le grossir, ou de lui compter des cellules.
@@ -787,8 +818,8 @@ fn sink(bulk: &mut Bulk, waters: &[Pool], liquid: &str, solids: &[NearSolid]) ->
     sunk
 }
 
-/// Boîte où le liquide peut aller pendant ce tick.
-fn region(bulk: &Bulk, extent: Extent, dt: f32) -> (Vec3, Vec3) {
+/// Boîte où le liquide peut aller pendant ce tick, calculé sur des cellules de côté `cell`.
+fn region(bulk: &Bulk, extent: Extent, dt: f32, cell: f32) -> (Vec3, Vec3) {
     let Extent {
         mut low,
         mut high,
@@ -796,11 +827,13 @@ fn region(bulk: &Bulk, extent: Extent, dt: f32) -> (Vec3, Vec3) {
         ..
     } = extent;
     for n in &bulk.nozzles {
-        low = low.min(n.at);
-        high = high.max(n.at);
+        // Une fente va d'un mur à l'autre : sans ses bouts, les murs manqueraient au premier tick.
+        let wide = n.half.abs() + n.radius;
+        low = low.min(n.at - wide);
+        high = high.max(n.at + wide);
         pace = pace.max(n.velocity.length());
     }
-    let margin = (pace + 10.0 * dt) * dt + (REACH + 8.0) * bulk.cell();
+    let margin = (pace + 10.0 * dt) * dt + (REACH + 8.0) * cell;
     (low - margin, high + margin)
 }
 
@@ -811,16 +844,23 @@ fn moved(before: &[NearSolid], (low, high): (Vec3, Vec3), now: &[NearSolid]) -> 
     now.iter().any(|s| known(s) && !same(s, before)) || before.iter().any(|s| !same(s, now))
 }
 
-/// Calcule la suite dans un fil à part.
+/// Calcule la suite dans un fil à part, en passant du cran `now` au cran `notch`.
 fn launch(
     bulk: Box<Bulk>,
     solids: Vec<NearSolid>,
     (home, dresser): (Option<Vec3>, Option<SkinDresser>),
-    dt: f32,
+    (now, notch): (u8, u8),
+    (dt, live): (f32, bool),
 ) -> Option<State> {
     let job = move || {
         let clock = Instant::now();
         let mut bulk = bulk;
+        for _ in now..notch {
+            bulk.coarsen();
+        }
+        for _ in notch..now {
+            bulk.refine();
+        }
         let slices = (dt / PICTURE).round().max(1.0) as u32;
         let slice = dt / slices as f32;
         let moving = solids.iter().any(|s| !s.fixed);
@@ -848,12 +888,21 @@ fn launch(
             parcels: Arc::new(bulk.parcels.clone()),
             shown,
             seconds: clock.elapsed().as_secs_f32(),
+            span: dt,
             extent: Extent::of(&bulk.parcels),
             lost: bulk.parcels.len() < before,
         };
         Done { bulk, result }
     };
-    match se_core::beside::spawn("liquide", job) {
+    // Hors du temps réel, le jeu attend de toute façon ce calcul : il prend tous les cœurs.
+    let run = move || {
+        if live {
+            se_core::par_beside(job)
+        } else {
+            job()
+        }
+    };
+    match se_core::beside::spawn("liquide", run) {
         Ok(handle) => Some(State::Busy(handle)),
         Err(e) => {
             tracing::error!("aucun fil pour l'écoulement ({e}) : il attend");
@@ -880,4 +929,33 @@ fn around(solids: &[NearSolid], p: Vec3, back: f32, cell: f32) -> (f32, Vec3) {
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sans les murs à ses bouts, une chute neuve jetait des gouttes au travers.
+    #[test]
+    fn a_new_slot_reads_the_walls_at_its_ends() {
+        let water = Liquid {
+            density: 998.0,
+            thickness: crate::bulk::Thickness::Constant(1e-3),
+            yield_stress: 0.0,
+            tension: 0.072,
+            contact: 0.8,
+            kelvin: 293.15,
+            cooling: None,
+        };
+        let mut bulk = Bulk::new(water, 0.006);
+        bulk.nozzles.push(Nozzle {
+            velocity: Vec3::new(0.6, 0.0, 0.0),
+            radius: 0.007,
+            open: true,
+            half: Vec3::new(0.0, 0.0, 0.5),
+            ..Nozzle::default()
+        });
+        let (low, high) = region(&bulk, Extent::of(&bulk.parcels), 1.0 / 60.0, 0.006);
+        assert!(low.z < -0.55 && high.z > 0.55, "{low} {high}");
+    }
 }

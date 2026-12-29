@@ -294,6 +294,13 @@ impl LiquidDrops {
         self.full.as_ref().map(full::Full::cost)
     }
 
+    /// Temps de jeu (s) que l'écoulement complet n'a pas suivi, sur une machine trop lente : l'eau a
+    /// coulé au ralenti d'autant.
+    #[must_use]
+    pub fn slowed(&self) -> f32 {
+        self.full.as_ref().map_or(0.0, full::Full::lost)
+    }
+
     /// Écoulement complet : côté d'une cellule (m).
     #[must_use]
     pub fn cell(&self) -> Option<f32> {

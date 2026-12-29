@@ -1,5 +1,5 @@
 //! Tout à la fois (phase 184) : personnages en chute, voitures, liquides versés, tissu, feu et
-//! objets mous, sans fenêtre.
+//! objets mous, sans fenêtre sauf `surge`.
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
@@ -10,17 +10,21 @@
 //!   aucun de ceux qui se servent du détail variable, qui doivent tenir ensemble en 4 ms ;
 //! - `double` : chaque système à son tour en double, et ce que la cadence y perd ;
 //! - `surge` : toute la scène double d'un coup en pleine partie, sous le budget donné ou, sans lui,
-//!   celui qu'elle tenait juste avant : durée du retour sous le budget et image la plus longue ;
+//!   celui qu'elle tenait juste avant : durée du retour sous le budget et image la plus longue. Dans
+//!   une vraie fenêtre, en temps réel, avec le rendu sur son propre fil comme dans un jeu ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use client::detail_budget::follow;
-use client::view3d::{SceneModels, with_offscreen_frame};
+use client::frame_blend::{Picture, Shown};
+use client::render_thread::{DisplayClock, run_beside};
+use client::view3d::{SceneModels, render_window_kept, with_offscreen_frame};
 use glam::{DVec3, Vec2, Vec3};
 use se_anim::flesh::Flesh;
 use se_anim::{ActiveRagdoll, ReferenceFall};
@@ -36,11 +40,18 @@ use se_ecs::{
 };
 use se_liquid::{LiquidDetail, LiquidEye};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, Physics3dConfig};
-use se_render::{ImageData, OffscreenRenderer, PostSettings, Quality, RenderError};
+use se_render::{
+    FrameStatus, ImageData, OffscreenRenderer, PostSettings, Quality, RenderError, WindowRenderer,
+};
 use se_vehicle::{
     GroundResource, RealCarParams, SimpleGround, Vehicle, VehicleAi, VehicleHull, VehicleParams,
     initial_state,
 };
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
 
 /// Images par seconde simulées, et images jouées avant de mesurer.
 const FPS: u32 = 60;
@@ -562,73 +573,383 @@ fn double(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     Ok(())
 }
 
-/// Images de la moyenne qui dit si le budget est tenu : un tick y tombe toujours autant de fois.
+/// Images de la moyenne qui dit si le budget est tenu.
 const SMOOTH: usize = 6;
 /// Dépassement admis : celui que la qualité automatique laisse passer.
 const OVER: f64 = 1.05;
 
-/// La charge double d'un coup : la scène entière une fois, puis chaque système seul.
-fn surge(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
-    let all = SYSTEMS.map(|(_, n)| n);
-    blank(renderer, o)?;
-    let budget = match o.budget {
-        Some(ms) => ms,
-        None => play(renderer, o, &all)?.mean(|c| c.cpu.max(c.gpu)) as f32,
-    };
-    println!("budget : {budget:.2} ms par image");
-    let o = Options {
-        budget: Some(budget),
-        ..o.clone()
-    };
-    let mut cases = vec![("tout", all.map(|n| n * 2))];
-    for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(FLESH) {
-        let mut to = all;
-        to[k] *= 2;
-        if k == PEOPLE {
-            to[FLESH] *= 2;
-        }
-        cases.push((name, to));
-    }
-    for (name, to) in cases {
-        let mut game = Game::new(&o, &all, false)?;
-        for _ in 0..WARMUP {
-            game.draw(renderer, o.size, false)?;
-        }
-        renderer.gpu().wait_idle()?;
-        renderer.renderer_3d()?.finish_pipelines();
-        let mut times = Vec::new();
-        let (before, after) = (o.seconds * FPS, o.seconds * FPS);
-        for image in 0..before + after {
-            if image == before {
-                fill(&mut game.engine.world, &all, &to)?;
-            }
-            let start = Instant::now();
-            game.advance();
-            game.draw(renderer, o.size, false)?;
-            let cpu = start.elapsed().as_secs_f64() * 1e3;
-            renderer.gpu().wait_idle()?;
-            let gpu = f64::from(renderer.renderer_3d()?.profile().gpu_ms);
-            times.push(cpu.max(gpu));
-        }
-        let limit = f64::from(budget);
-        let after = &times[before as usize..];
-        let mean = |t: &[f64]| t.iter().sum::<f64>() / t.len().max(1) as f64;
-        let late = (after.windows(SMOOTH)).rposition(|w| mean(w) > limit * OVER);
-        let back = late.map_or(0, |i| i + SMOOTH);
-        let back = if back < after.len() {
-            format!("de retour après {:.2} s", back as f64 / f64::from(FPS))
-        } else {
-            format!("pas de retour en {} s", o.seconds)
+/// Scène jouée en temps réel dans la fenêtre, comme dans un jeu (phase 122) : pendant un tick, un
+/// second fil montre des images intermédiaires.
+struct Live {
+    engine: Engine,
+    models: SceneModels,
+    shown: Option<Shown>,
+    clock: DisplayClock,
+    last_frame: Instant,
+    last_drawn: Instant,
+    last_shown: Instant,
+    /// Temps entre deux images montrées pendant un tick : un peu moins que l'écran, comme le
+    /// client (`FramePacing::interval`).
+    gap: Duration,
+    /// Durées (ms) entre deux images montrées.
+    times: Vec<f64>,
+    /// Images montrées pendant qu'un tick se calculait.
+    beside: usize,
+}
+
+impl Live {
+    fn new(o: &Options, counts: &Counts, budget: Option<f32>, gap: Duration) -> Result<Self> {
+        let o = Options {
+            budget,
+            ..o.clone()
         };
-        let worst = after.iter().copied().fold(0.0, f64::max);
-        println!(
-            "{name:<12} doublé d'un coup : {:.2} puis {:.2} ms par image ; {back} (but : 0,25 s) ; image la plus longue {worst:.2} ms, {:.1} fois le budget (but : 2)",
-            mean(&times[..before as usize]),
-            mean(after),
-            worst / limit
-        );
+        let game = Game::new(&o, counts, false)?;
+        let now = Instant::now();
+        Ok(Self {
+            engine: game.engine,
+            models: game.models,
+            shown: None,
+            clock: DisplayClock::default(),
+            last_frame: now,
+            last_drawn: now,
+            last_shown: now,
+            gap,
+            times: Vec::new(),
+            beside: 0,
+        })
     }
-    Ok(())
+
+    fn count(&mut self, at: Instant) {
+        let gap = at.saturating_duration_since(self.last_shown);
+        self.times.push(gap.as_secs_f64() * 1e3);
+        self.last_shown = at;
+    }
+
+    /// Un tour de la boucle du jeu : la logique due, les images montrées pendant ce temps, puis
+    /// l'image de ce tour. Même suite que `advance_game` et `draw_window` du client.
+    fn turn(&mut self, renderer: &mut WindowRenderer) -> Result<()> {
+        let now = Instant::now();
+        // Comme la fenêtre du jeu : une image très longue ne déclenche pas de rattrapage énorme.
+        let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
+        self.last_frame = now;
+        let step = self.engine.step();
+        let position = self.engine.tick_count() as f64 - 1.0 + f64::from(self.engine.alpha());
+        let after = position + elapsed.as_secs_f64() / step.as_secs_f64();
+        let goal = self.engine.tick_count() as f64;
+        let mut ticked = None;
+        match self.shown.take().filter(|_| after >= goal) {
+            Some(mut shown) => {
+                let started = Instant::now();
+                if !self.clock.lag().is_zero()
+                    && shown.at < goal
+                    && let Picture::Scene3d(frame) = &mut shown.picture
+                {
+                    let Engine {
+                        world, registry, ..
+                    } = &mut self.engine;
+                    frame.aim_at_tick(renderer, world, registry, &mut self.models)?;
+                    shown.goal = Some(goal);
+                }
+                let extraction = started.elapsed();
+                let (clock, mut last) = (self.clock, self.last_drawn);
+                let engine = &mut self.engine;
+                let (spent, images) = run_beside(
+                    last + self.gap,
+                    self.gap,
+                    || {
+                        let started = Instant::now();
+                        engine.advance(elapsed);
+                        started.elapsed()
+                    },
+                    |at| {
+                        let to = clock.shown(after, at.duration_since(now), step, 1.0);
+                        let dt = at.duration_since(last).as_secs_f32();
+                        let drawn = matches!(
+                            shown.draw(renderer, None, to, dt),
+                            Ok(FrameStatus::Presented)
+                        );
+                        if drawn {
+                            last = at;
+                        }
+                        drawn
+                    },
+                );
+                ticked = Some(spent + extraction * 2);
+                self.last_drawn = last;
+                self.beside += images.len();
+                for at in images {
+                    self.count(at);
+                }
+                self.shown = Some(shown);
+            }
+            None => {
+                let started = Instant::now();
+                if self.engine.advance(elapsed) > 0 {
+                    ticked = Some(started.elapsed());
+                }
+            }
+        }
+        if let Some(spent) = ticked {
+            self.clock.ticked(spent, step);
+        }
+        let tick = self.engine.tick_count() as f64;
+        let position = tick - 1.0 + f64::from(self.engine.alpha());
+        let at = self.clock.shown(position, now.elapsed(), step, 1.0);
+        let alpha = (at - (tick - 1.0)).clamp(0.0, 1.0);
+        let drawn_at = Instant::now();
+        let dt = drawn_at.duration_since(self.last_drawn).as_secs_f32();
+        if let Some(shown) = self.shown.take() {
+            shown.recycle(&mut self.models);
+        }
+        let Engine {
+            world, registry, ..
+        } = &mut self.engine;
+        let (_, frame) = render_window_kept(
+            renderer,
+            world,
+            registry,
+            alpha as f32,
+            &mut self.models,
+            dt,
+        )?;
+        self.last_drawn = drawn_at;
+        self.shown = Some(Shown {
+            picture: Picture::Scene3d(Box::new(frame)),
+            at: tick - 1.0 + alpha,
+            goal: None,
+            overlay: None,
+        });
+        self.count(Instant::now());
+        Ok(())
+    }
+}
+
+fn mean(times: &[f64]) -> f64 {
+    times.iter().sum::<f64>() / times.len().max(1) as f64
+}
+
+/// Où en est l'essai de la charge doublée.
+enum Stage {
+    /// Images de chauffe restantes.
+    Warm(u32),
+    /// Mesure avant le double, puis après, depuis cet instant.
+    Before(Instant),
+    After(Instant),
+}
+
+/// La charge double d'un coup, dans une vraie fenêtre : la scène entière, puis chaque système seul.
+/// Le premier passage, sans budget, donne le temps d'image de la scène.
+struct Surge {
+    options: Options,
+    window: Option<Arc<Window>>,
+    renderer: Option<WindowRenderer>,
+    gap: Duration,
+    live: Option<Live>,
+    stage: Stage,
+    budget: Option<f32>,
+    cases: std::vec::IntoIter<(&'static str, Counts)>,
+    case: Option<(&'static str, Counts)>,
+    before: Vec<f64>,
+    /// Temps mis à ajouter les objets, compris dans l'image qui suit.
+    added: Duration,
+    error: Option<anyhow::Error>,
+}
+
+impl Surge {
+    fn new(options: Options) -> Self {
+        let all = SYSTEMS.map(|(_, n)| n);
+        let mut cases = vec![("tout", all.map(|n| n * 2))];
+        for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(FLESH) {
+            let mut to = all;
+            to[k] *= 2;
+            if k == PEOPLE {
+                to[FLESH] *= 2;
+            }
+            cases.push((name, to));
+        }
+        Self {
+            budget: options.budget,
+            options,
+            window: None,
+            renderer: None,
+            gap: Duration::from_secs_f64(0.75 / 60.0),
+            live: None,
+            stage: Stage::Warm(0),
+            cases: cases.into_iter(),
+            case: None,
+            before: Vec::new(),
+            added: Duration::ZERO,
+            error: None,
+        }
+    }
+
+    fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        let (w, h) = self.options.size;
+        let look = Window::default_attributes()
+            .with_title("banc_scene")
+            .with_decorations(false)
+            .with_inner_size(PhysicalSize::new(w, h));
+        let window = Arc::new(event_loop.create_window(look)?);
+        let mut renderer = WindowRenderer::new(Arc::clone(&window))?;
+        renderer.set_vsync(false);
+        let screen = window.current_monitor();
+        if let Some(mhz) = screen.and_then(|m| m.refresh_rate_millihertz()) {
+            self.gap = Duration::from_secs_f64(1e3 / f64::from(mhz.max(20_000))) * 3 / 4;
+        }
+        let (gw, gh) = renderer.size();
+        println!(
+            "fenêtre {gw}x{gh}, écran à {:.0} images/s, {}, {} fils",
+            0.75 / self.gap.as_secs_f64(),
+            renderer.gpu().adapter_summary(),
+            se_core::worker_threads()
+        );
+        (self.window, self.renderer) = (Some(window), Some(renderer));
+        Ok(())
+    }
+
+    /// Une image ; `false` quand tout est joué.
+    fn step(&mut self) -> Result<bool> {
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(true);
+        };
+        let all = SYSTEMS.map(|(_, n)| n);
+        let length = Duration::from_secs(self.options.seconds.into());
+        let live = match &mut self.live {
+            Some(live) => live,
+            None => {
+                if self.budget.is_some() {
+                    self.case = self.cases.next();
+                    if self.case.is_none() {
+                        return Ok(false);
+                    }
+                }
+                self.stage = Stage::Warm(WARMUP);
+                (self.live).insert(Live::new(&self.options, &all, self.budget, self.gap)?)
+            }
+        };
+        live.turn(renderer)?;
+        match self.stage {
+            Stage::Warm(0) => {
+                live.times.clear();
+                self.stage = Stage::Before(Instant::now());
+            }
+            Stage::Warm(n) => {
+                if n % 5 == 0 {
+                    renderer.renderer_3d()?.finish_pipelines();
+                }
+                self.stage = Stage::Warm(n - 1);
+            }
+            Stage::Before(since) if since.elapsed() >= length => {
+                self.before = std::mem::take(&mut live.times);
+                match self.case {
+                    Some((_, to)) => {
+                        live.beside = 0;
+                        let started = Instant::now();
+                        fill(&mut live.engine.world, &all, &to)?;
+                        self.added = started.elapsed();
+                        self.stage = Stage::After(Instant::now());
+                    }
+                    None => {
+                        let budget = mean(&self.before);
+                        println!("budget : {budget:.2} ms par image");
+                        self.budget = Some(budget as f32);
+                        self.live = None;
+                    }
+                }
+            }
+            Stage::After(since) if since.elapsed() >= length => {
+                if let (Some((name, _)), Some(budget)) = (self.case, self.budget) {
+                    report(name, f64::from(budget), &self.before, &live.times);
+                    println!(
+                        "{:<12} {} images, dont {} montrées pendant un tick ; ajout des objets : {:.2} ms",
+                        "",
+                        live.times.len(),
+                        live.beside,
+                        self.added.as_secs_f64() * 1e3
+                    );
+                }
+                self.live = None;
+            }
+            Stage::Before(_) | Stage::After(_) => {}
+        }
+        Ok(true)
+    }
+}
+
+/// Retour sous le budget et image la plus longue après le double.
+fn report(name: &str, limit: f64, before: &[f64], after: &[f64]) {
+    // Les à-coups d'avant le double : ce que la scène fait déjà sans lui.
+    let over = |times: &[f64]| {
+        let slow = times.windows(SMOOTH).filter(|w| mean(w) > limit * OVER);
+        100.0 * slow.count() as f64 / times.windows(SMOOTH).len().max(1) as f64
+    };
+    let longest = |times: &[f64]| times.iter().copied().fold(0.0, f64::max);
+    let late = (after.windows(SMOOTH)).rposition(|w| mean(w) > limit * OVER);
+    let back = late.map_or(0, |i| i + SMOOTH);
+    let back = if after.len() < SMOOTH {
+        "trop peu d'images pour juger du retour".to_owned()
+    } else if back < after.len() {
+        let spent = after[..back].iter().fold(0.0, |a, t| a + t) / 1e3;
+        format!("de retour après {spent:.2} s")
+    } else {
+        "pas de retour pendant l'essai".to_owned()
+    };
+    let worst = longest(after);
+    println!(
+        "{name:<12} doublé d'un coup : {:.2} puis {:.2} ms par image ; {back} (but : 0,25 s) ; image la plus longue {worst:.2} ms, {:.1} fois le budget (but : 2)",
+        mean(before),
+        mean(after),
+        worst / limit
+    );
+    println!(
+        "{:<12} au-dessus du budget : {:.0} % du temps avant, {:.0} % après ; image la plus longue avant : {:.2} ms",
+        "",
+        over(before),
+        over(after),
+        longest(before)
+    );
+}
+
+impl ApplicationHandler for Surge {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_none()
+            && let Err(e) = self.open(event_loop)
+        {
+            self.error = Some(e);
+            event_loop.exit();
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.resize(size.width, size.height);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        match self.step() {
+            Ok(true) => {}
+            Ok(false) => event_loop.exit(),
+            Err(e) => {
+                self.error = Some(e);
+                event_loop.exit();
+            }
+        }
+    }
+}
+
+fn surge(o: &Options) -> Result<()> {
+    let event_loop = EventLoop::new()?;
+    event_loop.set_control_flow(ControlFlow::Poll);
+    let mut app = Surge::new(o.clone());
+    event_loop.run_app(&mut app)?;
+    app.error.map_or(Ok(()), Err)
 }
 
 /// Écart moyen (0 à 255) entre deux images, et part (%) des pixels à plus de `SEEN`.
@@ -759,6 +1080,9 @@ fn main() -> Result<()> {
     if o.mode == "tick" {
         return tick(&o);
     }
+    if o.mode == "surge" {
+        return surge(&o);
+    }
     let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
     println!(
         "{}, {}x{}, qualité {}, {} fils",
@@ -771,7 +1095,6 @@ fn main() -> Result<()> {
     match o.mode.as_str() {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
-        "surge" => surge(&mut renderer, &o),
         "camera" => camera(&mut renderer, &o),
         other => bail!("mode « {other} » inconnu ; modes : cost, double, surge, camera, tick"),
     }

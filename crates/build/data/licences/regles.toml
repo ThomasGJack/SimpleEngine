@@ -138,7 +138,7 @@ paquets = ["openxr", "openxr-sys"]
 texte = "openxr.txt"
 
 [[oubli]]
-paquets = ["parry2d", "parry3d-f64", "rapier2d", "rapier3d-f64"]
+paquets = ["parry2d", "rapier2d", "rapier3d-f64"]
 texte = "parry.txt"
 
 [[oubli]]

@@ -32,7 +32,7 @@ const MOST: usize = 6;
 const SEARCH: u32 = 10;
 /// Cellules dans l'épaisseur de la lame, au mieux et au moins.
 const BEST: f32 = 3.0;
-const WORST: f32 = 1.5;
+pub(super) const WORST: f32 = 1.5;
 /// Place prise par une chute, rapportée à l'eau qui est en l'air.
 const LOOSE: f32 = 1.5;
 /// Épaisseur au bord d'une chute, rapportée à la hauteur critique (Rouse, 1936).

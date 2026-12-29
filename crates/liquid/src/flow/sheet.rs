@@ -21,8 +21,10 @@ const REACH: f32 = 0.75;
 /// Épaisseur en dessous de laquelle le sol passe pour sec (m) : ce qu'une vague ou une chute laisse
 /// derrière elle se voit encore.
 const FILM: f32 = 5e-4;
-/// L'eau qui avance sur du sec rejoint le sol, juste dessous (m).
-const SUNK: f32 = 0.03;
+/// L'eau qui avance sur du sec rejoint le sol, au plus aussi loin dessous (m).
+pub(super) const SUNK: f32 = 0.03;
+/// Cases mouillées, sur huit, autour d'une case sèche qui longe un front droit.
+const STRAIGHT: f32 = 3.0;
 
 /// Carré de l'étendue : niveau (0 = une valeur par case, puis de deux en deux) et place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -241,6 +243,9 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
             let place = (x0 + 1 + x as i64, z0 + 1 + z as i64);
             let near = |dx: i64, dz: i64| {
                 let b = blocks[(at as i64 + dz * WIDE as i64 + dx) as usize];
+                if !b.wet {
+                    return None;
+                }
                 let stopped = if key.level > 0 {
                     // Une chute plus haute qu'une valeur : un mur mince la retient peut-être.
                     b.height - here.span[0] > spacing
@@ -248,15 +253,20 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
                 } else {
                     walled(grid, place, (dx, dz))
                 };
-                (b.wet && !stopped).then_some(b.height)
+                (!stopped).then_some((b.height, b.height - b.bed))
             };
             let sides = [(-1, 0), (1, 0), (0, -1), (0, 1)];
             let corners = [(-1, -1), (1, -1), (-1, 1), (1, 1)];
             let mean = |of: [(i64, i64); 4]| {
-                let found: Vec<f32> = of.iter().filter_map(|(x, z)| near(*x, *z)).collect();
-                (!found.is_empty()).then(|| found.iter().sum::<f32>() / found.len() as f32)
+                let found = of.iter().filter_map(|(x, z)| near(*x, *z));
+                let (sum, deep, count) = found.fold((0.0, 0.0, 0.0_f32), |(s, d, n), (h, t)| {
+                    (s + h, d + t.max(0.0), n + 1.0)
+                });
+                (count > 0.0).then(|| (sum / count, deep / count, count))
             };
-            if let Some(surface) = mean(sides).or_else(|| mean(corners)) {
+            let (beside, across) = (mean(sides), mean(corners));
+            let around = [beside, across].iter().flatten().map(|m| m.2).sum::<f32>();
+            if let Some((surface, deep, _)) = beside.or(across) {
                 // Au loin, un mur plus mince qu'une valeur : l'eau ne ressort pas derrière.
                 let [low, high] = here.span;
                 if low < surface && high > surface && high - low > spacing {
@@ -266,7 +276,10 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
                 patch.height[i] = if here.bed >= surface {
                     surface
                 } else {
-                    here.bed - SUNK
+                    // Aussi loin sous le sol que l'eau est au-dessus : le bord passe entre les deux
+                    // cases, plus près d'un creux du front, plus loin d'une pointe. Bien plus bas,
+                    // il suivrait chaque case, en marches d'escalier.
+                    here.bed - (deep * STRAIGHT / around).min(SUNK)
                 };
             }
         }
@@ -571,5 +584,51 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Un filet d'eau avance en biais sur un sol plat : son bord dessiné suit la ligne du front, pas
+    /// les cases une à une.
+    #[test]
+    fn a_slanted_front_is_not_a_staircase() {
+        let mut grid = FlowGrid::new([32, 32], 0.05).unwrap();
+        // Le front passe par x + z / 2 = 20 cases.
+        let front = |z: f32| 20.0 - z / 2.0;
+        for (x, z) in (0..32).flat_map(|x| (0..32).map(move |z| (x, z))) {
+            if (x as f32 + 0.5) < front(z as f32 + 0.5) {
+                grid.pour(x, z, 0.004 * 0.05 * 0.05);
+            }
+        }
+        let key = PatchKey {
+            level: 0,
+            x: 0,
+            z: 0,
+        };
+        let patch = read_patch(&grid, key).unwrap();
+        // Un coin vaut la moyenne des cases autour, comme dans le maillage.
+        let corner = |x: usize, z: usize| {
+            let around = [(1, 1), (0, 1), (1, 0), (0, 0)]
+                .map(|(dx, dz)| (z - dz) * PATCH_SIDE + x - dx)
+                .map(|i| (patch.wet[i] != Wet::Dry).then_some(patch.height[i]));
+            let count = around.iter().flatten().count();
+            (count > 0).then(|| around.iter().flatten().sum::<f32>() / count as f32)
+        };
+        let gaps: Vec<f32> = (2..30)
+            .map(|z| {
+                let (x, a, b) = (1..31)
+                    .find_map(|x| match (corner(x, z)?, corner(x + 1, z)?) {
+                        (a, b) if a > 0.0 && b <= 0.0 => Some((x, a, b)),
+                        _ => None,
+                    })
+                    .unwrap();
+                x as f32 + a / (a - b) - front(z as f32)
+            })
+            .collect();
+        let spread = gaps.iter().copied().fold(f32::MIN, f32::max)
+            - gaps.iter().copied().fold(f32::MAX, f32::min);
+        assert!(
+            spread < 0.35,
+            "le bord s'écarte de {spread} case : {gaps:?}"
+        );
+        assert!(gaps.iter().all(|g| g.abs() < 0.35), "{gaps:?}");
     }
 }

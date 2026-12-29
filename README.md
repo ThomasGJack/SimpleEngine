@@ -106,7 +106,7 @@ Le but de la feuille de route en cours : le réalisme à la portée d'un débuta
 <!-- avancement -->
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
-| A. Mesurer et partager le temps | 2 | 2 | 0 |
+| A. Mesurer et partager le temps | 3 | 1 | 0 |
 | B. Bases du réalisme | 5 | 2 | 0 |
 | C. Matières, météo et voitures | 9 | 1 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |

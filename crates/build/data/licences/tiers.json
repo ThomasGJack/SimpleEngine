@@ -3731,7 +3731,7 @@
       "name": "parry3d-f64",
       "version": "0.31.1",
       "licence": "Apache-2.0",
-      "source": "https://crates.io/crates/parry3d-f64/0.31.1",
+      "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         190

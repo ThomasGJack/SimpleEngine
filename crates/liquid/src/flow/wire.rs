@@ -2,7 +2,7 @@
 
 use se_terrain::{WEAR_SIDE, WearKey};
 
-use super::sheet::{PATCH_SIDE, Patch, PatchKey, VALUES, Wet};
+use super::sheet::{PATCH_SIDE, Patch, PatchKey, SUNK, VALUES, Wet};
 use super::silt::MURK;
 
 /// Sorte de trame de module (voir `se_net::NetServer::send_frame`).
@@ -63,7 +63,16 @@ impl Rounded {
                 .collect()
         };
         Self {
-            height: patch.height.iter().map(|h| rough(*h, step)).collect(),
+            height: (patch.height.iter().zip(&patch.bed).zip(&patch.wet))
+                .map(|((h, b), wet)| {
+                    if *wet == Wet::Shore && (0.0..SUNK).contains(&(b - h)) {
+                        // Sous le sol au bord d'un film : arrondi au plus près, il y remonterait.
+                        let by = step * coarse as f32;
+                        return (h / by).floor() as i32 * coarse;
+                    }
+                    rough(*h, step)
+                })
+                .collect(),
             bed: patch.bed.iter().map(|b| round(*b, BED)).collect(),
             flow: [along(0), along(1)],
             wet: patch.wet.iter().map(|w| *w as u8).collect(),

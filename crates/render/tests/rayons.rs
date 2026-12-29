@@ -524,6 +524,63 @@ fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image()
     );
 }
 
+/// Un objet mou se déforme sans que son repère bouge : les rayons suivent sa nouvelle forme. Sa
+/// structure refaite sans celle qui la contient, l'image entière était refusée par le pilote.
+#[test]
+fn an_object_reshaped_in_place_keeps_its_rays() {
+    let cube = ModelData::cube(1.0, [0.9, 0.1, 0.1, 1.0]);
+    let mut flat = cube.clone();
+    for v in &mut flat.meshes[0].vertices {
+        v.position[1] *= 0.3;
+    }
+    let build = |model: &ModelData| {
+        let mut renderer = OffscreenRenderer::new(W, H).ok()?;
+        let mut instances = scene(&mut renderer).instances;
+        let soft = renderer.load_model(model).unwrap();
+        instances.push(ModelInstance::new(
+            soft,
+            Mat4::from_translation(Vec3::new(1.6, 0.5, 1.5)),
+        ));
+        Some((renderer, instances, soft))
+    };
+    let (Some((mut bent, instances, soft)), Some((mut known, _, _))) = (build(&cube), build(&flat))
+    else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !bent.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    let post = settings(true);
+    for squash in [1.0, 0.8, 0.5, 0.3] {
+        let mut vertices = cube.meshes[0].vertices.clone();
+        for v in &mut vertices {
+            v.position[1] *= squash;
+        }
+        let (gpu, three) = bent.gpu_and_renderer_3d().unwrap();
+        three.update_mesh_vertices(gpu, soft, 0, &vertices).unwrap();
+        bent.draw_3d(&frame(&instances, post.clone(), camera()))
+            .unwrap();
+        known
+            .draw_3d(&frame(&instances, post.clone(), camera()))
+            .unwrap();
+    }
+    let report = bent.gpu().health.report();
+    assert_eq!(report.validation_errors, 0, "{:?}", report.last_error);
+    let capture = Frame3d {
+        continuous: false,
+        ..frame(&instances, post, camera())
+    };
+    let (a, b) = (
+        bent.render_3d(&capture).unwrap(),
+        known.render_3d(&capture).unwrap(),
+    );
+    save("deforme_sur_place", &a);
+    let off = a.rgba().iter().zip(b.rgba()).filter(|(x, y)| x != y);
+    assert_eq!(off.count(), 0, "l'image garde l'ancienne forme");
+}
+
 /// Phase 105 : dès la première image d'une grande scène, les objets lointains qui vont être
 /// fusionnés attendent hors de la structure des rayons ; ceux d'un carré qui bouge y restent.
 #[test]
@@ -1254,6 +1311,60 @@ fn ultra_animated_shadow_touches_the_feet() {
     assert!(lit <= 3, "{lit} pixels clairs sur {dark}");
 }
 
+/// Phase 204 : rangés dans des tampons communs, les morceaux d'une casse donnent la même image
+/// qu'avec chacun les siens, ombres et reflets par les rayons compris.
+#[test]
+fn shards_in_shared_buffers_give_the_same_image() {
+    let mut images = Vec::new();
+    for shared in [false, true] {
+        let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+            println!("pas de GPU : test ignoré");
+            return;
+        };
+        let mut scene = scene(&mut renderer);
+        let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
+        let like = three
+            .load_dynamic_model(gpu, &ModelData::cube(0.1, [1.0; 4]), None)
+            .unwrap();
+        if shared {
+            three.open_parcel();
+        }
+        // Tailles mêlées, et plus d'octets que n'en tient un tampon commun.
+        for i in 0..400u32 {
+            let size = 0.1 + 0.02 * (i % 7) as f32;
+            let model = if i % 3 == 0 {
+                ModelData::sphere(size * 0.5, [1.0; 4])
+            } else {
+                ModelData::cube(size, [1.0; 4])
+            };
+            let id = if shared {
+                three.load_shard_model(gpu, &model, None, like)
+            } else {
+                three.load_dynamic_model_like(gpu, &model, None, like)
+            };
+            let (x, z) = ((i % 25) as f32, (i / 25) as f32);
+            let at = Vec3::new(x * 0.3 - 4.0, 0.1 + 0.05 * (i % 5) as f32, z * 0.35 - 2.0);
+            let turn = Mat4::from_rotation_y(i as f32);
+            scene.instances.push(ModelInstance::new(
+                id.unwrap(),
+                Mat4::from_translation(at) * turn,
+            ));
+        }
+        three.send_parcel(gpu);
+        let image = settle(
+            &mut renderer,
+            &frame(&scene.instances, settings(true), camera()),
+            4,
+        );
+        save(&format!("morceaux_{shared}"), &image);
+        images.push(image);
+    }
+    assert!(
+        images[0].rgba() == images[1].rgba(),
+        "les morceaux changent d'aspect"
+    );
+}
+
 /// Vue fixe sous un soleil qui avance à chaque tick, comme dans un jeu : trois images par tick.
 /// Prise pour une vue posée deux images sur trois, elle vibrait à chaque pas du soleil.
 #[test]
@@ -1311,4 +1422,134 @@ fn ultra_stays_steady_under_a_moving_sun() {
         mean < 0.05,
         "l'image vibre : {mean} niveau d'une image à l'autre"
     );
+}
+
+/// Renderer et sol blanc mat, vus d'en haut ; `None` sans ray tracing.
+fn sunlit_ground((w, h): (u32, u32)) -> Option<(OffscreenRenderer, ModelInstance)> {
+    let Ok(mut renderer) = OffscreenRenderer::new(w, h) else {
+        eprintln!("pas de GPU : test ignoré");
+        return None;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return None;
+    }
+    let plane = renderer
+        .load_model(&ModelData::plane(20.0, [1.0; 4]))
+        .unwrap();
+    let ground = ModelInstance {
+        material: Some(MaterialOverride {
+            base_color: [0.4, 0.4, 0.4, 1.0],
+            roughness: 1.0,
+            ..MaterialOverride::default()
+        }),
+        ..ModelInstance::new(plane, Mat4::IDENTITY)
+    };
+    Some((renderer, ground))
+}
+
+/// Seul le soleil éclaire, d'une force fixe : deux images se comparent niveau par niveau.
+fn only_sun<'a>(
+    instances: &'a [ModelInstance],
+    camera: Camera3d,
+    direction: Vec3,
+    intensity: f32,
+) -> Frame3d<'a> {
+    let mut post = PostSettings::preset(Quality::Low);
+    post.exposure.auto = false;
+    post.bloom.enabled = false;
+    let mut f = frame(instances, post, camera);
+    f.light.direction = direction.normalize();
+    f.light.intensity = intensity;
+    f.light.ambient = Vec3::ZERO;
+    f.light.shadows = true;
+    f.ray_traced_shadows = true;
+    f
+}
+
+/// Lot 33 : le rayon d'ombre partait de 2 à 10 cm au-dessus du sol. Un objet plus petit posé
+/// dessus (paroi de bac, câble, pièce) ne faisait aucune ombre.
+#[test]
+fn a_small_object_shades_the_ground_it_stands_on() {
+    let Some((mut renderer, ground)) = sunlit_ground((192, 192)) else {
+        return;
+    };
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    // Paroi de 14 mm de haut, 2 mm d'épaisseur ; le soleil l'étire de 14 mm vers +x.
+    let wall = ModelInstance::new(
+        cube,
+        Mat4::from_translation(Vec3::new(0.0, 0.007, 0.0))
+            * Mat4::from_scale(Vec3::new(0.002, 0.014, 0.2)),
+    );
+    let camera = Camera3d::look_at(Vec3::new(0.0, 0.25, 0.001), Vec3::ZERO);
+    let instances = [ground, wall];
+    let f = only_sun(&instances, camera, Vec3::new(1.0, -1.0, 0.0), 2.0);
+    let image = settle(&mut renderer, &f, 4);
+    save("petite_paroi", &image);
+    let at = |x: f32| {
+        let p = camera.view_projection(1.0) * Vec3::new(x, 0.0, 0.0).extend(1.0);
+        let u = p.x / p.w * 0.5 + 0.5;
+        luma(mean(&image, u - 0.01, 0.45, u + 0.01, 0.55))
+    };
+    let (shade, open) = (at(0.007), at(0.03));
+    println!("à l'ombre {shade:.1}, au soleil {open:.1}");
+    assert!(open > 60.0 && shade < 0.2 * open, "{shade} contre {open}");
+}
+
+/// Lot 33 : une vitre penchée vers le soleil en renvoie plus et en laisse moins (Fresnel). Le sol
+/// derrière elle a la clarté d'un soleil affaibli d'autant, sans vitre.
+#[test]
+fn a_tilted_pane_lets_less_sun_through() {
+    let Some((mut renderer, ground)) = sunlit_ground((128, 128)) else {
+        return;
+    };
+    // Modèle déjà plat : aucun photon ne part, la lumière suit un trajet droit.
+    let mut sheet = ModelData::cube(1.0, [1.0; 4]);
+    for v in &mut sheet.meshes[0].vertices {
+        v.position[1] *= 0.004;
+    }
+    let sheet = renderer.load_model(&sheet).unwrap();
+    let pane = ModelInstance {
+        material: Some(MaterialOverride {
+            base_color: [1.0; 4],
+            shading: ShadingModel::Glass,
+            ior: 1.5,
+            opacity: 0.0,
+            roughness: 0.0,
+            ..MaterialOverride::default()
+        }),
+        ..ModelInstance::new(
+            sheet,
+            Mat4::from_translation(Vec3::Y * 0.4)
+                * Mat4::from_rotation_y(0.6)
+                * Mat4::from_scale(Vec3::new(1.0, 1.0, 0.8)),
+        )
+    };
+    for degrees in [0.0_f32, 60.0, 75.0] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let to_ground = Vec3::new(sin, -cos, 0.0);
+        // Deux faces, chacune avec le reflet de Fresnel.
+        let inside = (1.0 - sin * sin / 2.25).sqrt();
+        let s = (cos - 1.5 * inside) / (cos + 1.5 * inside);
+        let p = (1.5 * cos - inside) / (1.5 * cos + inside);
+        let kept = (1.0 - 0.5 * (s * s + p * p)).powi(2);
+        let spot = Vec3::X * (0.4 * sin / cos);
+        // Vu par-dessous la vitre.
+        let camera = Camera3d::look_at(spot + Vec3::new(0.0, 0.25, 0.6), spot);
+        let instances = [ground, pane];
+        let mut level = |all: &[ModelInstance], strength: f32| {
+            let f = only_sun(all, camera, to_ground, strength / cos);
+            let image = settle(&mut renderer, &f, 4);
+            save(&format!("vitre_{degrees}_{}", all.len()), &image);
+            luma(mean(&image, 0.45, 0.45, 0.55, 0.55))
+        };
+        let (seen, expected) = (level(&instances, 1.5), level(&instances[..1], 1.5 * kept));
+        println!("{degrees}° : laisse {kept:.3}, {seen:.1} pour {expected:.1}");
+        assert!(
+            (seen - expected).abs() < 1.5,
+            "{degrees}° : {seen} contre {expected}"
+        );
+    }
 }
