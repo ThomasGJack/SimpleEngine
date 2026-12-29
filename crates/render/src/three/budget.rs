@@ -10,8 +10,8 @@
 //!
 //! Le temps mesuré est le temps GPU quand le GPU fournit des horodatages : les paliers
 //! allègent surtout le GPU, donc une image limitée par le CPU (tri, physique, scripts)
-//! ne fait pas baisser la qualité pour rien. Sans horodatage, c'est le temps
-//! entre deux images.
+//! ne fait pas baisser la qualité pour rien. Une image dure pourtant un peu plus que le travail
+//! du GPU : [`image_time`] en tient compte. Sans horodatage, c'est le temps entre deux images.
 
 use serde::Serialize;
 
@@ -41,6 +41,13 @@ const STALL: f32 = 3.0;
 /// l'effet (deux images de retard sur la carte).
 const BURST_FRAMES: u32 = 4;
 const BURST_WAIT: f32 = 0.08;
+/// Une hausse plus modeste, au-dessus de `target × RISE_RATIO`, retire un palier si toutes les
+/// images de cette durée (s) dépassent : l'attente lente laisserait l'image trop longue des secondes.
+const RISE_RATIO: f32 = 1.08;
+const RISE_AFTER: f32 = 0.12;
+/// Ce qu'une image dure de plus que le travail du GPU, au plus : remise des commandes, affichage.
+/// Mesuré sur RTX 5070 Ti : 7,46 ms par image pour 6,96 de GPU.
+const AROUND_GPU: f32 = 1.08;
 /// En dessous de `target × UP_RATIO` : assez de marge pour remonter.
 const UP_RATIO: f32 = 0.7;
 
@@ -72,6 +79,16 @@ pub struct BudgetController {
     changes: u32,
     /// Images trop longues de suite.
     burst: u32,
+    /// Durée (s) de la suite d'images un peu trop longues en cours.
+    rise: f32,
+}
+
+/// Durée d'une image (ms) à tenir sous le budget : le temps du GPU, et ce qui l'entoure quand c'est
+/// lui qui donne la cadence. `dt` : secondes depuis l'image précédente. Une image que le processeur
+/// ou l'écran retient ne compte pas pour plus que le GPU.
+#[must_use]
+pub(super) fn image_time(gpu_ms: f32, dt: f32) -> f32 {
+    (dt * 1000.0).clamp(gpu_ms, gpu_ms * AROUND_GPU)
 }
 
 impl BudgetController {
@@ -103,16 +120,20 @@ impl BudgetController {
             } else if ratio < STALL {
                 self.burst += 1;
             }
+            if ratio < RISE_RATIO {
+                self.rise = 0.0;
+            } else if ratio < STALL {
+                self.rise += dt.min(RISE_AFTER / BURST_FRAMES as f32);
+            }
             // Pendant l'attente d'une baisse lente, l'image ne doit pas rester trop longue pour autant.
-            if self.burst >= BURST_FRAMES + frames(BURST_WAIT, dt) * u32::from(self.cooldown > 0.0)
-                && ratio < STALL
-                && self.level < MAX_BUDGET_LEVEL
-            {
+            let waiting = self.cooldown > 0.0;
+            let burst = self.burst >= BURST_FRAMES + frames(BURST_WAIT, dt) * u32::from(waiting);
+            let rise = self.rise >= RISE_AFTER + if waiting { BURST_WAIT } else { 0.0 };
+            if (burst || rise) && ratio < STALL && self.level < MAX_BUDGET_LEVEL {
                 // Un palier rend environ un cinquième du temps.
                 let steps = (ratio.ln() / 1.25_f32.ln()).ceil() as u8;
                 self.level = self.level.saturating_add(steps).min(MAX_BUDGET_LEVEL);
                 self.changed();
-                self.burst = 0;
                 self.smoothed = settings.target_ms;
                 return self.level;
             }
@@ -153,6 +174,8 @@ impl BudgetController {
     fn changed(&mut self) {
         self.over = 0.0;
         self.under = 0.0;
+        self.burst = 0;
+        self.rise = 0.0;
         self.cooldown = COOLDOWN;
         self.changes += 1;
     }
@@ -290,7 +313,7 @@ mod tests {
     #[test]
     fn a_doubled_load_comes_back_under_budget_in_a_quarter_second() {
         let b = on();
-        for load in [1.4_f32, 1.7, 2.0] {
+        for load in [1.15_f32, 1.25, 1.4, 1.7, 2.0] {
             let mut c = BudgetController::default();
             for _ in 0..120 {
                 c.update(&b, b.target_ms * 0.95, 1.0 / 60.0);
@@ -311,6 +334,39 @@ mod tests {
             let back = back.unwrap();
             assert!(back <= 15, "charge {load} : {back} images");
         }
+    }
+
+    /// La carte tient le budget de justesse, l'image non : elle doit s'alléger quand même. Une
+    /// image que le processeur retient ne coûte rien à la qualité.
+    #[test]
+    fn what_surrounds_the_card_counts_only_when_the_card_sets_the_pace() {
+        assert_eq!(image_time(7.5, 0.0080), 8.0);
+        assert_eq!(image_time(7.5, 0.0400), 7.5 * AROUND_GPU);
+        assert_eq!(image_time(7.5, 0.0020), 7.5);
+        let b = on();
+        let level = |gpu: f32, dt: f32| {
+            let mut c = BudgetController::default();
+            // Un sixième de seconde : la première réaction.
+            for _ in 0..10 {
+                c.update(&b, image_time(gpu, dt), dt);
+            }
+            c.level()
+        };
+        let target = b.target_ms;
+        assert_eq!(level(target * 1.02, target * 1.09e-3), 1);
+        assert_eq!(level(target * 0.9, target * 2e-3), 0);
+    }
+
+    #[test]
+    fn a_short_rise_does_not_lower_quality() {
+        let mut c = BudgetController::default();
+        let b = on();
+        for i in 0..600 {
+            // Cinq images un peu trop longues de temps en temps.
+            let ratio = if i % 60 < 5 { 1.15 } else { 0.95 };
+            c.update(&b, b.target_ms * ratio, 1.0 / 60.0);
+        }
+        assert_eq!(c.stats(&b).changes, 0);
     }
 
     #[test]

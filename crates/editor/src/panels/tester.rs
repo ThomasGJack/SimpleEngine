@@ -188,6 +188,9 @@ impl Viewer<'_> {
                 }
                 ui.spinner();
                 ui.label(format!("{}, {} s", status.stage, time.as_secs()));
+                for step in &status.doing {
+                    ui.label(RichText::new(step).weak());
+                }
                 if status.games > 0 {
                     ui.label(
                         RichText::new(format!(

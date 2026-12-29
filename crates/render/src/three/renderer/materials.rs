@@ -274,11 +274,12 @@ const VEIL: &str = "se_render.veil";
 
 /// Ajoute à `sets` les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes)
 /// d'un shader pour une variante, vers les cibles HDR + normales. Sans effet s'ils y sont.
+/// `panes` : avec le soleil renvoyé par les vitres plates.
 pub(super) fn add_pbr_set(
     sets: &mut PbrSets,
     device: &wgpu::Device,
     (layout, morph_layout, glass_layout): PbrLayouts<'_>,
-    shader: &wgpu::ShaderModule,
+    (shader, panes): (&wgpu::ShaderModule, bool),
     variant: PbrVariant,
 ) {
     if for_variant(sets, variant).is_some() {
@@ -321,6 +322,7 @@ pub(super) fn add_pbr_set(
                 ("DETAIL", f64::from(u8::from(detail))),
                 ("LIVING", f64::from(u8::from(living))),
                 ("RELIEF", f64::from(u8::from(relief))),
+                ("PANES", f64::from(u8::from(panes))),
             ];
             let compilation_options = wgpu::PipelineCompilationOptions {
                 constants: &constants,
@@ -472,7 +474,13 @@ impl Renderer3d {
                 &self.pbr_morph_layout,
                 &self.pbr_glass_layout,
             );
-            add_pbr_set(&mut pipelines, &gpu.device, layouts, &module, *variant);
+            add_pbr_set(
+                &mut pipelines,
+                &gpu.device,
+                layouts,
+                (&module, false),
+                *variant,
+            );
         }
         let id = self
             .custom

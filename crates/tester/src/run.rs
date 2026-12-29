@@ -77,6 +77,8 @@ pub struct Status {
     pub zones: usize,
     /// Défauts soupçonnés, pas encore prouvés.
     pub suspects: usize,
+    /// Défauts en cours de vérification : « Bouton sans effet : prend l'image ».
+    pub doing: Vec<String>,
 }
 
 /// Ce que l'appelant donne au test : où écrire, à qui dire où l'on en est, quand s'arrêter.
@@ -244,6 +246,7 @@ fn status(stage: &str, fraction: f32, scouted: &Scouted, notes: &Notes) -> Statu
         games: notes.games,
         zones: notes.seen(),
         suspects: notes.suspects.len(),
+        doing: Vec::new(),
     }
 }
 
@@ -404,12 +407,12 @@ pub fn test(
     let mut suspects: Vec<Suspect> = notes.suspects.values().cloned().collect();
     // Les plus graves d'abord, puis les plus vite rejoués, au cas où le temps manque.
     suspects.sort_by_key(|s| (s.kind.severity(), s.moves.ticks()));
-    tell(
-        "Le testeur vérifie chaque défaut en rejouant la partie",
-        0.88,
-    );
-    let end = started + options.budget.mul_f32(1.1) + Duration::from_secs(20);
-    let (proofs, checked) = confirm(workshop, &scouted, options, &suspects, end)?;
+    tell(CHECKING, 0.88);
+    // Sur un ordinateur chargé, l'étape d'avant déborde : la vérification garde toujours sa part,
+    // sinon le rapport serait vide malgré les défauts vus.
+    let share = options.budget.mul_f32(0.2) + Duration::from_secs(20);
+    let end = (started + options.budget.mul_f32(0.9) + share).max(Instant::now() + share);
+    let (proofs, checked) = confirm(workshop, &scouted, options, &suspects, end, outside)?;
     let dropped = checked - proofs.len();
     if checked < suspects.len() {
         limits.push(format!(
@@ -434,6 +437,8 @@ pub fn test(
 
 type Proven = (Suspect, Proof);
 
+const CHECKING: &str = "Le testeur vérifie chaque défaut en rejouant la partie";
+
 /// Prouve les soupçons jusqu'à `end`, plusieurs à la fois ; les temps de calcul se mesurent
 /// seuls. Rend aussi le nombre de soupçons examinés.
 fn confirm(
@@ -442,12 +447,29 @@ fn confirm(
     options: &Options,
     suspects: &[Suspect],
     end: Instant,
+    outside: &Outside<'_>,
 ) -> Result<(Vec<Proven>, usize), TesterError> {
     let alone = |s: &Suspect| s.kind == Kind::Slow && s.key == "calcul";
     let out = Mutex::new(Vec::new());
     let error = Mutex::new(None);
     let next = AtomicUsize::new(0);
     let checked = AtomicUsize::new(0);
+    // Un essai figé se reconnaît à la dernière étape dite.
+    let doing = Mutex::new(BTreeMap::new());
+    let tell = |suspect: &Suspect, step: Option<&str>| {
+        let mut doing = lock(&doing);
+        let key = (suspect.kind, suspect.key.clone());
+        match step {
+            Some(step) => doing.insert(key, format!("{} : {step}", suspect.kind.label())),
+            None => doing.remove(&key),
+        };
+        (outside.progress)(Status {
+            stage: CHECKING.to_owned(),
+            fraction: 0.88,
+            doing: doing.values().cloned().collect(),
+            ..Status::default()
+        });
+    };
     let work = |queue: &[&Suspect]| {
         let run = || -> Result<(), TesterError> {
             let mut game = Game::new(workshop, scouted.buttons.clone())?;
@@ -457,8 +479,10 @@ fn confirm(
             {
                 checked.fetch_add(1, Ordering::Relaxed);
                 let proof = catch_unwind(AssertUnwindSafe(|| {
-                    prove(&mut game, &scouted.lens, suspect, &mut painter)
+                    let step = |name| tell(suspect, Some(name));
+                    prove(&mut game, &scouted.lens, suspect, &mut painter, &step)
                 }));
+                tell(suspect, None);
                 match proof {
                     Ok(proof) => {
                         if let Some(proof) = proof? {
