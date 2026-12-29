@@ -305,12 +305,19 @@ fn lamp_light(i: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 // un lampadaire ne coûte aucun rayon.
 const LAMP_FAINT: f32 = 0.002;
 
-// Éclairement des lampes : une seule est tirée, en proportion de ce qu'elle apporte, et ombrée.
-// `lit` : éclairement déjà reçu du soleil et des alentours.
-fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
+// Lumière à ombrer : direction, distance et éclairement sans obstacle.
+struct Lit {
+    dir: vec3<f32>,
+    reach: f32,
+    light: vec3<f32>,
+};
+
+// Une lampe tirée au hasard, en proportion de ce qu'elle apporte ; `light` compte pour toutes.
+fn lamp_drawn(p: vec3<f32>, n: vec3<f32>) -> Lit {
+    var out: Lit;
     let count = params.full.z;
     if count == 0u {
-        return vec3<f32>(0.0);
+        return out;
     }
     let tries = min(count, LAMP_CANDIDATES);
     var kept = 0u;
@@ -333,55 +340,83 @@ fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
         }
     }
     if kept_weight <= 0.0 {
-        return vec3<f32>(0.0);
+        return out;
     }
     let center = lamps[2u * kept].xyz;
     let shape = lamp_shape(u32(lamps[2u * kept + 1u].w + 0.5));
     let d = lamp_surface_point(shape, center, p - center, vec2<f32>(rand(), rand())) - p;
     let dist = length(d);
-    let light = kept_light * (total / kept_weight) * (f32(count) / f32(tries));
-    if all(light < LAMP_FAINT * lit) {
-        return light;
-    }
-    return light * lamp_past(p, d / dist, max(dist - 0.02, 0.001));
+    out.dir = d / dist;
+    out.reach = max(dist - 0.02, 0.001);
+    out.light = kept_light * (total / kept_weight) * (f32(count) / f32(tries));
+    return out;
 }
 
 // Lumière émise et diffusée par une surface touchée ; `around` : lumière indirecte qu'elle reçoit.
+// Le soleil puis une lampe, dans une boucle : la recherche des obstacles, longue, n'est écrite qu'une
+// fois dans le programme.
 fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial, around: vec3<f32>) -> vec3<f32> {
     let origin = p + n * 0.01;
     var e = vec3<f32>(0.0);
-    if params.sun_dir.w > 0.0 {
-        let to_light = -normalize(params.sun_dir.xyz);
-        let n_dot_l = dot(n, to_light);
-        if n_dot_l > 0.0 {
-            e += params.sun_color.rgb * (params.sun_dir.w * n_dot_l / PI * light_past(origin, to_light, 2000.0));
+    for (var k = 0u; k < 2u; k++) {
+        var lit: Lit;
+        if k == 0u {
+            lit.dir = -normalize(params.sun_dir.xyz);
+            lit.reach = 2000.0;
+            lit.light = params.sun_color.rgb * (params.sun_dir.w * max(dot(n, lit.dir), 0.0));
+        } else {
+            lit = lamp_drawn(origin, n);
+            if all(lit.light < LAMP_FAINT * (e + around) * PI) {
+                e += lit.light / PI;
+                continue;
+            }
+            if all(lit.light <= vec3<f32>(0.0)) {
+                continue;
+            }
+            lit.reach = lamp_reach(origin, lit.dir, lit.reach);
         }
+        if all(lit.light <= vec3<f32>(0.0)) {
+            continue;
+        }
+        e += lit.light / PI * light_past(origin, lit.dir, lit.reach);
     }
-    e += lamps_received(origin, n, (e + around) * PI) / PI;
     let light = e + around;
     // Reflet d'une surface vue dans un reflet : lumière moyenne autour d'elle.
     let f0 = mix(vec3<f32>(0.04), m.color, m.metallic);
     return abs(m.emission) + light * (m.color * (1.0 - m.metallic) + f0 * m.roughness);
 }
 
-// Lumière d'une surface touchée vers `-dir`. Un métal montre ce qu'il reflète : un rayon de plus.
-fn shade(p: vec3<f32>, dir: vec3<f32>, hit: Hit) -> vec3<f32> {
-    var c = matte(p, hit.normal, hit.material, gathered(p + hit.normal * 0.01, hit.normal));
-    let f0 = mix(vec3<f32>(0.04), hit.material.color, hit.material.metallic);
-    if max(f0.r, max(f0.g, f0.b)) > 0.2 {
-        let next_dir = glossy_dir(-dir, hit.normal, hit.material.roughness);
+// Lumière d'une surface touchée vers `-dir`. Un métal montre ce qu'il reflète : un rayon de plus, et
+// le chemin s'arrête là. Une boucle et non deux calculs à la suite : le compilateur recopie tout
+// l'éclairage à chaque endroit qui le demande, et la taille du programme ralentit chaque rayon, même
+// quand aucun métal n'est touché.
+fn shade(first: vec3<f32>, first_dir: vec3<f32>, first_hit: Hit) -> vec3<f32> {
+    var p = first;
+    var dir = first_dir;
+    var hit = first_hit;
+    var c = vec3<f32>(0.0);
+    var share = vec3<f32>(1.0);
+    for (var k = 0u; k < 2u; k++) {
         let origin = p + hit.normal * 0.01;
-        let next = trace(origin, next_dir, 1000.0);
-        var seen = sky(next_dir);
-        if next.found {
-            let q = origin + next_dir * next.t;
-            // Second métal : la lumière autour de lui, le chemin s'arrête là.
-            let around = gathered(q + next.normal * 0.01, next.normal);
-            seen = matte(q, next.normal, next.material, around)
-                + around * next.material.color
-                    * (next.material.metallic * (1.0 - next.material.roughness));
+        let around = gathered(origin, hit.normal);
+        var seen = matte(p, hit.normal, hit.material, around);
+        if k == 1u {
+            // Second métal : la lumière autour de lui.
+            seen += around * hit.material.color * (hit.material.metallic * (1.0 - hit.material.roughness));
         }
-        c += f0 * seen;
+        c += share * seen;
+        let f0 = mix(vec3<f32>(0.04), hit.material.color, hit.material.metallic);
+        if k == 1u || max(f0.r, max(f0.g, f0.b)) <= 0.2 {
+            break;
+        }
+        share = f0;
+        dir = glossy_dir(-dir, hit.normal, hit.material.roughness);
+        hit = trace(origin, dir, 1000.0);
+        if !hit.found {
+            c += share * sky(dir);
+            break;
+        }
+        p = origin + dir * hit.t;
     }
     return c;
 }
