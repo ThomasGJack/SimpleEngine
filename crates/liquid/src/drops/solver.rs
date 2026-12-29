@@ -31,7 +31,7 @@ const FASTEST: f32 = 60.0;
 const CHUNK: usize = 64;
 
 /// Liquide d'une goutte.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(super) struct Matter {
     /// Densité (kg/m³).
     pub density: f32,

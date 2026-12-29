@@ -309,13 +309,9 @@ fn a_shallow_stream_falls_too() {
     assert!(falling < 2.0 * 0.008 * 0.32, "{falling}");
 }
 
-/// Une heure de jeu : une pompe remonte l'eau d'une cascade, ouverte 10 s toutes les 40 s, si
-/// bien que nappe et volume se relaient sans arrêt. Rien ne se perd, à 0,1 % près.
-#[test]
-#[ignore = "une heure de jeu : environ quinze minutes de calcul, à lancer à part"]
-fn an_hour_of_falls_that_open_and_close_loses_nothing() {
-    let hours = std::env::var("SE_HOURS").map_or(1.0, |h| h.parse::<f64>().unwrap());
-    let mut engine = engine(4_000);
+/// Un ruisseau fermé de 8 l/s qui tombe d'une marche de 50 cm, vu de près. Rend l'étendue et la
+/// pompe qui remonte l'eau.
+fn closed_loop(engine: &mut Engine) -> (Entity, Entity) {
     // Les parois descendent sous la dalle : l'eau n'a aucune fente où se glisser.
     let stones = [
         ([0.0, -0.51, 0.0], [10.0, 0.5, 10.0]),
@@ -327,7 +323,7 @@ fn an_hour_of_falls_that_open_and_close_loses_nothing() {
         ([0.0, 0.45, -0.275], [1.55, 0.55, 0.025]),
     ];
     for (place, half) in stones {
-        block(&mut engine, Vec3::from(place), Vec3::from(half));
+        block(engine, Vec3::from(place), Vec3::from(half));
     }
     let flow = LiquidFlow {
         edges: [FlowEdge::Wall; 4],
@@ -359,6 +355,17 @@ fn an_hour_of_falls_that_open_and_close_loses_nothing() {
         1920.0,
         1080.0,
     ))));
+    (water, pump)
+}
+
+/// Une heure de jeu : une pompe remonte l'eau d'une cascade, ouverte 10 s toutes les 40 s, si
+/// bien que nappe et volume se relaient sans arrêt. Rien ne se perd, à 0,1 % près.
+#[test]
+#[ignore = "une heure de jeu : environ quinze minutes de calcul, à lancer à part"]
+fn an_hour_of_falls_that_open_and_close_loses_nothing() {
+    let hours = std::env::var("SE_HOURS").map_or(1.0, |h| h.parse::<f64>().unwrap());
+    let mut engine = engine(4_000);
+    let (water, pump) = closed_loop(&mut engine);
     let (mut start, mut worst, mut turns, mut open) = (None, 0.0_f64, 0, false);
     let clock = std::time::Instant::now();
     for n in 0..(hours * 72_000.0) as u32 {
@@ -554,4 +561,39 @@ fn a_slow_liquid_never_holds_the_game() {
     assert!(heavy > 0.0);
     let after = volume(&engine, puddle);
     assert!((after / before - 1.0).abs() < 1e-3, "{before} puis {after}");
+}
+
+/// Sur une machine trop lente, une chute coule au ralenti : l'eau qu'elle ne peut pas montrer
+/// passe directement en bas, au lieu de s'entasser en l'air, et rien ne se perd.
+#[test]
+fn a_fall_in_slow_motion_does_not_pile_up() {
+    let mut engine = engine(16_000);
+    engine.world.insert_resource(LiquidDetail::Full {
+        cells: 16_000,
+        live: true,
+    });
+    let (water, pump) = closed_loop(&mut engine);
+    engine.world.get_mut::<LiquidSource>(pump).unwrap().open = true;
+    let (mut start, mut worst, mut most, mut slowed) = (None, 0.0_f64, 0.0_f64, 0.0_f32);
+    // Sans pause entre les ticks : le calcul de l'eau est toujours en retard.
+    for n in 0..1_200 {
+        engine.tick();
+        // Le temps qu'un calcul avance un peu, sans jamais l'attendre.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let mut query = engine.world.query::<&LiquidDrops>();
+        let falling: f64 = query.iter(&engine.world).map(LiquidDrops::volume).sum();
+        slowed = (query.iter(&engine.world)).fold(slowed, |s, d| s.max(d.slowed()));
+        most = most.max(falling);
+        if n < 2 {
+            continue;
+        }
+        let sheet = engine.world.get::<FlowField>(water).unwrap().grid();
+        let whole = sheet.volume() + falling;
+        let first = *start.get_or_insert(whole);
+        worst = worst.max((whole / first - 1.0).abs());
+    }
+    println!("ralentie de {slowed} s, {most} m³ au plus dans la chute, écart {worst}");
+    assert!(worst < 1e-3);
+    // Moins d'une demi-seconde du ruisseau : une chute de 50 cm en dure un tiers.
+    assert!(most > 1e-4 && most < 0.008, "{most} m³ dans la chute");
 }
