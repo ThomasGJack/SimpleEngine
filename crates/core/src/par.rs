@@ -87,6 +87,39 @@ pub fn par_aside<R: Send>(at_once: usize, work: impl FnOnce() -> R + Send) -> R 
     }
 }
 
+/// Fils réservés aux calculs à côté du jeu ; 0 : ils se servent de ceux du jeu.
+static BESIDE_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Réserve des calculs à côté du jeu, créée au premier.
+static BESIDE: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+
+/// Fixe les fils réservés à [`par_beside`] (`0`, d'office : ceux du jeu). À appeler avant le
+/// premier calcul : la réserve ne change plus ensuite.
+pub fn set_beside_threads(threads: usize) {
+    BESIDE_THREADS.store(threads, Ordering::Relaxed);
+}
+
+/// Fait `work`, un calcul répété à chaque tick à côté du jeu ([`crate::beside`]), sur les fils que
+/// [`set_beside_threads`] lui réserve, partagés entre tous ces calculs. Attend sa fin ; à appeler
+/// depuis un autre fil que celui du jeu. Le résultat ne dépend pas du nombre de fils.
+pub fn par_beside<R: Send>(work: impl FnOnce() -> R + Send) -> R {
+    let threads = BESIDE_THREADS.load(Ordering::Relaxed);
+    if threads == 0 || worker_threads() <= 1 {
+        return work();
+    }
+    let pool = BESIDE.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .thread_name(|i| format!("à côté {i}"))
+            .build()
+            .ok()
+    });
+    match pool {
+        Some(pool) => pool.install(work),
+        None => work(),
+    }
+}
+
 /// Applique `f(index, élément)` à chaque élément, en parallèle par morceaux d'au moins
 /// `min_chunk` éléments. Résultats dans l'ordre de `items` (déterministe).
 ///
@@ -211,6 +244,21 @@ mod tests {
         });
         assert_eq!(seq, par);
         assert!(par_map(&[] as &[u8], 1, |_, x| *x).is_empty());
+    }
+
+    #[test]
+    fn work_beside_the_game_keeps_its_own_threads_and_the_same_result() {
+        let items: Vec<u64> = (0..5003).collect();
+        let double = || {
+            let name = std::thread::current().name().map(str::to_owned);
+            (name, par_map(&items, 16, |i, x| i as u64 + x))
+        };
+        set_beside_threads(2);
+        let (name, beside) = par_beside(double);
+        assert_eq!(beside, double().1);
+        if worker_threads() > 1 {
+            assert!(name.is_some_and(|n| n.starts_with("à côté")));
+        }
     }
 
     #[test]

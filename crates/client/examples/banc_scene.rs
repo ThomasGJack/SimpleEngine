@@ -4,7 +4,10 @@
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
 //!     [--seconds 8] [--mode cost|double|surge|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--beside 4]
 //! ```
+//!
+//! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu).
 //!
 //! - `cost` : la scène entière, puis sans chaque système : la différence est son prix ; puis sans
 //!   aucun de ceux qui se servent du détail variable, qui doivent tenir ensemble en 4 ms ;
@@ -112,6 +115,7 @@ fn parse() -> Result<Options> {
             "--mode" => o.mode = value,
             "--budget" => o.budget = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
+            "--beside" => se_core::set_beside_threads(value.parse()?),
             other => bail!(
                 "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png"
             ),
@@ -1044,6 +1048,8 @@ fn ticks(o: &Options, counts: &Counts) -> Result<(f64, f64)> {
         game.engine.run_ticks(1);
         let ms = start.elapsed().as_secs_f64() * 1e3;
         (sum, most) = (sum + ms, most.max(ms));
+        // Au rythme du jeu : ce qui se calcule à côté a le temps entre deux ticks pour finir.
+        std::thread::sleep(game.engine.step().saturating_sub(start.elapsed()));
     }
     Ok((sum / f64::from(count), most))
 }

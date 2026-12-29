@@ -61,8 +61,8 @@ pub use migrate::{
 pub use missing::{MissingAssets, missing_asset_message, similar_assets};
 pub use ordering::{ParallelSystems, TickPlan};
 pub use par::{
-    chosen_worker_threads, par_aside, par_fill, par_for_each_mut, par_join, par_map,
-    set_worker_threads, worker_threads,
+    chosen_worker_threads, par_aside, par_beside, par_fill, par_for_each_mut, par_join, par_map,
+    set_beside_threads, set_worker_threads, worker_threads,
 };
 pub use prefab::{
     PART_REF, PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, PrefabSetting,

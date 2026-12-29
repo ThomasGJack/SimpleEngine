@@ -855,7 +855,7 @@ fn launch(
         };
         Done { bulk, result }
     };
-    match se_core::beside::spawn("liquide", job) {
+    match se_core::beside::spawn("liquide", || se_core::par_beside(job)) {
         Ok(handle) => Some(State::Busy(handle)),
         Err(e) => {
             tracing::error!("aucun fil pour l'écoulement ({e}) : il attend");
