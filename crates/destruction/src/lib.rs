@@ -37,7 +37,7 @@ pub use components::{
     Straight, StructurePart, StructureWear, register_destruction_components,
 };
 pub use fissure::{Growth, Stroke, strokes};
-pub use pattern::{Pattern, Shard, half_extents, thinnest};
+pub use pattern::{AIDES, Pattern, Shard, half_extents, thinnest};
 pub use soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
 pub use soft_mesh::SoftMesh;
 pub use step::{

@@ -271,10 +271,10 @@ fn main() -> Result<()> {
         o.size.1
     );
     for (rank, quality) in o.qualities.iter().enumerate() {
-        let here = rank % 2 == 1;
+        let aides = [0, 3, 7][rank % 3];
+        se_destruction::AIDES.store(aides, std::sync::atomic::Ordering::Relaxed);
         println!(
-            "---- passage {rank} : {}",
-            if here { "NEUF" } else { "MAIN" }
+            "---- passage {rank} : AIDES {aides}"
         );
         let mut engine = Engine::new(20.0)?;
         se_physics::register_physics_components(&mut engine.registry)?;

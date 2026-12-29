@@ -391,7 +391,8 @@ pub fn half_extents(shape: &ColliderShape3d) -> Vec3 {
 const ALONE: usize = 24;
 /// Morceaux pris d'un coup par un fil, et fils qui viennent aider l'appelant.
 const BLOCK: usize = 3;
-const HELPERS: usize = 3;
+/// Essai : aides, réglées par le banc.
+pub static AIDES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(3);
 
 impl Shard {
     fn of(mut shape: Convex, boxy: bool, size: (Vec3, f32), anchors: Anchors) -> Self {
@@ -490,7 +491,7 @@ impl Pattern {
         let boxy = matches!(rubble.shape, ColliderShape3d::Box { .. });
         let foot = rubble.shape.bounds().0.y;
         // Réveiller un fil coûte autant que tailler une dizaine de morceaux.
-        let helpers = if order.len() < ALONE { 0 } else { HELPERS };
+        let helpers = if order.len() < ALONE { 0 } else { AIDES.load(std::sync::atomic::Ordering::Relaxed) };
         let made = se_core::par_map_with_help(order.len(), BLOCK, helpers, |k| {
             let (part, i) = order[k];
             let raw = cell(&cuts[part as usize], i as usize);
