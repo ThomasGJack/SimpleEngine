@@ -60,7 +60,7 @@ impl Renderer3d {
             self.clock += f64::from(dt);
         }
         let measured = if self.profile.gpu_timing {
-            self.profile.gpu_ms
+            image_time(self.profile.gpu_ms, dt)
         } else {
             dt * 1000.0
         };
