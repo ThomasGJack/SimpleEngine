@@ -294,6 +294,8 @@ pub struct Renderer3d {
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,
+    /// Géométries à envoyer ensemble, entre `open_parcel` et `send_parcel`.
+    parcel: Option<model::Parcel>,
     /// Phase 105 : un modèle vient d'être chargé, les rangs sont à refaire.
     ranks_dirty: bool,
     /// Phase 92 : carrés lointains fusionnés (HLOD) et leurs modèles.

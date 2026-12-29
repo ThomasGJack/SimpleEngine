@@ -9,7 +9,15 @@ use std::path::{Path, PathBuf};
 const NAME: &str = "bevy";
 
 /// Dossiers jamais relus : la porte, les briques recopiées, ce qui est produit.
-const SKIPPED: [&str; 5] = ["crates/ecs", "vendor", "target", ".git", "node_modules"];
+/// `crates/page/patched` : briques recopiées par `scripts/moteur-navigateur.sh`, ignorées par git.
+const SKIPPED: [&str; 6] = [
+    "crates/ecs",
+    "crates/page/patched",
+    "vendor",
+    "target",
+    ".git",
+    "node_modules",
+];
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

@@ -71,8 +71,8 @@ impl Renderer3d {
                         }
                         pass.set_vertex_buffer(3, detail.slice(..));
                         pass.set_bind_group(1, material, &[]);
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.set_vertex_buffer(0, mesh.vertices.all());
+                        pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                     }
                     continue;
@@ -94,8 +94,8 @@ impl Renderer3d {
                     };
                     pass.set_bind_group(1, material, &[]);
                 }
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_vertex_buffer(0, mesh.vertices.all());
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
             }
         }
@@ -150,8 +150,8 @@ impl Renderer3d {
                         }
                         None => pass.set_pipeline(plain),
                     }
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, mesh.vertices.all());
+                    pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                 }
             }
@@ -712,14 +712,15 @@ impl Renderer3d {
         }
     }
 
-    /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où les
-    /// précédents sont déjà dessinés, pour voir une cuve à travers une autre.
+    /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où sont déjà dessinés
+    /// ceux qu'il recouvre, pour voir une cuve à travers une autre ; ceux qui coulent sans se toucher à
+    /// l'écran partagent une copie.
     pub(super) fn draw_liquids(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
-        msaa: u32,
+        (msaa, view_proj): (u32, Mat4),
         (late, has_glass, lasting): (bool, bool, bool),
     ) {
         let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
@@ -732,21 +733,35 @@ impl Renderer3d {
                 slots.iter().all(|slot| slot.ready())
             });
         }
-        let last = order.len().saturating_sub(1);
+        let rounds = liquid.rounds(order, view_proj);
+        let last = rounds.len().saturating_sub(1);
         let around = (self.env.as_ref())
             .filter(|e| e.captured.iter().all(|c| *c))
             .map(|e| &e.cube_view);
-        for (i, item) in order.into_iter().enumerate() {
-            self.post.copy_depth(&gpu.device, encoder);
+        for (i, round) in rounds.iter().enumerate() {
+            // Depuis la copie précédente, seuls les liquides du tour d'avant ont changé l'image.
+            let changed = (i.checked_sub(1)).and_then(|before| rounds[before].areas.as_deref());
+            match changed {
+                Some(areas) => self.post.copy_depth_in(&gpu.device, encoder, areas),
+                None => self.post.copy_depth(&gpu.device, encoder),
+            }
             let image = (
                 &targets.hdr[0],
                 targets.post_depth(),
                 &targets.specular,
                 &targets.indirect,
             );
-            liquid.copy_image(gpu, encoder, image);
+            liquid.copy_image(gpu, encoder, image, changed);
             if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
-                self.vitrail.composite(&mut pass, 1);
+                match changed {
+                    Some(areas) => {
+                        for area in areas {
+                            area.clip(&mut pass);
+                            self.vitrail.composite(&mut pass, 1);
+                        }
+                    }
+                    None => self.vitrail.composite(&mut pass, 1),
+                }
             }
             self.timer.mark(encoder, "liquides (copie de l'image)");
             // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
@@ -762,7 +777,7 @@ impl Renderer3d {
                     &self.vault.mirror(),
                     around,
                 ),
-                item,
+                &round.items,
                 &LiquidTargets {
                     depth: &targets.depth,
                     attachments: &attachments,
@@ -955,8 +970,8 @@ impl Renderer3d {
                     if let Some(morph) = mesh.morph.as_ref().filter(|_| kind == 3) {
                         pass.set_bind_group(2, morph, &[]);
                     }
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, mesh.vertices.all());
+                    pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                     self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
                 }
             }
@@ -1077,8 +1092,8 @@ impl Renderer3d {
                 };
                 bind_scene(pass, rt);
                 pass.set_bind_group(1, material, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_vertex_buffer(0, mesh.vertices.all());
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 pass.set_pipeline(if g.veil {
                     set.veil(skinned)
                 } else {

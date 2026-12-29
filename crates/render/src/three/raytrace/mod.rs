@@ -59,8 +59,11 @@ pub(crate) struct HitMaterial {
     pub roughness: f32,
     /// Part de lumière laissée par chaque face d'un objet transparent.
     pub through: [f32; 3],
-    /// Phase 212 : lumières lancées en photons, écrites par [`RayTracer::mark`] seulement.
-    pub pad: f32,
+    /// Bits 0 et 1 : lumières lancées en photons (phase 212), écrites par [`RayTracer::mark`]
+    /// seulement. Les autres : sens des faces du verre plat ([`FlatGlass::flags`]).
+    ///
+    /// [`FlatGlass::flags`]: crate::three::maps::FlatGlass::flags
+    pub flags: u32,
 }
 
 /// Une instance de la TLAS : maillage (modèle, n°), transformation, matériau.
@@ -493,11 +496,14 @@ impl RayTracer {
         self.first_of.remove(&key);
     }
 
-    /// Les sommets d'un maillage ont changé (phase 119) : sa BLAS est à refaire.
+    /// Les sommets d'un maillage ont changé (phase 119) : sa BLAS est à refaire, et la TLAS qui le
+    /// contient aussi. Une TLAS plus ancienne que sa BLAS fait refuser l'image entière.
     pub fn mesh_changed(&mut self, key: (u32, usize)) {
         self.alone(key);
         if let Some(mesh) = self.blas.get_mut(&key) {
             mesh.built = false;
+            self.meshes_added += 1;
+            mesh.version = self.meshes_added;
         }
     }
 
@@ -523,8 +529,8 @@ impl RayTracer {
         self.first_of.contains_key(&key)
     }
 
-    /// Maillages de la BLAS dont `key` est le premier, et sa version, différente à chaque ajout ou
-    /// remplacement ; `None` pour les autres maillages.
+    /// Maillages de la BLAS dont `key` est le premier, et sa version, différente à chaque ajout,
+    /// remplacement ou déformation ; `None` pour les autres maillages.
     pub fn group(&self, key: (u32, usize)) -> Option<(impl Iterator<Item = usize> + '_, u64)> {
         let blas = self.blas.get(&key)?;
         Some((blas.parts.iter().map(|(mesh, _)| *mesh), blas.version))
@@ -549,7 +555,7 @@ impl RayTracer {
         (full, bounds, buffers): (
             impl Fn(&TraceKey, usize) -> Option<TraceInstance>,
             impl Fn(&TraceKey) -> Option<(Vec3, Vec3)>,
-            impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
+            impl Fn(u32, usize) -> Option<(wgpu::BufferSlice<'a>, wgpu::BufferSlice<'a>)>,
         ),
         stride: u64,
         keep_placed: bool,
@@ -694,11 +700,11 @@ impl RayTracer {
                 let (vertices, indices) = buffers(key.0, part)?;
                 Some(wgpu::BlasTriangleGeometry {
                     size,
-                    vertex_buffer: vertices,
-                    first_vertex: 0,
+                    vertex_buffer: vertices.buffer(),
+                    first_vertex: (vertices.offset() / stride) as u32,
                     vertex_stride: stride,
-                    index_buffer: Some(indices),
-                    first_index: Some(0),
+                    index_buffer: Some(indices.buffer()),
+                    first_index: Some((indices.offset() / 4) as u32),
                     transform_buffer: None,
                     transform_buffer_offset: None,
                 })
@@ -739,10 +745,11 @@ impl RayTracer {
         else {
             return;
         };
-        let at = std::mem::offset_of!(HitMaterial, pad);
+        let at = std::mem::offset_of!(HitMaterial, flags);
         let clean = self.marks.iter().map(|(k, _)| (*k, 0));
         for (k, flags) in clean.chain(marks.iter().copied()) {
-            if (k as usize) < self.materials.len() {
+            if let Some(material) = self.materials.get(k as usize) {
+                let flags = material.flags | flags;
                 let place = k as usize * std::mem::size_of::<HitMaterial>() + at;
                 gpu.queue
                     .write_buffer(buffer, place as u64, bytemuck::bytes_of(&flags));
@@ -751,7 +758,7 @@ impl RayTracer {
         self.marks = marks;
     }
 
-    /// Change quand un maillage est ajouté ou remplacé.
+    /// Change quand un maillage est ajouté, remplacé ou déformé.
     pub fn revision(&self) -> u64 {
         self.meshes_added
     }
@@ -816,7 +823,7 @@ mod tests {
                 emission: [0.0; 3],
                 roughness: 1.0,
                 through: [0.0; 3],
-                pad: 0.0,
+                flags: 0,
             },
             through: false,
             lamp: false,

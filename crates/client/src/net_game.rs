@@ -2501,6 +2501,7 @@ impl NetApp {
         if self.advance(now, dt) {
             event_loop.exit();
         }
+        self.frame_gap.step_done("logique", Instant::now());
         // GPU perdu : la partie et la connexion continuent, le rendu est recréé (phase 120).
         match self
             .gpu
@@ -2544,6 +2545,7 @@ impl NetApp {
             return Ok(());
         }
         let drawn = self.draw_window(event_loop, now, dt);
+        self.frame_gap.step_done("dessin", Instant::now());
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
@@ -3392,6 +3394,7 @@ impl ApplicationHandler for NetApp {
                 self.release_all();
             }
             WindowEvent::RedrawRequested => {
+                self.frame_gap.frame_started(Instant::now());
                 if let Err(err) = self.redraw(event_loop) {
                     self.error = Some(err);
                     event_loop.exit();
@@ -3625,12 +3628,13 @@ pub fn run_session(
     if let Some(path) = &screenshot {
         app.session.screenshot(path)?;
     }
-    if app.closed.as_ref().is_some_and(|closed| closed()) {
-        // Même raison qu'en solo : ne pas attendre la carte graphique. La session, elle, se ferme
-        // et prévient le serveur.
-        std::mem::forget(app.renderer.take());
+    let status = app.session.exit_status();
+    if cfg!(target_os = "android") {
+        // Même raison qu'en solo : ne rien attendre. Le serveur, lui, est prévenu.
+        app.session.net.disconnect();
+        std::mem::forget(app);
     }
-    app.session.exit_status()
+    status
 }
 
 /// Un serveur qui écoute sur toutes les interfaces annonce `http://0.0.0.0:port` (ou

@@ -3,8 +3,8 @@
 // Phase 104 : ombres douces — rayons tirés dans le cône du disque solaire (liaison 30 :
 // x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image, w = 1 : des objets animés manquent aux rayons), le TAA et le
 // temps lissent la pénombre. Deuxième ligne, x : écart d'un modèle simplifié à l'écran, en tangente ;
-// y : 1 si `tlas_moving` n'est pas vide. Les deux suivantes : boîte de ce qui bouge ; les neuf dernières :
-// eau dont la lumière est lancée en photons (`caustics/shade.wgsl`).
+// y : 1 si `tlas_moving` n'est pas vide, z : nombre de vitres. Les deux suivantes : boîte de ce qui bouge ; treize
+// lignes : eau dont la lumière est lancée en photons (`caustics/shade.wgsl`) ; puis quatre par vitre (`panes.wgsl`).
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(31) var tlas_moving: acceleration_structure;
 struct HitMaterial {
@@ -14,13 +14,14 @@ struct HitMaterial {
     roughness: f32,
     // Part de lumière laissée par chaque face (transparents).
     through: vec3<f32>,
-    // Phase 212 : lumière lancée en photons à travers lui (1 soleil, 2 lampes).
-    casts: u32,
+    // Phase 212 : lumière lancée en photons à travers lui (1 soleil, 2 lampes) ; puis le sens de ses
+    // faces (`face_lets`).
+    flags: u32,
 };
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
 // Reflets des vitres (rgb) et distance de la vitre (a, 0 : aucun).
 @group(0) @binding(36) var glass_seen: texture_2d<f32>;
-@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 13>;
+@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 81>;
 
 // Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
 // parfois dessous : sans cet écart, un terrain lointain se couvre de points d'ombre. Il reste sous la
@@ -71,7 +72,7 @@ fn meets_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
 var<private> photon_bit: u32;
 
 fn let_by(i: u32) -> vec3<f32> {
-    if (materials[i].casts & photon_bit) != 0u {
+    if (materials[i].flags & photon_bit) != 0u {
         return vec3<f32>(0.0);
     }
     return materials[i].through;
@@ -82,6 +83,13 @@ fn water_row(i: u32) -> vec4<f32> {
 }
 
 //#shade
+
+fn pane_row(i: u32) -> vec4<f32> {
+    return rt_shadow_rows[17u + i];
+}
+
+//#panes
+
 
 //#transmission
 
@@ -94,11 +102,22 @@ fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     return left * light_past(origin, d, 2000.0);
 }
 
+// Longueur (m) sautée au départ d'un rayon d'ombre, pour qu'une surface ne s'ombre pas elle-même.
+// Seule une surface courbe faite de facettes en demande beaucoup : sa normale lissée est encore au
+// soleil quand la facette ne l'est plus. Une face plane part d'un ou deux pixels : au-delà, ce qui
+// est posé dessus et plus petit que le saut (paroi, câble, pièce) ne ferait aucune ombre.
+fn shadow_start(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, footprint: mat2x3<f32>) -> f32 {
+    let long = (0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0))) * ray_start;
+    let short = min(0.001 + 0.002 * distance(p, scene.camera_pos.xyz), long);
+    let face = cross(footprint[0], footprint[1]);
+    let bent = 1.0 - abs(dot(face, smooth_normal(n))) / max(length(face), 1e-20);
+    return mix(short, long, smoothstep(0.0, 0.0005, bent));
+}
+
 // `footprint` : dérivées de `p` à l'écran.
 fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footprint: mat2x3<f32>) -> vec3<f32> {
     let dir = -normalize(scene.light_dir.xyz);
-    // Départ décollé de la surface (plus sur les faces rasantes) : pas d'auto-ombrage.
-    let origin = p + dir * ((0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0))) * ray_start) + n * lod_gap(p);
+    let origin = p + dir * shadow_start(p, n, n_dot_l, footprint) + n * lod_gap(p);
     let cone = rt_shadow_rows[0].x;
     let count = max(u32(rt_shadow_rows[0].y), 1u);
     let t = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(dir.x) > 0.9);
@@ -129,6 +148,47 @@ fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footpri
         lit += rt_shadow_ray(start, d);
     }
     return lit / f32(count);
+}
+
+// Lot 33 : soleil renvoyé en `p` par la vitre la plus claire, avec les deux ombres du trajet : jusqu'à
+// la vitre, puis d'elle au soleil. Un seul tirage dans le disque du soleil : son bord est flou comme le
+// vrai. Un autre verre entre le point et la vitre est ignoré : il ôterait un dixième d'un reflet qui en
+// vaut lui-même un, et le chercher par un rayon court plante le rendu logiciel (lavapipe), comme lancer
+// ces rayons dans la boucle.
+fn pane_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>) -> PaneLight {
+    let dark = PaneLight(vec3<f32>(0.0), vec3<f32>(0.0));
+    let count = min(u32(rt_shadow_rows[1].z), 16u);
+    if count == 0u {
+        return dark;
+    }
+    let axis = -normalize(scene.light_dir.xyz);
+    let side = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(axis.x) > 0.9);
+    let b1 = normalize(cross(axis, side));
+    let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    let u = fract(vec2<f32>(noise, noise * 7.13) + rt_shadow_rows[0].z * vec2<f32>(0.7548777, 0.5698403));
+    let turn = 6.2831853 * u.x;
+    let l = normalize(axis + (b1 * cos(turn) + cross(axis, b1) * sin(turn)) * (sqrt(u.y) * rt_shadow_rows[0].x));
+    var pane: PaneSun;
+    var most = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let one = pane_sun(i, p, l);
+        let sent = one.kept.g * dot(n, one.dir);
+        if one.dist > 0.0 && sent > most {
+            most = sent;
+            pane = one;
+        }
+    }
+    if most <= 0.0 {
+        return dark;
+    }
+    photon_bit = 1u;
+    let away = shadow_start(p, n, dot(n, pane.dir), footprint);
+    let start = p + pane.dir * min(away, 0.5 * pane.dist) + n * lod_gap(p);
+    if mask_blocked(start, pane.dir, max(0.999 * (pane.dist - distance(start, p)), 0.002), 0x01u) {
+        return dark;
+    }
+    let mirror = p + pane.dir * pane.dist + pane.side * 0.001;
+    return PaneLight(pane.dir, pane.kept * light_past(mirror, l, 2000.0));
 }
 
 // Phase 121 : ombre d'une lampe, vers des points tirés sur sa surface : nette au contact, douce

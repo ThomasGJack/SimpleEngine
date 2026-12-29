@@ -45,6 +45,7 @@ incremental = true
 zstd = { path = "../zstd" }
 rapier2d = { path = "../../vendor/rapier/rapier2d" }
 rapier3d-f64 = { path = "../../vendor/rapier/rapier3d-f64" }
+parry3d-f64 = { path = "../../vendor/parry3d-f64" }
 wgpu-core = { path = "../../vendor/wgpu-core" }
 # Préparées par `scripts/moteur-navigateur.sh` : le code du navigateur y est aussi choisi pour
 # `wasm32-wasip1`, dont la bibliothèque standard sait lire des fichiers.

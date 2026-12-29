@@ -279,6 +279,44 @@ fn a_thin_falling_sheet_has_no_hole() {
     assert_eq!(holes, 0);
 }
 
+/// Quand le bord d'une chute change, seules les parois qu'il touche sont relevées : le résultat est
+/// celui de tout relever, à la particule près.
+#[test]
+fn a_moving_lip_reads_only_the_walls_it_touches() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let radius = 0.0106;
+    let fall = |everything: bool| {
+        let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 2.0 * radius / 1.5);
+        let read = AtomicUsize::new(0);
+        let walls = |p: Vec3| {
+            read.fetch_add(1, Ordering::Relaxed);
+            (p.x.max(p.y - 0.5).min(p.y), Vec3::ZERO)
+        };
+        for n in 0..36 {
+            // Le ruisseau grossit, sa lame accélère et s'épaissit.
+            let more = n as f32 / 36.0;
+            bulk.nozzles = vec![Nozzle {
+                half: Vec3::new(0.0, 0.0, 0.05),
+                velocity: Vec3::new(0.5 + 0.3 * more, 0.0, 0.0),
+                ..nozzle(
+                    0.0,
+                    radius * (0.8 + 0.2 * more),
+                    Vec3::new(radius, 0.5 + radius, 0.0),
+                )
+            }];
+            if everything {
+                bulk.walls_changed();
+            }
+            bulk.advance(1.0 / 60.0, &walls);
+        }
+        (bulk.parcels, read.into_inner())
+    };
+    let ((near, few), (all, many)) = (fall(false), fall(true));
+    println!("parois lues : {few} au lieu de {many}");
+    assert!(near == all, "le mouvement a changé");
+    assert!(3 * few < many);
+}
+
 /// Aucune goutte ne va plus vite que sa chute : posée sur la flaque, elle en prend la vitesse.
 #[test]
 fn nothing_outruns_its_fall() {

@@ -596,6 +596,8 @@ impl Table {
     ///
     /// # Safety
     /// `row.as_usize()` < `self.len()`
+    // SimpleEngine : quelques instructions, moins chères sur place qu'un appel à chaque lecture.
+    #[inline]
     pub unsafe fn get_component(
         &self,
         component_id: ComponentId,

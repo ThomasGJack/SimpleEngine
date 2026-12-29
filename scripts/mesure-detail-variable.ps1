@@ -64,9 +64,9 @@ if ($faire -contains "scene") {
   & "$b\banc_scene.exe" --mode cost --seconds 8 --budget 8.3 --png "$Sortie\cout" | Tee-Object $journal -Append
   & "$b\banc_scene.exe" --mode double --seconds 5 | Tee-Object $journal -Append
   & "$b\banc_scene.exe" --mode double --seconds 5 --budget 8.3 | Tee-Object $journal -Append
-  # La charge double d'un coup : retour sous le budget en moins de 0,25 s.
+  # La charge double d'un coup : retour sous le budget en moins de 0,25 s. Ouvre une fenetre, a laisser visible.
   & "$b\banc_scene.exe" --mode surge --seconds 4 | Tee-Object $journal -Append
-  & "$b\banc_scene.exe" --mode camera --seconds 30 --png "$Sortie\camera" | Tee-Object $journal -Append
+  & "$b\banc_scene.exe" --mode camera --seconds 30 --size 640x360 --png "$Sortie\camera" | Tee-Object $journal -Append
 }
 if ($faire -contains "ville") {
   # Foule, voitures, pluie et incendies doubles tour a tour, sans marge puis a 60 images/s.

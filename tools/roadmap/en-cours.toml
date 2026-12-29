@@ -37,7 +37,3 @@ reste = "Ramener le coût d'une averse complète de 3,26 ms à moins de 1 ms par
 [204]
 etat = "mesure"
 reste = "Mesurer une vitre qui casse : moins de 2 ms."
-
-[218]
-etat = "mesure"
-reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."

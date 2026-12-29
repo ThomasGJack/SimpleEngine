@@ -178,6 +178,18 @@ impl Convex {
             .collect()
     }
 
+    /// Copie prête à être taillée : ses listes ont la place des sommets et des faces à venir, au
+    /// lieu de redemander de la mémoire à chaque coupe.
+    pub(crate) fn to_carve(&self) -> Self {
+        let mut faces = Vec::with_capacity(self.faces.len() + CARVED);
+        faces.extend(self.faces.iter().map(|f| {
+            let mut points = Vec::with_capacity(f.points.len() + CARVED);
+            points.extend_from_slice(&f.points);
+            Face { points, tag: f.tag }
+        }));
+        Self { faces }
+    }
+
     /// Garde la partie où `normal · p ≤ offset`. La coupe reçoit l'étiquette `tag`. Renvoie
     /// `false` si le plan ne touche pas le polyèdre, laissé tel quel.
     pub fn clip(&mut self, normal: Vec3, offset: f32, tag: u32) -> bool {
@@ -205,6 +217,7 @@ impl Convex {
             spare,
         } = scratch;
         rim.clear();
+        spare.truncate(SPARE);
         let mut at = 0;
         self.faces.retain_mut(|face| {
             at += 1;
@@ -472,6 +485,13 @@ pub fn sphere_point(p: Vec3) -> Vec3 {
     )
 }
 
+/// Place gardée dans un morceau que l'on taille : il gagne rarement plus de faces, et ses faces
+/// plus de sommets.
+const CARVED: usize = 6;
+
+/// Listes de sommets gardées pour les faces suivantes, au plus.
+const SPARE: usize = 16;
+
 /// Tampons gardés d'une coupe à l'autre : une découpe en fait des centaines.
 #[derive(Default)]
 pub(crate) struct Scratch {
@@ -516,7 +536,7 @@ fn ordered_rim(
     sorted.extend(rim.iter().map(|p| (angle(*p), *p)));
     sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let same = 1e-4 * size;
-    out.reserve(sorted.len());
+    out.reserve(sorted.len().max(CARVED));
     for &(_, p) in &*sorted {
         if out.iter().all(|q| q.distance_squared(p) > same * same) {
             out.push(p);

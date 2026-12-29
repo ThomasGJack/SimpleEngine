@@ -33,6 +33,8 @@ const LONGEST: f32 = 1.0 / 120.0;
 const LONGEST_THICK: f32 = 1.0 / 60.0;
 /// Température de l'air (K).
 const ROOM: f32 = 293.15;
+/// Longueur du tube derrière la sortie d'un bec, en cellules.
+const TUBE: f32 = 6.0;
 
 /// Un point du liquide : un volume fixe, sa vitesse et son mouvement autour de lui.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -139,6 +141,17 @@ impl Nozzle {
     #[must_use]
     pub fn area(&self) -> f32 {
         std::f32::consts::PI * self.radius * self.radius + 4.0 * self.radius * self.half.length()
+    }
+
+    /// `true` si le bec peut compter pour les parois du bloc de milieu `middle` : le calcul ne regarde
+    /// pas une paroi à plus de deux cellules.
+    fn reaches(&self, middle: Vec3, cell: f32) -> bool {
+        let way = self.velocity.normalize_or(Vec3::NEG_Y);
+        let half = TUBE / 2.0 * cell;
+        // Du milieu d'un bloc à son coin, puis deux cellules et une de marge.
+        let around = 6.5 * cell;
+        let from = self.centred(middle - (self.at - way * half));
+        from.length() < half + self.radius + around
     }
 
     /// `from`, mesuré depuis le milieu de la fente, ramené à celui du tube le plus proche.
@@ -478,7 +491,7 @@ impl Bulk {
                 let along = from.dot(way);
                 let aside = (from - way * along).length() - n.radius;
                 // Le liquide encore dans le tube avance d'un bloc.
-                let inside = Vec3::new(along, aside, -along - 6.0 * self.cell);
+                let inside = Vec3::new(along, aside, -along - TUBE * self.cell);
                 let d = inside.max_element().min(0.0) + inside.max(Vec3::ZERO).length();
                 if d < far {
                     (far, velocity) = (d, n.velocity);
