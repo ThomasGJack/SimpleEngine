@@ -334,6 +334,8 @@ impl Default for PhysicsBudget {
     }
 }
 
+/// Corps que mène un pilote qui vient d'être posé : les membres d'un ragdoll.
+const DRIVEN_BODIES: usize = 15;
 /// Voisins par corps éveillé au-delà desquels un tas est emmêlé.
 const TANGLED: usize = 16;
 
@@ -431,9 +433,26 @@ pub trait PhysicsDriver: Send + Sync {
     /// Fréquence de sous-pas demandée (Hz).
     fn rate(&self) -> f32;
 
-    /// Agit sur le monde commun avant un sous-pas de `h` secondes.
+    /// Lit le monde avant un sous-pas de `h` secondes, en même temps que tous les autres pilotes :
+    /// les recherches coûteuses vont ici, [`Self::before_substep`] s'en sert ensuite. Le résultat
+    /// doit rester celui d'une lecture faite au tour du pilote.
+    fn look(&mut self, _world: &rp::PhysicsWorld, _h: f32) {}
+
+    /// Agit sur le monde commun avant un sous-pas de `h` secondes, chacun son tour.
     fn before_substep(&mut self, world: &mut rp::PhysicsWorld, h: f32);
+
+    /// `true` si le dernier [`Self::before_substep`] a déplacé un collider : ce que les pilotes
+    /// suivants ont lu d'avance n'est plus vrai.
+    fn moved_scenery(&self) -> bool {
+        false
+    }
+
+    /// Oublie ce que [`Self::look`] a lu.
+    fn forget_look(&mut self) {}
 }
+
+/// Pilotes par morceau de travail quand ils regardent le monde ensemble.
+const LOOKS_PER_JOB: usize = 1;
 
 /// Au-delà de cette vitesse (m/s), un corps cinématique est téléporté : il ne balaie pas ce
 /// qui se trouve sur son trajet.
@@ -1143,7 +1162,10 @@ impl Physics3d {
 
     /// Branche le pilote de `entity` (remplace le précédent) : appelé avant chaque sous-pas.
     pub fn set_driver(&mut self, entity: Entity, driver: Box<dyn PhysicsDriver>) {
-        self.drivers.insert(entity, driver);
+        if self.drivers.insert(entity, driver).is_none() {
+            // Ses corps viennent d'être créés ou réveillés : aucun n'est encore compté éveillé.
+            self.newborn += DRIVEN_BODIES;
+        }
     }
 
     /// Débranche le pilote de `entity`.
@@ -1893,8 +1915,18 @@ impl Physics3d {
                     rb.set_next_kinematic_position(next);
                 }
             }
+            if drivers.len() > 1 {
+                let mut all: Vec<_> = drivers.values_mut().collect();
+                let world = &self.world;
+                se_core::par_for_each_mut(&mut all, LOOKS_PER_JOB, |_, d| d.look(world, h));
+            }
+            let mut stale = false;
             for driver in drivers.values_mut() {
+                if stale {
+                    driver.forget_look();
+                }
                 driver.before_substep(&mut self.world, h);
+                stale |= driver.moved_scenery();
             }
             self.joints.drive(&mut self.world, count + 1 - i);
             if self.listened {

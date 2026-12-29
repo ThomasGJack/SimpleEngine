@@ -218,3 +218,50 @@ fn drawn_flesh_matches_the_computed_one() {
     assert!(same < other * 0.4, "{same} contre {other}");
     assert!(other > 0.01, "{other}");
 }
+
+/// Un corps dont rien ne dépasse de la peau garde son ombre tant que sa clé ne change pas.
+#[test]
+fn a_still_body_without_flesh_keeps_its_shadow() {
+    let mut r = match OffscreenRenderer::new(320, 180) {
+        Ok(r) => r,
+        Err(e) if std::env::var_os("SE_REQUIRE_GPU").is_none() => {
+            eprintln!("pas de GPU, test ignoré : {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/corps_reference.glb"
+    );
+    let model = ModelData::from_glb_file(path).unwrap();
+    let l = lying(&model.skeleton);
+    let skinned = r.load_model(&model).unwrap();
+    let ground = r
+        .load_model(&ModelData::plane(10.0, [0.3, 0.32, 0.35, 1.0]))
+        .unwrap();
+    let mut redrawn = |key: Option<u64>| {
+        let body = ModelInstance {
+            joints: Some([0, l.pose.len() as u32]),
+            flesh: key.map(|key| FleshCells {
+                key,
+                ..FleshCells::new(0, 0)
+            }),
+            ..ModelInstance::new(skinned, l.root)
+        };
+        let instances = [ModelInstance::new(ground, Mat4::IDENTITY), body];
+        let camera = Camera3d::look_at(Vec3::new(1.6, 0.35, 1.0), Vec3::Z);
+        let mut frame = Frame3d::new(camera, &instances);
+        frame.joint_palette = &l.pose;
+        frame.post = PostSettings::preset(Quality::High);
+        // Une image isolée redessine toujours ses ombres.
+        frame.continuous = true;
+        r.render_3d(&frame).unwrap();
+        r.renderer_3d().unwrap().profile().shadow_maps_rendered
+    };
+    assert!(redrawn(Some(1)) > 0);
+    assert_eq!(redrawn(Some(1)), 0, "rien n'a bougé");
+    assert!(redrawn(Some(2)) > 0, "les os ont changé");
+    // Sans clé, rien ne dit que le corps est immobile.
+    assert!(redrawn(None) > 0 && redrawn(None) > 0);
+}

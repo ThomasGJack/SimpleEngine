@@ -112,11 +112,12 @@ use crate::net_camera::{self, NetCamera};
 use crate::net_graph::NetGraph;
 use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
+use crate::phone_keyboard::TypingStrip;
 use crate::play_screens::{self, PlayScreens};
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::{Leave, RaceView};
 use crate::render_thread::{DisplayClock, run_beside};
-use crate::text_entry::{Entry, ImeWindow};
+use crate::text_entry::{Entry, ImeWindow, TypedLine};
 use crate::touch_view::{Pointer, TouchInput, TouchOverlay};
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
@@ -907,6 +908,11 @@ impl NetSession {
             println!("{line}");
         }
         Self::connect(options)
+    }
+
+    /// Ligne que le joueur est en train d'écrire : chat, ou champ d'un écran.
+    fn typed_line(&self) -> Option<TypedLine> {
+        (self.chat.typed_line()).or_else(|| GameUi::typed_line(&self.engine.world))
     }
 
     /// Pour une fenêtre : les mods du serveur se téléchargent derrière l'écran de chargement, et
@@ -1913,6 +1919,8 @@ struct NetApp {
     /// Phase 84 : joueurs VR à l'écran, messages « use » envoyés.
     xr_avatars: crate::vr::avatars::XrAvatars,
     ime: ImeWindow,
+    /// Phase 147 : ce que le joueur tape, au-dessus du clavier d'un téléphone.
+    typing_strip: TypingStrip,
     /// Bouton de tir tenu, et curseur (pixels) ; phase 141.
     trigger: bool,
     admin_panel: AdminPanel,
@@ -1939,6 +1947,8 @@ struct NetApp {
     /// Manette, hors des jeux de voiture.
     pad: NetPad,
     touch_overlay: TouchOverlay,
+    /// Textes et écrans du jeu à l'image d'avant : les boutons se posent à côté.
+    game_display: Vec<Sprite>,
     /// Dossier des choix du joueur (touches, réglages tactiles).
     user_dir: Option<PathBuf>,
     race_held: (bool, bool),
@@ -2047,6 +2057,9 @@ impl NetApp {
 
     /// Phase 132 : un doigt tient une commande de l'écran, sinon il sert de souris.
     fn on_touch(&mut self, touch: &winit::event::Touch) {
+        if touch.phase == winit::event::TouchPhase::Ended {
+            self.ime.touched();
+        }
         let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
             return;
         };
@@ -2149,7 +2162,9 @@ impl NetApp {
         if self.screen_open() || self.map_open() || self.race_menu() {
             return Ok(Vec::new());
         }
+        let display = std::mem::take(&mut self.game_display);
         let touch = self.touch();
+        touch.avoid(&display, camera, size);
         let shapes = (touch.shapes(size), touch.opacity());
         let Some(renderer) = &mut self.renderer else {
             return Ok(Vec::new());
@@ -2486,6 +2501,7 @@ impl NetApp {
         if self.advance(now, dt) {
             event_loop.exit();
         }
+        self.frame_gap.step_done("logique", Instant::now());
         // GPU perdu : la partie et la connexion continuent, le rendu est recréé (phase 120).
         match self
             .gpu
@@ -2503,6 +2519,7 @@ impl NetApp {
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.names.gpu_lost();
+                self.typing_strip.gpu_lost();
                 self.update_screen.gpu_lost();
                 self.session.chat.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
@@ -2528,6 +2545,7 @@ impl NetApp {
             return Ok(());
         }
         let drawn = self.draw_window(event_loop, now, dt);
+        self.frame_gap.step_done("dessin", Instant::now());
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
@@ -2921,11 +2939,15 @@ impl NetApp {
                 self.screens.names(),
             );
             let mut sprites = self.names.sprites(renderer, &camera, size)?;
-            sprites.extend(self.hud.sprites(&labels, renderer, &camera, size)?);
+            let mut display = self.hud.sprites(&labels, renderer, &camera, size)?;
+            sprites.extend_from_slice(&display);
             sprites.extend(touch);
             if let Some(ui) = &mut self.game_ui {
-                sprites.extend(ui.sprites(&session.engine.world, renderer, &camera, size)?);
+                let screens = ui.sprites(&session.engine.world, renderer, &camera, size)?;
+                sprites.extend_from_slice(&screens);
+                display.extend(screens);
             }
+            self.game_display = display;
             let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
             let bubble = |id: u32| self.names.bubble_at(id, &camera, aspect);
             sprites.extend(session.chat.sprites(renderer, &camera, size, &bubble)?);
@@ -2941,6 +2963,14 @@ impl NetApp {
             );
             sprites.extend(self.update_screen.sprites(
                 session.net.update_notice(),
+                renderer,
+                &camera,
+                size,
+            )?);
+            let line = session.typed_line();
+            sprites.extend(self.typing_strip.sprites(
+                line.as_ref(),
+                self.ime.covered(),
                 renderer,
                 &camera,
                 size,
@@ -2980,7 +3010,8 @@ impl NetApp {
             self.screens.names(),
         );
         let mut sprites = self.names.sprites(renderer, &self.camera, size)?;
-        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
+        let mut display = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        sprites.extend_from_slice(&display);
         sprites.extend(touch);
         sprites.extend(self.net_graph.sprites(
             self.session.net.monitor(),
@@ -2990,8 +3021,11 @@ impl NetApp {
         )?);
         if let Some(ui) = &mut self.game_ui {
             let world = &self.session.engine.world;
-            sprites.extend(ui.sprites(world, renderer, &self.camera, size)?);
+            let screens = ui.sprites(world, renderer, &self.camera, size)?;
+            sprites.extend_from_slice(&screens);
+            display.extend(screens);
         }
+        self.game_display = display;
         sprites.extend(self.admin_panel.sprites(
             &self.session.net,
             renderer,
@@ -3017,6 +3051,14 @@ impl NetApp {
                 .chat
                 .sprites(renderer, &self.camera, size, &position_of)?,
         );
+        let line = self.session.typed_line();
+        sprites.extend(self.typing_strip.sprites(
+            line.as_ref(),
+            self.ime.covered(),
+            renderer,
+            &self.camera,
+            size,
+        )?);
         let world = &self.session.engine.world;
         sprites.extend(self.loading.sprites(world, renderer, &self.camera, size)?);
         if crate::view2d::has_advanced_2d(&mut self.session.engine.world) {
@@ -3352,6 +3394,7 @@ impl ApplicationHandler for NetApp {
                 self.release_all();
             }
             WindowEvent::RedrawRequested => {
+                self.frame_gap.frame_started(Instant::now());
                 if let Err(err) = self.redraw(event_loop) {
                     self.error = Some(err);
                     event_loop.exit();
@@ -3393,12 +3436,14 @@ impl ApplicationHandler for NetApp {
             .as_ref()
             .filter(|_| !self.background && pause.is_none())
         {
-            let session = &self.session;
-            let caret = session
-                .chat
-                .caret()
-                .or_else(|| GameUi::caret(&session.engine.world));
-            self.ime.update(window, caret);
+            let line = self.session.typed_line();
+            if let Some(edit) = self.ime.update(window, line.as_ref()) {
+                if self.session.chat.typing() {
+                    self.session.chat.edit(&edit);
+                } else {
+                    GameUi::edit_line(&mut self.session.engine.world, &edit);
+                }
+            }
             window.request_redraw();
         }
     }
@@ -3480,6 +3525,7 @@ pub fn run_session(
         window_choice: crate::player_options::WindowChoice::default(),
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
         ime: ImeWindow::default(),
+        typing_strip: TypingStrip::new(assets.clone()),
         trigger: false,
         net_graph: NetGraph::new(assets.clone(), net_graph),
         names: NameTags::new(assets.clone()),
@@ -3499,6 +3545,7 @@ pub fn run_session(
         touch,
         pad,
         touch_overlay: TouchOverlay::new(assets),
+        game_display: Vec::new(),
         user_dir,
         race_held: (false, false),
         mouse_captured: false,
@@ -3581,12 +3628,13 @@ pub fn run_session(
     if let Some(path) = &screenshot {
         app.session.screenshot(path)?;
     }
-    if app.closed.as_ref().is_some_and(|closed| closed()) {
-        // Même raison qu'en solo : ne pas attendre la carte graphique. La session, elle, se ferme
-        // et prévient le serveur.
-        std::mem::forget(app.renderer.take());
+    let status = app.session.exit_status();
+    if cfg!(target_os = "android") {
+        // Même raison qu'en solo : ne rien attendre. Le serveur, lui, est prévenu.
+        app.session.net.disconnect();
+        std::mem::forget(app);
     }
-    app.session.exit_status()
+    status
 }
 
 /// Un serveur qui écoute sur toutes les interfaces annonce `http://0.0.0.0:port` (ou

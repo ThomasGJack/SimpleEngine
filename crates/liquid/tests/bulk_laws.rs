@@ -57,6 +57,26 @@ fn still_water_stays_still() {
     assert!(pace < 0.03);
 }
 
+/// Les fils réservés aux liquides changent le temps de calcul, jamais le liquide.
+#[test]
+fn threads_of_their_own_do_not_change_the_liquid() {
+    let fall = || {
+        let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 0.004);
+        bulk.fill(Vec3::ZERO, Vec3::new(0.06, 0.08, 0.06), |_| true);
+        let high = Vec3::new(0.12, 1.0, 0.06);
+        bulk.advance(0.2, &|p: Vec3| (boxed(p, Vec3::ZERO, high), Vec3::ZERO));
+        assert!(bulk.parcels.len() > 5_000, "{} points", bulk.parcels.len());
+        bulk.skin()
+    };
+    let shared = fall();
+    se_core::set_beside_threads(3);
+    let own = std::thread::spawn(move || se_core::par_beside(fall));
+    assert!(
+        shared == own.join().unwrap(),
+        "le liquide dépend des fils qui le calculent"
+    );
+}
+
 /// Chaque point à moins de `margin` de sa loi.
 fn follows(name: &str, margin: f32) {
     let run = laws::run(name).unwrap();

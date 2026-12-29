@@ -65,6 +65,7 @@ mod myriade;
 mod nature;
 mod occlusion;
 mod panels;
+mod panes;
 mod pipelines;
 mod planet;
 mod post;
@@ -189,9 +190,10 @@ pub use swarm::{SwarmBody, SwarmKind};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;
 pub use volume::{
-    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GasState, MAX_VOLUMES, VOLUME_STEP, VolumeGrid,
-    VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
-    flame_height, plume_velocity,
+    AIR_HEAT_CAPACITY, AIR_TEMPERATURE, COARSEST_FINENESS, ENGINE_PER_LUX, FUEL_HEAT, FireSample,
+    FireTrial, FireTrialAsk, GasState, MAX_VOLUMES, VOLUME_STEP, VolumeGrid, VolumeParams,
+    VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fire_length, fireball,
+    flame_height,
 };
 pub use wear::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 pub use wildlife::WILDLIFE;

@@ -162,10 +162,6 @@ struct Hulls {
 /// Morceaux découpés en un tick après lesquels le reste attend le suivant : une vitre.
 const CUT_PER_TICK: usize = 200;
 
-/// Morceaux dont un même cœur calcule les formes d'affilée : en dessous, réveiller un autre cœur
-/// coûte plus qu'il ne fait gagner.
-const HULLS_PER_TASK: usize = 16;
-
 /// Forme de collision d'un morceau. Ses faces sont connues depuis la découpe : l'enveloppe de ses
 /// sommets n'est cherchée que si l'arrondi les a mal refermées.
 fn hull(shape: &Convex) -> Option<rp::SharedShape> {
@@ -179,18 +175,16 @@ fn hull(shape: &Convex) -> Option<rp::SharedShape> {
     })
 }
 
-/// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
-fn hulls(pattern: &Pattern) -> Vec<Hulls> {
-    se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
-        let held = hull(&shard.shape);
-        let loose = held.as_ref().and_then(|held| {
-            let small = held.as_convex_polyhedron()?.clone();
-            let small = small.scaled(v(Vec3::splat(SHRINK)))?;
-            let unit = rp::Shape::mass_properties(&small, 1.0);
-            Some((rp::SharedShape::new(small), unit))
-        });
-        Hulls { held, loose }
-    })
+/// Les deux formes d'un morceau.
+fn hulls_of(shard: &Shard) -> Hulls {
+    let held = hull(&shard.shape);
+    let loose = held.as_ref().and_then(|held| {
+        let small = held.as_convex_polyhedron()?.clone();
+        let small = small.scaled(v(Vec3::splat(SHRINK)))?;
+        let unit = rp::Shape::mass_properties(&small, 1.0);
+        Some((rp::SharedShape::new(small), unit))
+    });
+    Hulls { held, loose }
 }
 
 /// Corps physiques d'un objet brisé.
@@ -748,6 +742,16 @@ fn known_pattern(world: &World, ruins: &Ruins, entity: Entity) -> Option<Arc<Pat
     (live.seen[0] == modified::<Rubble>(world, entity)).then(|| live.pattern.clone())
 }
 
+/// Découpe de l'objet brisé `entity`, dont l'état est `rubble` : celle que le calcul a déjà
+/// faite si elle est à jour, sinon une neuve.
+#[must_use]
+pub fn pattern_of(world: &World, entity: Entity, rubble: &Rubble) -> Arc<Pattern> {
+    world
+        .get_resource::<Ruins>()
+        .and_then(|ruins| known_pattern(world, ruins, entity))
+        .unwrap_or_else(|| Arc::new(Pattern::new(rubble)))
+}
+
 fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
     if let Some(live) = ruins.live.remove(&entity) {
         for handle in live.bodies.into_iter().flatten() {
@@ -771,10 +775,18 @@ fn rebuild(
     let known = known_pattern(world, ruins, entity)
         .and_then(|p| Some((p, ruins.live.get(&entity)?.hulls.clone())));
     let (pattern, hulls) = known.unwrap_or_else(|| {
-        let pattern = pattern.unwrap_or_else(|| Arc::new(Pattern::new(&rubble)));
-        let hulls = Arc::new(hulls(&pattern));
+        let (pattern, hulls) = match pattern {
+            Some(pattern) => {
+                let hulls = pattern.shards.iter().map(hulls_of).collect();
+                (pattern, hulls)
+            }
+            None => {
+                let (pattern, hulls) = Pattern::shaped(&rubble, hulls_of);
+                (Arc::new(pattern), hulls)
+            }
+        };
         ruins.cut += hulls.len();
-        (pattern, hulls)
+        (pattern, Arc::new(hulls))
     });
     drop_live(physics, ruins, entity);
     let Some(frame) = Frame::of(world, entity) else {

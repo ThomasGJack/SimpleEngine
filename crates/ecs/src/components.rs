@@ -54,6 +54,9 @@ impl Transform {
     /// `alpha` = 0 donne `self`, 1 donne `next`. La rotation suit le plus court chemin.
     #[must_use]
     pub fn lerp(&self, next: &Self, alpha: f32) -> Self {
+        if self == next {
+            return *next;
+        }
         let mut delta = (next.rotation - self.rotation) % std::f32::consts::TAU;
         if delta > std::f32::consts::PI {
             delta -= std::f32::consts::TAU;

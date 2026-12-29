@@ -198,9 +198,10 @@ impl Matter {
     }
 
     /// Fait suivre à `s` le mouvement `spin` (gradient de vitesse, une ligne par composante)
-    /// pendant `dt`, puis le ramène à ce que la matière supporte.
+    /// pendant `dt`, puis le ramène à ce que la matière supporte. Rend, pour une pâte, la vitesse à
+    /// laquelle elle coule (1/s) : nulle sous son seuil, où elle n'est qu'élastique.
     #[inline]
-    pub fn follow(&self, s: &mut Strain, spin: &[Vec3; 3], dt: f32) {
+    pub fn follow(&self, s: &mut Strain, spin: &[Vec3; 3], dt: f32) -> f32 {
         let [r0, r1, r2] = *spin;
         let trace = r0.x + r1.y + r2.z;
         // Rotation (demi-différences) et déformation.
@@ -219,19 +220,12 @@ impl Matter {
             zx + wy * (xx - zz) + wz * yz - wx * xy + g * 0.5 * (r2.x + r0.z),
         ];
         s.swell += trace * dt;
-        let slip = |a: f32, b: f32| (a + b) * (a + b);
-        let stretch = |a: f32| (a - third) * (a - third);
-        let rate = (2.0 * (stretch(r0.x) + stretch(r1.y) + stretch(r2.z))
-            + slip(r0.y, r1.x)
-            + slip(r1.z, r2.y)
-            + slip(r2.x, r0.z))
-        .sqrt();
-        self.give_way(s, rate, dt);
+        self.give_way(s, shear_rate(spin), dt)
     }
 
     /// Ramène `s` sur la limite de la matière.
     #[inline]
-    fn give_way(&self, s: &mut Strain, rate: f32, dt: f32) {
+    fn give_way(&self, s: &mut Strain, rate: f32, dt: f32) -> f32 {
         let ease = |s: &mut Strain, to: f32| s.shear.iter_mut().for_each(|v| *v *= to);
         match self.nature {
             Nature::Dry { slope, rush, size } => {
@@ -239,7 +233,7 @@ impl Matter {
                 if p <= 0.0 {
                     // Grains écartés : ils ne se portent plus.
                     s.shear = [0.0; 6];
-                    return;
+                    return 0.0;
                 }
                 // Nombre d'inertie : vitesse de cisaillement, face au temps qu'un grain met à
                 // retomber dans le creux suivant.
@@ -282,11 +276,11 @@ impl Matter {
             } => {
                 if s.swell > self.parting() {
                     s.shear = [0.0; 6];
-                    return;
+                    return 0.0;
                 }
                 let felt = s.steepest();
                 if felt <= yield_stress {
-                    return;
+                    return 0.0;
                 }
                 // τ essai − τ = G dt γ̇, avec τ = seuil + consistance γ̇ⁿ.
                 let give = self.shear * dt;
@@ -301,7 +295,23 @@ impl Matter {
                     }
                 }
                 ease(s, (felt - give * rate).max(yield_stress) / felt);
+                return rate;
             }
         }
+        0.0
     }
+}
+
+/// Vitesse de cisaillement (1/s) d'un gradient de vitesse, une ligne par composante.
+#[inline]
+pub(crate) fn shear_rate(spin: &[Vec3; 3]) -> f32 {
+    let [r0, r1, r2] = *spin;
+    let third = (r0.x + r1.y + r2.z) / 3.0;
+    let slip = |a: f32, b: f32| (a + b) * (a + b);
+    let stretch = |a: f32| (a - third) * (a - third);
+    (2.0 * (stretch(r0.x) + stretch(r1.y) + stretch(r2.z))
+        + slip(r0.y, r1.x)
+        + slip(r1.z, r2.y)
+        + slip(r2.x, r0.z))
+    .sqrt()
 }

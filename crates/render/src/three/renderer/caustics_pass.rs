@@ -3,9 +3,10 @@
 
 use super::*;
 use crate::three::caustics::{
-    CausticPlan, CausticScreen, Launch, PlanInput, REALTIME_LAMPS, REFERENCE_LAMPS, ScreenInput,
-    pools as smoothed_pools,
+    Bender, CausticPlan, CausticScreen, Launch, PlanInput, REALTIME_LAMPS, REFERENCE_LAMPS,
+    ScreenInput, pools as smoothed_pools,
 };
+use crate::three::panes::{PaneChoice, PaneRaw};
 use crate::three::pipelines::Job;
 use crate::three::raytrace::TraceInstance;
 use crate::three::reference::{CausticLight, hash_words};
@@ -32,7 +33,9 @@ pub(super) enum CausticUse {
 }
 
 /// Forme du maillage `mesh` de `instance`, s'il concentre la lumière qui le traverse ou s'y reflète.
-fn bends_light(instance: &ModelInstance, mesh: &GpuMesh) -> Option<Sphere> {
+/// `exact` (image de référence) : aussi un cube aplati en vitre, dont le reflet éclaire ce qui est
+/// devant ; le temps réel le calcule sans photon (`panes.rs`).
+fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, exact: bool) -> Option<Bender> {
     let shape = mesh.bend.filter(|_| !mesh.open)?;
     let own = (instance.material.as_ref()).filter(|m| !m.keep_model_color);
     let glass = own.or(mesh.glass.as_deref());
@@ -44,15 +47,48 @@ fn bends_light(instance: &ModelInstance, mesh: &GpuMesh) -> Option<Sphere> {
     if !clear && !mirror {
         return None;
     }
-    let scale = (instance.transform.to_scale_rotation_translation().0.abs()).max_element();
+    let scale = instance.transform.to_scale_rotation_translation().0;
+    let (radius, share) =
+        (shape.stretched(scale)).or_else(|| exact.then(|| (shape.reach(scale), 1.0)))?;
     let sphere = Sphere {
         center: instance.transform.transform_point3(shape.center),
-        radius: shape.radius * scale,
+        radius,
     };
-    (sphere.center.is_finite() && sphere.radius > 0.0 && sphere.radius < LARGEST).then_some(sphere)
+    (sphere.center.is_finite() && sphere.radius > 0.0 && sphere.radius < LARGEST).then_some(
+        Bender {
+            key: (0, 0),
+            sphere,
+            share,
+        },
+    )
 }
 
 impl Renderer3d {
+    /// Lot 33 : vitres plates dont le reflet du soleil est calculé pour chaque surface dessinée.
+    pub(super) fn sun_panes(&self, eye: Vec3, order: &[&ModelInstance]) -> Vec<PaneRaw> {
+        let mut panes = PaneChoice::new(eye);
+        for instance in order {
+            let own = (instance.material.as_ref()).filter(|m| !m.keep_model_color);
+            if own.is_some_and(|m| m.shading != ShadingModel::Glass) {
+                continue;
+            }
+            let Some(model) = (self.models.get(instance.model.0 as usize))
+                .filter(|m| m.bends && !m.is_animated() && !m.reshaped)
+            else {
+                continue;
+            };
+            for mesh in &model.meshes {
+                if let (Some(shape), Some(glass)) = (
+                    mesh.bend.filter(|_| !mesh.open),
+                    own.or(mesh.glass.as_deref()),
+                ) {
+                    panes.add(&shape, glass, (instance.transform, instance.tint));
+                }
+            }
+        }
+        panes.rows()
+    }
+
     /// Surfaces qui concentrent la lumière à cette image. Vide tant que leurs programmes se
     /// compilent : la lumière traverse alors tout droit.
     pub(super) fn plan_caustics(
@@ -64,6 +100,7 @@ impl Renderer3d {
         (view_proj, msaa): (Mat4, u32),
     ) -> CausticPlan {
         let models = &self.models;
+        let exact = used == CausticUse::World;
         let surfaces: Vec<_> = par_chunks(order, |part, start| {
             let mut found = Vec::new();
             for (k, instance) in part.iter().enumerate() {
@@ -74,9 +111,10 @@ impl Renderer3d {
                     continue;
                 }
                 for (m, mesh) in model.meshes.iter().enumerate() {
-                    if let Some(sphere) = bends_light(instance, mesh) {
-                        found.push((((start + k) as u32, m), sphere));
-                    }
+                    found.extend(bends_light(instance, mesh, exact).map(|b| Bender {
+                        key: ((start + k) as u32, m),
+                        ..b
+                    }));
                 }
             }
             found
@@ -214,8 +252,6 @@ impl Renderer3d {
                 bytemuck::cast_slice(&[raw.radius.to_bits(), raw.light]),
             );
         }
-        let (sun, color) = (f.sun_dir.to_array(), f.sun_color.to_array());
-        key = hash_words(key, bytemuck::cast_slice(&[sun, color]));
         let floor = if waves {
             WAVES
         } else if tlas.any_moving {
@@ -231,6 +267,7 @@ impl Renderer3d {
             eye: f.camera,
             size: g.size,
             traced,
+            still: f.reset,
         };
         let pools = smoothed_pools(&light.scene, &launch);
         let units = reference.throw_to_screen(gpu, encoder, tlas, &launch, (&buffer, g.depth));
@@ -255,6 +292,7 @@ impl Renderer3d {
                 eye: f.camera,
                 units,
                 key,
+                sun: (f.sun_dir, f.sun_color),
                 floor,
                 reset: f.reset,
                 pools,

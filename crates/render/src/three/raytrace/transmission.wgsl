@@ -6,8 +6,43 @@ fn material_of(hit: RayIntersection) -> u32 {
 // Phase 121 : part de chaque couleur laissée par les objets transparents entre un point et une
 // lampe : le verre teinte la lumière. Demande `mask_blocked(origin, dir, t_max, mask) -> bool`,
 // `meets_moving(origin, dir, t_max) -> bool` (le rayon peut toucher `tlas_moving`), `tlas`, `tlas_moving` et `materials`.
-// Demande aussi `let_by(i) -> vec3<f32>`, part laissée par chaque face du matériau `i`.
+// Demande aussi `let_by(i) -> vec3<f32>`, part laissée par chaque face du matériau `i` vue droit devant.
 //
+// Part de chaque couleur laissée par la face touchée. `through` compte le reflet d'une face vue droit
+// devant ; en biais, le verre plat renvoie plus et laisse moins (Fresnel). Lot 33 : `flags`, écrit par
+// `MeshData::flat_glass`, dit comment ses faces sont tournées.
+fn face_lets(hit: RayIntersection, origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    let i = material_of(hit);
+    let through = let_by(i);
+    let flags = materials[i].flags;
+    if (flags & 12u) == 0u {
+        return through;
+    }
+    let to_object = hit.world_to_object;
+    // Normale dans l'objet : écrite dans `flags`, ou celle du cube au point touché.
+    var n = unpack_flat(flags >> 12u);
+    if (flags & 8u) != 0u {
+        let at = abs(to_object * vec4<f32>(origin + dir * hit.t, 1.0));
+        n = select(vec3<f32>(0.0), vec3<f32>(1.0), at >= vec3<f32>(max(at.x, max(at.y, at.z))));
+    }
+    let turned = n * mat3x3<f32>(to_object[0], to_object[1], to_object[2]);
+    let c = min(abs(dot(turned, dir)) / max(length(turned), 1e-20), 1.0);
+    let ior = 1.0 + f32((flags >> 4u) & 255u) / 128.0;
+    let inside = sqrt(max(1.0 - (1.0 - c * c) / (ior * ior), 0.0));
+    let s = (c - ior * inside) / (c + ior * inside);
+    let p = (ior * c - inside) / (ior * c + inside);
+    let r = (ior - 1.0) / (ior + 1.0);
+    return through * (1.0 - 0.5 * (s * s + p * p)) / (1.0 - r * r);
+}
+
+// Direction rangée en deux fois 10 bits (octaèdre).
+fn unpack_flat(bits: u32) -> vec3<f32> {
+    let e = vec2<f32>(f32(bits & 1023u), f32((bits >> 10u) & 1023u)) / 511.0 - 1.0;
+    let n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+    let back = max(-n.z, 0.0);
+    return vec3<f32>(n.xy - select(vec2<f32>(-back), vec2<f32>(back), n.xy >= vec2<f32>(0.0)), n.z);
+}
+
 // Ici, un objet transparent est déjà connu sur le chemin. Le parcours s'arrête quand il ne reste
 // plus un millième de la lumière.
 fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
@@ -16,7 +51,7 @@ fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     var rq: ray_query;
     rayQueryInitialize(&rq, tlas, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
     for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&rq); i++) {
-        through *= let_by(material_of(rayQueryGetCandidateIntersection(&rq)));
+        through *= face_lets(rayQueryGetCandidateIntersection(&rq), origin, dir);
     }
     if !meets_moving(origin, dir, t_max) {
         return through;
@@ -24,7 +59,7 @@ fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     var moving: ray_query;
     rayQueryInitialize(&moving, tlas_moving, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
     for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&moving); i++) {
-        through *= let_by(material_of(rayQueryGetCandidateIntersection(&moving)));
+        through *= face_lets(rayQueryGetCandidateIntersection(&moving), origin, dir);
     }
     return through;
 }

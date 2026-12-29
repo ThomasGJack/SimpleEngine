@@ -35,6 +35,7 @@ use std::path::Path;
 use gilrs::{Axis, Button};
 use serde::{Deserialize, Serialize};
 
+use crate::cover::ScreenCover;
 use crate::gesture::Gestures;
 use crate::{Binding, Gesture, InputError, InputMap, InputState, Motion, PhysicalInput};
 
@@ -280,8 +281,15 @@ impl TouchLayout {
 
     /// Disposition déduite des liaisons de manette d'un jeu : un manche pour se déplacer, un
     /// pour regarder, un bouton par action. `None` si le jeu n'a ni liaison de manette ni geste.
+    /// Les boutons portent le nom français des actions ([`crate::action_name`]).
     #[must_use]
     pub fn from_map(map: &InputMap) -> Option<Self> {
+        Self::from_map_named(map, &|action| crate::action_name(action, true))
+    }
+
+    /// Comme [`TouchLayout::from_map`], avec le texte que `name` donne à chaque action.
+    #[must_use]
+    pub fn from_map_named(map: &InputMap, name: &dyn Fn(&str) -> String) -> Option<Self> {
         let actions: Vec<(&str, Vec<Binding>)> = map
             .actions()
             .map(|action| {
@@ -305,6 +313,24 @@ impl TouchLayout {
             .find(|b| bound(b))
             .map(|b| b.to_string())
         };
+        // La croix remplace un manche, elle ne le complète pas : « phares » en haut de la croix
+        // n'a rien à faire sur le manche qui tourne le volant.
+        let steers = [Axis::LeftStickX, Axis::LeftStickY]
+            .into_iter()
+            .any(|axis| {
+                [true, false].map(|positive| bound(&Binding::PadAxis { axis, positive }))
+                    != [false; 2]
+            });
+        let cross = |button: Button| {
+            let (action, _) = actions
+                .iter()
+                .find(|(_, b)| b.contains(&Binding::PadButton(button)))?;
+            (!steers
+                || ["up", "down", "left", "right", "forward", "back"]
+                    .iter()
+                    .any(|d| action.ends_with(d)))
+            .then_some(button)
+        };
         let stick = |zone, sides: [Option<String>; 4]| {
             let [left, right, up, down] = sides;
             [&left, &right, &up, &down]
@@ -323,10 +349,10 @@ impl TouchLayout {
             stick(
                 [0.0, 0.25, 0.45, 1.0],
                 [
-                    direction(Axis::LeftStickX, false, Some(Button::DPadLeft)),
-                    direction(Axis::LeftStickX, true, Some(Button::DPadRight)),
-                    direction(Axis::LeftStickY, true, Some(Button::DPadUp)),
-                    direction(Axis::LeftStickY, false, Some(Button::DPadDown)),
+                    direction(Axis::LeftStickX, false, cross(Button::DPadLeft)),
+                    direction(Axis::LeftStickX, true, cross(Button::DPadRight)),
+                    direction(Axis::LeftStickY, true, cross(Button::DPadUp)),
+                    direction(Axis::LeftStickY, false, cross(Button::DPadDown)),
                 ],
             ),
             // Une visée à la souris se fait au doigt, bien plus précis qu'un manche.
@@ -351,16 +377,32 @@ impl TouchLayout {
         .into_iter()
         .flatten()
         .collect();
+        // Une action a un seul bouton, et une place un seul bouton : gâchettes et boutons de
+        // tranche partagent la leur.
+        let on_stick: Vec<String> = controls
+            .iter()
+            .flat_map(TouchControl::binding_texts)
+            .map(str::to_owned)
+            .collect();
+        let mut placed: Vec<(&str, [f32; 2])> = Vec::new();
         for (button, at) in BUTTON_PLACES {
             let binding = Binding::PadButton(button);
-            if let Some((action, _)) = actions.iter().find(|(_, b)| b.contains(&binding)) {
-                controls.push(TouchControl::Button {
-                    at,
-                    size: BUTTON_SIZE,
-                    label: (*action).to_owned(),
-                    binding: binding.to_string(),
-                });
+            let text = binding.to_string();
+            let Some((action, bindings)) = actions.iter().find(|(_, b)| b.contains(&binding))
+            else {
+                continue;
+            };
+            let steered = bindings.iter().any(|b| on_stick.contains(&b.to_string()));
+            if steered || placed.iter().any(|(a, p)| a == action || *p == at) {
+                continue;
             }
+            placed.push((action, at));
+            controls.push(TouchControl::Button {
+                at,
+                size: BUTTON_SIZE,
+                label: name(action),
+                binding: text,
+            });
         }
         // Un jeu fait seulement de gestes n'a rien à afficher, mais écoute les doigts.
         (!controls.is_empty() || binds(map, |b| matches!(b, Binding::Touch(_)))).then_some(Self {
@@ -387,7 +429,7 @@ fn binds(map: &InputMap, wanted: impl Fn(&Binding) -> bool) -> bool {
 }
 
 /// Place des boutons d'une manette sur l'écran, sous le pouce droit.
-const BUTTON_PLACES: [(Button, [f32; 2]); 10] = [
+const BUTTON_PLACES: [(Button, [f32; 2]); 12] = [
     (Button::South, [0.86, 0.84]),
     (Button::East, [0.945, 0.68]),
     (Button::West, [0.765, 0.72]),
@@ -398,6 +440,8 @@ const BUTTON_PLACES: [(Button, [f32; 2]); 10] = [
     (Button::LeftTrigger, [0.055, 0.22]),
     (Button::Start, [0.94, 0.12]),
     (Button::Select, [0.83, 0.12]),
+    (Button::DPadUp, [0.72, 0.12]),
+    (Button::DPadDown, [0.61, 0.12]),
 ];
 
 impl TouchControl {
@@ -552,6 +596,10 @@ pub struct TouchControls {
     controls: Vec<TouchControl>,
     /// Commandes sans effet dans le contexte en cours : ni dessinées, ni touchées.
     hidden: Vec<bool>,
+    /// Ce que l'affichage du jeu couvre : les boutons se posent à côté.
+    cover: ScreenCover,
+    /// Les boutons sont à replacer.
+    crowded: bool,
     /// Le joueur déplace ses boutons.
     editing: bool,
     fingers: Vec<Finger>,
@@ -579,6 +627,8 @@ impl TouchControls {
             .collect();
         Self {
             hidden: vec![false; controls.len()],
+            cover: ScreenCover::default(),
+            crowded: false,
             layout,
             settings,
             controls,
@@ -617,6 +667,7 @@ impl TouchControls {
             .map(|c| c.adjusted(&settings))
             .collect();
         self.settings = settings;
+        self.crowded = true;
         self.release_all();
     }
 
@@ -638,9 +689,46 @@ impl TouchControls {
 
     /// Ne garde que les commandes choisies par `keep`.
     pub fn show_where(&mut self, keep: impl Fn(&TouchControl) -> bool) {
-        self.hidden = self.controls.iter().map(|c| !keep(c)).collect();
+        let hidden = self.controls.iter().map(|c| !keep(c)).collect();
+        self.crowded |= self.hidden != hidden;
+        self.hidden = hidden;
         let hidden = &self.hidden;
         self.fingers.retain(|f| !hidden[f.control]);
+    }
+
+    /// Dit ce que l'affichage du jeu montre (gauche, haut, droite, bas, en parts de l'écran),
+    /// `dt` secondes après la dernière fois. Un bouton posé dessus se décale à la place libre la
+    /// plus proche ; ceux que le joueur a placés ne bougent pas, ni aucun tant qu'un doigt en
+    /// tient un.
+    pub fn avoid(&mut self, shown: &[[f32; 4]], aspect: f32, dt: f32) {
+        self.crowded |= self.cover.read(shown, aspect, dt);
+        let is_button = |c: &TouchControl| matches!(c, TouchControl::Button { .. });
+        let pressing = self
+            .fingers
+            .iter()
+            .any(|f| is_button(&self.controls[f.control]));
+        if !self.crowded || self.editing || pressing {
+            return;
+        }
+        self.crowded = false;
+        let (visible, wanted): (Vec<usize>, Vec<_>) = self
+            .layout
+            .controls
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !self.hidden[*i])
+            .filter_map(|(i, control)| match control.adjusted(&self.settings) {
+                TouchControl::Button {
+                    at, size, binding, ..
+                } => Some((i, (at, size, !self.settings.places.contains_key(&binding)))),
+                _ => None,
+            })
+            .unzip();
+        for (i, place) in visible.into_iter().zip(self.cover.arrange(&wanted)) {
+            if let TouchControl::Button { at, .. } = &mut self.controls[i] {
+                *at = place;
+            }
+        }
     }
 
     /// Le joueur déplace ses boutons du doigt (`true`), ou joue de nouveau.
@@ -999,6 +1087,67 @@ jump = ["Key:Space", "Pad:South"]
         assert_eq!(step(&mut touch), (0.0, false, false));
         // Au milieu de l'écran : pas de commande, le doigt reste une souris.
         assert!(!touch.start(3, [0.5, 0.1], ASPECT));
+    }
+
+    /// Le jeu de course : chaque action a un bouton lisible, seul à sa place, et le manche ne
+    /// commande que le volant.
+    #[test]
+    fn a_race_has_readable_buttons_side_by_side() {
+        let map = include_str!("../../race/src/input.toml");
+        let map = InputMap::from_toml_str(map, Path::new("input.toml")).unwrap();
+        let layout = TouchLayout::from_map(&map).unwrap();
+        let mut places = Vec::new();
+        let mut labels = Vec::new();
+        for control in &layout.controls {
+            match control {
+                TouchControl::Button { at, label, .. } => {
+                    assert!(!label.contains('_'), "nom brut : {label}");
+                    assert!(!places.contains(at), "{label} sur un autre bouton");
+                    assert!(!labels.contains(label), "{label} deux fois");
+                    places.push(*at);
+                    labels.push(label.clone());
+                }
+                TouchControl::Stick { zone, up, down, .. } if zone[0] == 0.0 => {
+                    assert_eq!((up, down), (&None, &None));
+                }
+                _ => {}
+            }
+        }
+        for wanted in [
+            "Gaz",
+            "Freiner",
+            "Frein à main",
+            "Vue",
+            "Replacer",
+            "Klaxon",
+            "Phares",
+        ] {
+            assert!(labels.iter().any(|l| l == wanted), "{wanted} : {labels:?}");
+        }
+        // Le classement en haut à gauche : le klaxon se met à côté, et le doigt l'y trouve.
+        let mut touch = TouchControls::new(layout.clone());
+        let ranking = [[0.0, 0.0, 0.2, 0.42]];
+        touch.avoid(&ranking, ASPECT, 0.0);
+        let place = |touch: &TouchControls| {
+            touch.shapes(ASPECT).into_iter().find_map(|s| match s {
+                TouchShape::Button { at, label, .. } if label == "Klaxon" => Some(at),
+                _ => None,
+            })
+        };
+        let moved = place(&touch).unwrap();
+        assert!(
+            moved[0] - 0.08 / ASPECT >= 0.19 || moved[1] - 0.08 >= 0.4,
+            "{moved:?}"
+        );
+        assert!(touch.start(1, moved, ASPECT));
+        assert_eq!(touch.held_by(1), Some("Klaxon"));
+        assert!(touch.end(1, ASPECT));
+        // Le joueur l'a posé là lui-même : il y reste.
+        let mut mine = layout.settings.clone();
+        mine.places.insert("Pad:LeftTrigger".to_owned(), [0.1, 0.1]);
+        touch.set_settings(mine);
+        touch.avoid(&ranking, ASPECT, 1.0);
+        assert_eq!(place(&touch), Some([0.1, 0.1]));
     }
 
     #[test]

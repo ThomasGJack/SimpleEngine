@@ -535,6 +535,63 @@ pub fn prism_colours(r: &mut OffscreenRenderer) -> Result<Vec<Law>, RenderError>
     }])
 }
 
+/// Reflet du soleil sur le sol, devant une vitre faite d'un cube aplati : éclairement du sol, en parts de
+/// celui du soleil seul.
+///
+/// # Errors
+/// Carte graphique sans ray tracing, ou image refusée.
+pub fn pane_reflection(r: &mut OffscreenRenderer) -> Result<Vec<Law>, RenderError> {
+    let ground = r.load_model(&ModelData::plane(8.0, [1.0; 4]))?;
+    let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
+    let all = [
+        ModelInstance {
+            material: Some(white(0.0)),
+            ..ModelInstance::new(ground, Mat4::IDENTITY)
+        },
+        ModelInstance {
+            transform: Mat4::from_translation(Vec3::Y * 0.51)
+                * Mat4::from_scale(Vec3::new(1.0, 1.0, 0.006)),
+            material: Some(glass(CROWN)),
+            ..ModelInstance::new(cube, Mat4::IDENTITY)
+        },
+    ];
+    // Le soleil arrive de devant, à 45° : le reflet couvre le sol jusqu'à un mètre de la vitre.
+    let d = Vec3::new(0.0, -1.0, -1.0).normalize();
+    let mut f = frame(&all, camera(Vec3::new(0.0, 1.0, 3.0), Vec3::ZERO), 0.0);
+    f.light = sun(d, 1.0);
+    // Au milieu du reflet, puis loin de la vitre ; plusieurs mesures effacent le grain des photons.
+    let probes: Vec<LightProbe> = (0..64)
+        .map(|k| LightProbe::Received {
+            position: Vec3::new(
+                (k % 8) as f32 * 0.06 - 0.21,
+                0.0,
+                if k < 32 { 0.35 } else { 2.0 } + (k % 32 / 8) as f32 * 0.08,
+            ),
+            normal: Vec3::Y,
+        })
+        .collect();
+    let how = MeterSettings {
+        bounces: &[0],
+        precision: 0.005,
+        max_samples: 1 << 16,
+    };
+    let read = &r.measure_light(&f, &probes, &how)?[0];
+    let green: Vec<f32> = read.iter().map(|l| l.color[1]).collect();
+    let sum = |part: &[f32]| part.iter().sum::<f32>();
+    // Fresnel à 45° sur les deux faces, et tous les allers et retours dans le verre.
+    let (cos, sin2) = (-d.z, (1.0 + d.z) * (1.0 - d.z));
+    let inside = (1.0 - sin2 / (CROWN * CROWN)).sqrt();
+    let s = (cos - CROWN * inside) / (cos + CROWN * inside);
+    let p = (CROWN * cos - inside) / (CROWN * cos + inside);
+    let both = |face: f32| 2.0 * face / (1.0 + face);
+    let expected = 1.0 + 0.5 * (both(s * s) + both(p * p));
+    Ok(vec![Law {
+        name: "vitre/reflet du soleil",
+        value: sum(&green[..32]) / sum(&green[32..]),
+        expected,
+    }])
+}
+
 /// Part de la lumière d'un ciel uniforme qui entre dans un milieu d'indice `n`.
 fn enters(n: f32) -> f32 {
     const STEPS: usize = 256;

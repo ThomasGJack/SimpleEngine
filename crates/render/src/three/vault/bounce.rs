@@ -85,6 +85,8 @@ impl BouncePipelines {
                     concat!(
                         include_str!("../clouds/paths.wgsl"),
                         "\n",
+                        include_str!("../half.wgsl"),
+                        "\n",
                         include_str!("bounce.wgsl")
                     ),
                 ),

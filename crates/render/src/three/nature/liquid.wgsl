@@ -47,14 +47,22 @@ struct Liquid {
 @group(2) @binding(4) var wake_table: texture_2d_array<f32>;
 // Phase 106 : ciel reflété, préparé par la Voûte (`vault.eye.w` nul : pas préparé).
 @group(2) @binding(5) var<uniform> vault: Vault;
-@group(2) @binding(6) var air_r: texture_2d<f32>;
-@group(2) @binding(7) var air_m: texture_2d<f32>;
+// Table de l'air, ses deux parts en couches d'une même image : la mer n'a droit qu'à seize images.
+@group(2) @binding(6) var air: texture_2d_array<f32>;
 @group(2) @binding(8) var mirror_layer: texture_2d<f32>;
 @group(2) @binding(9) var smooth_edge: sampler;
 // Ce qui entoure l'eau, vu de la sonde de réflexion : objets seuls, l'alpha dit s'il y en a un.
 @group(2) @binding(10) var surroundings_cube: texture_cube<f32>;
 // Image précédente, complète ; noire s'il n'y en a pas.
 @group(2) @binding(11) var last_image: texture_2d<f32>;
+
+fn air_size() -> vec2<f32> {
+    return vec2<f32>(textureDimensions(air));
+}
+
+fn air_part(uv: vec2<f32>, part: i32) -> vec3<f32> {
+    return textureSampleLevel(air, smooth_edge, uv, part, 0.0).rgb;
+}
 
 // --- Lois ---------------------------------------------------------------------------------
 

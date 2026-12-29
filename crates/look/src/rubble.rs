@@ -5,6 +5,7 @@
 //! mémoire ne grandit pas à chaque cassure. Les poses, connues à chaque tick, sont interpolées.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_destruction::geometry::{Convex, OUTER};
@@ -12,7 +13,7 @@ use se_destruction::lab::TestBench;
 use se_destruction::rebar::{Rod, rods};
 use se_destruction::{
     Breakable, CrackLook, Cut, Fissures, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion,
-    SoftBody, SoftMesh, SoftShape, strokes,
+    SoftBody, SoftMesh, SoftShape, pattern_of, strokes,
 };
 use se_ecs::entity::Entity;
 use se_ecs::query::With;
@@ -52,7 +53,7 @@ type Pose = (Vec3, Quat);
 
 struct BrokenView {
     rubble: Rubble,
-    pattern: Pattern,
+    pattern: Arc<Pattern>,
     /// Morceaux dessinés par le modèle commun, et ce modèle (`None` : plus aucun).
     held: Vec<bool>,
     still: Option<ModelId>,
@@ -112,6 +113,8 @@ pub struct RubbleViews {
     plain: Option<ModelId>,
     /// Emplacements à réutiliser.
     free: Vec<ModelId>,
+    /// Sommets du corps mou en cours, gardés d'une image à l'autre.
+    skin: Vec<Vertex3d>,
 }
 
 fn model_data(vertices: Vec<Vertex3d>, indices: Vec<u32>) -> ModelData {
@@ -260,15 +263,20 @@ impl RubbleViews {
         (gpu, three): (&GpuContext, &mut Renderer3d),
         data: &ModelData,
     ) -> Result<ModelId> {
-        let like = match self.plain {
+        let like = self.plain((gpu, three))?;
+        let slot = self.free.pop();
+        three.load_dynamic_model_like(gpu, data, slot, like)
+    }
+
+    /// Modèle qui prête ses matériaux aux autres.
+    fn plain(&mut self, (gpu, three): (&GpuContext, &mut Renderer3d)) -> Result<ModelId> {
+        Ok(match self.plain {
             Some(model) => model,
             None => {
                 let model = three.load_dynamic_model(gpu, &speck(), None)?;
                 *self.plain.insert(model)
             }
-        };
-        let slot = self.free.pop();
-        three.load_dynamic_model_like(gpu, data, slot, like)
+        })
     }
 
     /// Oublie ce qui n'existe plus et rend les emplacements.
@@ -408,7 +416,23 @@ impl RubbleViews {
                 .get_resource::<se_core::FixedStep>()
                 .map_or(0.05, |s| s.0),
         };
-        for entity in entities {
+        // Une casse fait des dizaines de modèles à la même image : ils partent ensemble.
+        three.open_parcel();
+        let shown = self.show_all(scene, world, (gpu, three), &entities, now);
+        three.send_parcel(gpu);
+        shown
+    }
+
+    fn show_all(
+        &mut self,
+        scene: &mut RubbleScene<'_>,
+        world: &World,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        entities: &[Entity],
+        now: Moment,
+    ) -> Result<()> {
+        let alpha = now.alpha;
+        for &entity in entities {
             let place = world
                 .get::<Transform3d>(entity)
                 .copied()
@@ -555,7 +579,7 @@ impl RubbleViews {
         };
         let round = (&rubble.shape, rubble.offset);
         let mut view = self.broken.remove(&entity).unwrap_or_else(|| {
-            let pattern = Pattern::new(rubble);
+            let pattern = pattern_of(world, entity, rubble);
             BrokenView {
                 rubble: rubble.clone(),
                 held: vec![false; pattern.shards.len()],
@@ -683,9 +707,10 @@ impl RubbleViews {
                     let model = if let Some(dice) = &dice {
                         data.materials = vec![dice.material.clone()];
                         let slot = self.free.pop();
-                        three.load_dynamic_model_like(gpu, &data, slot, dice.like)?
+                        three.load_shard_model(gpu, &data, slot, dice.like)?
                     } else {
-                        self.upload((gpu, three), &data)?
+                        let like = self.plain((gpu, three))?;
+                        three.load_shard_model(gpu, &data, self.free.pop(), like)?
                     };
                     view.loose.insert(s.shard, model);
                     model
@@ -805,7 +830,9 @@ impl RubbleViews {
                 let mesh = SoftMesh::new(body, place.scale);
                 let skin = SkinMesh::new(&mesh);
                 let rest = mesh.points.clone();
-                let data = model_data(skin.vertices(&rest, Vec3::ZERO), skin.indices());
+                let mut vertices = Vec::new();
+                skin.vertices(&rest, &mut vertices);
+                let data = model_data(vertices, skin.indices());
                 SoftView {
                     model: self.upload((gpu, three), &data)?,
                     body: body.clone(),
@@ -855,8 +882,9 @@ impl RubbleViews {
         let center = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
         let local: Vec<Vec3> = points.iter().map(|p| *p - center).collect();
         if local != view.shown {
-            let vertices = view.skin.vertices(&local, Vec3::ZERO);
-            three.update_mesh_vertices(gpu, view.model, 0, &vertices)?;
+            let vertices = &mut self.skin;
+            view.skin.vertices(&local, vertices);
+            three.update_mesh_vertices(gpu, view.model, 0, vertices)?;
             let start = (Vec3::MAX, Vec3::MIN);
             let bounds = vertices.iter().fold(start, |(lo, hi), v| {
                 let p = Vec3::from(v.position);
@@ -944,6 +972,9 @@ struct SkinMesh {
     owners: Vec<u32>,
     /// Coordonnées dans la facette des sommets ajoutés, et triangles qui les relient.
     weights: Vec<Vec3>,
+    /// Ce que pèse chaque point de contrôle sur chaque sommet ajouté (six pour la position, trois
+    /// pour la normale), en colonnes ; zéro au-delà du dernier.
+    basis: Box<[[f32; MOST]; 9]>,
     cells: Vec<[u32; 3]>,
 }
 
@@ -951,6 +982,11 @@ struct SkinMesh {
 const MAX_SKIN: usize = 6000;
 /// Deux facettes plus inclinées que cela au repos gardent une arête vive (cosinus).
 const SHARP: f32 = 0.6;
+/// Facettes coupées au plus en ce nombre de parts par côté, et sommets que cela donne.
+const MAX_CUTS: u32 = 6;
+const MOST: usize = ((MAX_CUTS + 1) * (MAX_CUTS + 2) / 2) as usize;
+/// Part de l'arrondi : 0 laisse la facette plate, 1 suit tout à fait les normales.
+const ROUND: f32 = 0.75;
 
 impl SkinMesh {
     fn new(mesh: &SoftMesh) -> Self {
@@ -988,7 +1024,8 @@ impl SkinMesh {
             }
         }
         let mut cuts = 1_u32;
-        while mesh.surface.len() * ((cuts + 1) * (cuts + 1)) as usize <= MAX_SKIN && cuts < 6 {
+        while mesh.surface.len() * ((cuts + 1) * (cuts + 1)) as usize <= MAX_SKIN && cuts < MAX_CUTS
+        {
             cuts += 1;
         }
         let mut weights = Vec::new();
@@ -1008,10 +1045,20 @@ impl SkinMesh {
                 }
             }
         }
+        let mut basis = Box::new([[0.0; MOST]; 9]);
+        for (k, w) in weights.iter().enumerate() {
+            let mixed = [w.x * w.y, w.y * w.z, w.z * w.x];
+            // Les poids d'un sommet font 1 : même la part plate s'écrit avec ces six produits.
+            let all = [w.x * w.x, w.y * w.y, w.z * w.z];
+            for (j, value) in all.into_iter().chain(mixed).chain(w.to_array()).enumerate() {
+                basis[j][k] = value;
+            }
+        }
         Self {
             corners,
             owners,
             weights,
+            basis,
             cells,
         }
     }
@@ -1023,12 +1070,8 @@ impl SkinMesh {
             .collect()
     }
 
-    fn vertices(&self, points: &[Vec3], offset: Vec3) -> Vec<Vertex3d> {
-        let place: Vec<Vec3> = self
-            .owners
-            .iter()
-            .map(|p| points[*p as usize] + offset)
-            .collect();
+    fn vertices(&self, points: &[Vec3], out: &mut Vec<Vertex3d>) {
+        let place: Vec<Vec3> = self.owners.iter().map(|p| points[*p as usize]).collect();
         let mut normals = vec![Vec3::ZERO; place.len()];
         for t in &self.corners {
             let [a, b, c] = t.map(|i| place[i as usize]);
@@ -1040,23 +1083,55 @@ impl SkinMesh {
         for n in &mut normals {
             *n = n.normalize_or(Vec3::Y);
         }
-        let mut out = Vec::with_capacity(self.corners.len() * self.weights.len());
+        out.clear();
+        out.reserve(self.corners.len() * self.weights.len());
+        let n = self.weights.len();
         for t in &self.corners {
             let p = t.map(|i| place[i as usize]);
-            let n = t.map(|i| normals[i as usize]);
-            for w in &self.weights {
-                let flat = p[0] * w.x + p[1] * w.y + p[2] * w.z;
-                let onto = |k: usize| flat - n[k] * (flat - p[k]).dot(n[k]);
-                let round = onto(0) * w.x + onto(1) * w.y + onto(2) * w.z;
-                let normal = (n[0] * w.x + n[1] * w.y + n[2] * w.z).normalize_or(Vec3::Y);
-                out.push(Vertex3d {
-                    position: flat.lerp(round, 0.75).to_array(),
-                    normal: normal.to_array(),
-                    uv: [w.y, w.z],
-                });
+            let u = t.map(|i| normals[i as usize]);
+            // La surface arrondie est un polynôme : six points de contrôle par facette, puis une
+            // somme par sommet, colonne par colonne pour que le processeur en calcule plusieurs.
+            let onto = |k: usize, q: Vec3| q - u[k] * (q - p[k]).dot(u[k]);
+            let pull = |a: usize, b: usize| {
+                (p[a] + p[b]) * (1.0 - ROUND) + (onto(a, p[b]) + onto(b, p[a])) * ROUND
+            };
+            let points = [p[0], p[1], p[2], pull(0, 1), pull(1, 2), pull(2, 0)];
+            let mut at = [[0.0_f32; MOST]; 3];
+            let mut up = [[0.0_f32; MOST]; 3];
+            for axis in 0..3 {
+                let c = points.map(|q| q[axis]);
+                let d = u.map(|q| q[axis]);
+                let (at, up) = (&mut at[axis], &mut up[axis]);
+                for k in 0..MOST {
+                    let w = |j: usize| self.basis[j][k];
+                    at[k] = w(0) * c[0]
+                        + w(1) * c[1]
+                        + w(2) * c[2]
+                        + w(3) * c[3]
+                        + w(4) * c[4]
+                        + w(5) * c[5];
+                    up[k] = w(6) * d[0] + w(7) * d[1] + w(8) * d[2];
+                }
             }
+            let mut scale = [0.0_f32; MOST];
+            for k in 0..MOST {
+                let long = up[0][k] * up[0][k] + up[1][k] * up[1][k] + up[2][k] * up[2][k];
+                scale[k] = 1.0 / long.sqrt();
+            }
+            out.extend((0..n).map(|k| {
+                let s = scale[k];
+                let normal = if s.is_finite() {
+                    [up[0][k] * s, up[1][k] * s, up[2][k] * s]
+                } else {
+                    [0.0, 1.0, 0.0]
+                };
+                Vertex3d {
+                    position: [at[0][k], at[1][k], at[2][k]],
+                    normal,
+                    uv: [self.basis[7][k], self.basis[8][k]],
+                }
+            }));
         }
-        out
     }
 }
 
@@ -1067,8 +1142,9 @@ mod tests {
     fn skin(shape: ColliderShape3d) -> (SoftMesh, Vec<Vertex3d>, Vec<u32>) {
         let mesh = SoftMesh::new(&SoftBody::new(shape), Vec3::ONE);
         let skin = SkinMesh::new(&mesh);
-        let (v, i) = (skin.vertices(&mesh.points, Vec3::ZERO), skin.indices());
-        (mesh, v, i)
+        let mut v = Vec::new();
+        skin.vertices(&mesh.points, &mut v);
+        (mesh, v, skin.indices())
     }
 
     #[test]
@@ -1093,6 +1169,49 @@ mod tests {
             assert!(n.max_element() > 0.999, "arête arrondie : {n}");
             let at = Vec3::from(p.position).abs();
             assert!((at - half).cmple(Vec3::splat(1e-3)).all(), "{at}");
+        }
+    }
+
+    /// La surface calculée d'un coup est celle de la définition : chaque sommet, projeté sur le
+    /// plan de chaque coin, puis ramené aux trois quarts du chemin.
+    #[test]
+    fn the_fast_surface_is_the_defined_one() {
+        for shape in [
+            ColliderShape3d::Sphere { radius: 0.3 },
+            ColliderShape3d::Box {
+                half_extents: Vec3::new(0.5, 0.3, 0.4),
+            },
+        ] {
+            let mesh = SoftMesh::new(&SoftBody::new(shape), Vec3::ONE);
+            let skin = SkinMesh::new(&mesh);
+            let bent = |p: &Vec3| *p + Vec3::new(p.y * p.y, 0.3 * p.x * p.z, 0.2 * p.x);
+            let points: Vec<Vec3> = mesh.points.iter().map(bent).collect();
+            let mut fast = Vec::new();
+            skin.vertices(&points, &mut fast);
+            let place: Vec<Vec3> = skin.owners.iter().map(|p| points[*p as usize]).collect();
+            let mut normals = vec![Vec3::ZERO; place.len()];
+            for t in &skin.corners {
+                let [a, b, c] = t.map(|i| place[i as usize]);
+                for i in t {
+                    normals[*i as usize] += (b - a).cross(c - a);
+                }
+            }
+            let mut fast = fast.iter();
+            for t in &skin.corners {
+                let p = t.map(|i| place[i as usize]);
+                let n = t.map(|i| normals[i as usize].normalize());
+                for w in skin.weights.iter().map(Vec3::to_array) {
+                    let mix = |q: [Vec3; 3]| q[0] * w[0] + q[1] * w[1] + q[2] * w[2];
+                    let flat = mix(p);
+                    let round = mix([0, 1, 2].map(|k| flat - n[k] * (flat - p[k]).dot(n[k])));
+                    let v = fast.next().unwrap();
+                    let at = flat.lerp(round, 0.75);
+                    assert!(at.distance(v.position.into()) < 1e-6, "{at} {v:?}");
+                    assert!(mix(n).normalize().distance(v.normal.into()) < 1e-6);
+                    assert_eq!(v.uv, [w[1], w[2]]);
+                }
+            }
+            assert!(fast.next().is_none());
         }
     }
 }

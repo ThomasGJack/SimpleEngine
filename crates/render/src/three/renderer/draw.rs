@@ -3,7 +3,7 @@
 use super::caustics_pass::CausticUse;
 use super::skin_pass::SkinWay;
 use super::*;
-use crate::three::caustics::{CASTS_SUN, CausticPlan};
+use crate::three::caustics::{CASTS_SUN, CausticPlan, WATER_ROWS};
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
@@ -103,8 +103,11 @@ impl Renderer3d {
                     label: Some("se_render.early"),
                 })
         });
-        self.timer
-            .mark(early.as_mut().unwrap_or(&mut *encoder), "début");
+        // La première marque ouvre l'image : son nom ne sert que si un calcul la précède.
+        self.timer.mark(
+            early.as_mut().unwrap_or(&mut *encoder),
+            "feux et fumées (calcul)",
+        );
         // Phase 121 : une seule caméra à la fois (historique), sans MSAA (la TAA lisse les bords).
         let rt_light = settings.ray_tracing.wants_path_lighting()
             && self.rt.is_some()
@@ -131,6 +134,7 @@ impl Renderer3d {
             settings.ray_tracing.shadows = false;
             settings.ray_tracing.reflections = false;
             settings.ray_tracing.ao = false;
+            settings.ray_tracing.bounce_light = false;
         }
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
@@ -309,6 +313,9 @@ impl Renderer3d {
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
         let light = &frame.light;
+        // Les rayons et Lueur ne lisent pas l'ombre des nuages : sous un ciel fermé, ils n'ont pas de
+        // soleil du tout, et pas d'ombre à chercher.
+        let sun_left = sun_left(frame);
         let mut crowd_shadows = false;
         if let Some(crowd) = self.crowd.as_mut() {
             crowd.prepare(gpu, frame, aspect)?;
@@ -506,6 +513,17 @@ impl Renderer3d {
                 64,
                 bytemuck::cast_slice(&caustics.rows()),
             );
+            // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
+            let panes = if rts.enabled && rts.caustics && sun_shadows && !rt_light {
+                self.sun_panes(frame.camera.position, &order)
+            } else {
+                Vec::new()
+            };
+            if !panes.is_empty() {
+                let after = (4 + WATER_ROWS as u64) * 16;
+                gpu.queue
+                    .write_buffer(&rt.shadow_params, after, bytemuck::cast_slice(&panes));
+            }
             gpu.queue.write_buffer(
                 &rt.shadow_params,
                 0,
@@ -516,7 +534,7 @@ impl Renderer3d {
                     f32::from(u8::from(animated)),
                     lod_gap(&settings, focal),
                     f32::from(u8::from(moves)),
-                    0.0,
+                    panes.len() as f32,
                     0.0,
                     lo.x,
                     lo.y,
@@ -537,8 +555,8 @@ impl Renderer3d {
         } else if lueur_on {
             let lueur_light = LueurLight {
                 sun_dir: light.direction,
-                sun_color: light.color * light.intensity.max(0.0),
-                sun_on: light.intensity > 0.0,
+                sun_color: light.color * light.intensity.max(0.0) * sun_left,
+                sun_on: light.intensity * sun_left > 0.0,
                 // Ciel physique : lumière qu'il apporte vraiment (l'horizon affiché est dix
                 // fois trop clair pour éclairer la scène). 0,883 : moyenne du dégradé de
                 // `lueur_sky`.
@@ -830,6 +848,7 @@ impl Renderer3d {
         if self.volumes.count() > 0 {
             self.light_volumes(gpu, encoder);
             self.mark_pass(gpu, encoder, "lumière dans la fumée");
+            self.mark_pass(gpu, encoder, "lumière dans la fumée");
         }
         cpu.mark("ombres et sondes (enregistrement)");
 
@@ -955,7 +974,7 @@ impl Renderer3d {
             camera: frame.camera.position,
             sun_dir: light.direction,
             sun_color: light.color * light.intensity.max(0.0),
-            sun_on: light.intensity > 0.0,
+            sun_left: if light.intensity > 0.0 { sun_left } else { 0.0 },
             sky: frame.sky.map_or(
                 {
                     let [r, g, b, _] = frame.clear_color.map(|c| c as f32);
@@ -1002,7 +1021,7 @@ impl Renderer3d {
         // Phase 123 : dès que deux sortes de transparents se mélangent (verre, fumée,
         // particules), tout passe par Vitrail : l'ordre est juste au pixel près.
         let ordered = has_glass
-            || volumes > 1
+            || self.volumes.entangled(frame.camera.position)
             || (volumes > 0 && self.effects.has_particles())
             || self.effects.interleaved();
         let strands = self.prepare_strands(
@@ -1138,6 +1157,9 @@ impl Renderer3d {
                 depth,
                 self.post.frame_index(),
             );
+            if !ordered {
+                self.volumes.draw_half(encoder, size);
+            }
         }
         if late {
             if ordered {
@@ -1204,7 +1226,9 @@ impl Renderer3d {
                 self.post.copy_depth(&gpu.device, encoder);
             }
             let path = rt_path && self.reference_error.is_none();
-            self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame)
+            let out = self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame);
+            self.mark_pass(gpu, encoder, "rayons : reflets, occlusion et rebonds");
+            out
         } else {
             if let Some(rt) = self.rt.as_mut() {
                 rt.hybrid.idle();
@@ -1238,13 +1262,14 @@ impl Renderer3d {
             camera.depth_blur = false;
         }
 
-        let settled = self
+        let still = self
             .rt
             .as_ref()
             .and_then(|rt| rt.light.as_ref())
             .filter(|_| rt_light)
-            .map(|light| light.settled());
-        let settled = settled.map(|frames| self.settled_whole(frame, frames));
+            .map(|light| (light.settled(), light.posed()));
+        let posed = still.map_or(0, |(_, frames)| self.settled_whole(frame, frames));
+        let settled = still.map(|(frames, _)| frames.min(posed));
         let post_frame = PostFrame {
             view,
             proj,
@@ -1275,6 +1300,7 @@ impl Renderer3d {
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
             settled,
+            posed,
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.
@@ -1376,6 +1402,16 @@ fn scene_nits(scale: crate::LightScale, sun: f32) -> f32 {
 }
 
 /// Pas de la marche dans les nuages.
+/// Part du soleil que les nuages d'un ciel vivant laissent autour de la caméra.
+pub(super) fn sun_left(frame: &Frame3d<'_>) -> f32 {
+    match (&frame.sky, frame.clouds) {
+        (Some(sky), Some(clouds)) if sky.living => {
+            clouds.sun_left(frame.camera.position, -frame.light.direction)
+        }
+        _ => 1.0,
+    }
+}
+
 fn cloud_steps(quality: Quality) -> u32 {
     match quality {
         Quality::Low => 48,

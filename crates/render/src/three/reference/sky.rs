@@ -29,6 +29,8 @@ pub(crate) struct SkyTable {
     key: Option<u64>,
     /// Images depuis le dernier calcul.
     age: u32,
+    /// Dernière image comptée.
+    seen: u32,
 }
 
 impl SkyTable {
@@ -58,19 +60,24 @@ impl SkyTable {
             }),
             key: None,
             age: 0,
+            seen: 0,
         }
     }
 
     /// Recalcule la table si le ciel (`nature` : ses réglages, `key` : leur empreinte) a changé,
-    /// au plus une fois toutes les `every` images (0 : tout de suite).
+    /// au plus une fois toutes les `every` images (0 : tout de suite). `frame` : numéro de l'image, que
+    /// plusieurs passes peuvent demander sans la compter deux fois.
     pub(crate) fn update(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         (nature, key): (&wgpu::Buffer, u64),
-        every: u32,
+        (frame, every): (u32, u32),
     ) {
-        self.age = self.age.saturating_add(1);
+        if self.seen != frame {
+            self.seen = frame;
+            self.age = self.age.saturating_add(1);
+        }
         if self.key == Some(key) || (self.key.is_some() && self.age < every) {
             return;
         }

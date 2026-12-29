@@ -37,6 +37,11 @@ const MOVING_STEPS: [u32; 3] = [1, 3, 9];
 const ISOLATED_STEPS: [u32; 3] = [1, 2, 4];
 /// Images moyennées au plus quand la caméra ou la scène bouge.
 const MOVING_FRAMES: f32 = 32.0;
+/// Images sans aucun changement avant de croire de nouveau la scène immobile. Un soleil qui avance à
+/// chaque tick (20 par seconde) laisse plusieurs images identiques entre deux pas : prises pour une vue
+/// posée, elles demandaient deux fois plus de tirages, et l'anticrénelage oubliait son historique à
+/// chaque pas.
+const CALM_FRAMES: u32 = 24;
 /// Tirages moyennés tant que rien ne bouge : l'image rejoint la référence.
 const STILL_SAMPLES: f32 = 2048.0;
 
@@ -178,6 +183,7 @@ struct Past {
     steady_view_proj: Mat4,
     camera: Vec3,
     scene: u64,
+    things: u64,
 }
 
 /// Éclairage « ultra ».
@@ -190,6 +196,10 @@ pub(crate) struct PathLight {
     frame: u32,
     /// Images de suite sans changement de vue ni de scène.
     settled: u32,
+    /// Images de suite où seuls le soleil et le ciel ont pu changer.
+    posed: u32,
+    /// Images à attendre avant de croire la scène immobile, depuis son dernier changement.
+    restless: u32,
     /// Les réservoirs de l'image précédente sont remplis.
     reservoirs_known: bool,
 }
@@ -439,6 +449,8 @@ impl PathLight {
             current: 0,
             frame: 0,
             settled: 0,
+            posed: 0,
+            restless: 0,
             reservoirs_known: false,
         }
     }
@@ -455,11 +467,18 @@ impl PathLight {
         self.settled
     }
 
+    /// Images de suite de la même vue sur les mêmes objets, sous un soleil et un ciel qui peuvent
+    /// changer ; au moins autant que [`Self::settled`].
+    pub(crate) fn posed(&self) -> u32 {
+        self.posed
+    }
+
     /// Tirages gardés au plus : beaucoup quand ni la vue, ni la scène ne changent.
     fn kept_frames(&self, req: &LightRequest, scene: u64) -> f32 {
         let still = self
             .past
-            .is_some_and(|p| p.steady_view_proj == req.steady_view_proj && p.scene == scene);
+            .is_some_and(|p| p.steady_view_proj == req.steady_view_proj && p.scene == scene)
+            && self.restless == 0;
         if !req.denoise {
             1.0
         } else if still {
@@ -522,6 +541,7 @@ impl PathLight {
             steady_view_proj: steady,
             camera: f.camera,
             scene: 0,
+            things: 0,
         });
         let forget = f.reset || self.past.is_none();
         let eye = eye_axes(f.view_proj, f.camera);
@@ -537,13 +557,15 @@ impl PathLight {
                 pace: [
                     self.frame,
                     u32::from(kept == STILL_SAMPLES),
-                    u32::from(adaptive),
+                    u32::from(adaptive) | u32::from(self.posed > 0) << 1,
                     self.settled,
                 ],
                 sun_dir: (-f.sun_dir.normalize_or(Vec3::NEG_Y))
-                    .extend(f32::from(u8::from(f.sun_on)))
+                    .extend(f32::from(u8::from(f.sun_left > 0.0)))
                     .to_array(),
-                sun_light: (f.sun_color / f.daylight).extend(f.daylight).to_array(),
+                sun_light: (f.sun_color * f.sun_left / f.daylight)
+                    .extend(f.daylight)
+                    .to_array(),
                 eye,
             };
             gpu.queue
@@ -634,6 +656,22 @@ impl PathLight {
         }
         let reuse = self.prepare_reuse(gpu, req, size);
         let scene = reference.scene_key();
+        self.restless = match self.past {
+            // Autre vue ou autre scène d'un coup : une nouvelle moyenne commence.
+            _ if f.reset => 0,
+            Some(past) if past.scene != scene => CALM_FRAMES,
+            _ => self.restless.saturating_sub(1),
+        };
+        let things = reference.things_key();
+        let posed = req.denoise
+            && !f.reset
+            && (self.past)
+                .is_some_and(|p| p.steady_view_proj == req.steady_view_proj && p.things == things);
+        self.posed = if posed {
+            self.posed.saturating_add(1)
+        } else {
+            0
+        };
         let kept = self.kept_frames(req, scene);
         self.settled = if kept == STILL_SAMPLES {
             self.settled.saturating_add(1)
@@ -762,6 +800,7 @@ impl PathLight {
             steady_view_proj: req.steady_view_proj,
             camera: f.camera,
             scene,
+            things,
         });
         fitted
     }

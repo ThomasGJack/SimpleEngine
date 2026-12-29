@@ -3,6 +3,7 @@
 //! joint-assembly persistence cache.
 
 use crate::alloc_prelude::*;
+use core::ops::Range;
 
 use crate::dynamics::solver::categorization::categorize_joints;
 use crate::dynamics::solver::contact_constraint::joint_num_constraints;
@@ -120,6 +121,7 @@ impl StagedIslandSolver {
             self.joint_chunk_lanes.clear();
             self.joint_chunk_rows.clear();
             self.joint_overflow_workspace.clear();
+            self.joint_lots.clear();
             self.staged_group_joint_layout.clear();
 
             // Calibrated for LAYOUT_REF_WORKERS, NOT the pool size (see that constant's docs).
@@ -232,6 +234,7 @@ impl StagedIslandSolver {
                         chunks: chunks_start..self.joint_chunk_lanes.len(),
                         builders: 0..0,
                         overflow: 0..0,
+                        lots: 0..0,
                     });
                 }
 
@@ -275,6 +278,14 @@ impl StagedIslandSolver {
             for gi in 0..num_groups {
                 let builders_start = num_builders;
                 let overflow_start = num_builders;
+                let lots_start = self.joint_lots.len();
+                split_joint_lots(
+                    &mut scalar_by_group[gi],
+                    overflow_start,
+                    impulse_joints,
+                    bodies,
+                    &mut self.joint_lots,
+                );
                 for joint_i in &scalar_by_group[gi] {
                     let joint = &impulse_joints[*joint_i].weight;
                     let row_start = num_rows;
@@ -291,6 +302,7 @@ impl StagedIslandSolver {
                 let l = &mut self.staged_group_joint_layout[gi];
                 l.builders = builders_start..num_builders;
                 l.overflow = overflow_start..num_builders;
+                l.lots = lots_start..self.joint_lots.len();
             }
             unsafe {
                 reset_buffer(&mut joints.velocity_constraints, num_rows);
@@ -476,6 +488,14 @@ impl StagedIslandSolver {
         }
 
         let overflow_start = num_builders;
+        self.joint_lots.clear();
+        split_joint_lots(
+            &mut self.joint_overflow_workspace,
+            overflow_start,
+            impulse_joints,
+            bodies,
+            &mut self.joint_lots,
+        );
         for joint_i in &self.joint_overflow_workspace {
             let joint = &impulse_joints[*joint_i].weight;
             let row_start = num_rows;
@@ -501,6 +521,7 @@ impl StagedIslandSolver {
             chunks: 0..self.joint_chunk_lanes.len(),
             builders: 0..self.joint_rows.len(),
             overflow: self.joint_overflow_range.clone(),
+            lots: 0..self.joint_lots.len(),
         });
     }
 
@@ -548,6 +569,66 @@ impl StagedIslandSolver {
             impulse_joints,
             &mut j_id,
         );
+    }
+}
+
+/// SimpleEngine: groups the joints that share a body, directly or through others (a ragdoll, a
+/// chain…), and appends to `lots` the builder ranges (from `first_builder`) that workers can solve
+/// side by side. Within a group the joints keep their order, and two groups share no body: solving
+/// them together gives the result of the original order, to the bit. Small groups share a lot.
+fn split_joint_lots(
+    joints: &mut Vec<JointIndex>,
+    first_builder: usize,
+    impulse_joints: &[JointGraphEdge],
+    bodies: &RigidBodySet,
+    lots: &mut Vec<Range<usize>>,
+) {
+    /// Fewest joints worth a claim of their own.
+    const MIN_LOT: usize = 8;
+
+    fn root(parents: &mut [u32], mut i: u32) -> u32 {
+        while parents[i as usize] != i {
+            parents[i as usize] = parents[parents[i as usize] as usize];
+            i = parents[i as usize];
+        }
+        i
+    }
+
+    if joints.is_empty() {
+        return;
+    }
+
+    // One node per joint, linked to the first joint seen on each of its bodies. Fixed bodies are
+    // only read by the solver: they tie nothing together.
+    let mut parents: Vec<u32> = (0..joints.len() as u32).collect();
+    let mut first_on_body: parry::utils::hashmap::HashMap<RigidBodyHandle, u32> =
+        Default::default();
+    for (i, joint_i) in joints.iter().enumerate() {
+        let joint = &impulse_joints[*joint_i].weight;
+        for handle in [joint.body1, joint.body2] {
+            if bodies[handle].is_fixed() {
+                continue;
+            }
+            let other = *first_on_body.entry(handle).or_insert(i as u32);
+            let (a, b) = (root(&mut parents, i as u32), root(&mut parents, other));
+            // The smallest index stays the root: groups come in the order of their first joint.
+            parents[a.max(b) as usize] = a.min(b);
+        }
+    }
+
+    let mut order: Vec<(u32, JointIndex)> = (joints.iter().enumerate())
+        .map(|(i, joint_i)| (root(&mut parents, i as u32), *joint_i))
+        .collect();
+    order.sort_by_key(|(group, _)| *group);
+
+    let mut start = 0;
+    for (i, (group, joint_i)) in order.iter().enumerate() {
+        joints[i] = *joint_i;
+        let last = order.get(i + 1).is_none_or(|(next, _)| next != group);
+        if last && (i + 1 - start >= MIN_LOT || i + 1 == order.len()) {
+            lots.push(first_builder + start..first_builder + i + 1);
+            start = i + 1;
+        }
     }
 }
 

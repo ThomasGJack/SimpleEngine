@@ -187,6 +187,8 @@ pub(crate) struct PostUniform {
 
 /// Images moyennées par le TAA quand rien ne change (ultra).
 const SETTLED_FRAMES: u32 = 64;
+/// Images moyennées par le TAA quand seuls le soleil et le ciel changent (ultra).
+const POSED_FRAMES: u32 = 16;
 
 /// Matrices et temps d'une image, fournis par [`super::Renderer3d`].
 #[derive(Debug, Clone, Copy)]
@@ -209,6 +211,8 @@ pub(crate) struct PostFrame {
     /// Phase 121 : images de suite de la même vue, entièrement éclairée par rayons (ultra) ;
     /// `None` si la lumière ne vient pas des rayons.
     pub settled: Option<u32>,
+    /// Images de suite de la même vue sur les mêmes objets : seuls le soleil et le ciel changent.
+    pub posed: u32,
     /// Phase 210 : cd/m² par unité de lumière de l'image.
     pub nits: f32,
 }
@@ -1251,10 +1255,11 @@ impl PostProcessor {
                 0.0,
                 0.0,
                 // Vue immobile par rayons : poids de cette image dans la moyenne (`taa.wgsl`).
-                // Négatif : la vue bouge, mais sa lumière vient quand même des rayons.
+                // Négatif : quelque chose change, mais la lumière vient quand même des rayons ;
+                // au-dessus de -1, seuls le soleil et le ciel changent.
                 match f.settled {
                     None => 0.0,
-                    Some(0) => -1.0,
+                    Some(0) => -1.0 / (f.posed + 1).min(POSED_FRAMES) as f32,
                     Some(n) => 1.0 / (n + 1).min(SETTLED_FRAMES) as f32,
                 },
             ],

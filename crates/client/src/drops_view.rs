@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{DVec3, IVec3, Vec2, Vec3};
+use se_core::CellMap;
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
@@ -54,7 +55,7 @@ fn flatten(drops: &[Droplet]) -> Vec<Bead> {
     let widest = drops.iter().map(|d| d.volume).fold(1e-12, f32::max).cbrt();
     let cell = SPREAD * widest;
     let key = |p: Vec3| (p / cell).floor().as_ivec3();
-    let mut near: HashMap<IVec3, Vec<Vec3>> = HashMap::new();
+    let mut near: CellMap<IVec3, Vec<Vec3>> = CellMap::default();
     for d in drops {
         near.entry(key(d.at)).or_default().push(d.at);
     }
@@ -108,10 +109,14 @@ fn rounded(away: Vec3, film: Vec3) -> Vec3 {
     along + (away - along) / (1.0 + wide)
 }
 
-#[derive(Default)]
+/// Trame autour des gouttes : seuls les blocs qu'elles touchent existent.
 struct Grid {
     step: f32,
-    blocks: HashMap<IVec3, Vec<Node>>,
+    /// Place de chaque bloc dans `nodes`.
+    blocks: CellMap<IVec3, u32>,
+    /// Blocs dans l'ordre de leur position.
+    order: Vec<IVec3>,
+    nodes: Vec<Box<[Node; NODES]>>,
 }
 
 fn split(node: IVec3) -> (IVec3, usize) {
@@ -122,40 +127,76 @@ fn split(node: IVec3) -> (IVec3, usize) {
 
 impl Grid {
     fn new(beads: &[Bead], step: f32) -> Self {
-        let mut grid = Self {
-            step,
-            blocks: HashMap::new(),
+        // Points de la trame qu'une goutte peut toucher.
+        let bounds = |b: &Bead| {
+            let reach = (REACH * b.drop.volume.cbrt()).max(step);
+            let far = reach * (1.0 + b.film.length());
+            let low = ((b.drop.at - far) / step).ceil().as_ivec3();
+            (reach, low, ((b.drop.at + far) / step).floor().as_ivec3())
         };
-        for Bead { drop, film } in beads {
-            let side = drop.volume.cbrt();
-            let reach = (REACH * side).max(step);
-            let far = reach * (1.0 + film.length());
-            let low = ((drop.at - far) / step).ceil().as_ivec3();
-            let high = ((drop.at + far) / step).floor().as_ivec3();
+        let mut near: CellMap<IVec3, Vec<u32>> = CellMap::default();
+        for (i, bead) in beads.iter().enumerate() {
+            let (_, low, high) = bounds(bead);
+            let (low, high) = (split(low).0, split(high).0);
             for z in low.z..=high.z {
                 for y in low.y..=high.y {
                     for x in low.x..=high.x {
-                        let node = IVec3::new(x, y, z);
-                        let away = rounded(node.as_vec3() * step - drop.at, *film).length_squared();
-                        let w = 1.0 - away / (reach * reach);
-                        if w <= 0.0 {
-                            continue;
-                        }
-                        let w = w * w * w;
-                        let (block, i) = split(node);
-                        let block = grid
-                            .blocks
-                            .entry(block)
-                            .or_insert_with(|| vec![Node::default(); NODES]);
-                        let n = &mut block[i];
-                        n.weight += w;
-                        n.at += drop.at * w;
-                        n.velocity += drop.velocity * w;
-                        n.side += side * w;
-                        n.age += drop.age * w;
-                        n.film += *film * w;
+                        let list = near.entry(IVec3::new(x, y, z)).or_default();
+                        list.push(i as u32);
                     }
                 }
+            }
+        }
+        let mut parts: Vec<(IVec3, Vec<u32>)> = near.into_iter().collect();
+        parts.sort_unstable_by_key(|(block, _)| block.to_array());
+        // Chaque bloc additionne ses gouttes dans leur ordre : même somme quel que soit le fil.
+        let nodes = se_core::par_map(&parts, 4, |_, (block, list)| {
+            let mut nodes = Box::new([Node::default(); NODES]);
+            let mut empty = true;
+            let (first, last) = (*block * SIDE, *block * SIDE + (SIDE - 1));
+            for i in list {
+                let bead = &beads[*i as usize];
+                let Bead { drop, film } = bead;
+                let side = drop.volume.cbrt();
+                let (reach, low, high) = bounds(bead);
+                let (low, high) = (low.max(first), high.min(last));
+                for z in low.z..=high.z {
+                    for y in low.y..=high.y {
+                        for x in low.x..=high.x {
+                            let node = IVec3::new(x, y, z);
+                            let away =
+                                rounded(node.as_vec3() * step - drop.at, *film).length_squared();
+                            let w = 1.0 - away / (reach * reach);
+                            if w <= 0.0 {
+                                continue;
+                            }
+                            let w = w * w * w;
+                            let l = node - first;
+                            let n = &mut nodes[(l.x + SIDE * (l.y + SIDE * l.z)) as usize];
+                            n.weight += w;
+                            n.at += drop.at * w;
+                            n.velocity += drop.velocity * w;
+                            n.side += side * w;
+                            n.age += drop.age * w;
+                            n.film += *film * w;
+                            empty = false;
+                        }
+                    }
+                }
+            }
+            (!empty).then_some(nodes)
+        });
+        let mut grid = Self {
+            step,
+            blocks: CellMap::default(),
+            order: Vec::new(),
+            nodes: Vec::new(),
+        };
+        for ((block, _), nodes) in parts.into_iter().zip(nodes) {
+            if let Some(nodes) = nodes {
+                grid.blocks.insert(block, grid.nodes.len() as u32);
+                grid.order.push(block);
+                grid.nodes.push(nodes);
             }
         }
         grid
@@ -163,7 +204,7 @@ impl Grid {
 
     fn node(&self, at: IVec3) -> Node {
         let (block, i) = split(at);
-        self.blocks.get(&block).map_or(Node::default(), |b| b[i])
+        (self.blocks.get(&block)).map_or(Node::default(), |b| self.nodes[*b as usize][i])
     }
 
     /// Distance à la peau : négative dans le liquide.
@@ -176,6 +217,43 @@ impl Grid {
         let away = at.as_vec3() * self.step - center;
         let skin = rounded(away, node.film / node.weight).length() - SKIN * side;
         skin.max((JOINED - node.weight) * side)
+    }
+
+    /// Arêtes du bloc `block`, le `at`-ième, que la peau traverse : les quatre cases autour de
+    /// chacune forment un carré. `true` : le liquide est au début de l'arête.
+    fn crossed(&self, at: usize, block: IVec3) -> Vec<([IVec3; 4], bool)> {
+        let mut out = Vec::new();
+        let own = &self.nodes[at];
+        let inside: [bool; NODES] = std::array::from_fn(|i| {
+            let (i, node) = (i as i32, &own[i]);
+            let l = IVec3::new(i % SIDE, i / SIDE % SIDE, i / (SIDE * SIDE));
+            self.distance(block * SIDE + l, node) < 0.0
+        });
+        // Les blocs suivants sur chaque axe : une seule recherche pour toutes leurs arêtes.
+        let beside = IVec3::AXES.map(|along| {
+            let next = self.blocks.get(&(block + along));
+            next.map(|b| &self.nodes[*b as usize])
+        });
+        let strides = [1, SIDE as usize, (SIDE * SIDE) as usize];
+        for (i, here) in inside.into_iter().enumerate() {
+            let n = i as i32;
+            let l = IVec3::new(n % SIDE, n / SIDE % SIDE, n / (SIDE * SIDE));
+            let node = block * SIDE + l;
+            for axis in 0..3 {
+                let there = if l[axis] + 1 < SIDE {
+                    inside[i + strides[axis]]
+                } else {
+                    let place = i - (SIDE as usize - 1) * strides[axis];
+                    beside[axis]
+                        .is_some_and(|b| self.distance(node + IVec3::AXES[axis], &b[place]) < 0.0)
+                };
+                if here != there {
+                    let (u, v) = (IVec3::AXES[(axis + 1) % 3], IVec3::AXES[(axis + 2) % 3]);
+                    out.push(([node - u - v, node - v, node, node - u], here));
+                }
+            }
+        }
+        out
     }
 }
 
@@ -198,7 +276,7 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
     }
     let grid = Grid::new(&close, side * MESH * coarse);
     // Hauteur de liquide à la verticale de chaque point : ce que la lumière traverse.
-    let mut columns: HashMap<(i32, i32), f32> = HashMap::new();
+    let mut columns: CellMap<(i32, i32), f32> = CellMap::default();
     let wide = 2.0 * side;
     for Bead { drop: d, .. } in &close {
         let key = (
@@ -207,53 +285,38 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
         );
         *columns.entry(key).or_default() += d.volume / (wide * wide);
     }
-    let mut order: Vec<IVec3> = grid.blocks.keys().copied().collect();
-    order.sort_unstable_by_key(|b| b.to_array());
-    let mut places: HashMap<IVec3, u16> = HashMap::new();
-    let mut mesh = FlowMesh::default();
-    for block in order {
-        if mesh.vertices.len() > usize::from(u16::MAX) - 4 * NODES {
-            out.push(Arc::new(std::mem::take(&mut mesh)));
+    let quads = se_core::par_map(&grid.order, 2, |at, block| grid.crossed(at, *block));
+    // Les sommets, numérotés dans l'ordre où ils servent, sont placés ensuite tous ensemble.
+    let mut places: CellMap<IVec3, u16> = CellMap::default();
+    let (mut cells, mut indices) = (Vec::new(), Vec::new());
+    let mut finish = |cells: &mut Vec<IVec3>, indices: &mut Vec<u16>| {
+        let place = |_: usize, cell: &IVec3| vertex(&grid, *cell, side, wide, &columns);
+        out.push(Arc::new(FlowMesh {
+            vertices: se_core::par_map(cells, 128, place),
+            indices: std::mem::take(indices),
+        }));
+        cells.clear();
+    };
+    for quads in quads {
+        if cells.len() > usize::from(u16::MAX) - 4 * NODES {
+            finish(&mut cells, &mut indices);
             places.clear();
         }
-        for i in 0..NODES as i32 {
-            let node = block * SIDE + IVec3::new(i % SIDE, i / SIDE % SIDE, i / (SIDE * SIDE));
-            let own = grid.blocks.get(&block);
-            let here = own.is_some_and(|b| grid.distance(node, &b[i as usize]) < 0.0);
-            for axis in 0..3 {
-                let along = IVec3::AXES[axis];
-                let next = node + along;
-                // La recherche d'un bloc coûte cher : le voisin est presque toujours dans le même.
-                let (other, place) = split(next);
-                let there = if other == block {
-                    own.is_some_and(|b| grid.distance(next, &b[place]) < 0.0)
-                } else {
-                    grid.distance(next, &grid.node(next)) < 0.0
-                };
-                if here == there {
-                    continue;
-                }
-                // Les quatre cases autour de cette arête forment un carré.
-                let (u, v) = (IVec3::AXES[(axis + 1) % 3], IVec3::AXES[(axis + 2) % 3]);
-                let around = [node - u - v, node - v, node, node - u];
-                let quad = around.map(|cell| {
-                    *places.entry(cell).or_insert_with(|| {
-                        let index = mesh.vertices.len() as u16;
-                        mesh.vertices
-                            .push(vertex(&grid, cell, side, wide, &columns));
-                        index
-                    })
-                });
-                let [a, b, c, d] = quad;
-                if here {
-                    mesh.indices.extend([a, b, c, a, c, d]);
-                } else {
-                    mesh.indices.extend([a, c, b, a, d, c]);
-                }
+        for (around, here) in quads {
+            let [a, b, c, d] = around.map(|cell| {
+                *places.entry(cell).or_insert_with(|| {
+                    cells.push(cell);
+                    (cells.len() - 1) as u16
+                })
+            });
+            if here {
+                indices.extend([a, b, c, a, c, d]);
+            } else {
+                indices.extend([a, c, b, a, d, c]);
             }
         }
     }
-    out.push(Arc::new(mesh));
+    finish(&mut cells, &mut indices);
     out
 }
 
@@ -262,21 +325,25 @@ fn apart(beads: Vec<Bead>) -> (Vec<Bead>, Vec<Bead>) {
     let reach = |b: &Bead| REACH * b.drop.volume.cbrt() * (1.0 + b.film.length());
     let cell = 2.0 * beads.iter().map(reach).fold(1e-6, f32::max);
     let key = |p: Vec3| (p / cell).floor().as_ivec3();
-    let mut near: HashMap<IVec3, Vec<(Vec3, f32)>> = HashMap::new();
+    let mut near: CellMap<IVec3, Vec<(Vec3, f32)>> = CellMap::default();
     for b in &beads {
         (near.entry(key(b.drop.at)).or_default()).push((b.drop.at, reach(b)));
     }
-    let touched = |b: &Bead| {
+    let touched = |_: usize, b: &Bead| {
         let (home, own) = (key(b.drop.at), reach(b));
-        let count: usize = (0..27)
+        // Elle se trouve elle-même : il en faut une deuxième.
+        (0..27)
             .filter_map(|c| near.get(&(home + IVec3::new(c % 3 - 1, c / 3 % 3 - 1, c / 9 - 1))))
             .flatten()
             .filter(|(at, far)| at.distance(b.drop.at) < own + far)
-            .count();
-        // Elle se compte elle-même.
-        count > 1
+            .nth(1)
+            .is_some()
     };
-    let (close, alone) = beads.into_iter().partition(|b| touched(b));
+    let touches = se_core::par_map(&beads, 128, touched);
+    let (mut close, mut alone) = (Vec::with_capacity(beads.len()), Vec::new());
+    for (bead, touches) in beads.into_iter().zip(touches) {
+        if touches { &mut close } else { &mut alone }.push(bead);
+    }
     (alone, close)
 }
 
@@ -417,7 +484,7 @@ fn vertex(
     cell: IVec3,
     side: f32,
     wide: f32,
-    columns: &HashMap<(i32, i32), f32>,
+    columns: &CellMap<(i32, i32), f32>,
 ) -> FlowVertex {
     let mut value = [0.0; 8];
     let (mut velocity, mut age, mut weight) = (Vec3::ZERO, 0.0, 0.0);

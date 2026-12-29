@@ -32,6 +32,7 @@ use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::living::{LIVING_WGSL, LivingLook, Nature};
 use super::material::OverrideGpu;
+use super::panes::{MOST_PANES, PANES_WGSL, PaneRaw};
 use super::post::{AntiAliasing, PostSettings, ThinLens};
 use super::raytrace::SceneTlas;
 use super::renderer::MaterialUniform;
@@ -138,8 +139,8 @@ pub(crate) struct SceneMaps<'a> {
 pub(crate) struct SceneMesh<'a> {
     /// Identité du maillage (modèle, n°).
     pub key: (u32, usize),
-    pub vertices: &'a wgpu::Buffer,
-    pub indices: &'a wgpu::Buffer,
+    pub vertices: wgpu::BufferSlice<'a>,
+    pub indices: wgpu::BufferSlice<'a>,
     pub texture: Option<&'a wgpu::Texture>,
     pub surface: MeshSurface,
     pub maps: Option<SceneMaps<'a>>,
@@ -215,6 +216,8 @@ pub(crate) struct SceneLight<'a> {
     pub drawn_light: f32,
     /// Phase 212 : surfaces qui concentrent la lumière.
     pub caustics: Option<CausticLight>,
+    /// Vitres plates qui renvoient le soleil (vide pour l'image de référence).
+    pub panes: Vec<PaneRaw>,
 }
 
 /// Lumière lancée en photons dans une image.
@@ -373,6 +376,8 @@ struct ParamsRaw {
     rays: [u32; 4],
     water: [[f32; 4]; WATER_ROWS],
     lens: [[f32; 4]; 3],
+    pane_count: [u32; 4],
+    panes: [PaneRaw; MOST_PANES],
     brdf_table: [[u32; 4]; 264],
 }
 
@@ -426,6 +431,8 @@ pub(crate) struct ReferenceTracer {
     photons: PhotonBuffers,
     pool: Option<Pool>,
     scene: Option<Scene>,
+    /// Voir [`Self::things_key`].
+    things: u64,
     pub cache: LightCache,
     pub stats: ReferenceStats,
 }
@@ -444,6 +451,7 @@ fn trace_source(reuse: bool, features: Features, throws: bool) -> String {
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
+        .replacen("//#panes", PANES_WGSL, 1)
         .replacen("//#shade", caustics::SHADE_WGSL, 1)
         .replacen("//#caustics", &caustics, 1)
         .replacen("//#wear", crate::three::wear::WEAR_WGSL, 1)
@@ -851,6 +859,7 @@ impl ReferenceTracer {
             photons: PhotonBuffers::new(device),
             pool: None,
             scene: None,
+            things: 0,
             cache: LightCache::new(device, programs.cache.clone()),
             programs,
             stats: ReferenceStats::default(),
@@ -860,6 +869,11 @@ impl ReferenceTracer {
     /// Empreinte de la scène préparée : l'accumulation repart de zéro quand elle change.
     pub(crate) fn scene_key(&self) -> u64 {
         self.scene.as_ref().map_or(0, |s| s.key)
+    }
+
+    /// Empreinte des seuls objets et lampes, sans le soleil ni le ciel.
+    pub(crate) fn things_key(&self) -> u64 {
+        self.things
     }
 
     /// Taille les programmes de l'image de référence et du luxmètre pour la scène préparée. À appeler
@@ -977,7 +991,7 @@ impl ReferenceTracer {
         let (background, sky_key) = match light.background {
             Background::Color([r, g, b]) => ([r, g, b, 0.0], 0),
             Background::Sky(buffer, key) => {
-                sky.update(gpu, encoder, (buffer, key), 0);
+                sky.update(gpu, encoder, (buffer, key), (0, 0));
                 ([0.0, 0.0, 0.0, 1.0], key)
             }
         };
@@ -1006,6 +1020,8 @@ impl ReferenceTracer {
             rays: [0, 0, light.drawn_light.to_bits(), 0],
             water: [[0.0; 4]; WATER_ROWS],
             lens: [[0.0; 4]; 3],
+            pane_count: [0; 4],
+            panes: [bytemuck::Zeroable::zeroed(); MOST_PANES],
             brdf_table: brdf::table_rows(),
         };
         let caustics = light
@@ -1013,6 +1029,7 @@ impl ReferenceTracer {
             .filter(|c| !c.scene.jobs.is_empty() || (c.world && !c.scene.waters.is_empty()));
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
         key = hash_words(key, bytemuck::cast_slice(&lights));
+        self.things = key;
         key = hash_words(key ^ sky_key.rotate_left(17), bytemuck::bytes_of(&params));
         if let Some(c) = &caustics {
             key = c.hash(key);
@@ -1053,6 +1070,7 @@ impl ReferenceTracer {
                 scene.marks = marks;
             }
             scene.set_caustics(caustics);
+            scene.set_panes(&light.panes);
             // Le tampon est remplacé quand il grandit, même si rien ne change ici.
             scene.worn = light.worn.0.clone();
             return Ok(());
@@ -1087,6 +1105,7 @@ impl ReferenceTracer {
             caustics: None,
         };
         scene.set_caustics(caustics);
+        scene.set_panes(&light.panes);
         self.scene = Some(scene);
         Ok(())
     }
@@ -1530,8 +1549,8 @@ impl ReferenceTracer {
             let [v, i, ..] = places[&m.key];
             for (source, at) in [(m.vertices, v), (m.indices, i)] {
                 encoder.copy_buffer_to_buffer(
-                    source,
-                    0,
+                    source.buffer(),
+                    source.offset(),
                     &geometry,
                     u64::from(at) * 4,
                     source.size(),
@@ -1648,6 +1667,15 @@ impl Scene {
         self.features.set(Features::WATER, water);
         self.features.set(Features::CASTERS, !self.marks.is_empty());
         self.caustics = caustics;
+    }
+
+    /// Hors de la clé : le choix des vitres suit la caméra, sans que la scène change.
+    fn set_panes(&mut self, panes: &[PaneRaw]) {
+        let sun = self.params.sun_color[3] > 0.5;
+        let count = if sun { panes.len().min(MOST_PANES) } else { 0 };
+        self.params.pane_count[0] = count as u32;
+        self.params.panes[..count].copy_from_slice(&panes[..count]);
+        self.features.set(Features::PANES, count > 0);
     }
 }
 
@@ -1819,7 +1847,14 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 12 * 16 + 7 * 16);
         assert_eq!(
             std::mem::size_of::<ParamsRaw>(),
-            64 + 8 * 16 + 2 * 64 + 2 * 16 + WATER_ROWS * 16 + 3 * 16 + 264 * 16
+            64 + 8 * 16
+                + 2 * 64
+                + 2 * 16
+                + WATER_ROWS * 16
+                + 3 * 16
+                + 16
+                + MOST_PANES * 64
+                + 264 * 16
         );
     }
 

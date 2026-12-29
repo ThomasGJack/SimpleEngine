@@ -5,6 +5,7 @@
 //! commandes apparaissent au premier contact, sur téléphone comme sur un PC à écran tactile.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use anyhow::Result;
 use glam::Vec2;
@@ -19,6 +20,9 @@ use se_ui::taffy::{
 };
 use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
 use winit::event::TouchPhase;
+
+/// Un élément plus transparent que cela ne gêne aucun bouton.
+const FAINT: f32 = 0.05;
 
 /// Le doigt qui sert de souris.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,19 +49,28 @@ pub struct TouchInput {
     filtered: bool,
     pointer: Option<u64>,
     aspect: f32,
+    /// Dernière lecture de l'affichage du jeu ([`TouchInput::avoid`]).
+    avoided: Option<Instant>,
 }
 
 impl TouchInput {
-    /// Disposition du jeu : `touch.toml`, sinon celle déduite des liaisons de manette.
+    /// Disposition du jeu : `touch.toml`, sinon celle déduite des liaisons de manette,
+    /// où `name` donne le texte de chaque action.
     ///
     /// # Errors
     /// `touch.toml` invalide (la disposition déduite est alors utilisée).
-    pub fn load(&mut self, assets: &Path, map: Option<&InputMap>) -> Result<(), String> {
+    pub fn load(
+        &mut self,
+        assets: &Path,
+        map: Option<&InputMap>,
+        name: &dyn Fn(&str) -> String,
+    ) -> Result<(), String> {
+        let deduced = || TouchLayout::from_map_named(map?, name);
         let path = assets.join(TOUCH_FILE);
         let (layout, result) = match path.is_file().then(|| TouchLayout::load(&path)) {
             Some(Ok(layout)) => (Some(layout), Ok(())),
-            Some(Err(e)) => (map.and_then(TouchLayout::from_map), Err(e.to_string())),
-            None => (map.and_then(TouchLayout::from_map), Ok(())),
+            Some(Err(e)) => (deduced(), Err(e.to_string())),
+            None => (deduced(), Ok(())),
         };
         self.controls = layout.map(TouchControls::new);
         self.apply_choice();
@@ -83,6 +96,36 @@ impl TouchInput {
             controls.show_where(keep);
             self.filtered = true;
         }
+    }
+
+    /// Écarte les boutons de ce que l'affichage du jeu montre : `sprites`, vus par `camera`
+    /// dans une fenêtre de `size` pixels.
+    pub fn avoid(&mut self, sprites: &[Sprite], camera: &Camera2d, size: (u32, u32)) {
+        let Some(controls) = &mut self.controls else {
+            return;
+        };
+        let now = Instant::now();
+        let dt = self
+            .avoided
+            .replace(now)
+            .map_or(0.0, |last| now.duration_since(last).as_secs_f32());
+        let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        let view = Vec2::new(camera.view_height * aspect, camera.view_height);
+        let shown: Vec<[f32; 4]> = sprites
+            .iter()
+            .filter(|s| s.color[3] > FAINT)
+            .map(|s| {
+                let half = s.size.abs() * 0.5;
+                let at = s.position - camera.position;
+                [
+                    (at.x - half.x) / view.x + 0.5,
+                    0.5 - (at.y + half.y) / view.y,
+                    (at.x + half.x) / view.x + 0.5,
+                    0.5 - (at.y - half.y) / view.y,
+                ]
+            })
+            .collect();
+        controls.avoid(&shown, aspect, dt);
     }
 
     fn apply_choice(&mut self) {
@@ -296,6 +339,23 @@ impl TouchOverlay {
     }
 }
 
+/// Coupe un nom long entre ses mots, en trois lignes au plus.
+fn lines_of(label: &str) -> Vec<String> {
+    const WIDE: usize = 9;
+    let mut lines: Vec<String> = Vec::new();
+    for word in label.split_whitespace() {
+        let full = lines.len() == 3;
+        match lines.last_mut() {
+            Some(line) if full || line.chars().count() + word.chars().count() < WIDE => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    lines
+}
+
 fn draw_shape(ui: &mut Ui, shape: &TouchShape, [width, height]: [f32; 2], opacity: f32) {
     let root = ui.root();
     let mut disc = |center: [f32; 2], diameter: f32, alpha: f32| {
@@ -337,14 +397,19 @@ fn draw_shape(ui: &mut Ui, shape: &TouchShape, [width, height]: [f32; 2], opacit
         } => {
             let panel = disc(*at, *size, if *held { 0.4 } else { 0.14 });
             if !label.is_empty() {
-                // Un nom long rétrécit pour rester dans le rond.
-                let letters = label.chars().count().max(4) as f32;
-                let text = (size * height * 1.3 / letters).min(size * height * 0.24);
-                ui.text(
-                    panel,
-                    label.clone(),
-                    TextStyle::new(text).color(hex(0xff_ff_ff, (0.9 * opacity).min(1.0))),
-                );
+                // Un nom long passe à la ligne, puis rétrécit pour rester dans le rond.
+                let lines = lines_of(label);
+                let letters = lines.iter().map(|l| l.chars().count()).max();
+                let letters = letters.unwrap_or_default().max(4) as f32;
+                let tall = if lines.len() > 2 { 0.17 } else { 0.24 };
+                let text = (size * height * 1.3 / letters).min(size * height * tall);
+                for line in lines {
+                    ui.text(
+                        panel,
+                        line,
+                        TextStyle::new(text).color(hex(0xff_ff_ff, (0.9 * opacity).min(1.0))),
+                    );
+                }
             }
         }
     }
@@ -366,7 +431,7 @@ mod tests {
         )
         .unwrap();
         let mut touch = TouchInput::default();
-        touch.load(&dir, None).unwrap();
+        touch.load(&dir, None, &str::to_owned).unwrap();
         touch
     }
 
