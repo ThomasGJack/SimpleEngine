@@ -439,7 +439,16 @@ fn merged_far_objects_stay_in_ray_traced_shadows_and_reflections() {
     );
 }
 
-/// Phase 65 : ce qui bouge a sa propre TLAS. Le décor n'est refait qu'au départ de l'objet, et
+/// Petits objets loin sous le sol, que rien ne montre : ils ne font que compter.
+fn hidden(model: se_render::ModelId, count: u16) -> impl Iterator<Item = ModelInstance> {
+    (0..count).map(move |i| {
+        let place = Vec3::new(f32::from(i % 50), -30.0, f32::from(i / 50));
+        let size = Mat4::from_scale(Vec3::splat(0.1));
+        ModelInstance::new(model, Mat4::from_translation(place) * size)
+    })
+}
+
+/// Phase 65 : dans une grande scène, ce qui bouge a sa propre TLAS. Le décor n'est refait qu'au départ de l'objet, et
 /// l'image est au bit près celle d'une scène construite d'un bloc.
 #[test]
 fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image() {
@@ -454,6 +463,7 @@ fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image()
             car,
             Mat4::from_translation(Vec3::new(-2.5, 0.5, 2.0)),
         ));
+        instances.extend(hidden(car, 2_001));
         instances.push(ModelInstance::new(car, Mat4::IDENTITY));
         Some((renderer, instances))
     };
@@ -522,6 +532,58 @@ fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image()
             .ray_tracing_stats()
             .path_tracing
     );
+}
+
+/// Phase 194 : une petite scène qui bouge tient dans une seule structure. Des objets arrivent puis
+/// partent, et elle passe deux fois la limite : l'image, historique compris, reste au bit près celle
+/// d'une scène qui ne la passe jamais, et une seule reconstruction s'ajoute à chaque passage.
+#[test]
+fn crossing_the_one_structure_limit_does_not_change_the_image() {
+    let run = |count: fn(u16) -> u16| {
+        let mut renderer = OffscreenRenderer::new(W, H).ok()?;
+        if !renderer.gpu().ray_tracing().ray_query {
+            return None;
+        }
+        let mut instances = scene(&mut renderer).instances;
+        let cube = ModelData::cube(1.0, [0.1, 0.3, 0.9, 1.0]);
+        let car = renderer.load_model(&cube).unwrap();
+        let first = instances.len();
+        let mut images = Vec::new();
+        let mut rebuilds = Vec::new();
+        let mut slowest = 0.0f32;
+        for i in 0..18u16 {
+            instances.truncate(first);
+            let x = 1.6 + 0.05 * f32::from(i);
+            let place = Mat4::from_translation(Vec3::new(x, 0.5, 1.5));
+            instances.push(ModelInstance::new(car, place));
+            instances.extend(hidden(car, count(i)));
+            let f = frame(&instances, settings(true), camera());
+            images.push(renderer.render_3d(&f).unwrap());
+            let r = renderer.renderer_3d().unwrap();
+            rebuilds.push(r.ray_tracing_stats().rebuilds);
+            if i > 2 {
+                slowest = slowest.max(r.profile().cpu_ms);
+            }
+        }
+        Some((images, rebuilds, slowest))
+    };
+    let steady = run(|_| 1_900);
+    let crossing = run(|i| if (6..12).contains(&i) { 2_010 } else { 1_900 });
+    let (Some(steady), Some(crossing)) = (steady, crossing) else {
+        eprintln!("pas de ray tracing : test ignoré");
+        return;
+    };
+    for (i, (a, b)) in steady.0.iter().zip(&crossing.0).enumerate() {
+        let differing = a.rgba().iter().zip(b.rgba()).filter(|(x, y)| x != y);
+        assert_eq!(differing.count(), 0, "l'image {i} change");
+    }
+    eprintln!(
+        "processeur, image la plus lente : {:.2} ms sans passage, {:.2} avec ; structures refaites {:?}",
+        steady.2, crossing.2, crossing.1
+    );
+    // Au-delà de la limite, seule la petite structure est refaite.
+    assert_eq!(crossing.1[6][0], crossing.1[5][0] + 1, "{:?}", crossing.1);
+    assert!(crossing.1[7..12].iter().all(|r| r[0] == crossing.1[7][0]));
 }
 
 /// Un objet mou se déforme sans que son repère bouge : les rayons suivent sa nouvelle forme. Sa
