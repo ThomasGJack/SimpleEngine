@@ -323,9 +323,64 @@ struct FlowBuffers {
     mesh: Arc<FlowMesh>,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// Coins opposés de la boîte qui le contient.
-    bounds: (Vec3, Vec3),
+    /// Boîtes de ses morceaux séparés.
+    pieces: Vec<(Vec3, Vec3)>,
     used: bool,
+}
+
+/// Carrés, sur chaque côté d'un maillage vu de dessus, où ses morceaux sont rangés.
+const SORTED: usize = 16;
+/// Morceaux suivis à part, au plus : les autres rejoignent le plus proche.
+const PIECES: usize = 24;
+
+/// Boîtes des morceaux de `mesh` qui ne se touchent pas : trois gouttes tombées à côté d'une flaque
+/// n'en font pas une flaque dix fois plus large.
+fn pieces(mesh: &FlowMesh) -> Vec<(Vec3, Vec3)> {
+    let join = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (a.0.min(b.0), a.1.max(b.1));
+    let nothing = (Vec3::MAX, Vec3::MIN);
+    let at = |v: &FlowVertex| Vec3::from_array(v.position);
+    let whole = (mesh.vertices.iter()).fold(nothing, |b, v| join(b, (at(v), at(v))));
+    let side = ((whole.1 - whole.0) / SORTED as f32).max(Vec3::splat(1e-6));
+    let homes: Vec<usize> = (mesh.vertices.iter())
+        .map(|v| {
+            let c = ((at(v) - whole.0) / side)
+                .as_uvec3()
+                .min(glam::UVec3::splat(SORTED as u32 - 1));
+            c.x as usize + SORTED * c.z as usize
+        })
+        .collect();
+    // Les carrés qu'un triangle relie sont du même morceau.
+    let mut root: [usize; SORTED * SORTED] = std::array::from_fn(|n| n);
+    let find = |root: &[usize], mut n: usize| {
+        while root[n] != n {
+            n = root[n];
+        }
+        n
+    };
+    for t in mesh.indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| homes[usize::from(i)]);
+        for other in [b, c] {
+            if other != a {
+                let (from, to) = (find(&root, other), find(&root, a));
+                root[from] = to;
+            }
+        }
+    }
+    let mut boxes = [nothing; SORTED * SORTED];
+    for (v, home) in mesh.vertices.iter().zip(&homes) {
+        let n = find(&root, *home);
+        boxes[n] = join(boxes[n], (at(v), at(v)));
+    }
+    let mut out: Vec<_> = boxes.into_iter().filter(|b| b.0.x <= b.1.x).collect();
+    let wide = |b: &(Vec3, Vec3)| (b.1 - b.0).length();
+    out.sort_by(|a, b| wide(b).total_cmp(&wide(a)));
+    for small in out.split_off(out.len().min(PIECES)) {
+        let grown = |b: &(Vec3, Vec3)| wide(&join(*b, small)) - wide(b);
+        if let Some(near) = (out.iter_mut()).min_by(|a, b| grown(a).total_cmp(&grown(b))) {
+            *near = join(*near, small);
+        }
+    }
+    out
 }
 
 /// Bords d'un liquide à l'écran, en coordonnées normalisées (de -1 à 1).
@@ -335,24 +390,101 @@ type Rect = (Vec2, Vec2);
 const ASIDE: f32 = 0.04;
 /// Marge des pixels à cheval sur son bord.
 const EDGE: f32 = 0.01;
+/// Plus petit écart entre deux liquides dessinés ensemble : un à deux pixels.
+const GAP: f32 = 0.003;
+
+/// Place d'un morceau de liquide à l'écran : les huit coins de sa boîte.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Outline {
+    corners: [Vec2; 8],
+    rect: Rect,
+    /// Jusqu'où l'on voit à côté de lui en regardant à travers : une flaque, à peine plus loin
+    /// qu'elle n'est haute.
+    aside: f32,
+}
 
 /// Place à l'écran de la boîte `low`-`high` ; `None` si elle touche le plan de l'œil.
-fn on_screen(view_proj: Mat4, (low, high): (Vec3, Vec3)) -> Option<Rect> {
-    let mut rect = (Vec2::MAX, Vec2::MIN);
-    for corner in 0..8 {
+fn on_screen(view_proj: Mat4, (low, high): (Vec3, Vec3)) -> Option<Outline> {
+    let mut corners = [Vec2::ZERO; 8];
+    for (corner, place) in corners.iter_mut().enumerate() {
         let far = glam::BVec3::new(corner & 1 != 0, corner & 2 != 0, corner & 4 != 0);
         let at = view_proj * Vec3::select(far, high, low).extend(1.0);
         if at.w < 1e-3 {
             return None;
         }
-        let at = Vec2::new(at.x, at.y) / at.w;
-        rect = (rect.0.min(at), rect.1.max(at));
+        *place = Vec2::new(at.x, at.y) / at.w;
     }
-    Some(rect)
+    let rect = (corners.iter()).fold((Vec2::MAX, Vec2::MIN), |r, at| (r.0.min(*at), r.1.max(*at)));
+    let tall = [0, 1, 4, 5].map(|n| corners[n].distance(corners[n + 2]));
+    Some(Outline {
+        corners,
+        rect,
+        aside: (tall.into_iter().fold(0.0, f32::max) + GAP).min(ASIDE),
+    })
 }
 
-/// Pixels d'une image de `size` que couvre `rect` ; `None` s'il est hors de l'image. Deux liquides du
-/// même tour n'y ont aucun pixel commun.
+impl Outline {
+    /// La même question pour un seul morceau de chaque.
+    fn is_apart(&self, next: &Self) -> bool {
+        let gap = next.aside;
+        if far(self.rect, next.rect, gap) {
+            return true;
+        }
+        // Deux flaques côte à côte vues de biais : une droite le long d'une arête les sépare.
+        [self, next].into_iter().any(|side| {
+            (0..8).any(|n| {
+                [1, 2, 4].into_iter().filter(|k| n & k == 0).any(|k| {
+                    let edge = side.corners[n | k] - side.corners[n];
+                    let Some(across) = edge.perp().try_normalize() else {
+                        return false;
+                    };
+                    let span = |o: &Self| {
+                        (o.corners.iter().map(|c| c.dot(across)))
+                            .fold((f32::MAX, f32::MIN), |s, d| (s.0.min(d), s.1.max(d)))
+                    };
+                    let (a, b) = (span(self), span(next));
+                    a.1 < b.0 - gap || b.1 + gap < a.0
+                })
+            })
+        })
+    }
+}
+
+/// Place d'un liquide à l'écran, morceau par morceau.
+struct Place {
+    whole: Rect,
+    /// La plus grande marge de ses morceaux.
+    aside: f32,
+    pieces: Vec<Outline>,
+}
+
+impl Place {
+    /// `None` si un morceau touche le plan de l'œil, ou s'il n'y en a pas.
+    fn of(view_proj: Mat4, boxes: impl Iterator<Item = (Vec3, Vec3)>) -> Option<Self> {
+        let pieces: Vec<_> = boxes
+            .map(|b| on_screen(view_proj, b))
+            .collect::<Option<_>>()?;
+        let whole = (pieces.iter().map(|p| p.rect)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+        Some(Self {
+            whole,
+            aside: pieces.iter().map(|p| p.aside).fold(0.0, f32::max),
+            pieces,
+        })
+    }
+
+    /// `true` si `next`, dessiné ensuite, ne recouvre pas ce liquide et ne le voit pas à travers lui.
+    fn is_apart(&self, next: &Self) -> bool {
+        far(self.whole, next.whole, next.aside)
+            || (self.pieces.iter()).all(|a| next.pieces.iter().all(|b| a.is_apart(b)))
+    }
+}
+
+/// `true` si `b`, agrandi de `gap`, ne touche pas `a`.
+fn far(a: Rect, b: Rect, gap: f32) -> bool {
+    a.1.cmplt(b.0 - gap).any() || (b.1 + gap).cmplt(a.0).any()
+}
+
+/// Pixels d'une image de `size` que couvre `rect` ; `None` s'il est hors de l'image.
 fn pixels(rect: Rect, size: (u32, u32)) -> Option<Area> {
     let whole = Vec2::new(size.0 as f32, size.1 as f32);
     let place = |at: Vec2| {
@@ -367,6 +499,22 @@ fn pixels(rect: Rect, size: (u32, u32)) -> Option<Area> {
     (area.low[0] < area.high[0] && area.low[1] < area.high[1]).then_some(area)
 }
 
+/// Ajoute `area` aux zones changées. Celles qui se touchent n'en font qu'une : un pixel recopié deux
+/// fois recevrait deux fois le verre posé devant.
+fn add_area(areas: &mut Vec<Area>, mut area: Area) {
+    let touch = |a: &Area, b: &Area| {
+        (0..2).all(|axis| a.low[axis] < b.high[axis] && b.low[axis] < a.high[axis])
+    };
+    while let Some(n) = areas.iter().position(|a| touch(a, &area)) {
+        let other = areas.swap_remove(n);
+        for axis in 0..2 {
+            area.low[axis] = area.low[axis].min(other.low[axis]);
+            area.high[axis] = area.high[axis].max(other.high[axis]);
+        }
+    }
+    areas.push(area);
+}
+
 /// Liquides dessinés ensemble, qui lisent la même copie de l'image.
 #[derive(Debug, Default)]
 pub(crate) struct Round {
@@ -377,16 +525,16 @@ pub(crate) struct Round {
 
 /// Tour de dessin de chaque liquide, dans l'ordre donné : le même pour ceux qui ne se touchent pas à
 /// l'écran, le suivant pour celui qui en recouvre un autre. `None` : il peut être partout.
-fn turns(rects: &[Option<Rect>]) -> Vec<usize> {
-    let apart = |a: &Option<Rect>, b: &Option<Rect>| match (a, b) {
-        // Seul le second regarde à côté de lui : le premier est déjà dessiné.
-        (Some(a), Some(b)) => a.1.cmplt(b.0 - ASIDE).any() || (b.1 + ASIDE).cmplt(a.0).any(),
+fn turns(places: &[Option<Place>]) -> Vec<usize> {
+    // Seul le second regarde à côté de lui : le premier est déjà dessiné.
+    let apart = |a: &Option<Place>, b: &Option<Place>| match (a, b) {
+        (Some(a), Some(b)) => a.is_apart(b),
         _ => false,
     };
-    let mut turns: Vec<usize> = Vec::with_capacity(rects.len());
-    for (i, rect) in rects.iter().enumerate() {
-        let turn = (rects[..i].iter().zip(&turns))
-            .filter(|(before, _)| !apart(before, rect))
+    let mut turns: Vec<usize> = Vec::with_capacity(places.len());
+    for (i, place) in places.iter().enumerate() {
+        let turn = (places[..i].iter().zip(&turns))
+            .filter(|(before, _)| !apart(before, place))
             .map(|(_, turn)| turn + 1)
             .max();
         turns.push(turn.unwrap_or(0));
@@ -829,13 +977,7 @@ impl LiquidRenderer {
                         bytemuck::cast_slice(&mesh.indices),
                         wgpu::BufferUsages::INDEX,
                     ),
-                    bounds: (mesh.vertices.iter()).fold(
-                        (Vec3::MAX, Vec3::MIN),
-                        |(low, high), v| {
-                            let at = Vec3::from_array(v.position);
-                            (low.min(at), high.max(at))
-                        },
-                    ),
+                    pieces: pieces(mesh),
                     used: true,
                 });
                 buffers.used = true;
@@ -1243,17 +1385,15 @@ impl LiquidRenderer {
             _ => None,
         };
         order.retain(|item| flow(item).is_none_or(|keys| !keys.is_empty()));
-        let rects: Vec<_> = (order.iter())
+        let places: Vec<_> = (order.iter())
             .map(|item| {
                 let meshes = flow(item)?.iter().filter_map(|k| self.flows.get(k));
-                let bounds = meshes.map(|m| m.bounds);
-                let whole = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
-                on_screen(view_proj, whole)
+                Place::of(view_proj, meshes.flat_map(|m| m.pieces.iter().copied()))
             })
             .collect();
         let size = self.background.as_ref().map(|b| b.size);
         let mut rounds: Vec<Round> = Vec::new();
-        for ((item, turn), rect) in order.into_iter().zip(turns(&rects)).zip(&rects) {
+        for ((item, turn), place) in order.into_iter().zip(turns(&places)).zip(&places) {
             // Un tour ne dépasse jamais le dernier de plus d'un.
             if turn >= rounds.len() {
                 rounds.push(Round {
@@ -1263,10 +1403,12 @@ impl LiquidRenderer {
             }
             let round = &mut rounds[turn];
             round.items.push(item);
-            match (rect, size) {
-                (Some(rect), Some(size)) => {
+            match (place, size) {
+                (Some(place), Some(size)) => {
                     if let Some(areas) = &mut round.areas {
-                        areas.extend(pixels(*rect, size));
+                        for area in place.pieces.iter().filter_map(|p| pixels(p.rect, size)) {
+                            add_area(areas, area);
+                        }
                     }
                 }
                 _ => round.areas = None,
@@ -1689,13 +1831,90 @@ mod tests {
 
     #[test]
     fn liquids_apart_on_screen_share_a_turn() {
-        let rect = |x: f32| Some((Vec2::new(x, 0.0), Vec2::new(x + 0.2, 0.2)));
+        let rect = |x: f32| {
+            let around = (Vec3::new(x, 0.0, 0.0), Vec3::new(x + 0.2, 0.2, 0.2));
+            Place::of(Mat4::IDENTITY, std::iter::once(around))
+        };
         assert_eq!(turns(&[rect(-0.9), rect(-0.5), rect(0.0)]), [0, 0, 0]);
         // Le troisième recouvre le premier, le quatrième recouvre le troisième.
         let chained = [rect(0.0), rect(0.5), rect(0.1), rect(0.25)];
         assert_eq!(turns(&chained), [0, 0, 1, 2]);
         // Une étendue sans place connue passe seule, avant et après les autres.
         assert_eq!(turns(&[rect(0.0), None, rect(0.5)]), [0, 1, 2]);
+    }
+
+    /// Vingt flaques côte à côte, vues de biais : deux tours au plus, au lieu de neuf. Un liquide haut
+    /// placé devant une autre flaque attend toujours son tour.
+    #[test]
+    fn puddles_side_by_side_share_a_turn() {
+        let view_proj =
+            glam::camera::rh::proj::directx::perspective_infinite(1.0, 16.0 / 9.0, 0.05)
+                * glam::camera::rh::view::look_at_mat4(
+                    Vec3::new(0.0, 0.32, -0.42),
+                    Vec3::new(0.0, 0.0, -0.01),
+                    Vec3::Y,
+                );
+        let place = |x: f32, z: f32, tall: f32| {
+            let at = Vec3::new(x, 0.005, z) * Vec3::new(0.094, 1.0, 0.094);
+            let half = Vec3::new(0.04, 0.0, 0.04);
+            let around = (at - half, at + half + Vec3::Y * tall);
+            Place::of(view_proj, std::iter::once(around))
+        };
+        let puddles: Vec<_> = (0..20)
+            .map(|n| place((n % 5) as f32 - 2.0, 1.5 - (n / 5) as f32, 0.002))
+            .collect();
+        let turns_of = turns(&puddles);
+        assert!(turns_of.iter().all(|t| *t < 2), "{turns_of:?}");
+        assert_eq!(
+            turns(&[place(0.0, 1.0, 0.002), place(0.0, 0.0, 0.15)]),
+            [0, 1]
+        );
+    }
+
+    /// Une goutte tombée loin d'une flaque ne l'agrandit pas ; au-delà du nombre suivi, tout reste
+    /// couvert.
+    #[test]
+    fn a_far_drop_does_not_widen_a_puddle() {
+        let mut mesh = FlowMesh::default();
+        let mut square = |x: f32, z: f32, side: f32| {
+            let first = mesh.vertices.len() as u16;
+            for (dx, dz) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                mesh.vertices.push(FlowVertex {
+                    position: [x + dx * side, 0.0, z + dz * side],
+                    ..FlowVertex::default()
+                });
+            }
+            (mesh.indices).extend([0, 1, 2, 2, 1, 3].map(|n| first + n));
+            pieces(&mesh)
+        };
+        assert_eq!(square(0.0, 0.0, 0.08).len(), 1);
+        let two = square(1.0, 0.5, 0.004);
+        assert_eq!(two.len(), 2);
+        assert!((two[0].1 - two[0].0).abs_diff_eq(Vec3::new(0.08, 0.0, 0.08), 1e-6));
+        for n in 0..60 {
+            square((n % 10) as f32 * 0.1, 0.1 + (n / 10) as f32 * 0.1, 0.002);
+        }
+        let many = square(0.5, 0.9, 0.002);
+        assert_eq!(many.len(), PIECES);
+        for v in &mesh.vertices {
+            let at = Vec3::from_array(v.position);
+            assert!((many.iter()).any(|b| at.cmpge(b.0).all() && at.cmple(b.1).all()));
+        }
+    }
+
+    /// Deux zones qui se touchent n'en font qu'une, et celle qui les relie les réunit toutes.
+    #[test]
+    fn touching_areas_become_one() {
+        let area = |a: u32, b: u32| Area {
+            low: [a, 0],
+            high: [b, 10],
+        };
+        let mut areas = Vec::new();
+        for (a, b) in [(0, 10), (20, 30), (40, 50), (8, 22)] {
+            add_area(&mut areas, area(a, b));
+        }
+        areas.sort_by_key(|a| a.low[0]);
+        assert_eq!(areas, [area(0, 30), area(40, 50)]);
     }
 
     /// Deux flaques côte à côte ne recopient aucun pixel deux fois, et tous les niveaux réduits
@@ -1723,7 +1942,7 @@ mod tests {
         let view_proj = glam::camera::rh::proj::directx::perspective_infinite(1.0, 1.0, 0.1)
             * glam::camera::rh::view::look_at_mat4(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
         let ahead = (Vec3::new(-1.0, -1.0, -6.0), Vec3::new(1.0, 1.0, -5.0));
-        let (low, high) = on_screen(view_proj, ahead).unwrap();
+        let (low, high) = on_screen(view_proj, ahead).unwrap().rect;
         assert!(low.x < 0.0 && high.x > 0.0 && high.x < 1.0, "{low} {high}");
         let around = (Vec3::splat(-1.0), Vec3::splat(1.0));
         assert_eq!(on_screen(view_proj, around), None);

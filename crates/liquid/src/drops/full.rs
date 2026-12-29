@@ -81,6 +81,8 @@ const CATCH_UP: f32 = 3.0;
 /// admise à son ouverture : une lame plus grossière se voit moins qu'une eau qui tombe au ralenti.
 const THICKEST: f32 = 0.8;
 const THICKEST_FALL: f32 = 2.0 / super::falls::WORST;
+/// Endroits, sur la largeur d'une chute, où passe l'eau qu'elle ne peut pas montrer.
+const WIDTHS: u32 = 8;
 /// Gouttes enregistrées au plus.
 const SAVED: usize = 1500;
 
@@ -420,6 +422,14 @@ pub(super) fn step(
             if let Some(full) = &mut blob.full {
                 full.held = true;
                 full.skipped += dt;
+                let most = CATCH_UP * dt;
+                if full.skipped > most
+                    && let Some(slot) = &blob.spout
+                {
+                    let share = most / full.skipped.min(most + dt);
+                    let water = blob.liquid.as_str();
+                    arrived.extend(spare((full, slot), share, gravity, (&waters, water, n)));
+                }
             }
             continue;
         }
@@ -529,7 +539,7 @@ pub(super) fn step(
         let spout = blob.spout.take();
         // Les ticks sautés se rattrapent si la machine va plus vite que le jeu ; sinon l'eau coule un
         // peu moins vite.
-        let span = blob.full.as_mut().map_or(dt, |f| {
+        let (span, slower) = blob.full.as_mut().map_or((dt, 1.0), |f| {
             let skipped = std::mem::take(&mut f.skipped);
             let more = if f.cost.0 < SHARE * dt {
                 skipped.min(CATCH_UP * dt)
@@ -537,8 +547,15 @@ pub(super) fn step(
                 0.0
             };
             f.lost += skipped - more;
-            dt + more
+            // Un calcul très en retard a déjà laissé passer une partie de l'eau.
+            (dt + more, (dt + more) / (dt + skipped.min(CATCH_UP * dt)))
         });
+        if slower < 1.0 {
+            let water = blob.liquid.as_str();
+            if let (Some(full), Some(slot)) = (&mut blob.full, &spout) {
+                arrived.extend(spare((full, slot), slower, gravity, (&waters, water, n)));
+            }
+        }
         // Ce que la source a donné sort en entier, même si le calcul précédent était en retard.
         let given = blob.full.as_ref().map_or(0.0, |f| f.given);
         let pouring = given > 0.0;
@@ -786,6 +803,49 @@ fn take_back(
             }
         },
     }
+}
+
+/// Au ralenti, tout ce que la nappe donne s'entasserait dans la chute, qui serait encore plus lourde :
+/// elle n'en montre que la part `share`. Rend le reste, qui passe tout de suite à l'eau d'en bas.
+fn spare(
+    (full, slot): (&mut Full, &super::Spout),
+    share: f32,
+    gravity: Vec3,
+    (waters, liquid, owner): (&[Pool], &str, usize),
+) -> Vec<Moving> {
+    // Un filet versé n'a pas d'eau d'en bas : il s'épaissit.
+    if slot.half == Vec3::ZERO || full.given <= 0.0 {
+        return Vec::new();
+    }
+    let Some(foot) = foot(slot, gravity, waters, liquid) else {
+        return Vec::new();
+    };
+    let spared = full.given * f64::from(1.0 - share);
+    full.given -= spared;
+    (0..WIDTHS)
+        .map(|i| {
+            let aside = (i as f32 + 0.5) / WIDTHS as f32 * 2.0 - 1.0;
+            let drop = Droplet {
+                at: foot + slot.half * aside,
+                volume: (spared / f64::from(WIDTHS)) as f32,
+                ..Droplet::default()
+            };
+            Moving::new(drop, Matter::default(), owner)
+        })
+        .collect()
+}
+
+/// Où l'eau d'une chute touche celle d'en bas, au milieu de sa largeur.
+fn foot(slot: &super::Spout, gravity: Vec3, waters: &[Pool], liquid: &str) -> Option<Vec3> {
+    // Trois secondes de chute, soit 45 m.
+    (1..360)
+        .map(|n| n as f32 / 120.0)
+        .map(|t| slot.at + slot.velocity * t + gravity * (0.5 * t * t))
+        .find(|at| {
+            // Là d'où elle part, la même étendue est au-dessus d'elle.
+            slot.at.y - at.y > 2.0 * slot.radius
+                && (waters.iter()).any(|w| w.takes(*at, slot.radius, liquid, &[]))
+        })
 }
 
 /// Retire du liquide ce qui a rejoint une eau plus grande.
