@@ -1,6 +1,8 @@
 //! Phase 212 : lumière concentrée par le verre, l'eau et le métal poli, préparée puis ajoutée à
 //! l'image.
 
+use std::borrow::Borrow;
+
 use super::*;
 use crate::three::caustics::{
     Bender, CausticPlan, CausticScreen, Launch, PlanInput, REALTIME_LAMPS, REFERENCE_LAMPS,
@@ -65,9 +67,13 @@ fn bends_light(instance: &ModelInstance, mesh: &GpuMesh, exact: bool) -> Option<
 
 impl Renderer3d {
     /// Lot 33 : vitres plates dont le reflet du soleil est calculé pour chaque surface dessinée.
-    pub(super) fn sun_panes(&self, eye: Vec3, order: &[&ModelInstance]) -> Vec<PaneRaw> {
+    pub(super) fn sun_panes<T: Borrow<ModelInstance>>(
+        &self,
+        eye: Vec3,
+        order: &[T],
+    ) -> Vec<PaneRaw> {
         let mut panes = PaneChoice::new(eye);
-        for instance in order {
+        for instance in order.iter().map(Borrow::borrow) {
             let own = (instance.material.as_ref()).filter(|m| !m.keep_model_color);
             if own.is_some_and(|m| m.shading != ShadingModel::Glass) {
                 continue;
