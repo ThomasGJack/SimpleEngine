@@ -16,7 +16,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 3 | 1 | 0 |
-| B. Bases du réalisme | 5 | 2 | 0 |
+| B. Bases du réalisme | 6 | 1 | 0 |
 | C. Matières, météo et voitures | 9 | 1 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
@@ -40,7 +40,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Ramener le coût d'une averse complète de 3,26 ms à moins de 1 ms par image. |
-| [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 <!-- /avancement -->
 
 ## Règles
@@ -1394,7 +1393,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AY — Matières et objets
 
-### [ ] Phase 204 — Casser comme en laboratoire
+### [x] Phase 204 — Casser comme en laboratoire
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** une poutre du moteur casse déjà à la charge de la formule (phase 160). La formule n'est pas l'essai : une vraie poutre de béton se fissure, faiblit puis cède, et une vitre trempée ne se brise pas comme une vitre ordinaire.
 - **Référence :** fragmentation du verre trempé selon la norme EN 12150, [résumée ici](https://www.glassonweb.com/article/thermally-toughened-safety-glass-correlation-between-flexural-strength-fragmentation-and) ; [ConcreteTBF](https://data.mendeley.com/datasets/d3f74x9yry), données d'essais de flexion du béton (CC BY 4.0) ; résistances sourcées de `se_matter`. Bois et métal : courbes d'essai à choisir au début de la phase, avec leur licence.

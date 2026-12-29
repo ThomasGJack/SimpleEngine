@@ -152,6 +152,48 @@ where
     });
 }
 
+/// Applique `f(index)` de 0 à `len`, pour un calcul court (moins d'une milliseconde) dont chaque
+/// élément pèse : l'appelant commence aussitôt, et `helpers` fils au plus viennent prendre des
+/// blocs de `block` éléments dès qu'ils sont réveillés. [`par_map`], lui, confie tout le calcul à
+/// la réserve et attend. Résultats dans l'ordre, les mêmes quel que soit le nombre de fils.
+pub fn par_map_with_help<R, F>(len: usize, block: usize, helpers: usize, f: F) -> Vec<R>
+where
+    R: Send + Sync,
+    F: Fn(usize) -> R + Sync,
+{
+    let block = block.max(1);
+    let helpers = helpers
+        .min(worker_threads().saturating_sub(1))
+        .min(len.div_ceil(block).saturating_sub(1));
+    if helpers == 0 {
+        return (0..len).map(f).collect();
+    }
+    let mut out: Vec<std::sync::OnceLock<R>> = Vec::with_capacity(len);
+    out.resize_with(len, std::sync::OnceLock::new);
+    let next = AtomicUsize::new(0);
+    let work = || {
+        loop {
+            let start = next.fetch_add(block, Ordering::Relaxed);
+            if start >= len {
+                return;
+            }
+            for (i, slot) in out.iter().enumerate().skip(start).take(block) {
+                // Chaque bloc n'est pris qu'une fois : la place est toujours libre.
+                let _ = slot.set(f(i));
+            }
+        }
+    };
+    rayon::in_place_scope(|scope| {
+        for _ in 0..helpers {
+            scope.spawn(|_| work());
+        }
+        work();
+    });
+    out.into_iter()
+        .filter_map(std::sync::OnceLock::into_inner)
+        .collect()
+}
+
 /// Découpe en deux moitiés (alignées sur `chunk`) traitées par `rayon::join`, jusqu'aux
 /// morceaux d'au plus `chunk` éléments. `join` n'alloue pas (tâches sur la pile).
 fn split<T, R, F>(items: &[T], out: &mut [R], chunk: usize, base: usize, f: &F)
@@ -229,6 +271,17 @@ mod tests {
         });
         assert_eq!(seq, par);
         assert!(par_map(&[] as &[u8], 1, |_, x| *x).is_empty());
+    }
+
+    #[test]
+    fn par_map_with_help_keeps_order_with_any_help() {
+        let seq: Vec<usize> = (0..101).map(|i| i * i).collect();
+        for helpers in [0, 1, 3, 200] {
+            for block in [0, 1, 7, 500] {
+                assert_eq!(seq, par_map_with_help(101, block, helpers, |i| i * i));
+            }
+        }
+        assert!(par_map_with_help(0, 1, 3, |i| i).is_empty());
     }
 
     #[test]

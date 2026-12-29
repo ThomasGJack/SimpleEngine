@@ -226,7 +226,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
-- **Un objet se brise en moins de temps.** La découpe et les formes de collision des morceaux demandent moins de mémoire et de calcul. Les morceaux et leur chute sont identiques.
+- **Un objet se brise en moins de temps.** La découpe et les formes de collision des morceaux se font en un seul passage, partagé entre les cœurs, avec moins de mémoire. Les morceaux et leur chute sont identiques.
 - **Une averse plus légère à dessiner (phase 194)** : les rideaux de pluie lointains, les gouttes hors de l'image et la brume des roues demandent moins de calcul, sans changement visible.
 - **Un objet brisé n'est plus découpé deux fois** : l'affichage reprend les morceaux que la physique a déjà découpés. Ils sont identiques.
 - **Pierre, terre et crépi se dessinent plus vite, en qualité haute.** Leur reflet, très étalé, se tire des rayons déjà lancés pour la lumière au lieu d'en demander d'autres, et suit de plus près la loi du reflet.
