@@ -354,6 +354,9 @@ fn aim(world: &mut se_ecs::world::World, camera: Entity, at: Vec3) {
 fn main() -> Result<()> {
     let o = parse()?;
     let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
+    // En « ultra », le programme de lumière taillé à la scène dès la première image, comme pour un
+    // joueur dont la partie a commencé.
+    renderer.renderer_3d()?.fit_light_now = true;
     println!(
         "{}, {}x{}, {}, {} mm/h, {} fois {} images",
         renderer.gpu().adapter_summary(),
