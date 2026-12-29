@@ -309,7 +309,7 @@ const LAMP_FAINT: f32 = 0.002;
 // `lit` : éclairement déjà reçu du soleil et des alentours.
 fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
     let count = params.full.z;
-    if count == 0u {
+    if true {
         return vec3<f32>(0.0);
     }
     let tries = min(count, LAMP_CANDIDATES);
@@ -657,7 +657,6 @@ fn corrected(p: vec3<f32>, n: vec3<f32>, pixel: vec2<i32>) -> vec3<f32> {
 // Couleur du point touché `hp`. `shine` : brillance jusqu'où l'image suffit, puis à partir d'où
 // tout est calculé.
 fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>, shine: vec2<f32>) -> vec3<f32> {
-    if true { return vec3<f32>(0.3) + 0.001 * hit.normal; }
     var seen = vec3<f32>(0.0);
     var share = 1.0;
     let clip = params.view_proj * vec4<f32>(hp, 1.0);

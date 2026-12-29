@@ -273,6 +273,7 @@ fn world_at(uv: vec2<f32>, depth: f32) -> vec3<f32> {
 
 // Lumière indirecte reçue au point `p` (éclairement / π).
 fn gathered(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if true { return params.ambient.rgb * (0.75 + 0.25 * n.y); }
     if (lueur.frame.y & 1u) != 0u {
         let e = lueur_irradiance(p, n, n, -1.0);
         if e.a > 0.0 {
@@ -465,7 +466,6 @@ fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughnes
 // Pipeline des seuls reflets nets, à pleine résolution : sans les rebonds ni l'occlusion, le
 // compilateur garde bien moins de choses à la fois.
 override SHARP_ONLY: bool = false;
-const APART: bool = false;
 
 // Pixel du G-buffer lu pour un pixel de sortie (coin du bloc 2×2 à mi-résolution).
 fn source_pixel(id: vec2<u32>) -> vec2<u32> {
@@ -518,16 +518,16 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     // Pierre, terre, crépi : leur reflet s'étale sur tout le demi-espace que les rebonds regardent
     // déjà, et compte pour quelques centièmes. Un rayon de plus n'y apprendrait rien.
     let specular = textureLoad(specular_tex, vec2<i32>(src), 0);
-    let dull = !APART && known && (params.opts.w & 32u) != 0u && roughness >= DULL
+    let dull = !SHARP_ONLY && known && (params.opts.w & 32u) != 0u && roughness >= DULL
         && max(specular.r, max(specular.g, specular.b)) < DULL_STRENGTH;
     var dull_seen = vec4<f32>(0.0);
-    if !APART && (params.opts.w & 32u) != 0u && known {
+    if !SHARP_ONLY && (params.opts.w & 32u) != 0u && known {
         let b = bounced(p, origin, n, v, roughness, count, start.yx);
         dull_seen = vec4<f32>(b.glossy, b.seen_at);
         ao.x = b.open;
         bounce = vec4<f32>(b.light, 1.0);
         probes = vec4<f32>(b.probes, 1.0);
-    } else if !APART && (params.opts.w & 2u) != 0u {
+    } else if !SHARP_ONLY && (params.opts.w & 2u) != 0u {
         // Occlusion ambiante : rayons cosinus courts, arrêt au premier obstacle.
         var open = 0.0;
         for (var i = 0u; i < count; i++) {

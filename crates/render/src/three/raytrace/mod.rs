@@ -252,7 +252,10 @@ const ONE_STRUCTURE: usize = 2_000;
 
 /// Répartition à construire : celle de [`Sides`], ou une seule structure pour une petite scène.
 fn share(instances: &[TraceKey], split: ([u64; 2], Vec<bool>)) -> ([u64; 2], Vec<bool>) {
-    if instances.len() > ONE_STRUCTURE || !split.1.contains(&true) {
+    if std::env::var_os("SE_DEUX").is_some()
+        || instances.len() > ONE_STRUCTURE
+        || !split.1.contains(&true)
+    {
         return split;
     }
     let sides = vec![false; instances.len()];
