@@ -515,6 +515,36 @@ fn add_area(areas: &mut Vec<Area>, mut area: Area) {
     areas.push(area);
 }
 
+/// Une copie en cours : toute l'image (`whole`), ou ce qui a changé par-dessus la précédente.
+fn copied(view: &wgpu::TextureView, whole: bool) -> Option<wgpu::RenderPassColorAttachment<'_>> {
+    Some(wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations {
+            load: if whole {
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+            } else {
+                wgpu::LoadOp::Load
+            },
+            store: wgpu::StoreOp::Store,
+        },
+    })
+}
+
+/// Remplit une image réduite `side` fois depuis `full`, partout ou dans les seules `areas`.
+fn fill(pass: &mut wgpu::RenderPass<'_>, full: (u32, u32), areas: Option<&[Area]>, side: u32) {
+    let Some(areas) = areas else {
+        pass.draw(0..3, 0..1);
+        return;
+    };
+    let size = ((full.0 / side).max(1), (full.1 / side).max(1));
+    for area in areas {
+        area.reduced(side, size).clip(pass);
+        pass.draw(0..3, 0..1);
+    }
+}
+
 /// Liquides dessinés ensemble, qui lisent la même copie de l'image.
 #[derive(Debug, Default)]
 pub(crate) struct Round {
@@ -1487,54 +1517,31 @@ impl LiquidRenderer {
                 texture(3, indirect),
             ],
         });
-        let attach = |view| {
-            Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: if areas.is_some() {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                    },
-                    store: wgpu::StoreOp::Store,
-                },
-            })
+        let whole = areas.is_none();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.liquid_copy_pass"),
+            color_attachments: &[copied(&background.color, whole), copied(first, whole)],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.copy);
+        pass.set_bind_group(0, &copy_group, &[]);
+        fill(&mut pass, background.size, areas, 1);
+    }
+
+    /// Réduit la profondeur que [`Self::copy_image`] vient de copier, dans les mêmes `areas` : les
+    /// reflets la traversent à grands pas.
+    pub(crate) fn reduce_image(&self, encoder: &mut wgpu::CommandEncoder, areas: Option<&[Area]>) {
+        let Some(background) = &self.background else {
+            return;
         };
-        // `side` : pixels de l'image que couvre un côté de pixel de ce niveau.
-        let fill = |pass: &mut wgpu::RenderPass<'_>, side: u32| {
-            let Some(areas) = areas else {
-                pass.draw(0..3, 0..1);
-                return;
-            };
-            let size = (
-                (background.size.0 / side).max(1),
-                (background.size.1 / side).max(1),
-            );
-            for area in areas {
-                area.reduced(side, size).clip(pass);
-                pass.draw(0..3, 0..1);
-            }
-        };
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("se_render.liquid_copy_pass"),
-                color_attachments: &[attach(&background.color), attach(first)],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.copy);
-            pass.set_bind_group(0, &copy_group, &[]);
-            fill(&mut pass, 1);
-        }
         let levels = background.finer.iter().zip(&background.levels[1..]);
         for (n, (finer, level)) in (1..).zip(levels) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("se_render.liquid_nearest_pass"),
-                color_attachments: &[attach(level)],
+                color_attachments: &[copied(level, areas.is_none())],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -1542,11 +1549,12 @@ impl LiquidRenderer {
             });
             pass.set_pipeline(&self.nearest);
             pass.set_bind_group(0, finer, &[]);
-            fill(&mut pass, 1 << (2 * n));
+            fill(&mut pass, background.size, areas, 1 << (2 * n));
         }
     }
 
-    /// Dessine les liquides d'un tour ; [`Self::copy_image`] doit venir juste avant.
+    /// Dessine les liquides d'un tour ; [`Self::copy_image`] et
+    /// [`Self::reduce_image`] doivent venir juste avant.
     pub(crate) fn draw(
         &self,
         gpu: &GpuContext,
