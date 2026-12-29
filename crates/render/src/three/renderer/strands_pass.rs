@@ -263,10 +263,10 @@ impl Renderer3d {
                 else {
                     continue;
                 };
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_vertex_buffer(0, mesh.vertices.all());
                 pass.set_vertex_buffer(2, skin.slice(..));
                 pass.set_vertex_buffer(3, detail.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
             }
         }

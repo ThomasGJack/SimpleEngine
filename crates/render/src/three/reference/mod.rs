@@ -139,8 +139,8 @@ pub(crate) struct SceneMaps<'a> {
 pub(crate) struct SceneMesh<'a> {
     /// Identité du maillage (modèle, n°).
     pub key: (u32, usize),
-    pub vertices: &'a wgpu::Buffer,
-    pub indices: &'a wgpu::Buffer,
+    pub vertices: wgpu::BufferSlice<'a>,
+    pub indices: wgpu::BufferSlice<'a>,
     pub texture: Option<&'a wgpu::Texture>,
     pub surface: MeshSurface,
     pub maps: Option<SceneMaps<'a>>,
@@ -1549,8 +1549,8 @@ impl ReferenceTracer {
             let [v, i, ..] = places[&m.key];
             for (source, at) in [(m.vertices, v), (m.indices, i)] {
                 encoder.copy_buffer_to_buffer(
-                    source,
-                    0,
+                    source.buffer(),
+                    source.offset(),
                     &geometry,
                     u64::from(at) * 4,
                     source.size(),

@@ -617,6 +617,7 @@ impl Renderer3d {
             massive,
             maille,
             maille_proxies: BTreeMap::new(),
+            parcel: None,
             ranks_dirty: false,
             hlod: HlodCache::default(),
             instance_scratch: InstanceScratch::default(),

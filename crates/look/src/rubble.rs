@@ -263,15 +263,20 @@ impl RubbleViews {
         (gpu, three): (&GpuContext, &mut Renderer3d),
         data: &ModelData,
     ) -> Result<ModelId> {
-        let like = match self.plain {
+        let like = self.plain((gpu, three))?;
+        let slot = self.free.pop();
+        three.load_dynamic_model_like(gpu, data, slot, like)
+    }
+
+    /// Modèle qui prête ses matériaux aux autres.
+    fn plain(&mut self, (gpu, three): (&GpuContext, &mut Renderer3d)) -> Result<ModelId> {
+        Ok(match self.plain {
             Some(model) => model,
             None => {
                 let model = three.load_dynamic_model(gpu, &speck(), None)?;
                 *self.plain.insert(model)
             }
-        };
-        let slot = self.free.pop();
-        three.load_dynamic_model_like(gpu, data, slot, like)
+        })
     }
 
     /// Oublie ce qui n'existe plus et rend les emplacements.
@@ -411,7 +416,23 @@ impl RubbleViews {
                 .get_resource::<se_core::FixedStep>()
                 .map_or(0.05, |s| s.0),
         };
-        for entity in entities {
+        // Une casse fait des dizaines de modèles à la même image : ils partent ensemble.
+        three.open_parcel();
+        let shown = self.show_all(scene, world, (gpu, three), &entities, now);
+        three.send_parcel(gpu);
+        shown
+    }
+
+    fn show_all(
+        &mut self,
+        scene: &mut RubbleScene<'_>,
+        world: &World,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        entities: &[Entity],
+        now: Moment,
+    ) -> Result<()> {
+        let alpha = now.alpha;
+        for &entity in entities {
             let place = world
                 .get::<Transform3d>(entity)
                 .copied()
@@ -686,9 +707,10 @@ impl RubbleViews {
                     let model = if let Some(dice) = &dice {
                         data.materials = vec![dice.material.clone()];
                         let slot = self.free.pop();
-                        three.load_dynamic_model_like(gpu, &data, slot, dice.like)?
+                        three.load_shard_model(gpu, &data, slot, dice.like)?
                     } else {
-                        self.upload((gpu, three), &data)?
+                        let like = self.plain((gpu, three))?;
+                        three.load_shard_model(gpu, &data, self.free.pop(), like)?
                     };
                     view.loose.insert(s.shard, model);
                     model

@@ -555,7 +555,7 @@ impl RayTracer {
         (full, bounds, buffers): (
             impl Fn(&TraceKey, usize) -> Option<TraceInstance>,
             impl Fn(&TraceKey) -> Option<(Vec3, Vec3)>,
-            impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
+            impl Fn(u32, usize) -> Option<(wgpu::BufferSlice<'a>, wgpu::BufferSlice<'a>)>,
         ),
         stride: u64,
         keep_placed: bool,
@@ -700,11 +700,11 @@ impl RayTracer {
                 let (vertices, indices) = buffers(key.0, part)?;
                 Some(wgpu::BlasTriangleGeometry {
                     size,
-                    vertex_buffer: vertices,
-                    first_vertex: 0,
+                    vertex_buffer: vertices.buffer(),
+                    first_vertex: (vertices.offset() / stride) as u32,
                     vertex_stride: stride,
-                    index_buffer: Some(indices),
-                    first_index: Some(0),
+                    index_buffer: Some(indices.buffer()),
+                    first_index: Some((indices.offset() / 4) as u32),
                     transform_buffer: None,
                     transform_buffer_offset: None,
                 })

@@ -425,12 +425,12 @@ impl Renderer3d {
                 if let Some(group) = &mesh.morph {
                     pass.set_bind_group(2, group, &[]);
                 }
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_vertex_buffer(0, mesh.vertices.all());
                 if let Some(skin) = &mesh.skin {
                     pass.set_vertex_buffer(2, skin.slice(..));
                 }
                 pass.set_vertex_buffer(3, detail.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
             }
         }
