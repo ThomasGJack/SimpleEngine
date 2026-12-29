@@ -1,10 +1,14 @@
 //! Tout à la fois (phase 184) : personnages en chute, voitures, liquides versés, tissu, feu et
-//! objets mous, sans fenêtre sauf `surge`.
+//! objets mous, sans fenêtre sauf `surge` et `image`.
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
-//!     [--seconds 8] [--mode cost|double|surge|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--seconds 8] [--mode cost|double|surge|image|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--beside 4]
 //! ```
+//!
+//! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu ;
+//! sans cette option, comme dans un jeu).
 //!
 //! - `cost` : la scène entière, puis sans chaque système : la différence est son prix ; puis sans
 //!   aucun de ceux qui se servent du détail variable, qui doivent tenir ensemble en 4 ms ;
@@ -12,6 +16,8 @@
 //! - `surge` : toute la scène double d'un coup en pleine partie, sous le budget donné ou, sans lui,
 //!   celui qu'elle tenait juste avant : durée du retour sous le budget et image la plus longue. Dans
 //!   une vraie fenêtre, en temps réel, avec le rendu sur son propre fil comme dans un jeu ;
+//! - `image` : la même fenêtre sans budget ni double : ce que coûte une image, passe par passe, et
+//!   les images refusées par la carte. Pour comparer deux versions du moteur ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
@@ -29,7 +35,7 @@ use glam::{DVec3, Vec2, Vec3};
 use se_anim::flesh::Flesh;
 use se_anim::{ActiveRagdoll, ReferenceFall};
 use se_command::EntityId;
-use se_core::Engine;
+use se_core::{Engine, TickProfile};
 use se_destruction::SoftBody;
 use se_detail::{Detail, DetailSettings, Pool};
 use se_ecs::prelude::With;
@@ -41,7 +47,8 @@ use se_ecs::{
 use se_liquid::{LiquidDetail, LiquidEye};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, Physics3dConfig};
 use se_render::{
-    FrameStatus, ImageData, OffscreenRenderer, PostSettings, Quality, RenderError, WindowRenderer,
+    FrameStatus, ImageData, OffscreenRenderer, PostSettings, Quality, RenderError, RenderProfile,
+    WindowRenderer,
 };
 use se_vehicle::{
     GroundResource, RealCarParams, SimpleGround, Vehicle, VehicleAi, VehicleHull, VehicleParams,
@@ -112,6 +119,7 @@ fn parse() -> Result<Options> {
             "--mode" => o.mode = value,
             "--budget" => o.budget = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
+            "--beside" => se_core::set_beside_threads(value.parse()?),
             other => bail!(
                 "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png"
             ),
@@ -752,7 +760,70 @@ struct Surge {
     before: Vec<f64>,
     /// Temps mis à ajouter les objets, compris dans l'image qui suit.
     added: Duration,
+    /// Mode `image` : ce que le rendu dit de chaque image.
+    profile: Option<Profile>,
     error: Option<anyhow::Error>,
+}
+
+/// Temps du rendu cumulés sur l'essai du mode `image`.
+#[derive(Default)]
+struct Profile {
+    images: u32,
+    cpu: f64,
+    submit: f64,
+    gpu: Vec<f64>,
+    passes: Vec<(String, f64)>,
+    stages: Vec<(String, f64)>,
+    /// Erreurs de la carte avant la mesure.
+    errors: u64,
+}
+
+impl Profile {
+    fn add(&mut self, p: &RenderProfile) {
+        self.images += 1;
+        self.cpu += f64::from(p.cpu_ms);
+        self.submit += f64::from(p.submit_ms);
+        self.gpu.push(f64::from(p.gpu_ms));
+        for (all, new) in [
+            (&mut self.passes, &p.passes),
+            (&mut self.stages, &p.cpu_stages),
+        ] {
+            for pass in new {
+                match all.iter_mut().find(|(name, _)| *name == pass.name) {
+                    Some((_, ms)) => *ms += f64::from(pass.ms),
+                    None => all.push((pass.name.clone(), f64::from(pass.ms))),
+                }
+            }
+        }
+    }
+
+    fn say(&self, times: &[f64], ticks: &TickProfile, errors: u64) {
+        let mut sorted = times.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let at = |part: usize| sorted.get(sorted.len() * part / 100).copied();
+        let images = f64::from(self.images.max(1));
+        println!(
+            "IMAGE {:.2} ms (médiane {:.2}, 99 % sous {:.2}, au plus {:.2}) ; rendu {:.2} ms de processeur dont envoi {:.2} ; carte {:.2} ms ; tick {:.2} ms ; {} images, {} erreurs de la carte",
+            mean(times),
+            at(50).unwrap_or_default(),
+            at(99).unwrap_or_default(),
+            sorted.last().copied().unwrap_or_default(),
+            self.cpu / images,
+            self.submit / images,
+            mean(&self.gpu),
+            ticks.mean_ms(),
+            times.len(),
+            errors.saturating_sub(self.errors)
+        );
+        for (what, all) in [("carte", &self.passes), ("processeur", &self.stages)] {
+            let mut all = all.clone();
+            all.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let list: Vec<String> = (all.iter().take(12))
+                .map(|(name, ms)| format!("{name} {:.2}", ms / images))
+                .collect();
+            println!("    {what} : {}", list.join(", "));
+        }
+    }
 }
 
 impl Surge {
@@ -769,7 +840,6 @@ impl Surge {
         }
         Self {
             budget: options.budget,
-            options,
             window: None,
             renderer: None,
             gap: Duration::from_secs_f64(0.75 / 60.0),
@@ -779,6 +849,8 @@ impl Surge {
             case: None,
             before: Vec::new(),
             added: Duration::ZERO,
+            profile: (options.mode == "image").then(Profile::default),
+            options,
             error: None,
         }
     }
@@ -828,9 +900,21 @@ impl Surge {
             }
         };
         live.turn(renderer)?;
+        if let (Some(profile), Stage::Before(since)) = (&mut self.profile, &self.stage) {
+            if since.elapsed() >= length {
+                let errors = renderer.gpu().health.report().validation_errors;
+                let ticks = live.engine.world.get_resource::<TickProfile>();
+                profile.say(&live.times, ticks.context("tick non mesuré")?, errors);
+                return Ok(false);
+            }
+            profile.add(renderer.renderer_3d()?.profile());
+        }
         match self.stage {
             Stage::Warm(0) => {
                 live.times.clear();
+                if let Some(profile) = &mut self.profile {
+                    profile.errors = renderer.gpu().health.report().validation_errors;
+                }
                 self.stage = Stage::Before(Instant::now());
             }
             Stage::Warm(n) => {
@@ -933,6 +1017,10 @@ impl ApplicationHandler for Surge {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // Un dernier tour vient après la demande de sortie : le relevé sortirait deux fois.
+        if event_loop.exiting() {
+            return;
+        }
         match self.step() {
             Ok(true) => {}
             Ok(false) => event_loop.exit(),
@@ -1044,6 +1132,8 @@ fn ticks(o: &Options, counts: &Counts) -> Result<(f64, f64)> {
         game.engine.run_ticks(1);
         let ms = start.elapsed().as_secs_f64() * 1e3;
         (sum, most) = (sum + ms, most.max(ms));
+        // Au rythme du jeu : ce qui se calcule à côté a le temps entre deux ticks pour finir.
+        std::thread::sleep(game.engine.step().saturating_sub(start.elapsed()));
     }
     Ok((sum / f64::from(count), most))
 }
@@ -1080,7 +1170,7 @@ fn main() -> Result<()> {
     if o.mode == "tick" {
         return tick(&o);
     }
-    if o.mode == "surge" {
+    if o.mode == "surge" || o.mode == "image" {
         return surge(&o);
     }
     let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
@@ -1096,6 +1186,8 @@ fn main() -> Result<()> {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
         "camera" => camera(&mut renderer, &o),
-        other => bail!("mode « {other} » inconnu ; modes : cost, double, surge, camera, tick"),
+        other => {
+            bail!("mode « {other} » inconnu ; modes : cost, double, surge, image, camera, tick")
+        }
     }
 }

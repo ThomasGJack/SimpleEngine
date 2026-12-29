@@ -21,7 +21,7 @@ $journal = "$Sortie\mesures-184.txt"
 $env:CARGO_INCREMENTAL = "0"
 $b = "$Clone\target\release\examples"
 $debut = Get-Date
-if ($faire -contains "scene") {
+if (($faire -contains "scene") -or ($faire -contains "fils")) {
   cargo build --release -p client --example banc_scene
   if ($LASTEXITCODE -ne 0) { Write-Output "ARRET : compilation de la scene"; exit 1 }
 }
@@ -67,6 +67,16 @@ if ($faire -contains "scene") {
   # La charge double d'un coup : retour sous le budget en moins de 0,25 s. Ouvre une fenetre, a laisser visible.
   & "$b\banc_scene.exe" --mode surge --seconds 4 | Tee-Object $journal -Append
   & "$b\banc_scene.exe" --mode camera --seconds 30 --size 640x360 --png "$Sortie\camera" | Tee-Object $journal -Append
+}
+if ($faire -contains "fils") {
+  # Liquides sur les fils du jeu (0) ou sur les leurs : tick, puis charge doublee en fenetre.
+  foreach ($essai in 1..2) {
+    foreach ($n in 0, 4, 8) {
+      "liquides sur $n fils a part" | Tee-Object $journal -Append
+      & "$b\banc_scene.exe" --mode tick --quality high --seconds 5 --beside $n | Tee-Object $journal -Append
+      & "$b\banc_scene.exe" --mode surge --seconds 4 --beside $n | Tee-Object $journal -Append
+    }
+  }
 }
 if ($faire -contains "ville") {
   # Foule, voitures, pluie et incendies doubles tour a tour, sans marge puis a 60 images/s.
