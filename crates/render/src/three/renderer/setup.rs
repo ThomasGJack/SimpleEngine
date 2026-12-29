@@ -789,7 +789,7 @@ impl Renderer3d {
         self.liquid.get_or_insert_with(|| {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
-        self.rain.wake(&gpu.device, self.nature.over_layouts());
+        self.rain.wake(gpu, self.nature.over_layouts());
         if let Some(rt) = &mut self.rt {
             (rt.caustics).get_or_insert_with(|| CausticScreen::new(&gpu.device));
         }

@@ -14,6 +14,7 @@ use crate::three::lamp::LampKind;
 use crate::three::lighting::PointLight;
 use crate::three::nature::{NatureTargets, Sky};
 use crate::three::pipelines::{Job, Later, RenderPipeline};
+use crate::three::rain_grain;
 
 /// Demi-côtés (m) des boîtes de gouttes.
 const BOXES: [f32; 3] = [2.5, 8.0, 24.0];
@@ -122,9 +123,8 @@ pub(crate) struct RainRenderer {
 impl RainRenderer {
     /// Prévoit le pipeline, à créer à côté du jeu : la première goutte n'arrête pas l'image.
     /// `groups` : dispositions du ciel, de la profondeur et de l'abri.
-    pub(crate) fn wake(&mut self, device: &wgpu::Device, groups: [&wgpu::BindGroupLayout; 3]) {
-        self.engine
-            .get_or_insert_with(|| Engine::new(device, groups));
+    pub(crate) fn wake(&mut self, gpu: &GpuContext, groups: [&wgpu::BindGroupLayout; 3]) {
+        self.engine.get_or_insert_with(|| Engine::new(gpu, groups));
     }
 
     pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
@@ -150,9 +150,7 @@ impl RainRenderer {
             return;
         }
         let uniform = self.fill(&input, last);
-        let engine = self
-            .engine
-            .get_or_insert_with(|| Engine::new(&gpu.device, groups));
+        let engine = self.engine.get_or_insert_with(|| Engine::new(gpu, groups));
         gpu.queue
             .write_buffer(&engine.uniform, 0, bytemuck::bytes_of(&uniform));
     }
@@ -259,19 +257,38 @@ impl RainRenderer {
 }
 
 impl Engine {
-    fn new(device: &wgpu::Device, [nature, depth, cover]: [&wgpu::BindGroupLayout; 3]) -> Self {
+    fn new(gpu: &GpuContext, [nature, depth, cover]: [&wgpu::BindGroupLayout; 3]) -> Self {
+        let device = &gpu.device;
         let own = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.rain_layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rain"),
@@ -298,13 +315,33 @@ impl Engine {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let grain = grain_texture(gpu);
+        let repeat = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.rain_grain"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.rain_group"),
             layout: &own,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&grain),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&repeat),
+                },
+            ],
         });
         Self {
             pipeline,
@@ -314,12 +351,62 @@ impl Engine {
     }
 }
 
+/// Matière des gerbes, avec ses réductions.
+fn grain_texture(gpu: &GpuContext) -> wgpu::TextureView {
+    let mips = rain_grain::mips();
+    let side = rain_grain::SIDE as u32;
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("se_render.rain_grain"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: mips.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (level, data) in mips.iter().enumerate() {
+        let wide = side >> level;
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * wide),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: wide,
+                height: wide,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 /// WGSL complet de la pluie.
 pub(crate) fn source() -> String {
     let own = include_str!("rain.wgsl").replace("PARTICLES_PER_WHEEL", &PER_WHEEL.to_string());
+    let grain = format!(
+        "const GRAIN_SIDE: f32 = {:?};\nconst GRAIN_SPAN: f32 = {:?};\nconst GRAIN_MEAN: f32 = {:?};",
+        rain_grain::SIDE as f32,
+        rain_grain::SPAN,
+        rain_grain::MEAN
+    );
     [
         include_str!("nature/common.wgsl"),
         &crate::three::nature::heavens_source(),
+        &grain,
         &own,
         &cover::source(2, [0, 1]),
     ]

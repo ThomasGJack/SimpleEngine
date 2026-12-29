@@ -26,6 +26,10 @@ struct Rain {
 
 @group(1) @binding(0) var depth_tex: texture_2d<f32>;
 @group(3) @binding(0) var<uniform> rain: Rain;
+// Matière des gerbes (`rain_grain.rs`). r : bouffées de brume, g : filets d'eau le long de x,
+// b : gouttes. Chaque couche a la même moyenne.
+@group(3) @binding(1) var grain_tex: texture_2d<f32>;
+@group(3) @binding(2) var grain_sampler: sampler;
 
 const SPLASHES: u32 = 1048576u;
 const SPRAY: u32 = 2097152u;
@@ -348,23 +352,20 @@ fn fs_rain(in: Drop) -> Veil {
         let soft = clamp((behind - in.away) / max(in.kind.w, 0.05), 0.0, 1.0);
         // Bords nuls au bord du carré, quel que soit le bruit.
         let body = smoothstep(1.0, 0.0, r);
-        // Le bruit coûte cher : il n'est pas cherché là où il ne montrerait rien.
-        if alpha * body * soft * select(1.0, 2.0, sheet) < 0.0015 {
+        // Presque rien à voir : inutile de lire la matière.
+        if alpha * body * soft < 0.001 {
             discard;
         }
-        // Deux tailles de bruit, tournées l'une par rapport à l'autre : la grille ne se voit pas.
-        let q = in.uv * select(1.3, 1.9, sheet);
-        let turned = vec2<f32>(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
-        let z = in.kind.z + in.kind.y * 1.5;
-        // Une lame d'eau montre ses paquets de gouttes, larges de deux centimètres quelle que
-        // soit la taille du grain ; une brume reste douce.
-        let fine = noise3(vec3<f32>(select(q * 2.3, in.uv * in.kind.w * 45.0, sheet) - in.kind.z, z + 7.0));
-        let grain = 0.65 * noise3(vec3<f32>(turned + in.kind.z, z)) + 0.35 * fine;
-        alpha *= body * smoothstep(0.1, 0.75, grain + 0.35 * body) * soft;
-        if sheet {
-            // En vieillissant, les paquets se défont en gouttelettes.
-            alpha *= mix(2.0 * smoothstep(0.2, 0.85, fine), 0.7, smoothstep(0.1, 0.6, in.kind.y));
-        }
+        // Une lame d'eau garde sa taille réelle, filets et gouttes ; une brume s'étire avec le grain.
+        let across = select(0.4, in.kind.w / GRAIN_SPAN, sheet);
+        let start = vec2<f32>(in.kind.z, in.kind.z * 7.13);
+        let texel = GRAIN_SIDE * across * pixel_at(in.away) / in.kind.w;
+        let grain = textureSampleLevel(grain_tex, grain_sampler, in.uv * across + start, log2(max(texel, 1.0))).rgb / GRAIN_MEAN;
+        // En vieillissant, les filets se défont en gouttes.
+        let water = mix(grain.g, grain.b, smoothstep(0.1, 0.5, in.kind.y));
+        // Une brume s'effiloche : son bord suit les bouffées, pas le disque du grain.
+        let wisp = smoothstep(0.1, 1.0, body * (0.25 + 0.75 * grain.r)) * 0.8;
+        alpha = min(alpha * soft * select(wisp, body * water, sheet), 0.95);
     }
     if alpha < 0.0015 {
         discard;
