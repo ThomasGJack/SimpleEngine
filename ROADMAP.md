@@ -16,7 +16,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 3 | 1 | 0 |
-| B. Bases du réalisme | 5 | 2 | 0 |
+| B. Bases du réalisme | 6 | 1 | 0 |
 | C. Matières, météo et voitures | 9 | 1 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
@@ -40,7 +40,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Ramener le coût d'une averse complète de 3,26 ms à moins de 1 ms par image. |
-| [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 <!-- /avancement -->
 
 ## Règles
@@ -815,7 +814,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
 
 ### [ ] Phase 185 — Liquides à détail variable
-- **État (28 décembre 2026) :** codée, mesurée deux fois sur le PC fixe, pas encore validée. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Le 25 décembre, sur le PC fixe, miel et eau en ultra (1280 × 720) prenaient 9,0 ms par image, contre 13,5 à 13,8 avant la phase. Le 28 décembre, temps ajouté par image : miel et eau 2,03 ms (limite 3), cinq liquides 3,33 ms (4,5) avec 2 images en retard, vingt posés 4,32 ms (0,3, manqué), cascade en 1080p à 10,05 ms par image mais 289 images en retard sur 1 620. Depuis, le jeu n'attend plus l'eau et les flaques voisines ne recopient plus toute l'image : à remesurer (`scripts/mesure-liquides.ps1`). Reste aussi : un trait fin au bord de la cascade, visible même dans le calcul complet (le filet d'eau haché, les raies du miel et le front d'eau en marches d'escalier sont corrigés) ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
+- **État (29 décembre 2026) :** codée, mesurée cinq fois sur le PC fixe, pas encore validée. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Le 25 décembre, sur le PC fixe, miel et eau en ultra (1280 × 720) prenaient 9,0 ms par image, contre 13,5 à 13,8 avant la phase. Le 29 décembre, cinquième passage (`banc_ecoulement --check 3`, `bd7aa2344`), temps ajouté par image : miel et eau 1,35 ms (limite 3), cinq liquides 2,59 ms (4,5), vingt posés 2,14 ms (0,3, manqué), cascade en 1080p à 8,90 ms par image sans image en retard, son eau ralentie de 1 %. Celle des cinq liquides l'était encore de 15 % : corrigé depuis, à remesurer. Reste aussi : un léger pointillé d'un pixel là où la nappe rejoint la chute (le trait sombre juste dessous est la pierre mouillée du bord, de la même teinte que le pied des murs mouillés, avant que la lame ne s'en écarte) ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** l'écoulement réel est juste, mais cher : du miel et de l'eau versés ensemble prennent 8,4 à 9,1 ms par image en qualité haute sur le PC fixe (1280 × 720), et cinq liquides 11,6 à 13,4 ms. Il ne sert qu'aux petits volumes. Une rivière, un robinet et une cuve sont trois calculs séparés.
 - **Référence :** le calcul complet actuel (`banc_ecoulement`) et ses lois vérifiées ; articles sur la [grille à octree avec surface adaptative](https://cs.uwaterloo.ca/~c2batty/papers/Ando2020/Ando2020.pdf) (Ando et Batty, 2020) et sur les [particules qui se divisent et fusionnent](https://history.siggraph.org/?p=102416) (Winchenbach et al., 2017). Une vidéo de référence du mainteneur est attendue : ses valeurs compléteront les critères de cette phase.
@@ -1394,7 +1393,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AY — Matières et objets
 
-### [ ] Phase 204 — Casser comme en laboratoire
+### [x] Phase 204 — Casser comme en laboratoire
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** une poutre du moteur casse déjà à la charge de la formule (phase 160). La formule n'est pas l'essai : une vraie poutre de béton se fissure, faiblit puis cède, et une vitre trempée ne se brise pas comme une vitre ordinaire.
 - **Référence :** fragmentation du verre trempé selon la norme EN 12150, [résumée ici](https://www.glassonweb.com/article/thermally-toughened-safety-glass-correlation-between-flexural-strength-fragmentation-and) ; [ConcreteTBF](https://data.mendeley.com/datasets/d3f74x9yry), données d'essais de flexion du béton (CC BY 4.0) ; résistances sourcées de `se_matter`. Bois et métal : courbes d'essai à choisir au début de la phase, avec leur licence.
