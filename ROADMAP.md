@@ -1395,7 +1395,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AY — Matières et objets
 
-### [ ] Phase 204 — Casser comme en laboratoire
+### [x] Phase 204 — Casser comme en laboratoire
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** une poutre du moteur casse déjà à la charge de la formule (phase 160). La formule n'est pas l'essai : une vraie poutre de béton se fissure, faiblit puis cède, et une vitre trempée ne se brise pas comme une vitre ordinaire.
 - **Référence :** fragmentation du verre trempé selon la norme EN 12150, [résumée ici](https://www.glassonweb.com/article/thermally-toughened-safety-glass-correlation-between-flexural-strength-fragmentation-and) ; [ConcreteTBF](https://data.mendeley.com/datasets/d3f74x9yry), données d'essais de flexion du béton (CC BY 4.0) ; résistances sourcées de `se_matter`. Bois et métal : courbes d'essai à choisir au début de la phase, avec leur licence.
