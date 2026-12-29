@@ -77,6 +77,32 @@ fn threads_of_their_own_do_not_change_the_liquid() {
     );
 }
 
+/// Une machine qui ne suit pas allonge les pas : moitié moins de calcul, le même volume, et une
+/// vague qui avance presque aussi loin.
+#[test]
+fn hurried_water_halves_the_steps_and_keeps_its_course() {
+    let dam = |hurries: bool| {
+        let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 0.01);
+        bulk.hurry(hurries);
+        bulk.fill(Vec3::ZERO, Vec3::new(0.12, 0.12, 0.06), |_| true);
+        let high = Vec3::new(2.0, 1.0, 0.06);
+        let mut steps = 0;
+        for _ in 0..15 {
+            steps += bulk.advance(1.0 / 60.0, &|p: Vec3| {
+                (boxed(p, Vec3::ZERO, high), Vec3::ZERO)
+            });
+        }
+        let mut far: Vec<f32> = bulk.parcels.iter().map(|p| p.at.x).collect();
+        far.sort_by(f32::total_cmp);
+        (steps, bulk.volume(), far[far.len() * 95 / 100])
+    };
+    let (fine, long) = (dam(false), dam(true));
+    println!("{fine:?} {long:?}");
+    assert!(long.0 * 2 <= fine.0, "{} pas au lieu de {}", long.0, fine.0);
+    assert!((long.1 / fine.1 - 1.0).abs() < 1e-4);
+    assert!((long.2 / fine.2 - 1.0).abs() < 0.05);
+}
+
 /// Chaque point à moins de `margin` de sa loi.
 fn follows(name: &str, margin: f32) {
     let run = laws::run(name).unwrap();
@@ -256,8 +282,15 @@ fn a_falling_sheet_has_an_even_thickness() {
 /// l'air, vue d'en face un peu de haut.
 #[test]
 fn a_thin_falling_sheet_has_no_hole() {
+    // À son ouverture, puis allégée au plus par une machine qui ne suit pas.
+    assert_eq!([(1.5, false), (1.2, true)].map(holes_in_a_sheet), [0; 2]);
+}
+
+/// Trous d'une lame de `across` cellules d'épaisseur, pour 900 regards.
+fn holes_in_a_sheet((across, hurries): (f32, bool)) -> usize {
     let radius = 0.0106;
-    let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 2.0 * radius / 1.5);
+    let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 2.0 * radius / across);
+    bulk.hurry(hurries);
     let out = Vec3::new(0.75, 0.0, 0.0);
     bulk.nozzles.push(Nozzle {
         half: Vec3::new(0.0, 0.0, 0.12),
@@ -295,8 +328,8 @@ fn a_thin_falling_sheet_has_no_hole() {
         });
         holes += usize::from(!seen);
     }
-    println!("lame mince : {holes} trous pour 900 regards");
-    assert_eq!(holes, 0);
+    println!("lame de {across} cellules : {holes} trous pour 900 regards");
+    holes
 }
 
 /// Quand le bord d'une chute change, seules les parois qu'il touche sont relevées : le résultat est

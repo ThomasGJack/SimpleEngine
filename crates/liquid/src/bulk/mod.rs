@@ -221,6 +221,8 @@ pub struct Bulk {
     effort: Effort,
     /// Durée du dernier pas (s).
     last: f32,
+    /// Pas aussi longs que ceux d'un liquide épais.
+    hurries: bool,
 }
 
 /// Suite bien répartie entre 0 et 1.
@@ -247,6 +249,7 @@ impl Bulk {
             released: 0,
             effort: Effort::default(),
             last: 0.0,
+            hurries: false,
         }
     }
 
@@ -271,6 +274,12 @@ impl Bulk {
     pub fn volume(&self) -> f32 {
         let count: f64 = self.parcels.iter().map(|p| f64::from(p.weight)).sum();
         (count + f64::from(self.rest)) as f32 * self.parcel_volume()
+    }
+
+    /// Allonge les pas de calcul, pour une machine qui ne suit pas : une eau vive y perd un peu d'élan,
+    /// ce qui se voit moins qu'une eau au ralenti. `false` au départ.
+    pub fn hurry(&mut self, hurries: bool) {
+        self.hurries = hurries;
     }
 
     /// `true`, le réglage de départ : le cœur du liquide se calcule plus gros que ses bords. `false`
@@ -461,7 +470,7 @@ impl Bulk {
             / self.liquid.tension.max(1e-6);
         let spread = self.liquid.thickness.at(self.liquid.kelvin) * LONGEST
             / (self.liquid.density * self.cell * self.cell);
-        let longest = if spread > THICK {
+        let longest = if spread > THICK || self.hurries {
             LONGEST_THICK
         } else {
             LONGEST

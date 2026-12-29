@@ -59,6 +59,8 @@ const ROUGH: f32 = 2.0;
 /// sous laquelle il l'est : un cran de plus coûte deux fois et demie le temps.
 const EASED: f32 = 2.0;
 const EASY: f32 = 0.22;
+/// La même part avec des pas allongés : les raccourcir double le temps.
+const EASY_HURRIED: f32 = 0.3;
 
 /// Cellules dans le rayon d'un filet.
 const ACROSS: f32 = 3.3;
@@ -73,6 +75,8 @@ const REACH: f32 = 4.0;
 /// Part d'un tick que le calcul peut prendre, et ticks de suite au-delà avant de l'alléger.
 const SHARE: f32 = 0.7;
 const SLOW: u32 = 6;
+/// Part des ticks qu'un calcul trop long pour un seul remplit.
+const FILLED: f32 = 0.85;
 /// Un calcul très en retard compte pour tant de ticks lents au plus : deux de suite l'allègent.
 const STUCK: f32 = 3.0;
 /// Ticks sautés qu'un calcul rattrape d'un coup, au plus.
@@ -80,7 +84,7 @@ const CATCH_UP: f32 = 3.0;
 /// Plus grosses cellules d'un versement allégé, en rayons de filet. Une chute va jusqu'à la limite
 /// admise à son ouverture : une lame plus grossière se voit moins qu'une eau qui tombe au ralenti.
 const THICKEST: f32 = 0.8;
-const THICKEST_FALL: f32 = 2.0 / super::falls::WORST;
+const THICKEST_FALL: f32 = 2.5 / super::falls::WORST;
 /// Endroits, sur la largeur d'une chute, où passe l'eau qu'elle ne peut pas montrer.
 const WIDTHS: u32 = 8;
 /// Gouttes enregistrées au plus.
@@ -126,6 +130,8 @@ pub(super) struct Full {
     eased: f32,
     /// Ticks de suite où le calcul n'a pas tenu dans sa part de tick.
     slow: u32,
+    /// Pas allongés, le temps que la machine suive.
+    hurried: bool,
     /// Le calcul a pris du retard : la dernière image reste, sans revenir en arrière.
     held: bool,
     /// Temps de jeu passé sans que le liquide avance (s).
@@ -167,6 +173,7 @@ impl Full {
             coming: 0.0,
             eased: 0.0,
             slow: 0,
+            hurried: false,
             held: false,
             skipped: 0.0,
             lost: 0.0,
@@ -463,6 +470,8 @@ pub(super) fn step(
                 tension: liquid.tension,
             };
             let near = work.as_ref().map_or(&[][..], |w| &w.solids);
+            let each = result.seconds * dt / result.span;
+            let late = live && each > SHARE * dt;
             let sunk = sink(&mut bulk, &waters, &blob.liquid, near);
             same = sunk.is_empty().then_some(result.parcels);
             arrived.extend(sunk.into_iter().map(|p| {
@@ -491,14 +500,15 @@ pub(super) fn step(
                 full.shown = Arc::new(result.shown);
                 full.held = false;
                 full.coming = 0.0;
-                let each = result.seconds * dt / result.span;
                 full.cost = (each, bulk.effort().cells);
-                full.slow = if live && each > SHARE * dt {
+                full.slow = if late {
                     full.slow + (each / dt).ceil().min(STUCK) as u32
                 } else {
                     0
                 };
-                full.eased = if each < EASY * dt {
+                full.hurried |= late;
+                let easy = if full.hurried { EASY_HURRIED } else { EASY };
+                full.eased = if each < easy * dt {
                     full.eased + result.span
                 } else {
                     0.0
@@ -514,6 +524,8 @@ pub(super) fn step(
                 if full.slow >= SLOW && bulk.cell() * 2.0_f32.cbrt() <= 1.001 * largest {
                     (full.slow, full.eased) = (0, 0.0);
                     full.least = full.notch + 1;
+                } else if full.eased > EASED && full.hurried {
+                    (full.eased, full.hurried) = (0.0, false);
                 } else if full.eased > EASED && full.least > 0 {
                     full.eased = 0.0;
                     full.least -= 1;
@@ -541,11 +553,7 @@ pub(super) fn step(
         // peu moins vite.
         let (span, slower) = blob.full.as_mut().map_or((dt, 1.0), |f| {
             let skipped = std::mem::take(&mut f.skipped);
-            let more = if f.cost.0 < SHARE * dt {
-                skipped.min(CATCH_UP * dt)
-            } else {
-                0.0
-            };
+            let more = skipped.min(CATCH_UP * dt).min(ahead(f.cost.0, dt));
             f.lost += skipped - more;
             // Un calcul très en retard a déjà laissé passer une partie de l'eau.
             (dt + more, (dt + more) / (dt + skipped.min(CATCH_UP * dt)))
@@ -572,6 +580,7 @@ pub(super) fn step(
         bulk.liquid = liquid;
         // « Tout calculer » : le cœur aussi reste fin.
         bulk.ease_core(eases);
+        bulk.hurry(blob.full.as_ref().is_some_and(|f| f.hurried));
         let full = blob.full.get_or_insert_with(|| Full::new(bulk.cell()));
         full.cell = bulk.cell();
         full.grains = match (&same, &extent) {
@@ -614,7 +623,13 @@ pub(super) fn step(
             Some(State::Idle(bulk))
         } else {
             let dressing = (home, dresser.clone());
-            launch(bulk, solids.clone(), dressing, (now, notch), (span, live))
+            launch(
+                bulk,
+                solids.clone(),
+                dressing,
+                (now, notch),
+                (span, dt, live),
+            )
         };
         if let (Some(State::Busy(_)), Some(full)) = (&state, &mut blob.full) {
             (full.coming, full.given) = (full.given, 0.0);
@@ -848,6 +863,17 @@ fn foot(slot: &super::Spout, gravity: Vec3, waters: &[Pool], liquid: &str) -> Op
         })
 }
 
+/// Secondes de jeu qu'un calcul peut faire en plus de son tick `dt`, quand un tick lui en coûte `each`.
+/// Rendu entre deux ticks, il attend le suivant : trop long pour un seul, il remplit les ticks qu'il
+/// prend de toute façon, au lieu d'en perdre la fin.
+fn ahead(each: f32, dt: f32) -> f32 {
+    if each < SHARE * dt {
+        return f32::INFINITY;
+    }
+    let ticks = (each / (FILLED * dt)).ceil();
+    (ticks * FILLED * dt / each - 1.0).max(0.0) * dt
+}
+
 /// Retire du liquide ce qui a rejoint une eau plus grande.
 fn sink(bulk: &mut Bulk, waters: &[Pool], liquid: &str, solids: &[NearSolid]) -> Vec<Parcel> {
     if waters.is_empty() {
@@ -910,7 +936,7 @@ fn launch(
     solids: Vec<NearSolid>,
     (home, dresser): (Option<Vec3>, Option<SkinDresser>),
     (now, notch): (u8, u8),
-    (dt, live): (f32, bool),
+    (dt, tick, live): (f32, f32, bool),
 ) -> Option<State> {
     let job = move || {
         let clock = Instant::now();
@@ -933,9 +959,14 @@ fn launch(
             // Les corps continuent leur mouvement pendant le tick.
             let ahead = -(i as f32 + 0.5) * slice;
             bulk.advance(slice, &|p| around(&solids, p, ahead, cell));
+            // Un tick rattrapé est déjà passé : personne ne verra sa peau.
+            let early = (slices - 1 - i) as f32 * slice;
+            if early > tick - 1e-4 {
+                continue;
+            }
             let skin = bulk.skin();
             shown.push(Shown {
-                early: (slices - 1 - i) as f32 * slice,
+                early,
                 dressed: dresser.as_ref().map(|d| (d.0)(&skin)),
                 skin,
             });
@@ -994,6 +1025,23 @@ fn around(solids: &[NearSolid], p: Vec3, back: f32, cell: f32) -> (f32, Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un calcul rendu entre deux ticks attend le suivant : sans rien de plus à faire, un tick de
+    /// calcul à peine trop long mettait l'eau à mi-vitesse.
+    #[test]
+    fn a_long_computation_fills_the_ticks_it_takes() {
+        let dt = 1.0 / 60.0;
+        // Vitesse de l'eau, sur les ticks que le calcul prend.
+        let pace = |each: f32| {
+            let span = dt + ahead(each * dt, dt).min(CATCH_UP * dt);
+            let ticks = (each * span / dt).ceil();
+            span / dt / ticks
+        };
+        assert!(pace(0.5) > 1.0);
+        for (each, least) in [(0.9, 0.9), (1.1, 0.7), (1.3, 0.6), (2.0, 0.4), (2.9, 0.27)] {
+            assert!(pace(each) >= least, "{each} tick : {}", pace(each));
+        }
+    }
 
     /// Sans les murs à ses bouts, une chute neuve jetait des gouttes au travers.
     #[test]
