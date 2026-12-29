@@ -458,6 +458,8 @@ pub(crate) struct HybridTracer {
     /// Les deux tracés sont les plus longs à compiler (6 s et 3,5 s sur une RTX) : ils suivent
     /// à côté pendant que les modèles se lisent.
     hybrid: Later<ComputePipeline>,
+    /// Le même, pour les seuls reflets nets.
+    sharp: Later<ComputePipeline>,
     /// Reflets des vitres : profondeur et normale de la plus proche au groupe 1.
     glass: Later<ComputePipeline>,
     glass_layout: wgpu::BindGroupLayout,
@@ -546,7 +548,8 @@ impl HybridTracer {
         let compute = |label: &'static str,
                        layouts: &[&wgpu::BindGroupLayout],
                        m: &wgpu::ShaderModule,
-                       entry: &'static str| {
+                       entry: &'static str,
+                       constants: &'static [(&'static str, f64)]| {
             let layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -562,7 +565,10 @@ impl HybridTracer {
                         layout: Some(&pl),
                         module: &module,
                         entry_point: Some(entry),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants,
+                            ..Default::default()
+                        },
                         cache: None,
                     },
                 )
@@ -573,6 +579,14 @@ impl HybridTracer {
             &[&layout],
             &module,
             "cs_hybrid",
+            &[],
+        ));
+        let sharp = Later::new(compute(
+            "se_render.rt_sharp_pipeline",
+            &[&layout],
+            &module,
+            "cs_hybrid",
+            &[("SHARP_ONLY", 1.0)],
         ));
         let glass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.rt_glass_layout"),
@@ -583,6 +597,7 @@ impl HybridTracer {
             &[&layout, &glass_layout],
             &module,
             "cs_glass",
+            &[],
         ));
         let denoise_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_denoise"),
@@ -613,12 +628,14 @@ impl HybridTracer {
             &[&denoise_layout],
             &denoise_module,
             "cs_temporal",
+            &[],
         )();
         let atrous = compute(
             "se_render.rt_atrous_pipeline",
             &[&denoise_layout],
             &denoise_module,
             "cs_atrous",
+            &[],
         )();
         let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_blit"),
@@ -669,6 +686,7 @@ impl HybridTracer {
             lamps: lamp_buffer(device, 4096),
             layout,
             hybrid,
+            sharp,
             glass,
             glass_layout,
             glass_params: Stage::new(device).params,
@@ -692,12 +710,13 @@ impl HybridTracer {
     /// Ajoute à `jobs` la compilation des tracés qui manque encore.
     pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
         self.hybrid.plan(jobs);
+        self.sharp.plan(jobs);
         self.glass.plan(jobs);
     }
 
     /// Le tracé des reflets, de l'occlusion et des rebonds est compilé.
     pub(crate) fn ready(&self) -> bool {
-        self.hybrid.ready()
+        self.hybrid.ready() && self.sharp.ready()
     }
 
     /// Le tracé des reflets des vitres est compilé.
@@ -1138,7 +1157,12 @@ impl HybridTracer {
             [&t.raw_refl, &t.raw_ao, &t.raw_bounce, &t.probes],
             known,
         );
-        Self::dispatch(encoder, self.hybrid.get(), &trace, None, size);
+        let tracer = if req.smooth_only {
+            &self.sharp
+        } else {
+            &self.hybrid
+        };
+        Self::dispatch(encoder, tracer.get(), &trace, None, size);
         timer.mark(encoder, labels[0]);
 
         let reset = f.reset || self.stage.prev_view_proj.is_none();
