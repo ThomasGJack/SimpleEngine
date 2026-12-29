@@ -33,7 +33,3 @@ reste = "Mesurer le miel, l'eau et la cascade en 1080p."
 [194]
 etat = "mesure"
 reste = "Ramener le coût d'une averse complète de 1,6 ms à moins de 1 ms par image."
-
-[204]
-etat = "mesure"
-reste = "Mesurer une vitre qui casse : moins de 2 ms."

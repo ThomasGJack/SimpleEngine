@@ -15,7 +15,7 @@ use super::budget::BudgetStats;
 use super::residency::StreamingStats;
 
 /// Marques par image au plus.
-const MAX_MARKS: u32 = 48;
+const MAX_MARKS: u32 = 64;
 
 /// Temps d'une passe.
 #[derive(Debug, Clone, PartialEq, Serialize)]
