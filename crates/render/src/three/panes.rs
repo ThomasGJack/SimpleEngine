@@ -229,14 +229,14 @@ mod tests {
             lit > 100 && kept < lit * 13 / 10,
             "{lit} éclairés, {kept} gardés"
         );
-        // Le faisceau descend vers +Z : une caméra qui regarde ailleurs ne le voit pas.
-        let looks = |to: Vec3| {
-            let from = center + n * 0.5;
+        // Le faisceau descend vers +Z : au-dessus de la vitre, une caméra tournée vers le ciel ne le
+        // voit pas.
+        let looks = |from: Vec3, to: Vec3| {
             let camera = crate::Camera3d::look_at(from, from + to);
             let view = camera.projection(1.5) * camera.view();
             pane.beam(sun, cone, eye, &Frustum::from_view_proj(view))
         };
-        assert!(looks(Vec3::new(0.0, -1.0, 1.0)).is_some());
-        assert!(looks(Vec3::new(0.0, 1.0, 0.3)).is_none());
+        assert!(looks(center + n * 0.5, Vec3::new(0.0, -1.0, 1.0)).is_some());
+        assert!(looks(center + Vec3::Y * 2.0, Vec3::new(0.0, 1.0, 0.1)).is_none());
     }
 }
