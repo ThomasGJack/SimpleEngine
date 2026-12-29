@@ -257,6 +257,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.
+- **Le testeur de jeux ne rend plus un rapport vide sur un ordinateur très chargé** : il garde toujours du temps pour vérifier les défauts qu'il a vus.
 - **Sous un ciel fermé, plus de faux soleil dans les reflets (phase 194).** Les façades reflétées par une rue mouillée et la lumière qui rebondit restaient éclairées en plein soleil ; la qualité « ultra » montrait même des ombres nettes sous la pluie. L'image est juste, et demande moins de rayons.
 - **La gerbe d'une voiture dans une flaque** est faite de paquets de gouttes au lieu de boules de coton.
 - **Le ciel des reflets n'est plus recalculé deux fois trop souvent** dans une scène avec des vitres.

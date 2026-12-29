@@ -408,7 +408,10 @@ pub fn test(
     // Les plus graves d'abord, puis les plus vite rejoués, au cas où le temps manque.
     suspects.sort_by_key(|s| (s.kind.severity(), s.moves.ticks()));
     tell(CHECKING, 0.88);
-    let end = started + options.budget.mul_f32(1.1) + Duration::from_secs(20);
+    // Sur un ordinateur chargé, l'étape d'avant déborde : la vérification garde toujours sa part,
+    // sinon le rapport serait vide malgré les défauts vus.
+    let share = options.budget.mul_f32(0.2) + Duration::from_secs(20);
+    let end = (started + options.budget.mul_f32(0.9) + share).max(Instant::now() + share);
     let (proofs, checked) = confirm(workshop, &scouted, options, &suspects, end, outside)?;
     let dropped = checked - proofs.len();
     if checked < suspects.len() {
