@@ -258,6 +258,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.
 - **Le testeur de jeux ne rend plus un rapport vide sur un ordinateur très chargé** : il garde toujours du temps pour vérifier les défauts qu'il a vus.
 - **Sous un ciel fermé, plus de faux soleil dans les reflets (phase 194).** Les façades reflétées par une rue mouillée et la lumière qui rebondit restaient éclairées en plein soleil ; la qualité « ultra » montrait même des ombres nettes sous la pluie. L'image est juste, et demande moins de rayons.

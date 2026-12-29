@@ -443,3 +443,25 @@ fn l_ia_a_au_plus_les_droits_de_sa_personne() {
     assert!(matches!(ai.get("/projects"), Err(TeamError::Forbidden(_))));
     dev.get("/projects").unwrap();
 }
+
+/// Un envoi refusé dit pourquoi, même gros : le serveur le lit avant de fermer, sinon la connexion
+/// se coupe et l'auteur ne voit qu'une erreur de réseau (surtout sous Windows).
+#[test]
+fn un_gros_envoi_refuse_dit_pourquoi() {
+    let c = cast("envoi");
+    let path = format!("/projects/ar-ne/uploads/{}?offset=0&size=0", "0".repeat(64));
+    let reader = &c.people[4].1;
+    for size in [1, 300 << 10, 8 << 20, 20 << 20] {
+        let bytes = vec![7u8; size];
+        for _ in 0..4 {
+            let r = c.lab.client().send_bytes("PUT", &path, &bytes);
+            assert!(matches!(r, Err(TeamError::SignedOut(_))), "{size} : {r:?}");
+            let r = reader.send_bytes("PUT", &path, &bytes);
+            assert!(
+                !matches!(r, Ok(_) | Err(TeamError::Network(_))),
+                "{size} : {r:?}"
+            );
+        }
+    }
+    reader.get("/projects").unwrap();
+}
