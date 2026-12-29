@@ -1,0 +1,2556 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "components": {
+    "Name": "réglages",
+    "RenderSettings": {
+     "quality": "high"
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "soleil",
+    "DirectionalLight": {
+     "direction": [
+      -0.62,
+      -1,
+      -0.35
+     ],
+     "intensity": 3.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "sol",
+    "Transform3d": {
+     "translation": [
+      0,
+      -0.1,
+      0
+     ],
+     "scale": [
+      300,
+      0.2,
+      900
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.25,
+      0.25,
+      0.25,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.9
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 0",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -0.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 0",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -0.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 1",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -0.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 1",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -0.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 2",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -20.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 2",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -20.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 3",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -20.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 3",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -20.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 4",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -40.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 4",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -40.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 5",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -40.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 5",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -40.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 6",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -60.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 6",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -60.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 7",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -60.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 7",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -60.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 8",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -80.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 8",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -80.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 9",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -80.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 9",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -80.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 10",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -100.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 10",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -100.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 11",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -100.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 11",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -100.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 12",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -120.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 12",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -120.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 13",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -120.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 13",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -120.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 14",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -140.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 14",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -140.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 15",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -140.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 15",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -140.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 16",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -160.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 16",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -160.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 17",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -160.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 17",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -160.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 18",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -180.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 18",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -180.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 19",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -180.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 19",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -180.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 20",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -200.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 20",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -200.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 21",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -200.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 21",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -200.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 22",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -220.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 22",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -220.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 23",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -220.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 23",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -220.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 24",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -240.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 24",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -240.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 25",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -240.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 25",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -240.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 26",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -260.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 26",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -260.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 27",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -260.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 27",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -260.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 28",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -280.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 28",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -280.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 29",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -280.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 29",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -280.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 30",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -300.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 30",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -300.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 31",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -300.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 31",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -300.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 32",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -320.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 32",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -320.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 33",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -320.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 33",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -320.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 34",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -340.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 34",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -340.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 35",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -340.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 35",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -340.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 36",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -360.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 36",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -360.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 37",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -360.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 37",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -360.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 38",
+    "Transform3d": {
+     "translation": [
+      -18,
+      3,
+      -380.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 38",
+    "Transform3d": {
+     "translation": [
+      -11.8,
+      1.6,
+      -380.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "immeuble 39",
+    "Transform3d": {
+     "translation": [
+      18,
+      3,
+      -380.0
+     ],
+     "scale": [
+      12,
+      6,
+      14
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.55,
+      0.4,
+      0.3,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.8
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "vitrine 39",
+    "Transform3d": {
+     "translation": [
+      11.8,
+      1.6,
+      -380.0
+     ],
+     "scale": [
+      0.02,
+      2.4,
+      10
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.95,
+      0.97,
+      0.97,
+      1
+     ],
+     "metallic": 0,
+     "roughness": 0.02,
+     "shading": "glass",
+     "opacity": 0.05
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "caméra",
+    "Transform3d": {
+     "translation": [
+      1,
+      1.6,
+      9
+     ]
+    },
+    "Camera3d": {
+     "fov": 60,
+     "target": [
+      0,
+      1.0,
+      -10
+     ]
+    }
+   }
+  }
+ ]
+}
