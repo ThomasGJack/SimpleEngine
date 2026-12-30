@@ -114,75 +114,59 @@ struct Hit {
 // Tout ce qui se voit dans un reflet : objets opaques et surfaces des lampes.
 const MASK_SEEN: u32 = 0x21u;
 
-fn trace_static(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
-    var out: Hit;
-    out.found = false;
-    var rq: RAY_QUERY_TYPE;
-    rayQueryInitialize(&rq, tlas, RayDesc(1u, MASK_SEEN, 0.001, t_max, origin, dir));
-    rayQueryProceed(&rq);
-    let h = rayQueryGetCommittedIntersection(&rq);
-    if h.kind == RAY_QUERY_INTERSECTION_NONE {
-        return out;
-    }
-    out.found = true;
-    out.t = h.t;
-    // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
-    //#hit_normal
-    out.material = materials[h.instance_custom_data + h.geometry_index];
-    return out;
-}
-
-fn trace_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
-    var out: Hit;
-    out.found = false;
-    var rq: RAY_QUERY_TYPE;
-    rayQueryInitialize(&rq, tlas_moving, RayDesc(1u, MASK_SEEN, 0.001, t_max, origin, dir));
-    rayQueryProceed(&rq);
-    let h = rayQueryGetCommittedIntersection(&rq);
-    if h.kind == RAY_QUERY_INTERSECTION_NONE {
-        return out;
-    }
-    out.found = true;
-    out.t = h.t;
-    // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
-    //#hit_normal
-    out.material = materials[h.instance_custom_data + h.geometry_index];
-    return out;
-}
-
-// Point touché le plus proche, décor immobile et objets qui bougent confondus.
+// Point touché le plus proche, décor immobile puis objets qui bougent. Une boucle et une seule requête :
+// deux recherches écrites à la suite doublent le programme, et chaque rayon le paie.
 fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
-    let still = trace_static(origin, dir, t_max);
-    let reach = max(select(t_max, still.t, still.found), 0.002);
-    if !meets_moving(origin, dir, reach) {
-        return still;
-    }
-    let moving = trace_moving(origin, dir, reach);
-    if moving.found && (!still.found || moving.t < still.t) {
-        return moving;
-    }
-    return still;
-}
-
-fn mask_blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> bool {
+    var out: Hit;
+    out.found = false;
+    var reach = t_max;
+    var material = 0u;
     var rq: RAY_QUERY_TYPE;
-    // 1 opaque | 4 arrêt au premier obstacle.
-    rayQueryInitialize(&rq, tlas, RayDesc(5u, mask, 0.001, t_max, origin, dir));
-    rayQueryProceed(&rq);
-    if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
-        return true;
+    for (var k = 0u; k < 2u; k++) {
+        if k == 0u {
+            rayQueryInitialize(&rq, tlas, RayDesc(1u, MASK_SEEN, 0.001, reach, origin, dir));
+        } else {
+            rayQueryInitialize(&rq, tlas_moving, RayDesc(1u, MASK_SEEN, 0.001, reach, origin, dir));
+        }
+        rayQueryProceed(&rq);
+        let h = rayQueryGetCommittedIntersection(&rq);
+        if h.kind != RAY_QUERY_INTERSECTION_NONE && (!out.found || h.t < out.t) {
+            out.found = true;
+            out.t = h.t;
+            // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
+            //#hit_normal
+            material = h.instance_custom_data + h.geometry_index;
+        }
+        reach = max(select(t_max, out.t, out.found), 0.002);
+        if k == 1u || !meets_moving(origin, dir, reach) {
+            break;
+        }
     }
-    if !meets_moving(origin, dir, t_max) {
-        return false;
+    if out.found {
+        out.material = materials[material];
     }
-    var moving: RAY_QUERY_TYPE;
-    rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, mask, 0.001, t_max, origin, dir));
-    rayQueryProceed(&moving);
-    return rayQueryGetCommittedIntersection(&moving).kind != RAY_QUERY_INTERSECTION_NONE;
+    return out;
 }
 
+// Vrai si un objet opaque coupe le rayon.
 fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
-    return mask_blocked(origin, dir, t_max, 0x01u);
+    var rq: RAY_QUERY_TYPE;
+    for (var k = 0u; k < 2u; k++) {
+        // 1 opaque | 4 arrêt au premier obstacle.
+        if k == 0u {
+            rayQueryInitialize(&rq, tlas, RayDesc(5u, 0x01u, 0.001, t_max, origin, dir));
+        } else {
+            rayQueryInitialize(&rq, tlas_moving, RayDesc(5u, 0x01u, 0.001, t_max, origin, dir));
+        }
+        rayQueryProceed(&rq);
+        if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
+            return true;
+        }
+        if k == 1u || !meets_moving(origin, dir, t_max) {
+            break;
+        }
+    }
+    return false;
 }
 
 fn anything_moves() -> bool {
