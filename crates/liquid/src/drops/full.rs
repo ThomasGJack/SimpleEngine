@@ -493,7 +493,8 @@ pub(super) fn step(
     };
     let mut blobs: Vec<(Entity, LiquidDrops)> = order
         .into_iter()
-        .filter_map(|(_, e)| Some((e, world.entity_mut(e).take::<LiquidDrops>()?)))
+        // Prêté, pas retiré : changer d'archétype coûte plus que tout le reste d'une flaque endormie.
+        .filter_map(|(_, e)| Some((e, std::mem::take(&mut *world.get_mut::<LiquidDrops>(e)?))))
         .collect();
     let waters = pools(world);
     let notches = choose(world, &blobs, budget, dt);
@@ -746,7 +747,9 @@ pub(super) fn step(
             t.age += dt;
             t.age < super::ANNOUNCED
         });
-        world.entity_mut(entity).insert(blob);
+        if let Some(mut place) = world.get_mut::<LiquidDrops>(entity) {
+            *place = blob;
+        }
     }
     world.insert_resource(works);
 }
