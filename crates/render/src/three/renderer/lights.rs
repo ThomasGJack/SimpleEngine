@@ -1,5 +1,6 @@
 //! Lumières d'une image : cascades, ombres réutilisées, sondes et Myriade.
 
+use super::level_change::Spares;
 use super::*;
 use crate::three::floors::Above;
 use crate::three::lights_gpu::POOL_ALBEDO;
@@ -535,8 +536,9 @@ impl Renderer3d {
             (1, 1)
         };
         if (self.sun_shadows.size, self.sun_shadows.layers) != sun_size {
-            self.sun_shadows =
-                DepthArray::new(device, "se_render.sun_shadows", sun_size.0, sun_size.1);
+            let spare = &mut self.level_change.spares.sun;
+            let next = Spares::depth(spare, device, SUN_SHADOWS, sun_size);
+            self.level_change.retired.sun = Some(std::mem::replace(&mut self.sun_shadows, next));
             self.groups_dirty = true;
             self.shadow_cache.clear();
         }
@@ -613,12 +615,10 @@ impl Renderer3d {
             (sh.point_resolution, layers)
         };
         if (old_size, old_layers) != point_size {
-            self.point_shadows = DepthArray::new(
-                device,
-                "se_render.point_shadows",
-                point_size.0,
-                point_size.1,
-            );
+            let spare = &mut self.level_change.spares.points;
+            let next = Spares::depth(spare, device, POINT_SHADOWS, point_size);
+            self.level_change.retired.points =
+                Some(std::mem::replace(&mut self.point_shadows, next));
             self.groups_dirty = true;
             self.shadow_cache.clear();
         }

@@ -327,6 +327,10 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
             for pass in &profile.passes {
                 *out.passes.entry(pass.name.clone()).or_default() += f64::from(pass.ms);
             }
+            for stage in &profile.cpu_stages {
+                let name = format!("CPU : {}", stage.name);
+                *out.passes.entry(name).or_default() += f64::from(stage.ms);
+            }
         }
     }
     let n = f64::from(o.frames);

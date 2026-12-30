@@ -18,8 +18,10 @@
 //! Une image isolée (capture) n'a pas de précédente : elle garde le calcul complet.
 
 mod bounce;
+mod dome;
 
 use self::bounce::{BouncePipelines, Bounces};
+use self::dome::Dome;
 use crate::three::pipelines::{Job, RenderPipeline};
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
 
@@ -60,6 +62,8 @@ const ROUGH_PATH: f64 = 20.0;
 pub(crate) enum Mirror {
     /// Aucune, ou hors de l'image.
     None,
+    /// Seulement des liquides versés, bombés : ils reflètent le ciel de tous les côtés.
+    Around,
     /// Au moins une peut être lisse.
     Still,
     /// Seulement des mers que le vent agite.
@@ -307,6 +311,7 @@ struct Pipelines {
     blend: RenderPipeline,
     lit: RenderPipeline,
     mirrored: RenderPipeline,
+    dome: RenderPipeline,
     shader: wgpu::ShaderModule,
     /// Ciel à l'écran, par nombre d'échantillons.
     sky: Vec<(u32, RenderPipeline)>,
@@ -337,6 +342,8 @@ pub(crate) struct Vault {
     views: Vec<Option<View>>,
     /// Ciel reflété, par point de vue ; `None` sans eau à l'écran.
     mirrors: Vec<Option<View>>,
+    /// Nuages que reflètent les liquides versés, par point de vue.
+    domes: Vec<Option<Dome>>,
     /// Rayons d'un point de vue et de son reflet, tirés ensemble.
     joint: Option<Joint>,
     half: Option<Half>,
@@ -347,6 +354,8 @@ pub(crate) struct Vault {
     bounces: Vec<Option<Bounces>>,
     /// Point de vue et sorte de ciel de l'image en cours.
     active: Option<(usize, bool)>,
+    /// Les liquides de l'image en cours lisent `domes`.
+    around: bool,
 }
 
 fn extent((width, height): (u32, u32)) -> wgpu::Extent3d {
@@ -582,12 +591,14 @@ impl Vault {
             over: None,
             views: Vec::new(),
             mirrors: Vec::new(),
+            domes: Vec::new(),
             joint: None,
             half: None,
             alone: None,
             bounce_pipelines: None,
             bounces: Vec::new(),
             active: None,
+            around: false,
         }
     }
 
@@ -598,35 +609,41 @@ impl Vault {
             let shader = module(device, "se_render.vault", source(living, ""));
             let make =
                 |entry, formats: &[_]| full_screen(device, layout, (&shader, entry), formats);
-            let ((air, rays), ((whole, around), (blend, (lit, mirrored)))) = pipelines::both(
-                || {
-                    pipelines::both(
-                        || make("fs_air", &[COLOR, COLOR]),
-                        || make("fs_rays", &[COLOR, FAR]),
-                    )
-                },
-                || {
-                    pipelines::both(
-                        || {
-                            pipelines::both(
-                                || make("fs_whole", &[COLOR]),
-                                || make("fs_around", &[COLOR, COLOR, COLOR]),
-                            )
-                        },
-                        || {
-                            pipelines::both(
-                                || make("fs_blend", &[COLOR]),
-                                || {
-                                    pipelines::both(
-                                        || make("fs_lit", &[COLOR]),
-                                        || make("fs_mirrored", &[COLOR]),
-                                    )
-                                },
-                            )
-                        },
-                    )
-                },
-            );
+            let ((air, rays), ((whole, around), (blend, (lit, (mirrored, dome))))) =
+                pipelines::both(
+                    || {
+                        pipelines::both(
+                            || make("fs_air", &[COLOR, COLOR]),
+                            || make("fs_rays", &[COLOR, FAR]),
+                        )
+                    },
+                    || {
+                        pipelines::both(
+                            || {
+                                pipelines::both(
+                                    || make("fs_whole", &[COLOR]),
+                                    || make("fs_around", &[COLOR, COLOR, COLOR]),
+                                )
+                            },
+                            || {
+                                pipelines::both(
+                                    || make("fs_blend", &[COLOR]),
+                                    || {
+                                        pipelines::both(
+                                            || make("fs_lit", &[COLOR]),
+                                            || {
+                                                pipelines::both(
+                                                    || make("fs_mirrored", &[COLOR]),
+                                                    || make("fs_dome", &[COLOR]),
+                                                )
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    },
+                );
             Pipelines {
                 air,
                 rays,
@@ -635,6 +652,7 @@ impl Vault {
                 blend,
                 lit,
                 mirrored,
+                dome,
                 shader,
                 sky: Vec::new(),
             }
@@ -653,7 +671,7 @@ impl Vault {
     /// Ajoute à `jobs` les pipelines que le ciel demande dès sa deuxième image.
     pub(crate) fn plan_next(&self, jobs: &mut Vec<Job>) {
         for set in self.pipelines.iter().flatten() {
-            for pipeline in [&set.rays, &set.around, &set.blend] {
+            for pipeline in [&set.rays, &set.around, &set.blend, &set.dome] {
                 let pipeline = pipeline.clone();
                 jobs.push(Box::new(move || {
                     let _: &wgpu::RenderPipeline = &pipeline;
@@ -730,6 +748,7 @@ impl Vault {
         self.active = None;
         self.views.clear();
         self.mirrors.clear();
+        self.domes.clear();
         self.joint = None;
         self.bounces.clear();
         self.half = None;
@@ -739,6 +758,7 @@ impl Vault {
     pub(crate) fn keep_views(&mut self, count: usize) {
         self.views.truncate(count);
         self.mirrors.truncate(count);
+        self.domes.truncate(count);
         self.bounces.truncate(count);
     }
 
@@ -861,7 +881,7 @@ impl Vault {
         self.wake_bounces(&gpu.device, input);
         let shown = self.start(gpu, input, false, 0);
         self.measure_bounces(gpu, encoder, shared, input);
-        let mirrored = if input.mirror == Mirror::None {
+        let mirrored = if matches!(input.mirror, Mirror::None | Mirror::Around) {
             if let Some(mirror) = self.mirrors.get_mut(input.view) {
                 *mirror = None;
             }
@@ -881,6 +901,32 @@ impl Vault {
         }
         for step in [shown, mirrored].into_iter().flatten() {
             self.finish(encoder, shared, input, step, together);
+        }
+        self.around = input.mirror == Mirror::Around;
+        if self.around {
+            self.dome(gpu, encoder, shared, input);
+        }
+    }
+
+    /// Refait une bande des nuages que reflètent les liquides versés.
+    fn dome(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        shared: SkyGroups<'_>,
+        input: &VaultInput<'_>,
+    ) {
+        if self.domes.len() <= input.view {
+            self.domes.resize_with(input.view + 1, || None);
+        }
+        if self.domes[input.view].is_none() {
+            self.domes[input.view] = Some(Dome::new(self, &gpu.device));
+        }
+        if let (Some(pipelines), Some(dome)) = (
+            &self.pipelines[usize::from(input.clouds.is_some())],
+            &mut self.domes[input.view],
+        ) {
+            dome.follow(gpu, encoder, (&pipelines.dome, shared), input);
         }
     }
 
@@ -1153,6 +1199,16 @@ impl Vault {
         let view = self
             .active
             .and_then(|(view, _)| self.mirrors.get(view)?.as_ref());
+        let dome = (self.active.filter(|_| self.around))
+            .and_then(|(view, _)| self.domes.get(view)?.as_ref());
+        if let Some(dome) = dome {
+            return SkyMirror {
+                uniform: &dome.uniform,
+                air: &self.air_whole,
+                layer: &dome.layer,
+                sampler: &self.sampler,
+            };
+        }
         SkyMirror {
             uniform: view.map_or(&self.uniform, |v| &v.uniform),
             air: &self.air_whole,

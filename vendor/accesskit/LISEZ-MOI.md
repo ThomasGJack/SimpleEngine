@@ -11,7 +11,9 @@ principal. Elles présentent l'interface d'un jeu et de l'éditeur aux lecteurs 
 
 Pourquoi : la faille [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724) de zbus
 (un programme de la même session pouvait couper le lecteur d'écran) n'est corrigée qu'à partir de
-zbus 6.9, et ces crates demandent zbus 5. Elles sont ici adaptées à **zbus 6.9 officiel**.
+zbus 6.9, et ces crates demandaient zbus 5. Elles sont ici adaptées à **zbus 6 officiel**, 6.10 au moins
+depuis [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) (un message pouvait couper
+le programme du bus ou lui prendre jusqu'à 3 Go de mémoire).
 
 Règle : les mêmes objets, réponses et événements sur le bus que l'original.
 
@@ -19,7 +21,7 @@ Règle : les mêmes objets, réponses et événements sur le bus que l'original.
 
 | Crate | Avant | Maintenant |
 |---|---|---|
-| Les trois | zbus 5, `zvariant`, `zbus_names` | zbus 6.9 seul |
+| Les trois | zbus 5, `zvariant`, `zbus_names` | zbus 6 seul |
 | `accesskit_unix` | Un exécuteur à lui, sur `async-io` ou `tokio` | `zbus::block_on`, sur le même fil dédié ; plus de feature `tokio` |
 | `accesskit_unix`, `atspi/bus.rs` | `ObjectServer::at` répondait `true` une fois l'interface posée | zbus 6 répond `None` : la condition est inversée |
 | `atspi-common` | Tous les événements, dans les deux sens | Seulement ce qu'un programme envoie (`event_body.rs`), plus les deux proxys utiles d'`atspi-proxies` 0.13.0 (`bus.rs`, `socket.rs`) |
@@ -30,5 +32,5 @@ Vérifié le 27 décembre 2026 avec le vrai service d'accessibilité (`at-spi2-c
 
 ## Mettre à jour
 
-Dès qu'une version d'`accesskit_unix` accepte zbus 6.9 ou plus, supprimer ce dossier et ses lignes
+Dès qu'une version d'`accesskit_unix` accepte zbus 6.10 ou plus (ou 5.19.2), supprimer ce dossier et ses lignes
 dans `[patch.crates-io]`. Essais : `cargo test --manifest-path vendor/accesskit/atspi-common/Cargo.toml`.

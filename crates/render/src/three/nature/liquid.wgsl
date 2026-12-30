@@ -271,13 +271,14 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
     let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
     let living = cloud_data.toward.w > 0.5;
     let stars = heavens_light(dir, SUN_DISK * nature.tint.w);
+    let ranged = vault.eye.w > 2.5;
     let clip = vault.view_proj * vec4<f32>(dir, 0.0);
     // Une mer agitée se contente du bord de la couche pour les rares reflets qui en sortent.
     if vault.eye.w > 1.5 || (vault.eye.w > 0.5 && all(abs(clip.xy) < vec2<f32>(clip.w))) {
         // Nuages déjà calculés dans cette direction ; le reste du ciel l'est au pixel près.
         let at = vec4<f32>(clip.xyz, max(clip.w, 1e-3));
-        let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(at), 0.0);
-        if vault.eye.w > 1.5 {
+        let c = textureSampleLevel(mirror_layer, smooth_edge, select(to_uv(at), sphere_to_square(dir), ranged), 0.0);
+        if vault.eye.w > 1.5 && !ranged {
             return c.rgb + stars * c.a;
         }
         let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
@@ -1090,7 +1091,7 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
     if !beads {
         r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
     }
-    if skin.slopes > 0.0 && vault.eye.w > 0.5 && nature.ambient.w >= 0.5 {
+    if skin.slopes > 0.0 && vault.eye.w > 0.5 && vault.eye.w < 2.5 && nature.ambient.w >= 0.5 {
         let sky = rough_sky(layer, n, v, skin.slopes, skin.noise);
         f = vec3<f32>(sky.a);
         // Objets de l'image, sinon ceux de la sonde, d'autant plus flous que l'eau est agitée.

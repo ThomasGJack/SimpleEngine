@@ -221,7 +221,7 @@ impl RayTracingStats {
     }
 }
 
-struct Targets {
+pub(crate) struct Targets {
     size: (u32, u32),
     half: bool,
     path: bool,
@@ -268,7 +268,32 @@ pub(super) fn storage_texture(
         .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
+/// Forme des textures d'un tracé.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Shape {
+    size: (u32, u32),
+    half: bool,
+    path: bool,
+    bounce: bool,
+}
+
+impl Shape {
+    /// Crée les textures.
+    pub(crate) fn build(self, device: &wgpu::Device) -> Targets {
+        Targets::new(device, self.size, self.half, self.path, self.bounce)
+    }
+}
+
 impl Targets {
+    fn shape(&self) -> Shape {
+        Shape {
+            size: self.size,
+            half: self.half,
+            path: self.path,
+            bounce: self.bounce,
+        }
+    }
+
     fn new(device: &wgpu::Device, size: (u32, u32), half: bool, path: bool, bounce: bool) -> Self {
         let t = |label: &str| storage_texture(device, label, size, RT_FORMAT);
         let b = |label: &str| {
@@ -424,6 +449,9 @@ struct Stage {
     params: wgpu::Buffer,
     denoise_params: wgpu::Buffer,
     targets: Option<Targets>,
+    /// Textures créées d'avance, et celles qui ne servent plus.
+    spare: Option<Targets>,
+    old: Option<Targets>,
     prev_view_proj: Option<Mat4>,
     hist_cur: usize,
 }
@@ -445,6 +473,8 @@ impl Stage {
             ),
             denoise_params: uniform("se_render.rt_denoise_params", DENOISE_SLOT * DENOISE_SLOTS),
             targets: None,
+            spare: None,
+            old: None,
             prev_view_proj: None,
             hist_cur: 0,
         }
@@ -469,6 +499,9 @@ pub(crate) struct HybridTracer {
     denoise_layout: wgpu::BindGroupLayout,
     temporal: ComputePipeline,
     atrous: ComputePipeline,
+    /// Les mêmes pour les reflets nets seuls, sans rien suivre des rebonds.
+    temporal_sharp: ComputePipeline,
+    atrous_sharp: ComputePipeline,
     blit_layout: wgpu::BindGroupLayout,
     blit: RenderPipeline,
     lamps: wgpu::Buffer,
@@ -637,6 +670,19 @@ impl HybridTracer {
             "cs_atrous",
             &[],
         )();
+        let [temporal_sharp, atrous_sharp] = [
+            ("se_render.rt_temporal_sharp_pipeline", "cs_temporal"),
+            ("se_render.rt_atrous_sharp_pipeline", "cs_atrous"),
+        ]
+        .map(|(label, entry)| {
+            compute(
+                label,
+                &[&denoise_layout],
+                &denoise_module,
+                entry,
+                &[("SHARP_ONLY", 1.0)],
+            )()
+        });
         let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_blit"),
             source: wgpu::ShaderSource::Wgsl(BLIT.into()),
@@ -695,6 +741,8 @@ impl HybridTracer {
             denoise_layout,
             temporal,
             atrous,
+            temporal_sharp,
+            atrous_sharp,
             blit_layout,
             blit,
             stage: Stage::new(device),
@@ -743,6 +791,28 @@ impl HybridTracer {
         self.path_state = None;
     }
 
+    /// Formes que prendraient les textures des deux tracés pour une image de `size` pixels.
+    pub(crate) fn shapes(&self, size: (u32, u32)) -> [Option<Shape>; 2] {
+        [&self.stage, &self.smooth].map(|stage| {
+            let now = stage.targets.as_ref()?.shape();
+            let side = |n: u32| if now.half { n.div_ceil(2) } else { n }.max(1);
+            let next = Shape {
+                size: (side(size.0), side(size.1)),
+                ..now
+            };
+            (next != now).then_some(next)
+        })
+    }
+
+    /// Range des textures créées d'avance, et rend celles qui ne servent plus.
+    pub(crate) fn exchange(&mut self, spares: [Option<Targets>; 2]) -> [Option<Targets>; 2] {
+        let [first, second] = spares;
+        [(&mut self.stage, first), (&mut self.smooth, second)].map(|(stage, spare)| {
+            stage.spare = spare;
+            stage.old.take()
+        })
+    }
+
     fn ensure(
         &mut self,
         device: &wgpu::Device,
@@ -751,10 +821,22 @@ impl HybridTracer {
         path: bool,
         bounce: bool,
     ) {
-        if self.stage.targets.as_ref().is_none_or(|t| {
-            t.size != size || t.half != half || t.path != path || t.bounce != bounce
-        }) {
-            self.stage.targets = Some(Targets::new(device, size, half, path, bounce));
+        let shape = Shape {
+            size,
+            half,
+            path,
+            bounce,
+        };
+        if self
+            .stage
+            .targets
+            .as_ref()
+            .is_none_or(|t| t.shape() != shape)
+        {
+            let next = (self.stage.spare.take())
+                .filter(|t| t.shape() == shape)
+                .unwrap_or_else(|| shape.build(device));
+            self.stage.old = self.stage.targets.replace(next);
             self.stage.prev_view_proj = None;
             self.path_state = None;
         }
@@ -1157,10 +1239,10 @@ impl HybridTracer {
             [&t.raw_refl, &t.raw_ao, &t.raw_bounce, &t.probes],
             known,
         );
-        let tracer = if req.smooth_only {
-            &self.sharp
+        let (tracer, smoothing, spreading) = if req.smooth_only {
+            (&self.sharp, &self.temporal_sharp, &self.atrous_sharp)
         } else {
-            &self.hybrid
+            (&self.hybrid, &self.temporal, &self.atrous)
         };
         Self::dispatch(encoder, tracer.get(), &trace, None, size);
         timer.mark(encoder, labels[0]);
@@ -1197,7 +1279,7 @@ impl HybridTracer {
                 &t.meta[cur],
             ],
         );
-        Self::dispatch(encoder, &self.temporal, &temporal, Some(0), size);
+        Self::dispatch(encoder, smoothing, &temporal, Some(0), size);
         let (mut refl, mut ao) = (t.hist_refl[cur].clone(), t.hist_ao[cur].clone());
         let mut bounce = t.hist_bounce[cur].clone();
         if req.denoise {
@@ -1216,7 +1298,7 @@ impl HybridTracer {
                 );
                 Self::dispatch(
                     encoder,
-                    &self.atrous,
+                    spreading,
                     &group,
                     Some((pass * DENOISE_SLOT) as u32),
                     size,

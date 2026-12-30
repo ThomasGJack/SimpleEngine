@@ -91,22 +91,6 @@ fn fs_air(in: Full) -> AirOut {
 }
 
 // --- Rebonds --------------------------------------------------------------------------------
-// Toutes les directions dans un carré : un octaèdre déplié, le zénith au milieu.
-
-fn sphere_to_square(d: vec3<f32>) -> vec2<f32> {
-    let p = d.xz / (abs(d.x) + abs(d.y) + abs(d.z));
-    let side = select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
-    return select((1.0 - abs(p.yx)) * side, p, d.y >= 0.0) * 0.5 + 0.5;
-}
-
-fn square_to_sphere(uv: vec2<f32>) -> vec3<f32> {
-    let p = uv * 2.0 - 1.0;
-    let y = 1.0 - abs(p.x) - abs(p.y);
-    let side = select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
-    let xz = select((1.0 - abs(p.yx)) * side, p, y >= 0.0);
-    return normalize(vec3<f32>(xz.x, y, xz.y));
-}
-
 // Correction de la lumière d'un nuage vu à `distance` dans la direction `rd`, d'après les rayons
 // qui y rebondissent pour de vrai (`bounce.wgsl`).
 fn bounce_ratio(rd: vec3<f32>, distance: f32) -> f32 {
@@ -132,7 +116,11 @@ const NOTHING: Ray = Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0, 0.0, 0.0
 // Nuages vus par le centre du pixel `at` de la couche.
 fn trace(at: vec2<f32>) -> Ray {
     let uv = (at + 0.5) / vault.sizes.xy;
-    let rd = view_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
+    return trace_toward(view_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0)), at, cloud_data.sky.w);
+}
+
+// Nuages dans la direction `rd` ; `shift` : décalage du grain de cette image.
+fn trace_toward(rd: vec3<f32>, at: vec2<f32>, shift: f32) -> Ray {
     let ro = in_world(vault.eye.xyz);
     // L'eau ne reflète pas ce qui est sous l'horizon.
     if vault.eye.w > 0.5 && rd.y < -0.1 {
@@ -149,7 +137,7 @@ fn trace(at: vec2<f32>) -> Ray {
         return Ray(c, vec4<f32>(far * 0.001, 0.0, 0.0, 0.0));
     }
     // Bruit d'écran à répartition régulière (Jimenez, 2014).
-    let pixel = at + 0.5 + 5.588238 * cloud_data.sky.w;
+    let pixel = at + 0.5 + 5.588238 * shift;
     let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
     let veil = cirrus_veil(ro, rd);
     let c = march_clouds(ro, rd, FARTHEST, jitter, cloud_data.sun.w);
@@ -166,6 +154,15 @@ fn trace(at: vec2<f32>) -> Ray {
     let high = min(max(cloud_data.cirrus.y - ro.y, 0.0) / max(rd.y, 0.04), 45000.0);
     let far = mix(high, c.distance, covered);
     return Ray(vec4<f32>(color, veil.a * c.transmit), vec4<f32>(far * 0.001, flash));
+}
+
+// Nuages rangés par direction, pour les liquides versés (`dome.rs`). Le grain n'y bouge pas : chaque
+// bande reste montrée une demi-seconde.
+@fragment
+fn fs_dome(in: Full) -> @location(0) vec4<f32> {
+    let at = floor(in.clip.xy);
+    let ray = trace_toward(square_to_sphere((at + 0.5) / vault.sizes.xy), at, 0.0);
+    return vec4<f32>(ray.color.rgb + ray.far.yzw, ray.color.a);
 }
 
 @fragment

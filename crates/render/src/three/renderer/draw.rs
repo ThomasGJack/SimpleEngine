@@ -79,12 +79,16 @@ impl Renderer3d {
             settings.shadows.cache = false;
         }
         // Une capture montre les réglages demandés, sans la baisse de qualité automatique.
+        let out_size = (target_size.0.max(1), target_size.1.max(1));
         let budget_level = if !frame.continuous {
             0
-        } else if first_view {
-            self.budget.update(&settings.budget, measured, dt)
         } else {
-            self.budget.level()
+            let wanted = if first_view {
+                self.budget.update(&settings.budget, measured, dt)
+            } else {
+                self.budget.level()
+            };
+            self.follow_level(gpu, frame, &settings, wanted, out_size)
         };
         apply_level(&mut settings, budget_level);
         self.loading_frame = self.prepared_msaa.is_none() || self.warming || !frame.continuous;
@@ -109,11 +113,7 @@ impl Renderer3d {
             early.as_mut().unwrap_or(&mut *encoder),
             "feux et fumées (calcul)",
         );
-        // Phase 121 : une seule caméra à la fois (historique), sans MSAA (la TAA lisse les bords).
-        let rt_light = settings.ray_tracing.wants_path_lighting()
-            && self.rt.is_some()
-            && frame.stereo.is_none()
-            && self.split.1 <= 1;
+        let rt_light = self.path_lit(frame, &settings);
         if rt_light {
             settings.msaa = 1;
         }
@@ -139,39 +139,17 @@ impl Renderer3d {
         }
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
-        let out_size = (target_size.0.max(1), target_size.1.max(1));
-        let fsr = frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Fsr1;
         // Phase 96 : l'upscaling temporel passe par la TAA, qui sort à la taille de l'écran.
         if frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Temporal {
             settings.anti_aliasing = AntiAliasing::Taa;
         }
-        let scale = settings.render_scale;
-        let size = (
-            ((out_size.0 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
-            ((out_size.1 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
-        );
-        // TAA à échelle réduite (sans FSR) = TAAU : historique et passes suivantes à la
-        // taille de sortie.
-        let temporal =
-            settings.anti_aliasing == AntiAliasing::Taa && !fsr && size != out_size && scale < 1.0;
-        self.post.ensure_targets(
-            &gpu.device,
-            TargetLayout {
-                size,
-                post_size: if temporal { out_size } else { size },
-                msaa,
-                bloom_levels: settings.bloom.levels,
-                half_res: settings.half_res_effects,
-                motion: rt_light
-                    || (settings.ray_tracing.wants_hybrid() && self.rt.is_some())
-                    || settings.anti_aliasing == AntiAliasing::Taa
-                    || settings.motion_blur.enabled
-                    || settings.camera.is_some_and(|c| c.motion_blur),
-                pose: settings.camera.is_some_and(|c| c.motion_blur),
-                lens: settings.camera.is_some_and(|c| c.depth_blur),
-                zones: settings.camera.is_some_and(|c| c.shadow_lift > 0.0),
-            },
-        );
+        let fsr = frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Fsr1;
+        let layout = self.layout_of(gpu, frame, &settings, out_size);
+        let (size, scale) = (layout.size, settings.render_scale);
+        let temporal = layout.temporal();
+        let spare = self.level_change.spares.targets.take();
+        let old = self.post.ensure_targets(&gpu.device, layout, spare);
+        self.level_change.retired.targets = old;
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
@@ -651,6 +629,12 @@ impl Renderer3d {
         // portable du calcul asynchrone). Les écritures de tampons faites ensuite partent
         // avec le lot principal, soumis après celui-ci.
         if let Some(mut early) = early.take() {
+            if let Some(clouds) = frame
+                .clouds
+                .filter(|_| frame.sky.as_ref().is_some_and(|s| s.living))
+            {
+                self.clouds.send(gpu, clouds);
+            }
             self.timer.mark(&mut early, "Lueur (GI dynamique)");
             cpu.mark("Lueur et TLAS");
             if self.warming {
