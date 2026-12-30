@@ -397,7 +397,7 @@ pub(crate) fn bounce_max_source() -> String {
 
 /// Source WGSL du débruitage.
 fn denoise_source() -> String {
-    include_str!("denoise.wgsl").replacen("//#smooth", &smooth_source(), 1)
+    crate::live_wgsl("denoise.wgsl", include_str!("denoise.wgsl")).replacen("//#smooth", &smooth_source(), 1)
 }
 
 /// Source WGSL de la passe de tracé selon la lecture des sommets touchés.

@@ -448,7 +448,7 @@ fn grain_texture(gpu: &GpuContext) -> wgpu::TextureView {
 
 /// WGSL complet de la pluie.
 pub(crate) fn source() -> String {
-    let own = include_str!("rain.wgsl").replace("PARTICLES_PER_WHEEL", &PER_WHEEL.to_string());
+    let own = crate::live_wgsl("rain.wgsl", include_str!("rain.wgsl")).replace("PARTICLES_PER_WHEEL", &PER_WHEEL.to_string());
     let grain = format!(
         "const GRAIN_SIDE: f32 = {:?};\nconst GRAIN_SPAN: f32 = {:?};\nconst GRAIN_MEAN: f32 = {:?};",
         rain_grain::SIDE as f32,
