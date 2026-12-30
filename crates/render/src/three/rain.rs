@@ -14,6 +14,7 @@ use crate::three::lamp::LampKind;
 use crate::three::lighting::PointLight;
 use crate::three::nature::{NatureTargets, Sky};
 use crate::three::pipelines::{Job, Later, RenderPipeline};
+use crate::three::post::HDR_FORMAT;
 use crate::three::rain_grain;
 
 /// Demi-côtés (m) des boîtes de gouttes.
@@ -117,7 +118,30 @@ pub(crate) struct RainRenderer {
     engine: Option<Engine>,
     /// Instances à dessiner : gouttes, éclaboussures, eau des roues.
     counts: [u32; 3],
+    /// Gouttes et gerbes réunies, et sa taille : `post.wgsl` la pose sur l'image, la lumière
+    /// indirecte et le reflet. Mélanger chaque grain dans les trois coûterait trois fois plus.
+    layer: Option<((u32, u32), wgpu::TextureView)>,
     last_eye: Option<Vec3>,
+}
+
+/// Couche de pluie vide.
+pub(crate) fn layer(device: &wgpu::Device, (width, height): (u32, u32)) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.rain_layer"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 impl RainRenderer {
@@ -153,6 +177,10 @@ impl RainRenderer {
         let engine = self.engine.get_or_insert_with(|| Engine::new(gpu, groups));
         gpu.queue
             .write_buffer(&engine.uniform, 0, bytemuck::bytes_of(&uniform));
+        let size = (input.size.0.max(1), input.size.1.max(1));
+        if self.layer.as_ref().is_none_or(|(s, _)| *s != size) {
+            self.layer = Some((size, layer(&gpu.device, size)));
+        }
     }
 
     fn fill(&mut self, input: &RainInput<'_>, last: Option<Vec3>) -> RainUniform {
@@ -241,18 +269,42 @@ impl RainRenderer {
         out
     }
 
-    /// Dans la passe du brouillard, dont les groupes 0 à 2 sont déjà posés.
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(engine) = self.engine.as_ref().filter(|_| self.counts != [0; 3]) else {
-            return;
-        };
+    /// Dessine tout dans la couche et la renvoie ; rien s'il ne pleut pas. `groups` : ciel,
+    /// profondeur et abri.
+    pub(crate) fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        groups: [&wgpu::BindGroup; 3],
+    ) -> Option<&wgpu::TextureView> {
+        let engine = self.engine.as_ref().filter(|_| self.counts != [0; 3])?;
+        let (_, view) = self.layer.as_ref()?;
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.rain_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
         pass.set_pipeline(engine.pipeline.get());
+        for (i, group) in (0..).zip(groups) {
+            pass.set_bind_group(i, group, &[]);
+        }
         pass.set_bind_group(3, &engine.group, &[]);
         for (first, count) in [0, FIRST_SPLASH, FIRST_SPRAY].into_iter().zip(self.counts) {
             if count > 0 {
                 pass.draw(0..4, first..first + count);
             }
         }
+        Some(view)
     }
 }
 

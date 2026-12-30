@@ -3,6 +3,8 @@
 // Couleur prémultipliée, mélangée par-dessus l'image (One, OneMinusSrcAlpha).
 
 @group(1) @binding(0) var depth_tex: texture_2d<f32>;
+// Gouttes et gerbes déjà réunies (`rain.rs`), couleur prémultipliée ; un seul texel vide sans pluie.
+@group(3) @binding(0) var rain_layer: texture_2d<f32>;
 
 // Couleur, puis opacité : la lumière indirecte et le reflet de la scène s'effacent dans le
 // brouillard comme sa couleur.
@@ -103,5 +105,10 @@ fn fs_post(in: PostOut) -> Veil {
     var a = 1.0 - (1.0 - f) * (1.0 - pa);
     rgb = rgb * (1.0 - flash) + vec3<f32>(flash * nature.tint.w);
     a = 1.0 - (1.0 - a) * (1.0 - flash);
+    // La pluie, par-dessus tout cela.
+    let last = vec2<i32>(textureDimensions(rain_layer)) - 1;
+    let rain = textureLoad(rain_layer, min(coord, last), 0);
+    rgb = rain.rgb + rgb * (1.0 - rain.a);
+    a = 1.0 - (1.0 - a) * (1.0 - rain.a);
     return Veil(vec4<f32>(rgb, a), vec4<f32>(a), vec4<f32>(a));
 }

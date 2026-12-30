@@ -322,14 +322,8 @@ fn vs_rain(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Dr
     return falling(v, i);
 }
 
-struct Veil {
-    @location(0) color: vec4<f32>,
-    @location(1) indirect: vec4<f32>,
-    @location(2) specular: vec4<f32>,
-};
-
 @fragment
-fn fs_rain(in: Drop) -> Veil {
+fn fs_rain(in: Drop) -> @location(0) vec4<f32> {
     let depth = textureLoad(depth_tex, vec2<i32>(in.clip.xy), 0).r;
     let ndc = vec2<f32>(in.clip.x / rain.motion.z, 1.0 - in.clip.y / rain.motion.w) * 2.0 - 1.0;
     // Dernière composante d'un point ramené de l'écran : l'inverse de sa distance.
@@ -385,5 +379,5 @@ fn fs_rain(in: Drop) -> Veil {
     if alpha < FAINT {
         discard;
     }
-    return Veil(vec4<f32>(in.light.rgb * alpha, alpha), vec4<f32>(alpha), vec4<f32>(alpha));
+    return vec4<f32>(in.light.rgb * alpha, alpha);
 }

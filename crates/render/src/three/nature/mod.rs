@@ -11,6 +11,7 @@ mod liquid;
 mod sea;
 
 use crate::three::pipelines::RenderPipeline;
+use crate::three::post::HDR_FORMAT;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -754,17 +755,17 @@ impl NatureTargets {
         )
     }
 
-    /// Pipeline de petites bandes (gouttes, brume) par-dessus les mêmes images.
+    /// Pipeline de petites bandes (gouttes, brume), couleur prémultipliée dans une couche à part.
     pub(crate) fn strip_pipeline(
         device: &wgpu::Device,
         (label, layout): (&str, &wgpu::PipelineLayout),
         (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
     ) -> RenderPipeline {
-        let targets = scene_targets(
-            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            SceneWrite::Veil,
-        );
-        let resolved = [targets[0].clone(), targets[2].clone(), targets[3].clone()];
+        let layer = wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        };
         crate::three::pipelines::render(
             device,
             &wgpu::RenderPipelineDescriptor {
@@ -786,7 +787,7 @@ impl NatureTargets {
                     module: shader,
                     entry_point: Some(fs),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &resolved,
+                    targets: &[Some(layer)],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -996,6 +997,8 @@ pub struct NatureRenderer {
     shaders: [wgpu::ShaderModule; 2],
     layouts: [wgpu::PipelineLayout; 2],
     post_pipeline: RenderPipeline,
+    /// Couche de pluie d'un seul texel vide, quand il ne pleut pas.
+    dry: wgpu::TextureView,
     uniform: wgpu::Buffer,
     /// Astres (phase 211), et carte des étoiles, remplie au premier besoin.
     heavens: wgpu::Buffer,
@@ -1165,7 +1168,12 @@ impl NatureRenderer {
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_post"),
-            bind_group_layouts: &[Some(&layout), Some(&depth_layout), Some(&cover_layout)],
+            bind_group_layouts: &[
+                Some(&layout),
+                Some(&depth_layout),
+                Some(&cover_layout),
+                Some(&depth_layout),
+            ],
             immediate_size: 0,
         });
         // Brouillard et pluie : par-dessus l'image HDR résolue (pas de MSAA).
@@ -1242,6 +1250,7 @@ impl NatureRenderer {
             shadow_sampler: super::effects::medium_shadow_sampler(device),
             depth_layout,
             cover_layout,
+            dry: super::rain::layer(device, (1, 1)),
             items: Vec::new(),
             no_map: None,
             grass_tiles: Vec::new(),
@@ -1543,21 +1552,26 @@ impl NatureRenderer {
         rain: &RainRenderer,
     ) {
         let cover_group = cover::group(&gpu.device, &self.cover_layout, cover);
-        let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.nature_depth_group"),
-            layout: &self.depth_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(depth),
-            }],
-        });
+        let image = |view: &wgpu::TextureView| {
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.nature_depth_group"),
+                layout: &self.depth_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                }],
+            })
+        };
+        let depth_group = image(depth);
+        let layer = rain.draw(encoder, [&self.group, &depth_group, &cover_group]);
+        let layer_group = image(layer.unwrap_or(&self.dry));
         let mut pass = NatureTargets::over_pass(encoder, targets);
         pass.set_pipeline(&self.post_pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &depth_group, &[]);
         pass.set_bind_group(2, &cover_group, &[]);
+        pass.set_bind_group(3, &layer_group, &[]);
         pass.draw(0..3, 0..1);
-        rain.draw(&mut pass);
     }
 }
 
