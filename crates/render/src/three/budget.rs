@@ -242,20 +242,33 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
     let scale = |s: &mut PostSettings, factor: f32| {
         s.render_scale = (s.render_scale * factor).max(min_scale.min(s.render_scale));
     };
+    let rays = s.ray_tracing.wants_hybrid();
     if level >= 1 {
-        // Effets chers et peu visibles en mouvement.
+        // Effets chers et peu visibles en mouvement. Avec les rayons, SSR et SSAO ne servent déjà
+        // plus : ce sont les rayons et le nombre de pixels qui coûtent.
+        let rt = &mut s.ray_tracing;
+        rt.ao_samples = (rt.ao_samples / 2).max(1);
+        rt.shadow_samples = (rt.shadow_samples / 2).max(1);
+        if rays {
+            s.lueur.rays_per_probe = (s.lueur.rays_per_probe / 2).max(16);
+            scale(s, 0.9);
+        }
         s.ssr.enabled = false;
         s.motion_blur.enabled = false;
         s.depth_of_field.enabled = false;
         s.ssao.samples = (s.ssao.samples / 2).max(4);
-        done.push("reflets écran, flou, SSAO allégée");
+        done.push(if rays {
+            "échelle 90 %, moitié moins de rayons, flou"
+        } else {
+            "reflets écran, flou, SSAO allégée"
+        });
     }
     if level >= 2 {
-        scale(s, 0.85);
+        scale(s, if rays { 0.9 } else { 0.85 });
         s.shadows.resolution = (s.shadows.resolution / 2).max(512);
         s.shadows.point_resolution = (s.shadows.point_resolution / 2).max(128);
         s.contact_shadows.enabled = false;
-        done.push("échelle 85 %, ombres moitié");
+        done.push("échelle réduite, ombres moitié");
     }
     if level >= 3 {
         s.ssao.enabled = false;
@@ -264,7 +277,8 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
         s.gi.probes_per_frame = 1;
         s.lueur.rays_per_probe = 16;
         s.lueur.reflections = false;
-        done.push("SSAO, sonde de reflets, bloom réduit, Lueur allégée");
+        s.ray_tracing.reflections = false;
+        done.push("SSAO, reflets par rayons et sonde, bloom réduit, Lueur allégée");
     }
     if level >= 4 {
         scale(s, 0.8);
@@ -280,13 +294,15 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
             s.anti_aliasing = AntiAliasing::Smaa;
         }
         s.lueur.cascades = s.lueur.cascades.min(2);
+        s.ray_tracing.bounce_light = false;
         s.shadows.distance = s.shadows.distance.min(40.0);
-        done.push("échelle -20 %, sans MSAA ni TAA, ombres à 40 m");
+        done.push("échelle -20 %, sans MSAA ni TAA ni rebonds par pixel, ombres à 40 m");
     }
     if level >= 6 {
         s.render_scale = min_scale.min(s.render_scale);
         s.lueur.enabled = false;
         s.gi.enabled = false;
+        s.ray_tracing.ao = false;
         s.shadows.cascades = 1;
         done.push("échelle minimale, sans GI");
     }
@@ -451,6 +467,32 @@ mod tests {
         let mut s = base.clone();
         apply_level(&mut s, MAX_BUDGET_LEVEL);
         assert!(!s.ssr.enabled && !s.lueur.enabled && s.msaa == 1);
+    }
+
+    #[test]
+    fn every_level_lightens_what_rays_cost() {
+        let base = PostSettings::preset(super::super::post::Quality::High);
+        let at = |level| {
+            let mut s = base.clone();
+            apply_level(&mut s, level);
+            s
+        };
+        // Rayons par pixel de l'image : le premier palier doit déjà en retirer plus de la moitié.
+        let traced = |s: &PostSettings| {
+            let rt = &s.ray_tracing;
+            let own =
+                rt.ao_samples * u32::from(rt.ao || rt.bounce_light) + u32::from(rt.reflections);
+            s.render_scale.powi(2) * (own + rt.shadow_samples) as f32
+        };
+        assert!(traced(&at(1)) < 0.55 * traced(&at(0)));
+        for level in 1..=MAX_BUDGET_LEVEL {
+            assert!(
+                traced(&at(level)) < traced(&at(level - 1)),
+                "palier {level}"
+            );
+        }
+        assert!(at(2).ray_tracing.reflections && !at(3).ray_tracing.reflections);
+        assert!(!at(MAX_BUDGET_LEVEL).ray_tracing.wants_hybrid());
     }
 
     #[test]

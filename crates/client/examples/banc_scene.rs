@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
-//!     [--seconds 8] [--mode cost|double|surge|image|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|tick] [--budget 16.6] [--png dossier]
 //!     [--beside 4]
 //! ```
 //!
@@ -18,6 +18,8 @@
 //!   une vraie fenêtre, en temps réel, avec le rendu sur son propre fil comme dans un jeu ;
 //! - `image` : la même fenêtre sans budget ni double : ce que coûte une image, passe par passe, et
 //!   les images refusées par la carte. Pour comparer deux versions du moteur ;
+//! - `levels` : la scène à chaque palier de la qualité automatique : ce que la carte y gagne, et les
+//!   passes qui coûtent encore ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
@@ -309,6 +311,8 @@ struct Game {
     frame: u32,
     /// Tout au plus fin.
     whole: bool,
+    /// Palier de la qualité automatique, imposé (mode `levels`).
+    level: u8,
 }
 
 fn asked(quality: Quality) -> RenderQuality {
@@ -334,6 +338,7 @@ impl Game {
             post: PostSettings::preset(o.quality),
             frame: 0,
             whole: everything,
+            level: 0,
         })
     }
 
@@ -360,7 +365,7 @@ impl Game {
         // Comme dans la fenêtre du jeu : la mesure de l'image d'avant règle celle-ci.
         let last = renderer.renderer_3d()?.profile();
         follow(&mut self.engine.world, &mut self.post, last);
-        let post = &self.post;
+        let (post, level) = (&self.post, self.level);
         with_offscreen_frame(
             renderer,
             size,
@@ -369,6 +374,7 @@ impl Game {
             |r, f| {
                 let mut f = f.clone();
                 f.post = post.clone();
+                se_render::apply_level(&mut f.post, level);
                 f.time = time;
                 if read {
                     return r.render_3d(&f).map(Some);
@@ -587,6 +593,59 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     );
     println!("        hors tick : {}", whole.dearer(&again, &bare));
     Ok(())
+}
+
+/// Coût de la carte à chaque palier de la qualité automatique, la scène rejouée à l'identique ; le
+/// palier 0 est repris à la fin : l'écart entre ses deux passages est le bruit de l'essai.
+fn levels(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
+    blank(renderer, o)?;
+    let all = SYSTEMS.map(|(_, n)| n);
+    let mut full = None;
+    for level in (0..=se_render::MAX_BUDGET_LEVEL).chain([0]) {
+        let mut game = Game::new(o, &all, false)?;
+        game.level = level;
+        // La lumière suit plus vite, et coûte plus, pendant les deux premières secondes d'une scène
+        // qui bouge : elles ne comptent pas.
+        for _ in 0..3 * FPS {
+            game.advance();
+            game.draw(renderer, o.size, false)?;
+        }
+        renderer.gpu().wait_idle()?;
+        renderer.renderer_3d()?.finish_pipelines();
+        let errors = renderer.gpu().health.report().validation_errors;
+        let mut profile = Profile::default();
+        for _ in 0..o.seconds * FPS {
+            game.advance();
+            game.draw(renderer, o.size, false)?;
+            renderer.gpu().wait_idle()?;
+            profile.add(renderer.renderer_3d()?.profile());
+        }
+        let refused = renderer.gpu().health.report().validation_errors - errors;
+        let gpu = mean(&profile.gpu);
+        let full = *full.get_or_insert(gpu);
+        println!(
+            "palier {level} : carte {gpu:.2} ms ({:+.1} %), {refused} erreurs de la carte",
+            100.0 * (gpu / full.max(1e-6) - 1.0)
+        );
+        println!("    {}", dearest(&profile.passes, profile.images));
+        if let Some(dir) = &o.png
+            && let Some(shot) = game.draw(renderer, o.size, true)?
+        {
+            std::fs::create_dir_all(dir)?;
+            std::fs::write(dir.join(format!("palier-{level}.png")), shot.to_png()?)?;
+        }
+    }
+    Ok(())
+}
+
+/// Les douze passes les plus chères, en ms par image.
+fn dearest(all: &[(String, f64)], images: u32) -> String {
+    let mut all = all.to_vec();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let list: Vec<String> = (all.iter().take(12))
+        .map(|(name, ms)| format!("{name} {:.2}", ms / f64::from(images.max(1))))
+        .collect();
+    list.join(", ")
 }
 
 fn double(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
@@ -960,12 +1019,7 @@ impl Profile {
             errors.saturating_sub(self.errors)
         );
         for (what, all) in [("carte", &self.passes), ("processeur", &self.stages)] {
-            let mut all = all.clone();
-            all.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let list: Vec<String> = (all.iter().take(12))
-                .map(|(name, ms)| format!("{name} {:.2}", ms / images))
-                .collect();
-            println!("    {what} : {}", list.join(", "));
+            println!("    {what} : {}", dearest(all, self.images));
         }
     }
 }
@@ -1388,9 +1442,12 @@ fn main() -> Result<()> {
     match o.mode.as_str() {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
+        "levels" => levels(&mut renderer, &o),
         "camera" => camera(&mut renderer, &o),
         other => {
-            bail!("mode « {other} » inconnu ; modes : cost, double, surge, image, camera, tick")
+            bail!(
+                "mode « {other} » inconnu ; modes : cost, double, surge, image, levels, camera, tick"
+            )
         }
     }
 }
