@@ -4,13 +4,14 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_render::{
-    Camera3d, CloudFlash, CloudScene, Frame3d, Heavens, ImageData, LiquidLook, ModelData, ModelId,
-    ModelInstance, MoonLook, OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
-    WaterSurface,
+    Camera3d, CloudFlash, CloudScene, FlowMesh, FlowVertex, FlowingSurface, Frame3d, Heavens,
+    ImageData, LiquidLook, ModelData, ModelId, ModelInstance, MoonLook, OffscreenRenderer,
+    PlanetBelow, PostSettings, Quality, Sky, SkyVault, WaterSurface, fold_normal,
 };
 
 #[path = "../../look/src/living.rs"]
@@ -56,6 +57,8 @@ struct Case {
     vacuum: f32,
     /// Hauteur des vagues d'un lac qui s'étend jusqu'à l'horizon.
     lake: Option<f32>,
+    /// Boule de liquide versé devant l'œil (phase 185).
+    poured: bool,
     /// Lune, étoiles (phase 211).
     heavens: Option<Heavens>,
 }
@@ -73,6 +76,7 @@ impl Case {
             day: 0.0,
             vacuum: 0.0,
             lake: None,
+            poured: false,
             heavens: None,
         }
     }
@@ -300,7 +304,7 @@ impl Studio {
             Mat4::from_translation(Vec3::new(eye.x, -0.5, eye.z))
                 * Mat4::from_scale(Vec3::new(40_000.0, 1.0, 40_000.0)),
         )];
-        let water: Vec<_> = (case.lake.iter())
+        let mut water: Vec<_> = (case.lake.iter())
             .map(|&wave_height| WaterSurface {
                 center: Vec3::new(eye.x, -shot.origin.y as f32, eye.z),
                 size: Vec2::splat(20_000.0),
@@ -315,6 +319,9 @@ impl Studio {
                 sea: None,
             })
             .collect();
+        if case.poured {
+            water.push(ball(eye + look.normalize() * 3.0));
+        }
         let frame = Frame3d {
             water: &water,
             origin: shot.origin,
@@ -374,6 +381,47 @@ impl Studio {
     fn truth(&mut self, case: &Case, at: u32) -> ImageData {
         let shot = Shot::new(at, at, plain());
         self.frame(case, shot, &mut LivingView::default())
+    }
+}
+
+/// Boule de liquide versé d'un mètre de rayon : elle reflète tout le ciel d'un coup.
+fn ball(center: Vec3) -> WaterSurface {
+    let (rings, around) = (24_u16, 48_u16);
+    let mut mesh = FlowMesh::default();
+    for i in 0..=rings {
+        let tilt = std::f32::consts::PI * f32::from(i) / f32::from(rings);
+        for k in 0..=around {
+            let turn = std::f32::consts::TAU * f32::from(k) / f32::from(around);
+            let n = Vec3::new(tilt.sin() * turn.cos(), tilt.cos(), tilt.sin() * turn.sin());
+            mesh.vertices.push(FlowVertex {
+                position: (center + n).to_array(),
+                slope: fold_normal(n),
+                depth: 2.0,
+                ..FlowVertex::default()
+            });
+            if i < rings && k < around {
+                let (a, b) = (i * (around + 1) + k, (i + 1) * (around + 1) + k);
+                mesh.indices.extend([a, a + 1, b, a + 1, b + 1, b]);
+            }
+        }
+    }
+    WaterSurface {
+        center,
+        size: Vec2::ONE,
+        river: false,
+        wave_height: 0.0,
+        flow: Vec2::ZERO,
+        depth: 1.0,
+        ice: 0.0,
+        look: LiquidLook::painted(Vec3::new(0.02, 0.05, 0.06)),
+        wakes: None,
+        flowing: Some(FlowingSurface {
+            drops: true,
+            meshes: vec![Arc::new(mesh)],
+            lag: 0.0,
+            foams: false,
+        }),
+        sea: None,
     }
 }
 
@@ -474,6 +522,52 @@ fn a_lake_reflects_the_same_sky() {
         let far = gap(&studio.truth(&other, 12), &image);
         assert!(now.0 < far.0 * 0.5, "{} : {now:?} {far:?}", case.name);
     }
+}
+
+/// Un liquide versé reflète de tous les côtés le ciel du calcul complet (phase 185). Même marge que
+/// pour un lac : le ciel vu à travers la boule est lui aussi repris d'une image à l'autre.
+#[test]
+fn a_poured_liquid_reflects_the_same_sky() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    for name in ["simple, regard qui tourne", "cumulus, regard qui tourne"] {
+        let mut case = cases().into_iter().find(|c| c.name == name).unwrap();
+        let bare = studio.truth(&case, 40);
+        case.poured = true;
+        let truth = studio.truth(&case, 40);
+        // Assez d'images pour que toutes les bandes aient été refaites.
+        let (image, _) = studio.sequence(&case, 0, 40, plain());
+        save(&format!("{name}, versé, référence"), &truth);
+        save(&format!("{name}, versé"), &image);
+        let now = inside(&bare, &truth, &image);
+        println!("{name} : {now:?}");
+        assert!(
+            now.0 < 5.0 && now.1 < now.0.max(1.0) * 20.0,
+            "{name} : {now:?}"
+        );
+    }
+}
+
+/// [`gap`] entre `a` et `b`, sur les seuls pixels que la boule change par rapport à `bare`.
+fn inside(bare: &ImageData, a: &ImageData, b: &ImageData) -> (f32, f32) {
+    let far = |a: &[u8; 4], b: &[u8; 4]| {
+        (0..3)
+            .map(|c| (f32::from(a[c]) - f32::from(b[c])).abs())
+            .sum::<f32>()
+            / 3.0
+    };
+    let pixels = |i: &ImageData| i.rgba().as_chunks::<4>().0.to_vec();
+    let mut worst: Vec<f32> = (pixels(bare).iter())
+        .zip(pixels(a).iter().zip(&pixels(b)))
+        .filter(|(bare, (a, _))| far(bare, a) > 4.0)
+        .map(|(_, (a, b))| far(a, b))
+        .collect();
+    assert!(worst.len() > 1000, "boule absente : {} pixels", worst.len());
+    worst.sort_by(f32::total_cmp);
+    let mean = worst.iter().sum::<f32>() / worst.len() as f32;
+    (mean, worst[worst.len() * 99 / 100])
 }
 
 /// Un éclair se voit dès son image, et ne laisse rien après lui.

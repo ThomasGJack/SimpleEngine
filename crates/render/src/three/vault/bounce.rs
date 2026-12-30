@@ -214,7 +214,7 @@ impl Bounces {
             count: [self.keep, WINDOW, effort.min(16) as f32, self.count as f32],
             show: [
                 match mirror {
-                    Mirror::None => 0.0,
+                    Mirror::None | Mirror::Around => 0.0,
                     Mirror::Still => 1.0,
                     Mirror::Rough => 2.0,
                 },
