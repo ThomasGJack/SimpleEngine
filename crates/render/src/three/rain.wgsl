@@ -38,6 +38,9 @@ const SPLASH_REACH: f32 = 9.0;
 const SPLASH_TIME: f32 = 0.16;
 const BIGGEST: f32 = 6.0;
 
+// La brume des roues, floue et large, se dessine à mi-résolution, dans une couche à elle.
+override MIST: bool = false;
+
 struct Drop {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -231,6 +234,9 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
     let speed = length(run.xy);
     // La moitié des grains fait la lame d'eau d'une flaque, le reste la brume du film.
     let sheet = i % 2u == 0u;
+    if sheet == MIST {
+        return hidden();
+    }
     let flow = select(place.w, run.z, sheet);
     if flow <= 1e-7 || speed < 1.0 {
         return hidden();
@@ -324,8 +330,10 @@ fn vs_rain(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Dr
 
 @fragment
 fn fs_rain(in: Drop) -> @location(0) vec4<f32> {
-    let depth = textureLoad(depth_tex, vec2<i32>(in.clip.xy), 0).r;
-    let ndc = vec2<f32>(in.clip.x / rain.motion.z, 1.0 - in.clip.y / rain.motion.w) * 2.0 - 1.0;
+    // La brume lit le décor au premier pixel de son carré de deux sur deux (`post.wgsl`).
+    let at = select(in.clip.xy, 2.0 * floor(in.clip.xy) + 0.5, MIST);
+    let depth = textureLoad(depth_tex, vec2<i32>(at), 0).r;
+    let ndc = vec2<f32>(at.x / rain.motion.z, 1.0 - at.y / rain.motion.w) * 2.0 - 1.0;
     // Dernière composante d'un point ramené de l'écran : l'inverse de sa distance.
     let inverse = nature.inv_view_proj;
     let behind = 1.0 / max(inverse[0].w * ndc.x + inverse[1].w * ndc.y + inverse[2].w * depth + inverse[3].w, 1e-6);
@@ -368,7 +376,7 @@ fn fs_rain(in: Drop) -> @location(0) vec4<f32> {
         // Une lame d'eau garde sa taille réelle, filets et gouttes ; une brume s'étire avec le grain.
         let across = select(0.4, in.kind.w / GRAIN_SPAN, sheet);
         let start = vec2<f32>(in.kind.z, in.kind.z * 7.13);
-        let texel = GRAIN_SIDE * across * pixel_at(in.away) / in.kind.w;
+        let texel = GRAIN_SIDE * across * pixel_at(in.away) * select(1.0, 2.0, MIST) / in.kind.w;
         let grain = textureSampleLevel(grain_tex, grain_sampler, in.uv * across + start, log2(max(texel, 1.0))).rgb / GRAIN_MEAN;
         // En vieillissant, les filets se défont en gouttes.
         let water = mix(grain.g, grain.b, smoothstep(0.1, 0.5, in.kind.y));

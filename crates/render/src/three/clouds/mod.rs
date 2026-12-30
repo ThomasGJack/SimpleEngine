@@ -438,7 +438,8 @@ pub(crate) fn shade_source(group: u32) -> String {
 /// WGSL : ombre et vue des nuages (`living_sky`), avec le groupe des nuages en `group`.
 /// À placer derrière `nature/common.wgsl`.
 pub(crate) fn living_source(group: u32) -> String {
-    let living = crate::live_wgsl("living.wgsl", include_str!("living.wgsl")).replace("@group(CLOUDS)", &format!("@group({group})"));
+    let living = crate::live_wgsl("living.wgsl", include_str!("living.wgsl"))
+        .replace("@group(CLOUDS)", &format!("@group({group})"));
     format!("{}\n{living}", shade_source(group))
 }
 
