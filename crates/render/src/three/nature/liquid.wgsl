@@ -308,8 +308,7 @@ fn drawn_at(uv: vec2<f32>) -> f32 {
         return 1e30;
     }
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let m = nature.inv_view_proj;
-    return 1.0 / (m[0].w * ndc.x + m[1].w * ndc.y + m[2].w * depth + m[3].w);
+    return 1.0 / (nature.inv_view_proj * vec4<f32>(ndc, depth, 1.0)).w;
 }
 
 fn drawn_point(uv: vec2<f32>, depth: f32) -> vec3<f32> {
@@ -370,19 +369,6 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
     }
     var before = 0.0;
     for (var i = 1; i <= steps; i++) {
-        if i > 8 && i % 8 == 1 && i + 7 <= steps {
-            // Huit pas d'un coup quand rien de dessiné n'y est plus proche que le rayon : même résultat.
-            let a = f32(i) / f32(steps);
-            let b = f32(i + 7) / f32(steps);
-            let from_ = start + slope * (far * a * a);
-            let to = start + slope * (far * b * b);
-            if min(from_.w, to.w) > 1e-3 && nothing_near(to_uv(from_), to_uv(to), max(from_.w, to.w)) {
-                miss.hidden = false;
-                before = far * b * b;
-                i += 7;
-                continue;
-            }
-        }
         let s = f32(i) / f32(steps);
         let t = far * s * s;
         let clip = start + slope * t;

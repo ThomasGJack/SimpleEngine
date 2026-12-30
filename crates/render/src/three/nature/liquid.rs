@@ -602,8 +602,6 @@ pub(crate) struct LiquidRenderer {
     nothing_before: wgpu::TextureView,
     wake_table: Option<WakeTable>,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
-    /// Ce que contient chaque uniforme de `items` ; `None` pour ceux que [`Self::lit_by_rays`] retouche.
-    sent: Vec<Option<LiquidUniform>>,
     /// Ce qu'il faut dessiner pour chaque étendue.
     waters: Vec<Shape>,
     flows: HashMap<usize, FlowBuffers>,
@@ -843,7 +841,6 @@ impl LiquidRenderer {
                 .create_view(&wgpu::TextureViewDescriptor::default()),
             wake_table: None,
             items: Vec::new(),
-            sent: Vec::new(),
             waters: Vec::new(),
             flows: HashMap::new(),
         }
@@ -953,14 +950,6 @@ impl LiquidRenderer {
         }
         for (i, uniform) in uniforms.iter().enumerate() {
             let data = bytemuck::bytes_of(uniform);
-            // Une flaque endormie ne change pas : chaque envoi coûte au processeur et à la carte.
-            let flows = water.get(i).is_some_and(|w| w.flowing.is_some());
-            let now = flows.then_some(*uniform);
-            match self.sent.get_mut(i) {
-                Some(Some(old)) if flows && bytemuck::bytes_of(old) == data => continue,
-                Some(old) => *old = now,
-                None => self.sent.push(now),
-            }
             if let Some((buffer, _)) = self.items.get(i) {
                 gpu.queue.write_buffer(buffer, 0, data);
                 continue;
