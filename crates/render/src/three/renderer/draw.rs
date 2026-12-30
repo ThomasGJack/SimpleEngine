@@ -651,6 +651,12 @@ impl Renderer3d {
         // portable du calcul asynchrone). Les écritures de tampons faites ensuite partent
         // avec le lot principal, soumis après celui-ci.
         if let Some(mut early) = early.take() {
+            if let Some(clouds) = frame
+                .clouds
+                .filter(|_| frame.sky.as_ref().is_some_and(|s| s.living))
+            {
+                self.clouds.send(gpu, clouds);
+            }
             self.timer.mark(&mut early, "Lueur (GI dynamique)");
             cpu.mark("Lueur et TLAS");
             if self.warming {
