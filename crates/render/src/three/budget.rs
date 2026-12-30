@@ -484,7 +484,7 @@ mod tests {
                 rt.ao_samples * u32::from(rt.ao || rt.bounce_light) + u32::from(rt.reflections);
             s.render_scale.powi(2) * (own + rt.shadow_samples) as f32
         };
-        assert!(traced(&at(1)) < 0.55 * traced(&at(0)));
+        assert!(traced(&at(1)) < 0.5 * traced(&at(0)));
         for level in 1..=MAX_BUDGET_LEVEL {
             assert!(
                 traced(&at(level)) < traced(&at(level - 1)),
