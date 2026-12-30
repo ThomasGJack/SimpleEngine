@@ -58,7 +58,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{Window, WindowId};
+use winit::window::{Window, WindowId, WindowLevel};
 
 /// Images par seconde simulées, et images jouées avant de mesurer.
 const FPS: u32 = 60;
@@ -624,6 +624,35 @@ const SMOOTH: usize = 6;
 /// Dépassement admis : celui que la qualité automatique laisse passer.
 const OVER: f64 = 1.05;
 
+/// Le rendu d'une image : palier de la qualité automatique, carte, shaders, étape la plus chère.
+struct Note {
+    level: u8,
+    gpu: f32,
+    pipelines: f32,
+    dearest: (String, f32),
+}
+
+impl Note {
+    fn new(renderer: &mut WindowRenderer) -> Self {
+        let Ok(three) = renderer.renderer_3d() else {
+            return Self {
+                level: 0,
+                gpu: 0.0,
+                pipelines: 0.0,
+                dearest: (String::new(), 0.0),
+            };
+        };
+        let p = three.profile();
+        let dearest = (p.cpu_stages.iter()).max_by(|a, b| a.ms.total_cmp(&b.ms));
+        Self {
+            level: p.budget.level,
+            gpu: p.gpu_ms,
+            pipelines: p.pipelines_ms,
+            dearest: dearest.map_or((String::new(), 0.0), |s| (s.name.clone(), s.ms)),
+        }
+    }
+}
+
 /// Scène jouée en temps réel dans la fenêtre, comme dans un jeu (phase 122) : pendant un tick, un
 /// second fil montre des images intermédiaires.
 struct Live {
@@ -643,6 +672,8 @@ struct Live {
     moments: Vec<Moment>,
     /// Dans chacune (ms) : moteur de rendu, attente de la surface, total passé à la faire.
     parts: Vec<[f64; 3]>,
+    /// Ce que le rendu dit de chaque image.
+    notes: Vec<Note>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
 }
@@ -675,6 +706,7 @@ impl Live {
             times: Vec::new(),
             moments: Vec::new(),
             parts: Vec::new(),
+            notes: Vec::new(),
             beside: 0,
         })
     }
@@ -691,18 +723,36 @@ impl Live {
                 Moment::Between => "entre deux",
             };
             let [render, wait, whole] = self.parts[i];
+            let note = &self.notes[i];
             let before = i.checked_sub(1).map_or(0.0, |b| self.times[b]);
             format!(
                 "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1} et attente de \
-                 la surface {wait:.1} ; image d'avant {before:.1})",
-                self.times[i]
+                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; palier {} ; image d'avant {before:.1})",
+                self.times[i], note.dearest.0, note.dearest.1, note.pipelines, note.level
             )
         };
         let list: Vec<String> = all.into_iter().take(5).map(say).collect();
         list.join(" ; ")
     }
 
-    fn count(&mut self, at: Instant, moment: Moment, part: [f64; 3]) {
+    /// Chaque changement de palier de la qualité automatique : instant, durée de l'image, carte.
+    fn levels(&self) -> String {
+        let (mut clock, mut last, mut list) = (0.0, None, Vec::new());
+        for (note, ms) in self.notes.iter().zip(&self.times) {
+            clock += ms / 1e3;
+            if last != Some(note.level) {
+                let (level, gpu) = (note.level, note.gpu);
+                list.push(format!(
+                    "{level} à {clock:.2} s ({ms:.1} ms, carte {gpu:.1})"
+                ));
+            }
+            last = Some(note.level);
+        }
+        list.join(", ")
+    }
+
+    fn count(&mut self, at: Instant, moment: Moment, (part, note): ([f64; 3], Note)) {
+        self.notes.push(note);
         self.moments.push(moment);
         self.parts.push(part);
         let gap = at.saturating_duration_since(self.last_shown);
@@ -756,7 +806,7 @@ impl Live {
                         );
                         if drawn {
                             last = at;
-                            parts.push(parts_of(renderer, at));
+                            parts.push((parts_of(renderer, at), Note::new(renderer)));
                         }
                         drawn
                     },
@@ -811,7 +861,7 @@ impl Live {
         } else {
             Moment::Between
         };
-        let part = parts_of(renderer, drawn_at);
+        let part = (parts_of(renderer, drawn_at), Note::new(renderer));
         self.count(Instant::now(), moment, part);
         Ok(())
     }
@@ -954,6 +1004,8 @@ impl Surge {
         let look = Window::default_attributes()
             .with_title("banc_scene")
             .with_decorations(false)
+            // Cachée par une autre, la fenêtre ne montre plus ses images au même rythme.
+            .with_window_level(WindowLevel::AlwaysOnTop)
             .with_inner_size(PhysicalSize::new(w, h));
         let window = Arc::new(event_loop.create_window(look)?);
         let mut renderer = WindowRenderer::new(Arc::clone(&window))?;
@@ -1010,6 +1062,7 @@ impl Surge {
                 live.times.clear();
                 live.moments.clear();
                 live.parts.clear();
+                live.notes.clear();
                 if let Some(profile) = &mut self.profile {
                     profile.errors = renderer.gpu().health.report().validation_errors;
                 }
@@ -1025,6 +1078,7 @@ impl Surge {
                 self.before = std::mem::take(&mut live.times);
                 live.moments.clear();
                 live.parts.clear();
+                live.notes.clear();
                 match self.case {
                     Some((_, to)) => {
                         live.beside = 0;
@@ -1057,6 +1111,7 @@ impl Surge {
                         long(Moment::Between)
                     );
                     println!("{:<12} les plus longues : {}", "", live.longest());
+                    println!("{:<12} paliers de qualité : {}", "", live.levels());
                     println!(
                         "{:<12} {} images, dont {} montrées pendant un tick ; ajout des objets : {:.2} ms",
                         "",
@@ -1071,6 +1126,35 @@ impl Surge {
         }
         Ok(true)
     }
+}
+
+/// Instant (s) dès lequel toute demi-seconde tient sous `limit` en moyenne : le retour de la charge
+/// elle-même, qu'un seul à-coup ordinaire ne repousse pas.
+fn calm(times: &[f64], limit: f64) -> Option<f64> {
+    /// Une demi-seconde (ms).
+    const HALF: f64 = 500.0;
+    let (mut from, mut clock) = (Some(0.0), 0.0);
+    for i in 0..times.len() {
+        let (mut sum, mut count) = (0.0, 0);
+        for ms in &times[i..] {
+            sum += ms;
+            count += 1;
+            if sum >= HALF {
+                break;
+            }
+        }
+        // La fin de l'essai ne remplit plus une demi-seconde.
+        if sum < HALF {
+            break;
+        }
+        clock += times[i] / 1e3;
+        if sum / f64::from(count) > limit {
+            from = None;
+        } else {
+            from = from.or(Some(clock));
+        }
+    }
+    from
 }
 
 /// Retour sous le budget et image la plus longue après le double.
@@ -1098,6 +1182,12 @@ fn report(name: &str, limit: f64, before: &[f64], after: &[f64]) {
         mean(after),
         worst / limit
     );
+    if let Some(calm) = calm(after, limit * OVER) {
+        println!(
+            "{:<12} moyenne d'une demi-seconde sous le budget dès {calm:.2} s, à-coups compris",
+            ""
+        );
+    }
     println!(
         "{:<12} au-dessus du budget : {:.0} % du temps avant, {:.0} % après ; image la plus longue avant : {:.2} ms",
         "",

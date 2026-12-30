@@ -267,9 +267,9 @@ impl Renderer3d {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
+        let sun_shadows = DepthArray::new(device, SUN_SHADOWS, 1, 1);
         let sun_tint = TintArray::new(device, 1, 1);
-        let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
+        let point_shadows = DepthArray::new(device, POINT_SHADOWS, 1, 6);
         let cover = CoverMap::new(device);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
@@ -647,6 +647,7 @@ impl Renderer3d {
                 * 1024
                 * 1024,
             budget: BudgetController::default(),
+            level_change: level_change::LevelChange::default(),
             split: (0, 1),
             borrows_light: false,
             main_probes: [false; 2],

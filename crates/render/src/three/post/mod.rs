@@ -293,7 +293,7 @@ impl TargetLayout {
         if self.pose { POSE_TILES } else { MOTION_TILES }
     }
 
-    fn temporal(&self) -> bool {
+    pub(crate) fn temporal(&self) -> bool {
         self.post_size != self.size
     }
 
@@ -390,7 +390,11 @@ struct LensTargets {
 }
 
 impl Targets {
-    fn new(device: &wgpu::Device, layout: TargetLayout, display: wgpu::TextureFormat) -> Self {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        layout: TargetLayout,
+        display: wgpu::TextureFormat,
+    ) -> Self {
         let TargetLayout {
             size,
             post_size,
@@ -1067,14 +1071,39 @@ impl PostProcessor {
         Ok(())
     }
 
-    /// Prépare les tampons pour une disposition donnée (résolutions, MSAA, bloom).
-    pub fn ensure_targets(&mut self, device: &wgpu::Device, layout: TargetLayout) {
-        if self.targets.as_ref().is_none_or(|t| t.layout != layout) {
-            self.targets = Some(Targets::new(device, layout, self.display_format));
+    /// Des tampons existent déjà.
+    pub fn has_targets(&self) -> bool {
+        self.targets.is_some()
+    }
+
+    /// Les tampons ont déjà cette disposition.
+    pub fn has_layout(&self, layout: TargetLayout) -> bool {
+        self.targets.as_ref().is_some_and(|t| t.layout == layout)
+    }
+
+    /// Format de l'image finale avant la surface.
+    pub fn display_format(&self) -> wgpu::TextureFormat {
+        self.display_format
+    }
+
+    /// Prépare les tampons pour une disposition donnée (résolutions, MSAA, bloom) ; `spare` : des
+    /// tampons créés d'avance, pris s'ils conviennent. Renvoie ceux qui ne servent plus.
+    pub fn ensure_targets(
+        &mut self,
+        device: &wgpu::Device,
+        layout: TargetLayout,
+        spare: Option<Targets>,
+    ) -> Option<Targets> {
+        if !self.has_layout(layout) {
+            let next = (spare.filter(|t| t.layout == layout))
+                .unwrap_or_else(|| Targets::new(device, layout, self.display_format));
+            let old = self.targets.replace(next);
             // Historique neuf : la TAA repart de l'image courante.
             self.prev_view_proj = None;
             self.motion.clear();
+            return old;
         }
+        None
     }
 
     #[allow(clippy::too_many_arguments)]
