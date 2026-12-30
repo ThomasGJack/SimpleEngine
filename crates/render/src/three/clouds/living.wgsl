@@ -316,6 +316,10 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         let here = t + dt * jitter;
         let p = on_ray(ro, rd, here);
         crowded = false;
+        // Sous tout, et la Terre ne remonte pas d'ici la fin du rayon : plus rien à voir.
+        if p.y < -200.0 && on_ray(ro, rd, t1).y < -200.0 {
+            break;
+        }
         if p.y > top || p.y < -200.0 {
             inside = false;
             clear = here;
