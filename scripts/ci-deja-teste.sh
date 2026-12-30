@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Le commit de fusion HEAD contient-il exactement ce que la CI de sa PR d'intégration ou de version a testé ?
+# HEAD : la fusion arrivée dans main, ou la fusion d'essai que GitHub prépare pour une PR marquée prête.
 # Écrit `oui=true` dans $GITHUB_OUTPUT si c'est sûr, rien sinon : la CI complète tourne alors.
 # Appelé par le job « Contenu déjà testé » de .github/workflows/ci.yml.
 set -euo pipefail
@@ -22,9 +23,10 @@ head="${parents[1]}"
 git merge-base --is-ancestor "$base" "$head" ||
   full "main avait avancé depuis la PR."
 
-runs="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=50" \
+runs="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&per_page=50" \
   --jq "[.workflow_runs[]
          | select(.conclusion == \"success\"
+                  and (.event == \"pull_request\" or .event == \"workflow_dispatch\")
                   and .head_repository.full_name == \"$repo\"
                   and (.head_branch | startswith(\"chore/integration-lot-\") or startswith(\"chore/version-\")))] | length")" ||
   full "la liste des CI n'a pas pu être lue."

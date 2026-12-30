@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_detail::{Detail, Eye, Law, Need, Pool as Share, Spec, SystemId, ZoneId};
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
@@ -139,6 +139,8 @@ pub(super) struct Full {
     skipped: f32,
     /// Part de ce temps jamais rattrapée, depuis le début (s).
     lost: f32,
+    /// Où était le liquide, et le temps passé depuis (s).
+    mark: Option<(Extent, f32)>,
 }
 
 impl std::fmt::Debug for Full {
@@ -179,7 +181,25 @@ impl Full {
             held: false,
             skipped: 0.0,
             lost: 0.0,
+            mark: None,
         }
+    }
+
+    /// Vrai si, depuis [`REST`] secondes, le liquide tremble sur place : ni son centre ni son
+    /// étalement n'avancent. Plus mince que ses cellules, un film ne s'arrête jamais de trembler.
+    fn goes_nowhere(&mut self, now: &Extent, span: f32) -> bool {
+        let Some((mark, age)) = &mut self.mark else {
+            self.mark = Some((*now, 0.0));
+            return false;
+        };
+        *age += span;
+        if *age < REST {
+            return false;
+        }
+        let moved = (now.middle.distance(mark.middle)).max(now.spread.distance(mark.spread));
+        let still = moved < DRIFT * *age && now.mean < TREMBLE;
+        self.mark = Some((*now, 0.0));
+        still
     }
 
     /// Cellule adaptée à un filet de rayon `radius`.
@@ -311,6 +331,12 @@ impl Pace {
     }
 }
 
+/// Sous cette vitesse d'ensemble (m/s), un liquide qui tremble sur place est posé : celle d'un miel qui
+/// s'endort déjà parce que ses particules ralentissent.
+const DRIFT: f32 = 3e-4;
+/// Plus grande vitesse moyenne (m/s) de ce tremblement. Au-delà, il tourne peut-être sur lui-même.
+const TREMBLE: f32 = 0.025;
+
 /// Particules voisines dont la vitesse est moyennée pour savoir si le liquide va quelque part.
 const GROUP: usize = 32;
 
@@ -324,6 +350,9 @@ struct Extent {
     mean: f32,
     /// Volume, en particules ordinaires.
     grains: f64,
+    /// Centre du volume, et étalement autour de lui selon chaque axe (m).
+    middle: Vec3,
+    spread: Vec3,
 }
 
 impl Extent {
@@ -339,6 +368,9 @@ impl Extent {
     fn of(parcels: &[Parcel]) -> Self {
         let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
         let (mut most, mut sum, mut grains) = (0.0_f32, 0.0, 0.0);
+        let (mut place, mut square) = (DVec3::ZERO, DVec3::ZERO);
+        // Près du liquide, les carrés gardent leurs décimales.
+        let from = parcels.first().map_or(Vec3::ZERO, |p| p.at);
         // Rangées par blocs, celles d'un même groupe sont voisines. La tension fait frémir les
         // particules d'une eau posée, chacune de son côté : ensemble, elles ne vont nulle part.
         for group in parcels.chunks(GROUP) {
@@ -349,13 +381,22 @@ impl Extent {
                 most = most.max(p.velocity.length_squared());
                 way += p.velocity * p.weight;
                 weight += p.weight;
+                let away = (p.at - from).as_dvec3();
+                place += away * f64::from(p.weight);
+                square += away * away * f64::from(p.weight);
             }
             sum += f64::from(way.length_squared() / weight);
             grains += f64::from(weight);
         }
+        let (place, square) = (place / grains.max(1.0), square / grains.max(1.0));
         Self {
             low,
             high,
+            middle: from + place.as_vec3(),
+            spread: (square - place * place)
+                .max(DVec3::ZERO)
+                .as_vec3()
+                .map(f32::sqrt),
             pace: most.sqrt(),
             mean: (sum / grains.max(1.0)).sqrt() as f32,
             grains,
@@ -524,7 +565,11 @@ pub(super) fn step(
                 ));
             }
             let still = STILL / (1.0 + matter.viscosity / 1e-5).sqrt();
-            blob.calm = if result.extent.mean < still {
+            let steady =
+                (blob.full.as_mut()).is_some_and(|f| f.goes_nowhere(&result.extent, result.span));
+            blob.calm = if steady {
+                blob.calm.max(REST)
+            } else if result.extent.mean < still {
                 blob.calm + result.span
             } else {
                 0.0
@@ -658,6 +703,9 @@ pub(super) fn step(
         if moved {
             bulk.walls_changed();
             blob.calm = 0.0;
+            if let Some(full) = &mut blob.full {
+                full.mark = None;
+            }
         }
         let state = if blob.calm >= REST && !pouring && notch == now {
             Some(State::Idle(bulk))

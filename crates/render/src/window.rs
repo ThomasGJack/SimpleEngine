@@ -84,6 +84,8 @@ pub struct WindowRenderer {
     requested_size: (u32, u32),
     /// Modes de présentation acceptés par la surface (phase 97).
     present_modes: Vec<wgpu::PresentMode>,
+    /// Attente de la surface avant la dernière image (ms).
+    surface_wait_ms: f32,
     /// Interface dessinée par-dessus la prochaine image 3D (phase 65).
     overlay: Option<(Camera2d, Vec<Sprite>)>,
     /// Écran partagé (phase 131), créé à la première image à plusieurs vues.
@@ -195,6 +197,7 @@ impl WindowRenderer {
             timer,
             requested_size: (size.width, size.height),
             present_modes,
+            surface_wait_ms: 0.0,
             overlay: None,
             split: None,
             hdr_request: hdr,
@@ -634,6 +637,13 @@ impl WindowRenderer {
         self.render_content(Content::Custom(draw))
     }
 
+    /// Temps passé à attendre que la surface donne une image à dessiner (ms), pour la dernière
+    /// image : la carte graphique ou l'écran n'avait pas fini les précédentes.
+    #[must_use]
+    pub const fn surface_wait_ms(&self) -> f32 {
+        self.surface_wait_ms
+    }
+
     fn render_content(&mut self, content: Content<'_>) -> Result<FrameStatus, RenderError> {
         if self.is_minimized() {
             return Ok(FrameStatus::Skipped);
@@ -641,7 +651,10 @@ impl WindowRenderer {
         let Some(surface) = &self.surface else {
             return Ok(FrameStatus::Skipped);
         };
-        let frame = match surface.get_current_texture() {
+        let asked = crate::clock::Instant::now();
+        let got = surface.get_current_texture();
+        self.surface_wait_ms = asked.elapsed().as_secs_f32() * 1000.0;
+        let frame = match got {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                 // On affiche quand même cette image, puis on reconfigure pour la suivante.
