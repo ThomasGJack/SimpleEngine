@@ -405,6 +405,8 @@ impl Extent {
 }
 
 enum State {
+    /// Repris par [`take_back`].
+    Taken,
     Idle(Box<Bulk>),
     Busy(se_core::beside::Job<Done>),
 }
@@ -895,8 +897,8 @@ fn take_back(
     let (Some(work), Some(_)) = (work, &blob.full) else {
         return (afresh(), None);
     };
-    let blank = State::Idle(Box::new(Bulk::new(liquid, 1.0)));
-    match std::mem::replace(&mut work.state, blank) {
+    match std::mem::replace(&mut work.state, State::Taken) {
+        State::Taken => (afresh(), None),
         State::Idle(bulk) => (bulk, None),
         State::Busy(handle) => match handle.join() {
             Ok(done) => (done.bulk, Some(done.result)),
