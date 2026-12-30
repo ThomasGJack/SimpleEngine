@@ -290,3 +290,40 @@ fn temporal_upscaling_beats_fsr1_at_half_resolution() {
     );
     assert!(p_taau > p_bil, "TAAU moins fidèle que le bilinéaire");
 }
+
+/// Prix d'une baisse de la qualité automatique : l'image qui change de palier recrée des cibles.
+#[test]
+#[ignore = "mesure"]
+fn what_a_quality_step_costs() {
+    let mut r = OffscreenRenderer::new(1920, 1080).unwrap();
+    let (instances, camera) = street(&mut r);
+    let base = PostSettings::preset(Quality::High);
+    let mut frame = Frame3d::new(camera, &instances);
+    frame.post = base.clone();
+    converge(&mut r, &frame, 3);
+    for level in 1..=6 {
+        frame.post = base.clone();
+        se_render::apply_level(&mut frame.post, level);
+        for image in 0..3 {
+            // Carte au repos : le temps relevé est celui du processeur seul.
+            r.gpu()
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            r.draw_3d(&frame).unwrap();
+            let p = r.renderer_3d().unwrap().profile();
+            let mut stages = p.cpu_stages.clone();
+            stages.sort_by(|a, b| b.ms.total_cmp(&a.ms));
+            let list: Vec<String> = (stages.iter().take(5))
+                .map(|s| format!("{} {:.2}", s.name, s.ms))
+                .collect();
+            println!(
+                "palier {level}, image {image} : {:.2} ms, shaders {} en {:.1} ms ; {}",
+                p.cpu_ms,
+                p.pipelines_created,
+                p.pipelines_ms,
+                list.join(", ")
+            );
+        }
+    }
+}

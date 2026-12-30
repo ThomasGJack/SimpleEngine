@@ -3,8 +3,8 @@
 # qualite automatique. Ouvre une fenetre, a laisser visible.
 # Usage :  powershell -File scripts\compare-charge-doublee.ps1 [-Tours 2] [-Compiler]
 # Le script cree ses clones manquants sous E:\se-184-image et ne supprime rien.
-param([string]$Racine = "E:\se-184-image", [string]$Branche = "fix/retour-sous-le-budget",
-      [string]$Avant = "d70e1681a", [int]$Tours = 2, [int]$Secondes = 4, [switch]$Compiler)
+param([string]$Racine = "E:\se-184-image", [string]$Branche = "perf/budget-carte-charge-doublee",
+      [string]$Avant = "344702014", [int]$Tours = 2, [int]$Secondes = 4, [switch]$Compiler)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force $Racine | Out-Null
@@ -25,7 +25,11 @@ foreach ($nom in $versions.Keys) {
     if ($LASTEXITCODE -ne 0) { Write-Output "ARRET : version $nom"; exit 1 }
   }
   Push-Location $ici
-  if ($nom -eq "avec") { git checkout --detach $apres } else { git checkout $apres -- $banc }
+  # Seul le banc, recopie par ce script, est modifie dans ces clones.
+  $autres = git status --porcelain | Where-Object { $_ -notlike "*$banc" }
+  if ($autres) { Write-Output "ARRET : fichiers modifies dans $ici : $autres"; exit 1 }
+  git checkout --force --detach $versions[$nom]
+  if ($nom -eq "sans") { git checkout $apres -- $banc }
   $pret = $LASTEXITCODE
   cargo build --release -p client --example banc_scene
   $ok = $LASTEXITCODE

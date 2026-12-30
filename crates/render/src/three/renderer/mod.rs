@@ -8,6 +8,7 @@ mod flesh_cache;
 mod frame;
 mod hlod_pass;
 mod instances;
+mod level_change;
 mod lights;
 mod materials;
 mod model;
@@ -54,9 +55,9 @@ use crate::three::lighting::{
 };
 use crate::three::lights_gpu::{
     COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture,
-    LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SLOT_STRIDE,
-    SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot,
-    slot_buffer, write_slots,
+    LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, POINT_SHADOWS, PointLightRaw, SH_FORMAT, SLOT_STRIDE,
+    SUN_SHADOWS, SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot,
+    point_shadow_slot, slot_buffer, write_slots,
 };
 use crate::three::living::{LivingLook, Nature};
 use crate::three::lueur::{
@@ -86,7 +87,7 @@ use crate::three::occlusion::{
 use crate::three::pipelines::{BackgroundWork, Later};
 use crate::three::post::{
     AntiAliasing, HDR_FORMAT, PostFrame, PostProcessor, PostSettings, Quality, SceneWrite,
-    ShadowFilter, TargetLayout, ViewHistory, scene_targets, taa_jitter,
+    ShadowFilter, ViewHistory, scene_targets, taa_jitter,
 };
 use crate::three::profile::{
     CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
@@ -415,6 +416,8 @@ pub struct Renderer3d {
     stream_budget: u64,
     /// Phase 94 : qualité automatique selon le budget de temps.
     budget: BudgetController,
+    /// Phase 184 : palier montré, et textures du suivant.
+    level_change: level_change::LevelChange,
     /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
     split: (usize, usize),
     /// Caméra d'un panneau en cours de dessin, dans une partie : elle est éclairée par ce que

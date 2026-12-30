@@ -43,8 +43,14 @@ const BURST_FRAMES: u32 = 4;
 const BURST_WAIT: f32 = 0.08;
 /// Une hausse plus modeste, au-dessus de `target × RISE_RATIO`, retire un palier si toutes les
 /// images de cette durée (s) dépassent : l'attente lente laisserait l'image trop longue des secondes.
-const RISE_RATIO: f32 = 1.08;
-const RISE_AFTER: f32 = 0.12;
+const RISE_RATIO: f32 = 1.03;
+const RISE_AFTER: f32 = 0.1;
+/// Après une baisse, une image encore trop longue pendant cette durée (s) en demande une autre.
+const RISE_AGAIN: f32 = 0.05;
+/// Une baisse vise un peu sous le temps visé : au ras du budget, la moindre hausse le dépasse.
+const AIM: f32 = 0.95;
+/// Images que la carte met à montrer l'effet d'un changement.
+const LAG: u32 = 2;
 /// Ce qu'une image dure de plus que le travail du GPU, au plus : remise des commandes, affichage.
 /// Mesuré sur RTX 5070 Ti : 7,46 ms par image pour 6,96 de GPU.
 const AROUND_GPU: f32 = 1.08;
@@ -81,6 +87,10 @@ pub struct BudgetController {
     burst: u32,
     /// Durée (s) de la suite d'images un peu trop longues en cours.
     rise: f32,
+    /// Images dont la mesure date d'avant la dernière baisse.
+    lag: u32,
+    /// Temps restant (s) où une hausse demande vite une autre baisse.
+    again: f32,
 }
 
 /// Durée d'une image (ms) à tenir sous le budget : le temps du GPU, et ce qui l'entoure quand c'est
@@ -96,6 +106,22 @@ impl BudgetController {
     #[must_use]
     pub fn level(&self) -> u8 {
         self.level
+    }
+
+    /// Contrôleur déjà au palier `level`.
+    #[cfg(test)]
+    pub(super) fn at(level: u8) -> Self {
+        Self {
+            level,
+            ..Self::default()
+        }
+    }
+
+    /// Le dernier changement n'est pas encore à l'image : les mesures en route datent d'avant lui.
+    pub(super) fn hold(&mut self) {
+        self.lag = LAG;
+        self.burst = 0;
+        self.rise = 0.0;
     }
 
     /// Ajoute la mesure d'une image (`frame_ms`) arrivée `dt` secondes après la
@@ -122,18 +148,26 @@ impl BudgetController {
             }
             if ratio < RISE_RATIO {
                 self.rise = 0.0;
-            } else if ratio < STALL {
+            } else if ratio < STALL && self.lag == 0 {
                 self.rise += dt.min(RISE_AFTER / BURST_FRAMES as f32);
             }
+            self.lag = self.lag.saturating_sub(1);
+            self.again = (self.again - dt).max(0.0);
             // Pendant l'attente d'une baisse lente, l'image ne doit pas rester trop longue pour autant.
             let waiting = self.cooldown > 0.0;
             let burst = self.burst >= BURST_FRAMES + frames(BURST_WAIT, dt) * u32::from(waiting);
-            let rise = self.rise >= RISE_AFTER + if waiting { BURST_WAIT } else { 0.0 };
+            let rise = self.rise
+                >= if self.again > 0.0 {
+                    RISE_AGAIN
+                } else {
+                    RISE_AFTER
+                };
             if (burst || rise) && ratio < STALL && self.level < MAX_BUDGET_LEVEL {
                 // Un palier rend environ un cinquième du temps.
-                let steps = (ratio.ln() / 1.25_f32.ln()).ceil() as u8;
+                let steps = ((ratio / AIM).ln() / 1.25_f32.ln()).ceil() as u8;
                 self.level = self.level.saturating_add(steps).min(MAX_BUDGET_LEVEL);
                 self.changed();
+                (self.lag, self.again) = (LAG, COOLDOWN);
                 self.smoothed = settings.target_ms;
                 return self.level;
             }
@@ -313,26 +347,28 @@ mod tests {
     #[test]
     fn a_doubled_load_comes_back_under_budget_in_a_quarter_second() {
         let b = on();
-        for load in [1.15_f32, 1.25, 1.4, 1.7, 2.0] {
+        let loads = [1.1_f32, 1.15, 1.25, 1.4, 1.7, 2.0];
+        for (load, rate) in loads.into_iter().flat_map(|l| [(l, 60.0), (l, 140.0)]) {
             let mut c = BudgetController::default();
             for _ in 0..120 {
-                c.update(&b, b.target_ms * 0.95, 1.0 / 60.0);
+                c.update(&b, b.target_ms * 0.95, 1.0 / rate);
             }
             assert_eq!(c.level(), 0);
             // Chaque palier rend un cinquième du temps ; la carte répond deux images plus tard.
             let mut shown = [0_u8; 3];
             let mut back = None;
-            for image in 0..60 {
+            for image in 0..240 {
                 let ms = b.target_ms * 0.95 * load * 0.8_f32.powi(shown[2].into());
-                shown = [c.update(&b, ms, 1.0 / 60.0), shown[0], shown[1]];
-                if ms > b.target_ms * DOWN_RATIO {
+                shown = [c.update(&b, ms, 1.0 / rate), shown[0], shown[1]];
+                if ms > b.target_ms * RISE_RATIO {
                     back = None;
                 } else {
                     back = back.or(Some(image));
                 }
             }
             let back = back.unwrap();
-            assert!(back <= 15, "charge {load} : {back} images");
+            let back = back as f32 / rate;
+            assert!(back <= 0.25, "charge {load} à {rate} images/s : {back} s");
         }
     }
 

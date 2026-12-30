@@ -15,7 +15,7 @@
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
 mod glass;
-mod hybrid;
+pub(crate) mod hybrid;
 mod light;
 
 use std::collections::{HashMap, HashSet};

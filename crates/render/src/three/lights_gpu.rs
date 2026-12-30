@@ -98,6 +98,10 @@ impl LightsUniform {
     }
 }
 
+/// Noms des cartes d'ombre du soleil et des lampes.
+pub(crate) const SUN_SHADOWS: &str = "se_render.sun_shadows";
+pub(crate) const POINT_SHADOWS: &str = "se_render.point_shadows";
+
 /// Tableau de textures de profondeur (cartes d'ombre) avec une vue par couche.
 pub(crate) struct DepthArray {
     pub size: u32,
