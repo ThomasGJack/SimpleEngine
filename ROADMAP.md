@@ -17,7 +17,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 3 | 1 | 0 |
 | B. Bases du réalisme | 6 | 1 | 0 |
-| C. Matières, météo et voitures | 9 | 1 | 0 |
+| C. Matières, météo et voitures | 10 | 0 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 8 | 0 | 0 |
@@ -39,7 +39,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
-| [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Ramener le coût d'une averse complète de 1,3 ms à moins de 1 ms par image. |
 <!-- /avancement -->
 
 ## Règles
@@ -814,7 +813,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
 
 ### [ ] Phase 185 — Liquides à détail variable
-- **État (29 décembre 2026) :** codée, mesurée six fois sur le PC fixe, pas encore validée. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Le 25 décembre, sur le PC fixe, miel et eau en ultra (1280 × 720) prenaient 9,0 ms par image, contre 13,5 à 13,8 avant la phase. Le 29 décembre, sixième passage (`banc_ecoulement --check 3`, `0836b5cb8`), temps ajouté par image : miel et eau 1,02 ms (limite 3), cinq liquides 2,33 ms (4,5), vingt posés 1,65 ms (0,3, manqué), cascade en 1080p à 8,60 ms par image, sans image en retard après la première seconde. L'eau de la cascade ralentit de 1 %, celle des cinq liquides de 5 %. Des vingt posés, il reste surtout leur dessin (0,97 ms de carte graphique). Reste aussi : un léger pointillé d'un pixel là où la nappe rejoint la chute (le trait sombre juste dessous est la pierre mouillée du bord, de la même teinte que le pied des murs mouillés, avant que la lame ne s'en écarte) ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
+- **État (31 décembre 2026) :** codée, mesurée neuf fois sur le PC fixe, pas encore validée. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Le 25 décembre, sur le PC fixe, miel et eau en ultra (1280 × 720) prenaient 9,0 ms par image, contre 13,5 à 13,8 avant la phase. Le 30 décembre, bilan complet (`banc_ecoulement --check 3`), temps ajouté par image : miel et eau 1,15 ms (limite 3), cinq liquides 1,77 ms (4,5), vingt posés 1,40 ms (0,3, manqué), cascade en 1080p à 9,22 ms par image, sans image en retard après la première seconde. L'eau de la cascade ralentit de 2 %, celle des cinq liquides de 5 %. Les vingt posés dorment tous ; il reste leur dessin (0,56 ms), le verre autour d'eux (0,26 ms net), l'attente du processeur (0,35 ms), l'envoi à la carte (0,2 ms) et le tick (0,14 ms). Le 31 décembre, trois lancements alternés avec l'ancien code donnent 0,98 à 1,60 ms ajoutées : la limite de 0,3 reste manquée, sans piste connue à image identique. Reste aussi : un léger pointillé d'un pixel là où la nappe rejoint la chute (le trait sombre juste dessous est la pierre mouillée du bord, de la même teinte que le pied des murs mouillés, avant que la lame ne s'en écarte) ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** l'écoulement réel est juste, mais cher : du miel et de l'eau versés ensemble prennent 8,4 à 9,1 ms par image en qualité haute sur le PC fixe (1280 × 720), et cinq liquides 11,6 à 13,4 ms. Il ne sert qu'aux petits volumes. Une rivière, un robinet et une cuve sont trois calculs séparés.
 - **Référence :** le calcul complet actuel (`banc_ecoulement`) et ses lois vérifiées ; articles sur la [grille à octree avec surface adaptative](https://cs.uwaterloo.ca/~c2batty/papers/Ando2020/Ando2020.pdf) (Ando et Batty, 2020) et sur les [particules qui se divisent et fusionnent](https://history.siggraph.org/?p=102416) (Winchenbach et al., 2017). Une vidéo de référence du mainteneur est attendue : ses valeurs compléteront les critères de cette phase.
@@ -1107,7 +1106,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « fais son portrait à contre-jour et compare-le à la référence » rend la capture et le tableau.
 - **État (2026-12-26) :** fait. Les 28 lignes du sujet « visage » du tableau de fidélité sont dans leur tolérance ; l'écart avec l'image de référence va de 2,2 à 4,8 % selon le teint et la lumière, contre-jour compris (le plus serré : peau foncée à la lampe, 4,79 pour 5). RTX 5070 Ti, « haute » 1080p, médiane de trois passages : un visage en gros plan coûte 0,46 ms de plus qu'avant la phase, cinquante personnages à plus de 10 m 0,21 ms de moins. `character_portrait` (MCP) rend la capture et le tableau. Limites : les écarts sont mesurés sur des têtes sans cheveux ; sur l'essai le plus dur, des cheveux blancs à contre-jour sur une peau foncée, il atteint 23 %. La foule prend 0,9 ms de plus au processeur. Il reste des fentes claires au bord des cheveux longs, et ils traversent l'épaule.
 
-### [ ] Phase 194 — Pluie, orages et surfaces mouillées de référence
+### [x] Phase 194 — Pluie, orages et surfaces mouillées de référence
 - **Vague :** feuille de route 3 (après les phases 184 et 192)
 - **Pourquoi :** le moteur a déjà ses averses, ses orages, ses flaques et son eau qui sèche. Presque rien n'est comparé à des mesures : taille et vitesse des gouttes, assombrissement d'un sol mouillé, temps de séchage, rythme des éclairs. *(Cette phase réunit la pluie de référence et l'idée « orages » : la phase 159 a déjà les éclairs et le tonnerre retardé.)*
 - **Référence :**
@@ -1142,6 +1141,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** averse, sol mouillé, flaques et gerbes prennent moins de 1 ms par image de plus que le temps sec, en « haute » 1080p sur le PC fixe ;
   - **débutant :** « fais pleuvoir » ou le bouton orage donne la scène entière, du premier bruit au séchage, sans régler ni taille de goutte ni rugosité ;
   - par MCP, « fais tomber 10 mm/h pendant dix minutes sur cette route puis laisse sécher » rend le tableau, une vidéo courte et l'adhérence mesurée ; deux joueurs voient les mêmes flaques et les mêmes éclairs.
+- **Fait (31 décembre 2026) :** sur la RTX 5070 Ti, en « haute » 1080p, l'averse entière (20 mm/h, flaques et gerbes de six voitures) coûte 0,78 à 0,83 ms de plus que le temps sec, pour moins de 1 ms ; elle en coûtait 3,26 le 28 décembre. Les autres critères sont mesurés depuis le 25 décembre (`docs/decisions.md`, « Pluie, orages et surfaces mouillées »). Aucune vidéo de contrôle du séchage n'a été fournie : il suit le calcul de Penman.
 
 ### [x] Phase 195 — Sons de référence
 - **Vague :** feuille de route 3 (après la phase 192)
