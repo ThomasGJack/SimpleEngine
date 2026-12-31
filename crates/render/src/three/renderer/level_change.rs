@@ -120,7 +120,10 @@ impl Renderer3d {
         let layout = self.layout_of(gpu, frame, &settings, out_size);
         let rays = (self.rt.as_ref())
             .filter(|_| settings.ray_tracing.wants_hybrid())
-            .map_or([None, None], |rt| rt.hybrid.shapes(layout.size));
+            .map_or([None, None], |rt| {
+                let rays = &settings.ray_tracing;
+                (rt.hybrid).shapes(layout.size, rays.bounce_light, rays.reflections)
+            });
         let layout = (!self.post.has_layout(layout)).then_some(layout);
         let shadows = settings.shadows;
         // Couches du soleil par cascade : deux avec les ombres par rayons.

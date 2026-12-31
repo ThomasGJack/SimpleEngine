@@ -879,6 +879,24 @@ impl Renderer3d {
         &self.profile
     }
 
+    /// Mesure le passage de chaque image sur la carte, et plus d'une sur deux ou trois
+    /// (bancs d'essai) ; [`Self::take_gpu_images`] les donne.
+    pub fn follow_gpu_images(&mut self, gpu: &GpuContext) {
+        self.timer.follow(&gpu.device);
+    }
+
+    /// Numéro de la dernière image commencée, celui de [`crate::GpuImage::image`].
+    #[must_use]
+    pub fn gpu_image(&self) -> u64 {
+        self.timer.image
+    }
+
+    /// Passages sur la carte relus depuis le dernier appel, dans l'ordre. Vide sans
+    /// [`Self::follow_gpu_images`] ou si la carte n'horodate pas.
+    pub fn take_gpu_images(&mut self) -> Vec<crate::GpuImage> {
+        self.timer.images.drain(..).collect()
+    }
+
     /// Attend les temps GPU de la dernière image soumise (bancs d'essai) et les range
     /// dans [`Self::profile`].
     pub fn collect_profile(&mut self, gpu: &GpuContext) -> &RenderProfile {

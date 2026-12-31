@@ -1,10 +1,11 @@
 # Phase 184 : retour sous le budget quand la charge double d'un coup (PC-THOMAS au repos).
+# D'abord ce que la carte gagne a chaque palier de qualite, sans fenetre, puis la charge doublee.
 # Deux versions du moteur, le meme banc, passages alternes : avant et apres le changement de la
 # qualite automatique. Ouvre une fenetre, a laisser visible.
-# Usage :  powershell -File scripts\compare-charge-doublee.ps1 [-Tours 2] [-Compiler]
+# Usage :  powershell -File scripts\compare-charge-doublee.ps1 [-Tours 3] [-Fois 6] [-Compiler]
 # Le script cree ses clones manquants sous E:\se-184-image et ne supprime rien.
-param([string]$Racine = "E:\se-184-image", [string]$Branche = "perf/budget-carte-charge-doublee",
-      [string]$Avant = "344702014", [int]$Tours = 2, [int]$Secondes = 4, [switch]$Compiler)
+param([string]$Racine = "E:\se-184-image", [string]$Branche = "perf/choix-du-palier",
+      [string]$Avant = "e170c2e64", [int]$Tours = 3, [int]$Fois = 6, [int]$Secondes = 4, [switch]$Compiler)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force $Racine | Out-Null
@@ -37,13 +38,19 @@ foreach ($nom in $versions.Keys) {
   if ($pret -ne 0 -or $ok -ne 0) { Write-Output "ARRET : compilation de $nom"; exit 1 }
 }
 if ($Compiler) { Write-Output "PRET : les deux versions sont compilees"; exit 0 }
+foreach ($nom in $versions.Keys) {
+  "--- paliers, $nom ($($versions[$nom]))" | Tee-Object $journal -Append
+  Push-Location "$Racine\$nom"
+  & ".\target\release\examples\banc_scene.exe" --mode levels --seconds $Secondes 2>&1 | ForEach-Object { "$_" } | Tee-Object $journal -Append
+  Pop-Location
+}
 foreach ($tour in 1..$Tours) {
   $ordre = @($versions.Keys)
   if ($tour % 2 -eq 0) { [array]::Reverse($ordre) }
   foreach ($nom in $ordre) {
     "--- tour $tour, $nom ($($versions[$nom]))" | Tee-Object $journal -Append
     Push-Location "$Racine\$nom"
-    & ".\target\release\examples\banc_scene.exe" --mode surge --seconds $Secondes 2>&1 | ForEach-Object { "$_" } | Tee-Object $journal -Append
+    & ".\target\release\examples\banc_scene.exe" --mode surge --repeat $Fois --seconds $Secondes 2>&1 | ForEach-Object { "$_" } | Tee-Object $journal -Append
     Pop-Location
   }
 }
