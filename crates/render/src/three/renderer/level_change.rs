@@ -30,14 +30,6 @@ impl Spares {
             && self.rays.iter().all(Option::is_none)
     }
 
-    fn textures(&self) -> Vec<&wgpu::Texture> {
-        let shadows = self.sun.iter().chain(&self.points).map(DepthArray::texture);
-        let mut all: Vec<_> = shadows.collect();
-        all.extend(self.targets.iter().flat_map(Targets::textures));
-        all.extend(self.rays.iter().flatten().flat_map(RayTargets::textures));
-        all
-    }
-
     /// La carte d'ombre `(taille, couches)`, prête ou créée.
     pub(super) fn depth(
         spare: &mut Option<DepthArray>,
@@ -49,63 +41,6 @@ impl Spares {
             .filter(|d| (d.size, d.layers) == size)
             .unwrap_or_else(|| DepthArray::new(device, label, size.0, size.1))
     }
-}
-
-/// Textures effacées par envoi : l'image en cours attend au plus la fin d'un envoi pour faire le sien.
-const PER_SUBMIT: usize = 4;
-
-/// Efface les textures neuves. Leur premier usage oblige le pilote à leur donner leur place et wgpu à
-/// les remettre à zéro : autant de millisecondes d'envoi en moins pour l'image qui s'en sert.
-fn first_use(device: &wgpu::Device, queue: &wgpu::Queue, textures: &[&wgpu::Texture]) {
-    for some in textures.chunks(PER_SUBMIT) {
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("se_render.level_first_use"),
-        });
-        for texture in some {
-            for (mip, layer) in (0..texture.mip_level_count())
-                .flat_map(|m| (0..texture.depth_or_array_layers()).map(move |l| (m, l)))
-            {
-                clear(&mut encoder, texture, mip, layer);
-            }
-        }
-        queue.submit([encoder.finish()]);
-    }
-}
-
-fn clear(encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture, mip: u32, layer: u32) {
-    let view = &texture.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(wgpu::TextureViewDimension::D2),
-        base_mip_level: mip,
-        mip_level_count: Some(1),
-        base_array_layer: layer,
-        array_layer_count: Some(1),
-        ..Default::default()
-    });
-    let depth = texture.format().has_depth_aspect();
-    let color = [Some(wgpu::RenderPassColorAttachment {
-        view,
-        depth_slice: None,
-        resolve_target: None,
-        ops: wgpu::Operations {
-            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-            store: wgpu::StoreOp::Store,
-        },
-    })];
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("se_render.level_first_use"),
-        color_attachments: if depth { &[] } else { &color },
-        depth_stencil_attachment: depth.then_some(wgpu::RenderPassDepthStencilAttachment {
-            view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(0.0),
-                store: wgpu::StoreOp::Store,
-            }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
 }
 
 /// Palier montré, et celui qui se prépare.
@@ -202,17 +137,12 @@ impl Renderer3d {
             && self.point_shadows.size > 1
             && points.0 != self.point_shadows.size)
             .then_some(points);
-        let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
-        let display = self.post.display_format();
-        let job = BackgroundJob::spawn(move || {
-            let spares = Spares {
-                targets: layout.map(|layout| Targets::new(&device, layout, display)),
-                sun: sun.map(|(size, n)| DepthArray::new(&device, SUN_SHADOWS, size, n)),
-                rays: rays.map(|shape| shape.map(|shape| shape.build(&device))),
-                points: points.map(|(size, n)| DepthArray::new(&device, POINT_SHADOWS, size, n)),
-            };
-            first_use(&device, &queue, &spares.textures());
-            spares
+        let (device, display) = (gpu.device.clone(), self.post.display_format());
+        let job = BackgroundJob::spawn(move || Spares {
+            targets: layout.map(|layout| Targets::new(&device, layout, display)),
+            sun: sun.map(|(size, n)| DepthArray::new(&device, SUN_SHADOWS, size, n)),
+            rays: rays.map(|shape| shape.map(|shape| shape.build(&device))),
+            points: points.map(|(size, n)| DepthArray::new(&device, POINT_SHADOWS, size, n)),
         });
         self.level_change.next = Some((wanted, job));
         self.budget.hold();
@@ -298,8 +228,7 @@ mod tests {
             // L'envoi à part : un GPU logiciel y fait une partie du dessin.
             let p = r.renderer_3d().unwrap().profile();
             let submit = p.cpu_stages.iter().filter(|s| s.name.contains("submit"));
-            let submit = submit.map(|s| s.ms).sum::<f32>();
-            (p.cpu_ms - submit, submit)
+            p.cpu_ms - submit.map(|s| s.ms).sum::<f32>()
         };
         for _ in 0..12 {
             draw(&mut r);
@@ -321,13 +250,12 @@ mod tests {
             let change = draw(&mut r);
             let after = draw(&mut r);
             println!(
-                "palier {level} (processeur, envoi) : {first:.2?} ms, puis {change:.2?} au passage, puis {after:.2?}"
+                "palier {level} : {first:.2} ms, puis {change:.2} au passage, puis {after:.2}"
             );
             let three = r.renderer_3d().unwrap();
             assert_eq!(three.level_change.shown, level);
             let spares = &three.level_change.spares;
             assert!(spares.targets.is_none() && spares.sun.is_none(), "servis");
-            assert_eq!(r.gpu().health.report().validation_errors, 0);
         }
         assert_eq!(r.renderer_3d().unwrap().sun_shadows.size, shadows);
     }

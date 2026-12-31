@@ -4,11 +4,14 @@
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
 //!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|tick] [--budget 16.6] [--png dossier]
-//!     [--beside 4] [--repeat 8]
+//!     [--beside 4] [--repeat 8] [--present vsync|fast|immediate] [--latency 1|2|3]
 //! ```
 //!
 //! `--repeat` : en mode `surge`, ne double que toute la scène, autant de fois. L'image la plus longue
 //! varie du simple au double d'une fois à l'autre : une seule ne dit rien.
+//!
+//! `--present` et `--latency` : façon de montrer les images (`surge` et `image`), et combien peuvent
+//! attendre leur tour. Pour savoir si une image longue vient du moteur ou de l'affichage.
 //!
 //! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu ;
 //! sans cette option, comme dans un jeu).
@@ -52,8 +55,8 @@ use se_ecs::{
 use se_liquid::{LiquidDetail, LiquidEye};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, Physics3dConfig};
 use se_render::{
-    FrameStatus, ImageData, OffscreenRenderer, PostSettings, Quality, RenderError, RenderProfile,
-    WindowRenderer,
+    FrameStatus, ImageData, OffscreenRenderer, PostSettings, PresentChoice, Quality, RenderError,
+    RenderProfile, WindowRenderer,
 };
 use se_vehicle::{
     GroundResource, RealCarParams, SimpleGround, Vehicle, VehicleAi, VehicleHull, VehicleParams,
@@ -94,6 +97,8 @@ struct Options {
     budget: Option<f32>,
     png: Option<PathBuf>,
     repeat: u32,
+    present: PresentChoice,
+    latency: u32,
 }
 
 fn parse() -> Result<Options> {
@@ -105,6 +110,8 @@ fn parse() -> Result<Options> {
         budget: None,
         png: None,
         repeat: 0,
+        present: PresentChoice::Immediate,
+        latency: 2,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -127,9 +134,14 @@ fn parse() -> Result<Options> {
             "--budget" => o.budget = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
             "--repeat" => o.repeat = value.parse()?,
+            "--present" => {
+                o.present = PresentChoice::parse(&value)
+                    .with_context(|| format!("affichage « {value} » inconnu"))?;
+            }
+            "--latency" => o.latency = value.parse::<u32>()?.clamp(1, 3),
             "--beside" => se_core::set_beside_threads(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png, --beside, --repeat"
+                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png, --beside, --repeat, --present, --latency"
             ),
         }
     }
@@ -800,6 +812,25 @@ impl Live {
         list.join(" ; ")
     }
 
+    /// Images nettement plus longues que les autres : combien, et ce qu'y prend l'affichage.
+    fn say_waits(&self) {
+        let mut sorted = self.times.clone();
+        sorted.sort_by(f64::total_cmp);
+        let usual = sorted.get(sorted.len() / 2).copied().unwrap_or_default();
+        let long: Vec<usize> = (0..self.times.len())
+            .filter(|i| self.times[*i] > usual * 2.0)
+            .collect();
+        let waits: Vec<f64> = long.iter().map(|i| self.parts[*i][1]).collect();
+        let renders: Vec<f64> = long.iter().map(|i| self.parts[*i][0]).collect();
+        println!(
+            "    {} images de plus de deux fois la médiane, dont attente de la surface {:.1} ms et rendu {:.1} en moyenne",
+            long.len(),
+            mean(&waits),
+            mean(&renders)
+        );
+        println!("    les plus longues : {}", self.longest());
+    }
+
     /// Chaque changement de palier de la qualité automatique : instant, durée de l'image, carte.
     fn levels(&self) -> String {
         let (mut clock, mut last, mut list) = (0.0, None, Vec::new());
@@ -1073,7 +1104,12 @@ impl Surge {
             .with_inner_size(PhysicalSize::new(w, h));
         let window = Arc::new(event_loop.create_window(look)?);
         let mut renderer = WindowRenderer::new(Arc::clone(&window))?;
-        renderer.set_vsync(false);
+        let shown = renderer.set_present(self.options.present);
+        renderer.set_frame_latency(self.options.latency);
+        println!(
+            "affichage {shown:?}, {} images en attente au plus",
+            self.options.latency
+        );
         let screen = window.current_monitor();
         if let Some(mhz) = screen.and_then(|m| m.refresh_rate_millihertz()) {
             let screen = Duration::from_secs_f64(1e3 / f64::from(mhz.max(20_000)));
@@ -1117,6 +1153,7 @@ impl Surge {
                 let errors = renderer.gpu().health.report().validation_errors;
                 let ticks = live.engine.world.get_resource::<TickProfile>();
                 profile.say(&live.times, ticks.context("tick non mesuré")?, errors);
+                live.say_waits();
                 return Ok(false);
             }
             profile.add(renderer.renderer_3d()?.profile());

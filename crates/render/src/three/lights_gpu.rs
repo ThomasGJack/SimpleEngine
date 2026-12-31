@@ -112,10 +112,6 @@ pub(crate) struct DepthArray {
 }
 
 impl DepthArray {
-    pub(crate) fn texture(&self) -> &wgpu::Texture {
-        self.view.texture()
-    }
-
     pub fn new(device: &wgpu::Device, label: &str, size: u32, layers: u32) -> Self {
         let size = size.max(1);
         let layers = layers.max(1);

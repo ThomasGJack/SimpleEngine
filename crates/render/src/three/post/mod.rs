@@ -377,7 +377,7 @@ pub(crate) struct Targets {
     meter: wgpu::TextureView,
     lens: Option<LensTargets>,
     zones: Option<wgpu::TextureView>,
-    textures: Vec<wgpu::Texture>,
+    _textures: Vec<wgpu::Texture>,
 }
 
 /// Tampons du flou de l'objectif, en demi-résolution.
@@ -567,13 +567,8 @@ impl Targets {
             meter,
             lens,
             zones,
-            textures: keep,
+            _textures: keep,
         }
-    }
-
-    /// Toutes les textures.
-    pub(crate) fn textures(&self) -> Vec<&wgpu::Texture> {
-        self.textures.iter().chain(&self.camera).collect()
     }
 
     pub(crate) fn post_depth(&self) -> &wgpu::TextureView {
