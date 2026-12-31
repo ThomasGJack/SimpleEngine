@@ -18,9 +18,6 @@ pub(crate) const STRAIN_ROWS: usize = DIM * (DIM + 1) / 2;
 pub(crate) type StrainVector = na::SVector<Real, STRAIN_ROWS>;
 /// A `STRAIN_ROWS × STRAIN_ROWS` matrix over the strain rows.
 pub(crate) type StrainMatrix = na::SMatrix<Real, STRAIN_ROWS, STRAIN_ROWS>;
-/// The strain-row gradients of one particle, as the columns of a `DIM × STRAIN_ROWS` matrix.
-#[cfg(feature = "fem")]
-pub(crate) type StrainJacobian = na::SMatrix<Real, DIM, STRAIN_ROWS>;
 
 /// The `(a, b)` tensor indices of the strain rows: the diagonal first, then `a < b`.
 #[inline]
@@ -219,7 +216,7 @@ impl SoftElasticConstraint {
 
     /// Gradient of strain row `r` w.r.t. particle `p`'s velocity, in the cell frame:
     /// `½ (coeffs[p][b] e_a + coeffs[p][a] e_b)`.
-    #[cfg(any(feature = "fem", test))]
+    #[cfg(test)]
     #[inline]
     pub(crate) fn strain_gradient(
         coeffs: &[Vector; MAX_CONSTRAINT_PARTICLES],
@@ -235,22 +232,6 @@ impl SoftElasticConstraint {
             g[b] = 0.5 * coeffs[p][a];
         }
         g
-    }
-
-    /// The strain-constraint gradients of particle `p` rotated by `rotation`: the columns `R gᵣ[p]`.
-    #[cfg(feature = "fem")]
-    #[inline]
-    pub(crate) fn strain_jacobian(
-        coeffs: &[Vector; MAX_CONSTRAINT_PARTICLES],
-        p: usize,
-        rotation: &Matrix,
-    ) -> StrainJacobian {
-        let mut jacobian = StrainJacobian::zeros();
-        for r in 0..STRAIN_ROWS {
-            let column = *rotation * Self::strain_gradient(coeffs, r, p);
-            jacobian.set_column(r, &na::SVector::<Real, DIM>::from(column));
-        }
-        jacobian
     }
 
     /// The strain effective-mass block `A_rs = Σₚ wₚ gᵣ[p]·gₛ[p]`, in closed form from

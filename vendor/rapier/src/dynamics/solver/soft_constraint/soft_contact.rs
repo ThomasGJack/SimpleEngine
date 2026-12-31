@@ -2,6 +2,8 @@
 //! and a solver body or another surface element (surface-vs-surface and self contacts). Same model
 //! as the rigid kernel: speculation, softness bias, Coulomb friction, warm start, total impulses.
 
+#[cfg(feature = "dim3")]
+use super::narrow::add_scaled_twice;
 use super::narrow::{Narrow, add_scaled, widen};
 use crate::dynamics::IntegrationParameters;
 use crate::dynamics::solver::solver_body::SolverBodies;
@@ -294,13 +296,65 @@ impl SoftContact {
         ii_torque: AngVector,
         lambda: Real,
     ) {
-        let (support_fem, other_fem) = self.fem_sides();
+        // SimpleEngine: a contact that pushes no more and no less than before moves nothing.
+        if lambda == 0.0 {
+            return;
+        }
         for side in self.fem.iter().flatten() {
             let u = side.response(pool, which);
             let first = side.first_slot as usize;
             #[allow(clippy::unnecessary_cast)]
             add_scaled(&mut changes[first..first + u.len()], u, lambda as f32);
         }
+        self.apply_lumped(bodies, dir, ii_torque, lambda);
+    }
+
+    /// SimpleEngine: the tangent impulses of both sides, the FEM bodies read and written once.
+    #[inline]
+    fn apply_tangents(
+        &self,
+        bodies: &mut SolverBodies,
+        pool: &[Narrow],
+        changes: &mut [Narrow],
+        lambda: [Real; DIM - 1],
+    ) {
+        #[cfg(feature = "dim3")]
+        if lambda[0] != 0.0 && lambda[1] != 0.0 {
+            for side in self.fem.iter().flatten() {
+                let (u, v) = (side.response(pool, 1), side.response(pool, 2));
+                let first = side.first_slot as usize;
+                #[allow(clippy::unnecessary_cast)]
+                let weight = [lambda[0] as f32, lambda[1] as f32];
+                add_scaled_twice(&mut changes[first..first + u.len()], u, v, weight);
+            }
+            for j in 0..DIM - 1 {
+                self.apply_lumped(bodies, self.tangents[j], self.ii_torque_tangent[j], lambda[j]);
+            }
+            return;
+        }
+        for j in 0..DIM - 1 {
+            self.apply(
+                bodies,
+                pool,
+                changes,
+                1 + j,
+                self.tangents[j],
+                self.ii_torque_tangent[j],
+                lambda[j],
+            );
+        }
+    }
+
+    /// The part of [`Self::apply`] that the FEM bodies do not take.
+    #[inline]
+    fn apply_lumped(
+        &self,
+        bodies: &mut SolverBodies,
+        dir: Vector,
+        ii_torque: AngVector,
+        lambda: Real,
+    ) {
+        let (support_fem, other_fem) = self.fem_sides();
         if !support_fem {
             for k in 0..CONTACT_ANCHORS {
                 let id = self.particles[k];
@@ -371,17 +425,7 @@ impl SoftContact {
             self.ii_torque_dir,
             self.impulse_normal,
         );
-        for j in 0..DIM - 1 {
-            self.apply(
-                bodies,
-                pool,
-                changes,
-                1 + j,
-                self.tangents[j],
-                self.ii_torque_tangent[j],
-                self.impulse_tangent[j],
-            );
-        }
+        self.apply_tangents(bodies, pool, changes, self.impulse_tangent);
     }
 
     /// One Gauss-Seidel iteration: normal part then Coulomb friction.
@@ -414,19 +458,9 @@ impl SoftContact {
                 new_tangent[1] *= scale;
             }
         }
-        for j in 0..DIM - 1 {
-            let delta = new_tangent[j] - self.impulse_tangent[j];
-            self.impulse_tangent[j] = new_tangent[j];
-            self.apply(
-                bodies,
-                pool,
-                changes,
-                1 + j,
-                self.tangents[j],
-                self.ii_torque_tangent[j],
-                delta,
-            );
-        }
+        let delta = core::array::from_fn(|j| new_tangent[j] - self.impulse_tangent[j]);
+        self.impulse_tangent = new_tangent;
+        self.apply_tangents(bodies, pool, changes, delta);
     }
 
     /// The tangent basis of a force direction.
