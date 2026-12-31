@@ -34,7 +34,8 @@ const MAX_LITTER: f32 = 400_000.0;
 /// Distance d'affichage des feuilles mortes (m).
 const LITTER_DISTANCE: f32 = 90.0;
 
-/// Temps par image après lequel les plantations à créer attendent la suivante.
+/// Temps par image après lequel les plantations à créer attendent la suivante. Chaque image en crée
+/// au moins une : sur une machine lente, tenir à jour les autres peut déjà prendre ce temps.
 const CREATE_TIME: Duration = Duration::from_millis(3);
 
 /// Un champ massif et les aspects de ses zones.
@@ -153,6 +154,16 @@ impl PlantsView {
         host: &mut impl FieldHost,
         dt: Option<f32>,
     ) -> Result<()> {
+        self.sync_within(world, host, dt, CREATE_TIME)
+    }
+
+    fn sync_within(
+        &mut self,
+        world: &mut World,
+        host: &mut impl FieldHost,
+        dt: Option<f32>,
+        limit: Duration,
+    ) -> Result<()> {
         let mut query = world.query::<(Entity, &Planting, &PlantView, Option<&Transform3d>)>();
         let alive: BTreeSet<Entity> = query.iter(world).map(|(e, ..)| e).collect();
         let gone: Vec<Entity> = self
@@ -173,6 +184,7 @@ impl PlantsView {
         let solids = world.get_resource::<TerrainSolids>();
         let start = Instant::now();
         self.loading = false;
+        let mut created = false;
         for (entity, planting, view, transform) in query.iter(world) {
             // Champ posé loin du centre du monde : ses plantes sont mesurées depuis un point proche.
             let place = transform.map_or(DVec3::ZERO, Transform3d::position);
@@ -218,7 +230,7 @@ impl PlantsView {
             });
             let fresh = !keep;
             if fresh {
-                if dt.is_some() && start.elapsed() >= CREATE_TIME {
+                if dt.is_some() && created && start.elapsed() >= limit {
                     // L'ancien champ, s'il y en a un, reste tel quel jusqu'à son tour.
                     self.loading = true;
                     continue;
@@ -227,6 +239,7 @@ impl PlantsView {
                 let drawn = Drawn::new(key, planting, view, &ground, (host, &mut self.models))
                     .with_context(|| format!("Planting de l'entité {entity}"))?;
                 self.drawn.insert(entity, drawn);
+                created = true;
             }
             if let Some(drawn) = self.drawn.get_mut(&entity) {
                 drawn.update(planting, view, &ground, host)?;
@@ -713,6 +726,15 @@ mod tests {
         let mut isolated = PlantsView::default();
         isolated.sync(&mut world, &mut host, None).expect("champs");
         assert_eq!((isolated.drawn.len(), isolated.loading()), (6, false));
+
+        // Une machine si lente que le temps est passé dès le départ : un champ par image quand même,
+        // sinon le chargement ne finirait jamais.
+        let mut slow = PlantsView::default();
+        for done in 1..=6 {
+            slow.sync_within(&mut world, &mut host, Some(0.016), Duration::ZERO)
+                .expect("champs");
+            assert_eq!((slow.drawn.len(), slow.loading()), (done, done < 6));
+        }
 
         world.clear_entities();
         plants
