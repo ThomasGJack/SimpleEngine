@@ -88,6 +88,10 @@ qui bouge comme un solide est aussi celle de « Adaptive Rigidification of Elast
   sert s'il existe, avec les mêmes opérations dans le même ordre : le résultat est le même sans lui.
 - `src/dynamics/solver/soft_constraint/narrow.rs` et `soft_contact.rs` : réponses des contacts en
   simple précision, additionnées une seule fois par paquet de contacts.
+- `system/soft_fem_system_assemble.rs` et `soft_fem_sparse.rs` : la matrice et son produit se calculent
+  par colonnes entières, avec AVX2 s'il existe, dans le même ordre : résultat identique.
+- `soft_contact.rs` : un contact dont la poussée ne change pas ne touche plus à tout le corps, et les
+  deux sens du frottement s'ajoutent en un seul passage.
 - `src/dynamics/soft_body/soft_body_shape_matching.rs` : rotation d'une cellule par la méthode de
   Newton, deux ou trois passages au lieu de huit.
 - `src/dynamics/soft_body/soft_body_accessors.rs` : lecture de la charge des contacts, marge.

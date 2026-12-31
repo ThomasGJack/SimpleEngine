@@ -13,6 +13,7 @@ change. Chaque endroit modifié porte un commentaire « SimpleEngine ».
 |---|---|---|
 | `src/shape/convex_polyhedron.rs` | `from_convex_mesh` cherchait chaque arête dans une table de hachage et agrandissait ses listes au fur et à mesure | L'arête se cherche parmi celles du même sommet, et chaque liste prend sa taille d'un coup |
 | `src/transformation/to_trimesh/convex_polyhedron_to_trimesh.rs` | La liste des triangles s'agrandissait au fur et à mesure | Elle prend sa taille d'un coup |
+| `src/shape/trimesh.rs` | Chaque déplacement des sommets (surface d'un objet mou) cherchait chaque arête dans deux tables de hachage pour refaire les normales | Les arêtes sont numérotées une fois, leurs normales s'additionnent dans une liste |
 
 Une casse fabrique une forme par morceau : la phase 204 en a besoin de cinquante dans un même tick.
 

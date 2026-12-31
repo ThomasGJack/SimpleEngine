@@ -304,6 +304,10 @@ pub struct TriMeshPseudoNormals {
     pub vertices_pseudo_normal: Vec<Vector>,
     /// The pseudo-normals of the edges.
     pub edges_pseudo_normal: Vec<[Vector; 3]>,
+    /// SimpleEngine: number of each triangle's edges, kept so that moving the vertices does not look
+    /// them up again. Empty when unknown.
+    #[cfg_attr(feature = "serde-serialize", serde(skip))]
+    pub(crate) edge_slots: Vec<[u32; 3]>,
 }
 
 /// The connected-components of a triangle mesh.
@@ -993,7 +997,7 @@ impl TriMesh {
 
         #[cfg(feature = "dim3")]
         if self.pseudo_normals.is_some() {
-            self.compute_pseudo_normals();
+            self.move_pseudo_normals();
         }
     }
 
@@ -1312,6 +1316,7 @@ impl TriMesh {
 
         #[cfg(feature = "dim3")]
         if let Some(pseudo_normals) = &mut self.pseudo_normals {
+            pseudo_normals.edge_slots.clear();
             for n in &mut pseudo_normals.vertices_pseudo_normal {
                 *n = -*n;
             }
@@ -1434,17 +1439,52 @@ impl TriMesh {
     ///
     /// It may be useful to call `self.remove_duplicate_vertices()` before this method, in order to fix the
     /// index buffer if some of the vertices of this trimesh are duplicated.
+    ///
+    /// SimpleEngine: numbers the edges, then sums their normals in a plain list.
     fn compute_pseudo_normals(&mut self) {
-        let mut vertices_pseudo_normal = vec![Vector::ZERO; self.vertices().len()];
-        let mut edges_pseudo_normal = HashMap::default();
-        let mut edges_multiplicity = HashMap::default();
+        let mut numbers: HashMap<SortedPair<u32>, u32> = HashMap::default();
+        let edge_slots = self
+            .indices()
+            .iter()
+            .map(|idx| {
+                [(0, 1), (1, 2), (2, 0)].map(|(a, b)| {
+                    let next = numbers.len() as u32;
+                    *numbers
+                        .entry(SortedPair::new(idx[a], idx[b]))
+                        .or_insert(next)
+                })
+            })
+            .collect();
+        self.pseudo_normals = Some(TriMeshPseudoNormals {
+            vertices_pseudo_normal: Vec::new(),
+            edges_pseudo_normal: Vec::new(),
+            edge_slots,
+        });
+        self.move_pseudo_normals();
+    }
 
-        for idx in self.indices() {
-            let vtx = self.vertices();
+    /// SimpleEngine: computes the pseudo-normals again after the vertices moved. The triangles are
+    /// the same ones, so their edges keep their numbers.
+    fn move_pseudo_normals(&mut self) {
+        let known = self
+            .pseudo_normals
+            .as_mut()
+            .filter(|p| p.edge_slots.len() == self.indices.len());
+        let Some(normals) = known else {
+            self.compute_pseudo_normals();
+            return;
+        };
+        let edges = normals.edge_slots.iter().flatten().max();
+        let mut sums = vec![Vector::ZERO; edges.map_or(0, |last| *last as usize + 1)];
+        let of_vertices = &mut normals.vertices_pseudo_normal;
+        of_vertices.clear();
+        of_vertices.resize(self.vertices.len(), Vector::ZERO);
+
+        for (idx, slots) in self.indices.iter().zip(&normals.edge_slots) {
             let tri = Triangle::new(
-                vtx[idx[0] as usize],
-                vtx[idx[1] as usize],
-                vtx[idx[2] as usize],
+                self.vertices[idx[0] as usize],
+                self.vertices[idx[1] as usize],
+                self.vertices[idx[2] as usize],
             );
 
             if let Some(n) = tri.normal() {
@@ -1452,45 +1492,20 @@ impl TriMesh {
                 let ang2 = (tri.a - tri.b).angle(tri.c - tri.b);
                 let ang3 = (tri.b - tri.c).angle(tri.a - tri.c);
 
-                vertices_pseudo_normal[idx[0] as usize] += n * ang1;
-                vertices_pseudo_normal[idx[1] as usize] += n * ang2;
-                vertices_pseudo_normal[idx[2] as usize] += n * ang3;
+                of_vertices[idx[0] as usize] += n * ang1;
+                of_vertices[idx[1] as usize] += n * ang2;
+                of_vertices[idx[2] as usize] += n * ang3;
 
-                let edges = [
-                    SortedPair::new(idx[0], idx[1]),
-                    SortedPair::new(idx[0], idx[2]),
-                    SortedPair::new(idx[1], idx[2]),
-                ];
-
-                for edge in &edges {
-                    let edge_n = edges_pseudo_normal.entry(*edge).or_insert(Vector::ZERO);
-                    *edge_n += n; // NOTE: there is no need to multiply by the incident angle since it is always equal to PI for all the edges.
-                    let edge_mult = edges_multiplicity.entry(*edge).or_insert(0);
-                    *edge_mult += 1;
+                for slot in slots {
+                    // NOTE: there is no need to multiply by the incident angle since it is always equal to PI for all the edges.
+                    sums[*slot as usize] += n;
                 }
             }
         }
 
-        let edges_pseudo_normal = self
-            .indices()
-            .iter()
-            .map(|idx| {
-                let e0 = SortedPair::new(idx[0], idx[1]);
-                let e1 = SortedPair::new(idx[1], idx[2]);
-                let e2 = SortedPair::new(idx[2], idx[0]);
-                let default = Vector::ZERO;
-                [
-                    edges_pseudo_normal.get(&e0).copied().unwrap_or(default),
-                    edges_pseudo_normal.get(&e1).copied().unwrap_or(default),
-                    edges_pseudo_normal.get(&e2).copied().unwrap_or(default),
-                ]
-            })
-            .collect();
-
-        self.pseudo_normals = Some(TriMeshPseudoNormals {
-            vertices_pseudo_normal,
-            edges_pseudo_normal,
-        })
+        normals.edges_pseudo_normal.clear();
+        (normals.edges_pseudo_normal)
+            .extend((normals.edge_slots.iter()).map(|slots| slots.map(|slot| sums[slot as usize])));
     }
 
     fn delete_bad_topology_triangles(&mut self) {
