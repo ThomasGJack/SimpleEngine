@@ -46,7 +46,8 @@ pub(crate) fn extract_rotation(a: Matrix, warm: Rotation) -> Rotation {
             // two thirds of the way each time, and used all its iterations in double precision.
             let p = a * r.transpose();
             let k = Matrix::from_diagonal(Vector::splat(denom)) - (p + p.transpose()) * 0.5;
-            let omega = if denom > 0.0 && k.determinant() > 0.1 * denom * denom * denom {
+            let newton = denom > 0.0 && k.determinant() > 0.1 * denom * denom * denom;
+            let omega = if newton {
                 k.inverse() * omega
             } else {
                 omega * (1.0 / (denom.abs() + 1.0e-9))
@@ -68,6 +69,11 @@ pub(crate) fn extract_rotation(a: Matrix, warm: Rotation) -> Rotation {
                 Rotation::from_xyzw(0.5 * omega.x, 0.5 * omega.y, 0.5 * omega.z, 1.0)
             };
             q = (step * q).normalize();
+            // SimpleEngine: Newton's error is the square of its step at worst: after such a small
+            // one, another pass would only find nothing left to do.
+            if newton && w < 1.0e-5 {
+                break;
+            }
         }
         q
     }

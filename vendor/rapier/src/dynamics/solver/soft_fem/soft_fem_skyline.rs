@@ -414,28 +414,126 @@ fn solve_rows<T: Number>(first: &[u32], row_start: &[usize], values: &[T], x: &m
     solve_rows_with(first, row_start, values, x);
 }
 
+/// SimpleEngine: the rows of a particle share their first column, so they are read together, once per
+/// pass over the unknowns.
 #[inline(always)]
 fn solve_rows_with<T: Number>(first: &[u32], row_start: &[usize], values: &[T], x: &mut [T]) {
-    let n = first.len();
+    let blocks = first.len() / DIM;
     // Forward: L y = b.
-    for i in 0..n {
-        let fi = first[i] as usize;
-        let row = &values[row_start[i]..row_start[i] + i - fi + 1];
-        let Some((pivot, row)) = row.split_last() else { continue };
-        let sum = x[i] - dot(row, &x[fi..i]);
-        x[i] = sum / *pivot;
-    }
-    // Backward: Lᵀ x = y.
-    for i in (0..n).rev() {
-        let fi = first[i] as usize;
-        let row = &values[row_start[i]..row_start[i] + i - fi + 1];
-        let Some((pivot, row)) = row.split_last() else { continue };
-        let xi = x[i] / *pivot;
-        x[i] = xi;
-        for (y, l) in x[fi..i].iter_mut().zip(row) {
-            *y = *y - *l * xi;
+    for b in 0..blocks {
+        let i = b * DIM;
+        let (left, corner) = particle_rows(first, row_start, values, i);
+        let (above, own) = x.split_at_mut(i);
+        let sums = dots(&left, &above[first[i] as usize..]);
+        for d in 0..DIM {
+            let mut sum = own[d] - sums[d];
+            for e in 0..d {
+                sum = sum - corner[d][e] * own[e];
+            }
+            own[d] = sum / corner[d][d];
         }
     }
+    // Backward: Lᵀ x = y.
+    for b in (0..blocks).rev() {
+        let i = b * DIM;
+        let (left, corner) = particle_rows(first, row_start, values, i);
+        let (above, own) = x.split_at_mut(i);
+        for d in (0..DIM).rev() {
+            let mut sum = own[d];
+            for e in d + 1..DIM {
+                sum = sum - corner[e][d] * own[e];
+            }
+            own[d] = sum / corner[d][d];
+        }
+        subtract_rows(&mut above[first[i] as usize..], &left, own);
+    }
+}
+
+/// SimpleEngine: the rows of the particle that starts at row `i`, up to its own columns, and the
+/// triangle left of them. Plain loops here and below: a closure may stay a function of its own,
+/// without the wide vectors of its caller.
+#[inline(always)]
+fn particle_rows<'a, T>(
+    first: &[u32],
+    row_start: &[usize],
+    values: &'a [T],
+    i: usize,
+) -> ([&'a [T]; DIM], [&'a [T]; DIM]) {
+    let common = i - first[i] as usize;
+    let (mut left, mut corner): ([&[T]; DIM], [&[T]; DIM]) = ([&[]; DIM], [&[]; DIM]);
+    for d in 0..DIM {
+        let start = row_start[i + d];
+        (left[d], corner[d]) = values[start..start + common + d + 1].split_at(common);
+    }
+    (left, corner)
+}
+
+/// SimpleEngine: `y −= Σ row · weight` over a particle's rows, in one pass.
+#[inline(always)]
+fn subtract_rows<T: Number>(y: &mut [T], rows: &[&[T]; DIM], weights: &[T]) {
+    let mut w = [T::ZERO; DIM];
+    w.copy_from_slice(&weights[..DIM]);
+    #[cfg(feature = "dim2")]
+    for ((y, a), b) in y.iter_mut().zip(rows[0]).zip(rows[1]) {
+        *y = *y - (*a * w[0] + *b * w[1]);
+    }
+    #[cfg(feature = "dim3")]
+    for (((y, a), b), c) in y.iter_mut().zip(rows[0]).zip(rows[1]).zip(rows[2]) {
+        *y = *y - (*a * w[0] + *b * w[1] + *c * w[2]);
+    }
+}
+
+/// SimpleEngine: the dot products of a particle's rows with `x`, sixteen terms at a time; the order
+/// of the additions is fixed, the result is the same everywhere.
+#[inline(always)]
+fn dots<T: Number>(rows: &[&[T]; DIM], x: &[T]) -> [T; DIM] {
+    #[inline(always)]
+    fn add<T: Number>(sum: &mut [T; 16], a: &[T; 16], x: &[T; 16]) {
+        for k in 0..16 {
+            sum[k] = sum[k] + a[k] * x[k];
+        }
+    }
+    let (x16, x_end) = x.as_chunks::<16>();
+    let mut chunks: [(&[[T; 16]], &[T]); DIM] = [(&[], &[]); DIM];
+    for (chunk, row) in chunks.iter_mut().zip(rows) {
+        *chunk = row[..x.len()].as_chunks::<16>();
+    }
+    let rows = chunks;
+    let mut sums = [[T::ZERO; 16]; DIM];
+    let mut ends = [T::ZERO; DIM];
+    #[cfg(feature = "dim2")]
+    {
+        for ((x, a), b) in x16.iter().zip(rows[0].0).zip(rows[1].0) {
+            add(&mut sums[0], a, x);
+            add(&mut sums[1], b, x);
+        }
+        for ((x, a), b) in x_end.iter().zip(rows[0].1).zip(rows[1].1) {
+            ends[0] = ends[0] + *a * *x;
+            ends[1] = ends[1] + *b * *x;
+        }
+    }
+    #[cfg(feature = "dim3")]
+    {
+        for (((x, a), b), c) in x16.iter().zip(rows[0].0).zip(rows[1].0).zip(rows[2].0) {
+            add(&mut sums[0], a, x);
+            add(&mut sums[1], b, x);
+            add(&mut sums[2], c, x);
+        }
+        for (((x, a), b), c) in x_end.iter().zip(rows[0].1).zip(rows[1].1).zip(rows[2].1) {
+            ends[0] = ends[0] + *a * *x;
+            ends[1] = ends[1] + *b * *x;
+            ends[2] = ends[2] + *c * *x;
+        }
+    }
+    for (end, acc) in ends.iter_mut().zip(&mut sums) {
+        for width in [8, 4, 2, 1] {
+            for k in 0..width {
+                acc[k] = acc[k] + acc[k + width];
+            }
+        }
+        *end = *end + acc[0];
+    }
+    ends
 }
 
 /// SimpleEngine: row-oriented Cholesky in place, on the widest vectors of the processor (see

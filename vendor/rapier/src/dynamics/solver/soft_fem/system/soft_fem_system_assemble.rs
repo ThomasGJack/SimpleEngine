@@ -29,6 +29,11 @@ const KEPT_CHANGE: Real = 0.005;
 /// SimpleEngine: the same once the body may follow its lines, per unit of slack.
 const KEPT_PER_SLACK: Real = 10.0 / 3.0;
 
+/// SimpleEngine: the least of it for such a body. Its forces stay as exact whatever this value: an
+/// older matrix only changes how each step nears the equilibrium. Past 0.05, falls end farther from
+/// the full computation (22 mm on average at 0.075, 15 here, 12 with the slack alone).
+const KEPT_ON_LINES: Real = 0.035;
+
 /// SimpleEngine: the deformation gradient of a cell, its particles at `x`.
 #[inline(always)]
 pub(super) fn cell_shape(cell: &FemCell, x: &[Vector]) -> Matrix {
@@ -60,8 +65,8 @@ pub(super) fn stress_of(gradient: &StrainVector) -> Matrix {
 
 /// SimpleEngine: the matrix whose columns are given on four lanes.
 #[inline(always)]
-fn matrix_of(column: impl Fn(usize) -> [Real; 4]) -> Matrix {
-    let of = |d: usize| Vector::from_slice(&column(d)[..DIM]);
+fn matrix_of(columns: &[[Real; 4]; DIM]) -> Matrix {
+    let of = |d: usize| Vector::from_slice(&columns[d][..DIM]);
     #[cfg(feature = "dim2")]
     return Matrix::from_cols(of(0), of(1));
     #[cfg(feature = "dim3")]
@@ -107,7 +112,12 @@ impl SoftFemSystem {
     pub(super) fn assemble_operator(&mut self, dt: Real) {
         if self.operator_holds(dt) {
             self.follow_body();
-            let still = self.scan_cells() <= KEPT_CHANGE.max(self.slack * KEPT_PER_SLACK);
+            let kept = if self.slack > 0.0 {
+                KEPT_ON_LINES.max(self.slack * KEPT_PER_SLACK)
+            } else {
+                KEPT_CHANGE
+            };
+            let still = self.scan_cells() <= kept;
             if still && self.on_line {
                 self.refresh_cells();
                 return;
@@ -207,31 +217,31 @@ impl SoftFemSystem {
             let scale = dt * dt + dt * cell.beta;
             let blocks = &self.cell_blocks[ci];
             for q in 0..MAX_CONSTRAINT_PARTICLES {
-                let hq: [[Real; 8]; DIM] = core::array::from_fn(|d| {
-                    let mut column = [0.0; 8];
+                // Plain loops: a closure may stay a function of its own, without the wide vectors.
+                let mut hq = [[0.0; 8]; DIM];
+                for (d, column) in hq.iter_mut().enumerate() {
                     for k in 0..STRAIN_ROWS {
                         let by = jacobians[q][k][d];
                         for l in 0..8 {
                             column[l] += tangent[k][l] * by;
                         }
                     }
-                    column
-                });
+                }
                 for p in 0..=q {
                     let slot = blocks[p * MAX_CONSTRAINT_PARTICLES + q];
                     if slot == u32::MAX {
                         continue;
                     }
-                    let raw = matrix_of(|d| {
-                        let mut column = [0.0; 4];
+                    let mut columns = [[0.0; 4]; DIM];
+                    for (d, column) in columns.iter_mut().enumerate() {
                         for k in 0..STRAIN_ROWS {
                             let by = hq[d][k];
                             for l in 0..4 {
                                 column[l] += jacobians[p][k][l] * by;
                             }
                         }
-                        column
-                    });
+                    }
+                    let raw = matrix_of(&columns);
                     let block = raw * scale;
                     self.stiffness[slot as usize] += raw;
                     self.matrix.blocks[slot as usize] += block;
