@@ -107,7 +107,8 @@ fn volume(k: usize) -> f32 {
 }
 
 struct Engine {
-    pipeline: Later<RenderPipeline>,
+    /// Gouttes et lames d'eau ; brume des roues.
+    pipelines: [Later<RenderPipeline>; 2],
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
 }
@@ -120,7 +121,8 @@ pub(crate) struct RainRenderer {
     counts: [u32; 3],
     /// Gouttes et gerbes réunies, et sa taille : `post.wgsl` la pose sur l'image, la lumière
     /// indirecte et le reflet. Mélanger chaque grain dans les trois coûterait trois fois plus.
-    layer: Option<((u32, u32), wgpu::TextureView)>,
+    /// La seconde, à mi-résolution, ne reçoit que la brume.
+    layers: Option<((u32, u32), [wgpu::TextureView; 2])>,
     last_eye: Option<Vec3>,
 }
 
@@ -153,7 +155,9 @@ impl RainRenderer {
 
     pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
         if let Some(engine) = &self.engine {
-            engine.pipeline.plan(jobs);
+            for pipeline in &engine.pipelines {
+                pipeline.plan(jobs);
+            }
         }
     }
 
@@ -178,8 +182,10 @@ impl RainRenderer {
         gpu.queue
             .write_buffer(&engine.uniform, 0, bytemuck::bytes_of(&uniform));
         let size = (input.size.0.max(1), input.size.1.max(1));
-        if self.layer.as_ref().is_none_or(|(s, _)| *s != size) {
-            self.layer = Some((size, layer(&gpu.device, size)));
+        if self.layers.as_ref().is_none_or(|(s, _)| *s != size) {
+            let half = (size.0.div_ceil(2), size.1.div_ceil(2));
+            let device = &gpu.device;
+            self.layers = Some((size, [layer(device, size), layer(device, half)]));
         }
     }
 
@@ -269,43 +275,91 @@ impl RainRenderer {
         out
     }
 
-    /// Dessine tout dans la couche et la renvoie ; rien s'il ne pleut pas. `groups` : ciel,
+    /// Dessine tout dans les couches et les renvoie ; rien s'il ne pleut pas. `groups` : ciel,
     /// profondeur et abri.
     pub(crate) fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         groups: [&wgpu::BindGroup; 3],
-    ) -> Option<&wgpu::TextureView> {
+    ) -> Option<[&wgpu::TextureView; 2]> {
         let engine = self.engine.as_ref().filter(|_| self.counts != [0; 3])?;
-        let (_, view) = self.layer.as_ref()?;
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("se_render.rain_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(engine.pipeline.get());
-        for (i, group) in (0..).zip(groups) {
-            pass.set_bind_group(i, group, &[]);
-        }
-        pass.set_bind_group(3, &engine.group, &[]);
-        for (first, count) in [0, FIRST_SPLASH, FIRST_SPRAY].into_iter().zip(self.counts) {
-            if count > 0 {
-                pass.draw(0..4, first..first + count);
+        let (size, views) = self.layers.as_ref()?;
+        let [drops, splashes, spray] = self.counts;
+        let kinds = [
+            [(0, drops), (FIRST_SPLASH, splashes), (FIRST_SPRAY, spray)],
+            [(0, 0), (0, 0), (FIRST_SPRAY, spray)],
+        ];
+        for ((view, pipeline), draws) in views.iter().zip(&engine.pipelines).zip(kinds) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.rain_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if draws.iter().all(|(_, count)| *count == 0) {
+                continue;
+            }
+            if std::ptr::eq(view, &views[1]) {
+                // Un côté impair laisse un demi-pixel au bord de la couche.
+                let (w, h) = (size.0 as f32 * 0.5, size.1 as f32 * 0.5);
+                pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
+            }
+            pass.set_pipeline(pipeline.get());
+            for (i, group) in (0..).zip(groups) {
+                pass.set_bind_group(i, group, &[]);
+            }
+            pass.set_bind_group(3, &engine.group, &[]);
+            for (first, count) in draws {
+                if count > 0 {
+                    pass.draw(0..4, first..first + count);
+                }
             }
         }
-        Some(view)
+        Some(views.each_ref())
     }
+}
+
+/// Disposition des deux couches, lues par `post.wgsl`.
+pub(crate) fn layers_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("se_render.rain_layers"),
+        entries: &[0, 1].map(|binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }),
+    })
+}
+
+pub(crate) fn layers_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    [drops, mist]: [&wgpu::TextureView; 2],
+) -> wgpu::BindGroup {
+    let entry = |binding, view| wgpu::BindGroupEntry {
+        binding,
+        resource: wgpu::BindingResource::TextureView(view),
+    };
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("se_render.rain_layers"),
+        layout,
+        entries: &[entry(0, drops), entry(1, mist)],
+    })
 }
 
 impl Engine {
@@ -351,15 +405,19 @@ impl Engine {
             bind_group_layouts: &[Some(nature), Some(depth), Some(cover), Some(&own)],
             immediate_size: 0,
         });
-        let pipeline = Later::new({
-            let device = device.clone();
-            move || {
-                NatureTargets::strip_pipeline(
-                    &device,
-                    ("se_render.rain", &layout),
-                    (&shader, "vs_rain", "fs_rain"),
-                )
-            }
+        let pipelines = [("se_render.rain", 0.0), ("se_render.mist", 1.0)].map(|(label, mist)| {
+            Later::new({
+                let device = device.clone();
+                let (layout, shader) = (layout.clone(), shader.clone());
+                move || {
+                    NatureTargets::strip_pipeline(
+                        &device,
+                        (label, &layout),
+                        (&shader, "vs_rain", "fs_rain"),
+                        &[("MIST", mist)],
+                    )
+                }
+            })
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.rain_uniform"),
@@ -396,7 +454,7 @@ impl Engine {
             ],
         });
         Self {
-            pipeline,
+            pipelines,
             uniform,
             group,
         }

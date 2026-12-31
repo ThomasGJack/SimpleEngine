@@ -186,18 +186,21 @@ const LEAK: f32 = 0.113;
 // Poids du courant de lumière : un nuage gris est plus clair au zénith qu'à l'horizon.
 const TILT: f32 = 0.831;
 
+// Tronçons d'une sortie (`way_out`) : la pluie, loin sous le nuage, se contente de deux.
+var<private> outs: i32 = 3;
+
 // Facilité de sortir du nuage depuis `p` vers `dir` : 1 au bord, presque 0 au fond. Une lumière
 // qui rebondit au hasard traverse une épaisseur optique `tau` en proportion de `1 / (1 + b tau)`.
 fn way_out(p: vec3<f32>, dir: vec3<f32>) -> f32 {
     var tau = 0.0;
     var before = 0.0;
-    var after = 100.0;
-    for (var i = 0; i < 3; i++) {
+    var after = select(100.0, 200.0, outs < 3);
+    for (var i = 0; i < outs; i++) {
         let q = p + dir * 0.5 * (before + after);
         let m = cloud_matter(q, cloud_map(q.xz), false);
         tau += (m.water + m.ice) * (after - before);
         before = after;
-        after *= 3.2;
+        after *= select(3.2, 5.12, outs < 3);
     }
     return 1.0 / (1.0 + LEAK * tau);
 }
@@ -329,7 +332,8 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         let map = cloud_map(p.xz);
         crowded = map.y > 0.003;
         let fine = open < 800.0;
-        var m = matter(p, map, fine);
+        // Tout près sous l'averse, les traînées fines ne se distinguent pas.
+        var m = matter(p, map, fine && !(soaked && t < SOAKED_REACH && p.y < lowest));
         if i == 0 {
             soaked = p.y < lowest && map.z + cloud_data.stratus.w > 0.01;
         }
@@ -370,18 +374,21 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         if cloudy || rain_left == 0u {
             // La pluie, diffuse, se contente d'une ombre grossière : sous une averse, elle remplit
             // l'écran. Elle est éclairée au milieu des pas qui partagent ce calcul.
+            // L'œil sous l'averse n'en voit que le début : deux fois moins de calculs suffisent.
+            let share = select(RAIN_SHARE, 2u * RAIN_SHARE, soaked);
             var q = p;
             var over = map;
             if !cloudy {
-                q = on_ray(ro, rd, min(here + 0.5 * f32(RAIN_SHARE - 1u) * dt, t1));
+                q = on_ray(ro, rd, min(here + 0.5 * f32(share - 1u) * dt, t1));
                 over = cloud_map(q.xz);
             }
             let tau = sun_depth(q, sun, select(4.0, sun_steps, cloudy));
             let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
+            outs = select(2, 3, cloudy);
             light = cloud_scatter(q, tau, single, rd, depths(q, over));
             if !cloudy {
                 rain_light = light;
-                rain_left = RAIN_SHARE;
+                rain_left = share;
             }
         }
         if !cloudy {

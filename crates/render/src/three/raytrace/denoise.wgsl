@@ -513,8 +513,17 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if !SHARP_ONLY {
         center_bounce = textureLoad(bounce_in, p, 0);
     }
-    let z = view_depth(p);
-    if z < 0.0 || left_out(source_pixel(p)) {
+    // La reprise a déjà rangé la profondeur, négative sans reflet à suivre.
+    var z: f32;
+    var skip: bool;
+    if SHARP_ONLY {
+        z = textureLoad(meta_hist, p, 0).x;
+        skip = z < 0.0;
+    } else {
+        z = view_depth(p);
+        skip = z < 0.0 || left_out(source_pixel(p));
+    }
+    if skip {
         textureStore(refl_out, p, center_refl);
         textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
         store_bounce(p, center_bounce);

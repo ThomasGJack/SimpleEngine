@@ -17,7 +17,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 3 | 1 | 0 |
 | B. Bases du réalisme | 6 | 1 | 0 |
-| C. Matières, météo et voitures | 9 | 1 | 0 |
+| C. Matières, météo et voitures | 10 | 0 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 8 | 0 | 0 |
@@ -39,7 +39,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
-| [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Ramener le coût d'une averse complète de 1,04 ms à moins de 1 ms par image. |
 <!-- /avancement -->
 
 ## Règles
@@ -1107,7 +1106,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « fais son portrait à contre-jour et compare-le à la référence » rend la capture et le tableau.
 - **État (2026-12-26) :** fait. Les 28 lignes du sujet « visage » du tableau de fidélité sont dans leur tolérance ; l'écart avec l'image de référence va de 2,2 à 4,8 % selon le teint et la lumière, contre-jour compris (le plus serré : peau foncée à la lampe, 4,79 pour 5). RTX 5070 Ti, « haute » 1080p, médiane de trois passages : un visage en gros plan coûte 0,46 ms de plus qu'avant la phase, cinquante personnages à plus de 10 m 0,21 ms de moins. `character_portrait` (MCP) rend la capture et le tableau. Limites : les écarts sont mesurés sur des têtes sans cheveux ; sur l'essai le plus dur, des cheveux blancs à contre-jour sur une peau foncée, il atteint 23 %. La foule prend 0,9 ms de plus au processeur. Il reste des fentes claires au bord des cheveux longs, et ils traversent l'épaule.
 
-### [ ] Phase 194 — Pluie, orages et surfaces mouillées de référence
+### [x] Phase 194 — Pluie, orages et surfaces mouillées de référence
 - **Vague :** feuille de route 3 (après les phases 184 et 192)
 - **Pourquoi :** le moteur a déjà ses averses, ses orages, ses flaques et son eau qui sèche. Presque rien n'est comparé à des mesures : taille et vitesse des gouttes, assombrissement d'un sol mouillé, temps de séchage, rythme des éclairs. *(Cette phase réunit la pluie de référence et l'idée « orages » : la phase 159 a déjà les éclairs et le tonnerre retardé.)*
 - **Référence :**
@@ -1142,6 +1141,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** averse, sol mouillé, flaques et gerbes prennent moins de 1 ms par image de plus que le temps sec, en « haute » 1080p sur le PC fixe ;
   - **débutant :** « fais pleuvoir » ou le bouton orage donne la scène entière, du premier bruit au séchage, sans régler ni taille de goutte ni rugosité ;
   - par MCP, « fais tomber 10 mm/h pendant dix minutes sur cette route puis laisse sécher » rend le tableau, une vidéo courte et l'adhérence mesurée ; deux joueurs voient les mêmes flaques et les mêmes éclairs.
+- **Fait (31 décembre 2026) :** sur la RTX 5070 Ti, en « haute » 1080p, l'averse entière (20 mm/h, flaques et gerbes de six voitures) coûte 0,78 à 0,83 ms de plus que le temps sec, pour moins de 1 ms ; elle en coûtait 3,26 le 28 décembre. Les autres critères sont mesurés depuis le 25 décembre (`docs/decisions.md`, « Pluie, orages et surfaces mouillées »). Aucune vidéo de contrôle du séchage n'a été fournie : il suit le calcul de Penman.
 
 ### [x] Phase 195 — Sons de référence
 - **Vague :** feuille de route 3 (après la phase 192)
