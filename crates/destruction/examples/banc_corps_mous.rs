@@ -3,6 +3,7 @@
 //!
 //! `cargo run --release -p se_destruction --example banc_corps_mous [-- --seconds 20 --scene tas]`
 //! `--only-variable` ne joue que le détail variable (profileur). `--double 16 --ms 3` lance 16 corps, puis 16 de plus une seconde après, sous une limite de 3 ms par tick.
+//! `--falls 12` rejoue la scène douze fois, lâchée chaque fois un peu plus haut, et donne l'écart moyen.
 //! `FILS=1` borne la physique à un fil, `--trace` donne le coût de chaque seconde.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
@@ -244,6 +245,36 @@ fn double(bodies: u8, limit: f32) {
     );
 }
 
+/// L'écart moyen des places finales sur plusieurs lâchers : une chute seule tient à un arrondi.
+fn falls(name: &str, seconds: f32, count: u8) {
+    let (mut eased, mut nudged, mut shift) = (Vec::new(), Vec::new(), Vec3::ZERO);
+    let mut volume = 0.0_f32;
+    for i in 0..count {
+        let lift = f32::from(i) * 2e-3;
+        let full = play(name, seconds, true, lift, false);
+        let near = play(name, seconds, true, lift + 1e-5, false);
+        let variable = play(name, seconds, false, lift, false);
+        for (k, place) in full.places.iter().enumerate() {
+            nudged.push(place.distance(near.places[k]) * 1e3);
+            eased.push(place.distance(variable.places[k]) * 1e3);
+            shift += (variable.places[k] - *place) * 1e3;
+            volume = volume.max((variable.volumes[k] - full.volumes[k]).abs() / full.volumes[k]);
+        }
+    }
+    let mean = |list: &[f32]| list.iter().sum::<f32>() / list.len() as f32;
+    let shift = shift / eased.len() as f32;
+    println!(
+        "{name:<11} {} chutes : écart moyen au complet {:.1} mm (dérive {:.1} {:.1} {:.1}), volume {:.4} % au pire ; le complet lâché 0,01 mm plus haut s'écarte de {:.1} mm",
+        eased.len(),
+        mean(&eased),
+        shift.x,
+        shift.y,
+        shift.z,
+        volume * 100.0,
+        mean(&nudged),
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| {
@@ -266,6 +297,10 @@ fn main() {
         |s| vec![s],
     );
     for name in names {
+        if let Some(count) = value("--falls") {
+            falls(&name, seconds, count.parse().expect("nombre"));
+            continue;
+        }
         if args.iter().any(|a| a == "--only-variable") {
             let eased = play(&name, seconds, false, 0.0, trace);
             println!("{name:<11} variable : {:8.1} ms en tout", eased.total);

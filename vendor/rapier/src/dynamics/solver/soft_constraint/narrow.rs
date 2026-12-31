@@ -24,6 +24,37 @@ pub(crate) fn widen(v: Narrow) -> Vector {
     out
 }
 
+/// `out += u · weight[0]`, then `out += v · weight[1]`, in one pass over `out`; same result as two calls
+/// to [`add_scaled`].
+#[inline]
+#[cfg(feature = "dim3")]
+pub(crate) fn add_scaled_twice(
+    out: &mut [Narrow],
+    u: &[Narrow],
+    v: &[Narrow],
+    weight: [f32; 2],
+) {
+    #[inline(always)]
+    fn run(out: &mut [Narrow], u: &[Narrow], v: &[Narrow], [a, b]: [f32; 2]) {
+        let both = u.as_flattened().iter().zip(v.as_flattened());
+        for (o, (u, v)) in out.as_flattened_mut().iter_mut().zip(both) {
+            *o = (*o + *u * a) + *v * b;
+        }
+    }
+    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    {
+        #[target_feature(enable = "avx2")]
+        fn wide(out: &mut [Narrow], u: &[Narrow], v: &[Narrow], weight: [f32; 2]) {
+            run(out, u, v, weight);
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has these instructions.
+            return unsafe { wide(out, u, v, weight) };
+        }
+    }
+    run(out, u, v, weight);
+}
+
 /// `out += u · weight`, on the widest vectors of the processor; one product and one sum per number
 /// everywhere, so the result does not depend on the processor.
 #[inline]

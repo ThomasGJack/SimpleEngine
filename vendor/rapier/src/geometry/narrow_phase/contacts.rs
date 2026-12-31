@@ -250,18 +250,42 @@ impl NarrowPhase {
             let worker_hooks = &();
 
             const BLOCK: usize = 64;
+            // SimpleEngine: a pair with a soft surface costs as much as hundreds of others: those
+            // come first and are taken one by one, else a few soft bodies kept a single core busy.
+            let mut heavy = 0;
+            if soft_ctx.is_some() {
+                let edges = &self.contact_graph.graph.edges;
+                let is_soft = |h| {
+                    colliders
+                        .get(h)
+                        .is_some_and(|c| c.deformable_mesh_ref.is_some())
+                };
+                for i in 0..update_candidates.len() {
+                    let pair = &edges[update_candidates[i] as usize].weight;
+                    if is_soft(pair.collider1) || is_soft(pair.collider2) {
+                        update_candidates.swap(i, heavy);
+                        heavy += 1;
+                    }
+                }
+            }
+            let shares = heavy + (update_candidates.len() - heavy).div_ceil(BLOCK);
             #[allow(unused_mut)]
-            let (mut dirty, mut force_full_rebuild) = if update_candidates.len() > BLOCK {
+            let (mut dirty, mut force_full_rebuild) = if shares > 1 {
                 let cursor = core::sync::atomic::AtomicUsize::new(0);
                 let candidates = &update_candidates[..];
                 let per_thread = rayon::broadcast(|_| {
                     let mut stats = (Vec::new(), false);
                     loop {
-                        let start = cursor.fetch_add(BLOCK, core::sync::atomic::Ordering::Relaxed);
-                        if start >= candidates.len() {
+                        let share = cursor.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                        if share >= shares {
                             break;
                         }
-                        let end = (start + BLOCK).min(candidates.len());
+                        let (start, end) = if share < heavy {
+                            (share, share + 1)
+                        } else {
+                            let start = heavy + (share - heavy) * BLOCK;
+                            (start, (start + BLOCK).min(candidates.len()))
+                        };
                         process_block(&mut stats, &candidates[start..end], worker_hooks);
                     }
                     stats

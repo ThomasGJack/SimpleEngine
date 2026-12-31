@@ -746,7 +746,16 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     let mut cache = world.remove_resource::<Cache>().unwrap_or_default();
     cache.refresh(world);
 
-    let bodies = collect_bodies(world, &mut cache.shapes);
+    // Un liquide versé ou un jet ne porte rien : sans étendue, les corps ne servent pas.
+    let mut fields = world.query_filtered::<(), With<LiquidFlow>>();
+    let holds = waters.iter(world).next().is_some()
+        || tanks.iter(world).next().is_some()
+        || fields.iter(world).next().is_some();
+    let mut bodies = if holds {
+        collect_bodies(world, &mut cache.shapes)
+    } else {
+        Vec::new()
+    };
     // Rendre l'eau du tick précédent : la grille avance alors sans être recopiée.
     world.remove_resource::<Basins>();
     Basins::default().share(world);
@@ -755,6 +764,10 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     slosh::step(world, dt, gravity);
     drops::step(world, &mut cache, (dt, gravity), &mut report);
     ripples::step(world, &mut cache, (dt, -gravity.y), true);
+    // Ce qui vient de tomber a pu ouvrir une étendue.
+    if !holds && fields.iter(world).next().is_some() {
+        bodies = collect_bodies(world, &mut cache.shapes);
+    }
     pools.flows = flow::step_flows(world, &mut cache, &bodies, (dt, -gravity.y), &mut report);
     sea::advance(world);
     sea::prepare(world);

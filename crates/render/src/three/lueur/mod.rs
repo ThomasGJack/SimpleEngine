@@ -32,6 +32,7 @@ use super::keyed::KeyMap;
 use super::lamp::{LAMP_WGSL, LampRows};
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
+use super::profile::GpuTimer;
 use super::raytrace::SceneTlas;
 use super::renderer::ModelInstance;
 use crate::GpuContext;
@@ -1156,6 +1157,12 @@ fn min_scale(m: &Mat4) -> f32 {
         .min(m.z_axis.truncate().length())
 }
 
+/// Vrai si le cache monde n'éclaire qu'un voxel sur quatre à cette image. `fast` : la scène vient de
+/// changer ; `eased` : la qualité automatique cherche du temps ; `renewed` : tout est à refaire.
+fn quarter_lit(fast: bool, eased: bool, renewed: bool) -> bool {
+    !fast || (eased && !renewed)
+}
+
 impl LueurRenderer {
     /// Rebonds calculés par des rayons pour chaque pixel, à cette image et aux suivantes.
     pub(crate) fn set_pixel_bounce(&mut self, on: bool) {
@@ -1388,22 +1395,24 @@ impl LueurRenderer {
     /// Prépare et lance les passes de Lueur pour cette image. Renvoie `true` si les
     /// ressources viennent d'être créées (les groupes du PBR sont à refaire).
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         gpu: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
+        // Phase 184 : relève à part l'assemblage du champ, puis la lumière et les sondes.
+        (encoder, timer): (&mut wgpu::CommandEncoder, Option<&mut GpuTimer>),
         settings: &Lueur,
         eye: Vec3,
         light: &LueurLight,
         (instances, spheres): (&[&ModelInstance], &[crate::three::cull::Sphere]),
         // Phase 73 : occurrences Maille proches et version de l'ensemble.
         (maille, maille_version): (&[NearInstance], u64),
-        timing: (f32, bool, bool),
+        timing: (f32, bool, bool, bool),
         // TLAS et matériaux de leurs objets.
         rays: Option<(SceneTlas<'_>, &wgpu::Buffer)>,
     ) -> bool {
         // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
-        let (dt, continuous, spread) = timing;
+        // Phase 184 : `eased`, la qualité automatique cherche du temps.
+        let (dt, continuous, spread, eased) = timing;
         let device = &gpu.device;
         let created = self.res.is_none();
         if created {
@@ -1584,8 +1593,9 @@ impl LueurRenderer {
         }
         let mut response = settings.response.max(0.01);
         // En régime calme, le cache monde n'éclaire qu'un voxel sur quatre par image
-        // (le plus gros coût de calcul) ; tout est recalculé après un changement.
-        let partial = continuous && self.fast_time <= 0.0;
+        // (le plus gros coût de calcul) ; tout est recalculé après un changement, sauf si le temps
+        // manque déjà : la lumière met alors quelques images de plus à suivre.
+        let partial = continuous && quarter_lit(self.fast_time > 0.0, eased, whole || restart);
         if continuous && self.fast_time > 0.0 {
             response = (response * 0.25).max(0.02);
             self.fast_time -= dt.max(0.0);
@@ -1924,6 +1934,9 @@ impl LueurRenderer {
                 );
             }
         }
+        if let Some(timer) = timer {
+            timer.mark(encoder, "Lueur : assemblage");
+        }
         let light_group = bind(&light_slots, &variant.light.0);
         let relocate_group = bind(RELOCATE_SLOTS, &self.relocate.0);
         let trace_group = bind(&trace_slots, &variant.trace.0);
@@ -2255,6 +2268,16 @@ mod tests {
         read.slice(..).get_mapped_range().unwrap().to_vec()
     }
 
+    /// Un changement coûte quatre fois plus de lumière, sauf quand le temps manque déjà ; une scène
+    /// neuve la calcule toujours en entier.
+    #[test]
+    fn a_change_costs_no_more_light_when_time_is_short() {
+        assert!(quarter_lit(false, false, false));
+        assert!(!quarter_lit(true, false, false));
+        assert!(quarter_lit(true, true, false));
+        assert!(!quarter_lit(true, true, true));
+    }
+
     /// Objets déplacés, tournés, ajoutés et retirés : le champ mis à jour par parties est au
     /// bit près celui qu'on obtient en refaisant tout.
     #[test]
@@ -2291,13 +2314,13 @@ mod tests {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             lueur.prepare(
                 &gpu,
-                &mut encoder,
+                (&mut encoder, None),
                 &settings,
                 eye,
                 &light,
                 (&refs, &[]),
                 (&[], 0),
-                (1.0 / 60.0, true, false),
+                (1.0 / 60.0, true, false, false),
                 None,
             );
             gpu.queue.submit([encoder.finish()]);

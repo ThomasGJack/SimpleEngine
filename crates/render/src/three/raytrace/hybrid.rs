@@ -791,13 +791,21 @@ impl HybridTracer {
         self.path_state = None;
     }
 
-    /// Formes que prendraient les textures des deux tracés pour une image de `size` pixels.
-    pub(crate) fn shapes(&self, size: (u32, u32)) -> [Option<Shape>; 2] {
-        [&self.stage, &self.smooth].map(|stage| {
-            let now = stage.targets.as_ref()?.shape();
+    /// Formes que prendraient les textures des deux tracés pour une image de `size` pixels, avec
+    /// (`bounce`) ou sans la lumière des rebonds, avec (`mirrors`) ou sans les reflets.
+    pub(crate) fn shapes(
+        &self,
+        size: (u32, u32),
+        bounce: bool,
+        mirrors: bool,
+    ) -> [Option<Shape>; 2] {
+        let stages = [(&self.stage, bounce, true), (&self.smooth, false, mirrors)];
+        stages.map(|(stage, bounce, used)| {
+            let now = stage.targets.as_ref().filter(|_| used)?.shape();
             let side = |n: u32| if now.half { n.div_ceil(2) } else { n }.max(1);
             let next = Shape {
                 size: (side(size.0), side(size.1)),
+                bounce,
                 ..now
             };
             (next != now).then_some(next)

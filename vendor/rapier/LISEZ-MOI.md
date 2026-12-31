@@ -88,6 +88,10 @@ qui bouge comme un solide est aussi celle de « Adaptive Rigidification of Elast
   sert s'il existe, avec les mêmes opérations dans le même ordre : le résultat est le même sans lui.
 - `src/dynamics/solver/soft_constraint/narrow.rs` et `soft_contact.rs` : réponses des contacts en
   simple précision, additionnées une seule fois par paquet de contacts.
+- `system/soft_fem_system_assemble.rs` et `soft_fem_sparse.rs` : la matrice et son produit se calculent
+  par colonnes entières, avec AVX2 s'il existe, dans le même ordre : résultat identique.
+- `soft_contact.rs` : un contact dont la poussée ne change pas ne touche plus à tout le corps, et les
+  deux sens du frottement s'ajoutent en un seul passage.
 - `src/dynamics/soft_body/soft_body_shape_matching.rs` : rotation d'une cellule par la méthode de
   Newton, deux ou trois passages au lieu de huit.
 - `src/dynamics/soft_body/soft_body_accessors.rs` : lecture de la charge des contacts, marge.
@@ -129,6 +133,17 @@ leur écart est tenu pendant tout le pas. Les maillages, les formes composées e
 Pour les deux solveurs, sans changer un résultat : les paires retirées libèrent leurs contacts sur tous les
 fils (`release`), et les listes de paires demandent leur mémoire à l'avance (`register_pairs`,
 `apply_pair_transitions`).
+
+Objets mous (phase 184) :
+
+- `src/geometry/narrow_phase/contacts.rs` : les paires qui touchent une surface molle passent d'abord et
+  sont distribuées une par une entre les fils ; les autres restent par lots de 64.
+- `soft_fem/soft_fem_skyline.rs` : `solve_rows` lit ensemble les lignes d'une même particule
+  (`particle_rows`, `dots`, `subtract_rows`). Des boucles et non des fermetures : le compilateur peut
+  laisser une fermeture à part, sans les instructions AVX2 de la fonction qui l'appelle.
+- `soft_fem/system/soft_fem_system_assemble.rs` : `KEPT_ON_LINES`, écart d'une cellule au-delà duquel la
+  matrice est refaite.
+- `soft_body/soft_body_shape_matching.rs` : `extract_rotation` s'arrête après un pas de Newton minuscule.
 
 Deux défauts de la version d'origine, corrigés pour les deux solveurs :
 

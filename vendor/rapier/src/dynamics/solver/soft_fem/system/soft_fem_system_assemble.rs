@@ -1,5 +1,6 @@
 //! The per-substep work: reading the particle state, assembling `A` and the elastic force, the predictor solve and the writeback to the soft body.
 
+use super::super::soft_fem_sparse::lanes;
 use super::SoftFemSystem;
 use super::soft_fem_system_elements::FemCell;
 use crate::alloc_prelude::*;
@@ -11,11 +12,11 @@ use crate::dynamics::solver::soft_constraint::soft_constraints_set::{
 #[cfg(feature = "dim3")]
 use crate::dynamics::solver::soft_constraint::soft_element_constraint::dihedral_gradients;
 use crate::dynamics::solver::soft_constraint::soft_element_constraint::{
-    MAX_CONSTRAINT_PARTICLES, NeoHookeanConstraint, STIFFNESS_UPDATE_STRAIN, SoftElasticConstraint,
-    StrainJacobian, StrainVector, outer_product, strain_pairs, strain_rows_of,
+    MAX_CONSTRAINT_PARTICLES, NeoHookeanConstraint, STIFFNESS_UPDATE_STRAIN, STRAIN_ROWS,
+    StrainVector, outer_product, strain_pairs, strain_rows_of,
 };
 use crate::dynamics::solver::solver_body::SolverBodies;
-use crate::math::{Matrix, Real, Rotation, Vector};
+use crate::math::{DIM, Matrix, Real, Rotation, Vector};
 use crate::utils::RotationOps;
 #[cfg(not(feature = "std"))]
 #[allow(unused_imports)]
@@ -27,6 +28,11 @@ const KEPT_CHANGE: Real = 0.005;
 
 /// SimpleEngine: the same once the body may follow its lines, per unit of slack.
 const KEPT_PER_SLACK: Real = 10.0 / 3.0;
+
+/// SimpleEngine: the least of it for such a body. Its forces stay as exact whatever this value: an
+/// older matrix only changes how each step nears the equilibrium. Past 0.05, falls end farther from
+/// the full computation (22 mm on average at 0.075, 15 here, 12 with the slack alone).
+const KEPT_ON_LINES: Real = 0.035;
 
 /// SimpleEngine: the deformation gradient of a cell, its particles at `x`.
 #[inline(always)]
@@ -55,6 +61,16 @@ pub(super) fn stress_of(gradient: &StrainVector) -> Matrix {
         stress.col_mut(i)[j] = gradient[r] * half;
     }
     stress
+}
+
+/// SimpleEngine: the matrix whose columns are given on four lanes.
+#[inline(always)]
+fn matrix_of(columns: &[[Real; 4]; DIM]) -> Matrix {
+    let of = |d: usize| Vector::from_slice(&columns[d][..DIM]);
+    #[cfg(feature = "dim2")]
+    return Matrix::from_cols(of(0), of(1));
+    #[cfg(feature = "dim3")]
+    return Matrix::from_cols(of(0), of(1), of(2));
 }
 
 impl FemCell {
@@ -96,7 +112,12 @@ impl SoftFemSystem {
     pub(super) fn assemble_operator(&mut self, dt: Real) {
         if self.operator_holds(dt) {
             self.follow_body();
-            let still = self.scan_cells() <= KEPT_CHANGE.max(self.slack * KEPT_PER_SLACK);
+            let kept = if self.slack > 0.0 {
+                KEPT_ON_LINES.max(self.slack * KEPT_PER_SLACK)
+            } else {
+                KEPT_CHANGE
+            };
+            let still = self.scan_cells() <= kept;
             if still && self.on_line {
                 self.refresh_cells();
                 return;
@@ -120,37 +141,7 @@ impl SoftFemSystem {
             let idx = self.matrix.diagonal_index(k as u32) as usize;
             self.matrix.blocks[idx] = Matrix::IDENTITY * *m;
         }
-        for (ci, cell) in self.cells.iter().enumerate() {
-            if cell.mu <= 0.0 {
-                continue;
-            }
-            let rotation = cell.rotation.to_mat();
-            let jacobians: [StrainJacobian; MAX_CONSTRAINT_PARTICLES] = core::array::from_fn(|p| {
-                SoftElasticConstraint::strain_jacobian(&cell.coeffs, p, &rotation)
-            });
-            // Tangent `K_pq = Σᵣₛ Hᵣₛ g̃ᵣ[p] g̃ₛ[q]ᵀ = J_p H J_qᵀ`, scaled by `h² + h β` (the
-            // stiffness and its Rayleigh damping share the same matrix); `K_qp = K_pqᵀ`.
-            let scale = dt * dt + dt * cell.beta;
-            let blocks = &self.cell_blocks[ci];
-            for q in 0..MAX_CONSTRAINT_PARTICLES {
-                let hq = cell.tangent * jacobians[q].transpose();
-                for p in 0..=q {
-                    let slot = blocks[p * MAX_CONSTRAINT_PARTICLES + q];
-                    if slot == u32::MAX {
-                        continue;
-                    }
-                    let raw: Matrix = (jacobians[p] * hq).into();
-                    let block = raw * scale;
-                    self.stiffness[slot as usize] += raw;
-                    self.matrix.blocks[slot as usize] += block;
-                    if p != q {
-                        let mirror = blocks[q * MAX_CONSTRAINT_PARTICLES + p];
-                        self.stiffness[mirror as usize] += raw.transpose();
-                        self.matrix.blocks[mirror as usize] += block.transpose();
-                    }
-                }
-            }
-        }
+        self.assemble_cells(dt);
         self.kept_dt = dt;
         self.start_line();
 
@@ -176,6 +167,92 @@ impl SoftFemSystem {
             }
         }
         self.cg.update_preconditioner(&self.matrix);
+    }
+
+    /// Adds the cells' tangents to the matrix. SimpleEngine: on the widest vectors of the processor,
+    /// same result.
+    fn assemble_cells(&mut self, dt: Real) {
+        #[cfg(all(target_arch = "x86_64", feature = "std"))]
+        {
+            #[target_feature(enable = "avx2")]
+            fn wide(system: &mut SoftFemSystem, dt: Real) {
+                system.add_cells(dt);
+            }
+            if std::is_x86_feature_detected!("avx2") {
+                // SAFETY: the processor has these instructions.
+                return unsafe { wide(self, dt) };
+            }
+        }
+        self.add_cells(dt);
+    }
+
+    #[inline(always)]
+    fn add_cells(&mut self, dt: Real) {
+        for (ci, cell) in self.cells.iter().enumerate() {
+            if cell.mu <= 0.0 {
+                continue;
+            }
+            let rotation = cell.rotation.to_mat();
+            // SimpleEngine: by whole columns, the sums in the order of the matrix products.
+            let axes: [[Real; 4]; DIM] = core::array::from_fn(|d| lanes(rotation.col(d)));
+            let jacobians: [[[Real; 4]; STRAIN_ROWS]; MAX_CONSTRAINT_PARTICLES] =
+                core::array::from_fn(|p| {
+                    let c = cell.coeffs[p];
+                    core::array::from_fn(|r| {
+                        // The strain-constraint gradient of the row, turned.
+                        let (a, b) = strain_pairs()[r];
+                        if a == b {
+                            axes[a].map(|x| x * c[a])
+                        } else {
+                            let (by_a, by_b) = (0.5 * c[b], 0.5 * c[a]);
+                            core::array::from_fn(|l| axes[a][l] * by_a + axes[b][l] * by_b)
+                        }
+                    })
+                });
+            let tangent: [[Real; 8]; STRAIN_ROWS] = core::array::from_fn(|k| {
+                core::array::from_fn(|r| if r < STRAIN_ROWS { cell.tangent[(r, k)] } else { 0.0 })
+            });
+            // Tangent `K_pq = Σᵣₛ Hᵣₛ g̃ᵣ[p] g̃ₛ[q]ᵀ = J_p H J_qᵀ`, scaled by `h² + h β` (the
+            // stiffness and its Rayleigh damping share the same matrix); `K_qp = K_pqᵀ`.
+            let scale = dt * dt + dt * cell.beta;
+            let blocks = &self.cell_blocks[ci];
+            for q in 0..MAX_CONSTRAINT_PARTICLES {
+                // Plain loops: a closure may stay a function of its own, without the wide vectors.
+                let mut hq = [[0.0; 8]; DIM];
+                for (d, column) in hq.iter_mut().enumerate() {
+                    for k in 0..STRAIN_ROWS {
+                        let by = jacobians[q][k][d];
+                        for l in 0..8 {
+                            column[l] += tangent[k][l] * by;
+                        }
+                    }
+                }
+                for p in 0..=q {
+                    let slot = blocks[p * MAX_CONSTRAINT_PARTICLES + q];
+                    if slot == u32::MAX {
+                        continue;
+                    }
+                    let mut columns = [[0.0; 4]; DIM];
+                    for (d, column) in columns.iter_mut().enumerate() {
+                        for k in 0..STRAIN_ROWS {
+                            let by = hq[d][k];
+                            for l in 0..4 {
+                                column[l] += jacobians[p][k][l] * by;
+                            }
+                        }
+                    }
+                    let raw = matrix_of(&columns);
+                    let block = raw * scale;
+                    self.stiffness[slot as usize] += raw;
+                    self.matrix.blocks[slot as usize] += block;
+                    if p != q {
+                        let mirror = blocks[q * MAX_CONSTRAINT_PARTICLES + p];
+                        self.stiffness[mirror as usize] += raw.transpose();
+                        self.matrix.blocks[mirror as usize] += block.transpose();
+                    }
+                }
+            }
+        }
     }
 
     /// SimpleEngine: the centre of mass of the body.

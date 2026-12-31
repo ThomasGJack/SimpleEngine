@@ -79,34 +79,51 @@ fn luminance(c: vec3<f32>) -> f32 {
 // moyenne met longtemps à effacer. Ce que ce point a de trop est partagé entre les neuf pixels
 // autour de lui, sans rien perdre ; dans une image unique, que rien ne vient moyenner, il est
 // coupé. Un reflet net garde ses points, qui sont vrais.
-fn without_specks(p: vec2<i32>, refl: vec4<f32>, roughness: f32) -> vec4<f32> {
-    if roughness < 0.05 {
-        return refl;
-    }
-    // Le plus fort des neuf pixels, et la luminance des deux suivants.
-    var brightest = vec3<f32>(0.0);
-    var top = vec3<f32>(0.0);
-    for (var k = 0; k < 9; k++) {
-        let q = clamp(p + vec2<i32>(k % 3 - 1, k / 3 - 1), vec2<i32>(0), vec2<i32>(params.size.xy) - 1);
-        let c = textureLoad(refl_in, q, 0).rgb;
-        let l = luminance(c);
-        if l > top.x {
-            top = vec3<f32>(l, top.xy);
-            brightest = c;
-        } else if l > top.y {
-            top = vec3<f32>(top.x, l, top.y);
-        } else {
-            top.z = max(top.z, l);
-        }
-    }
+fn without_specks(refl: vec4<f32>, near: Nine) -> vec4<f32> {
     // Deux points voisins peuvent aussi être dus au hasard : la troisième luminance fait la limite.
+    let top = near.top;
     let kept = refl.rgb * min(1.0, top.z / max(luminance(refl.rgb), 1e-6));
     if (params.size.w & 2u) != 0u {
         return vec4<f32>(kept, refl.a);
     }
-    let excess = brightest * (1.0 - top.y / max(top.x, 1e-6)) / 9.0;
+    let excess = near.brightest * (1.0 - top.y / max(top.x, 1e-6)) / 9.0;
     let own = refl.rgb * min(1.0, top.y / max(luminance(refl.rgb), 1e-6));
     return vec4<f32>(own + excess, refl.a);
+}
+
+// Ce que montrent les neuf pixels autour d'un reflet, lus une seule fois.
+struct Nine {
+    // Le plus fort, sa luminance et celles des deux suivants.
+    brightest: vec3<f32>,
+    top: vec3<f32>,
+    // Somme, somme des carrés et nombre de ceux qui ont un reflet.
+    sum: vec4<f32>,
+    squares: vec4<f32>,
+    total: f32,
+};
+
+fn nine_around(p: vec2<i32>) -> Nine {
+    var out: Nine;
+    for (var k = 0; k < 9; k++) {
+        let o = p + vec2<i32>(k % 3 - 1, k / 3 - 1);
+        let q = clamp(o, vec2<i32>(0), vec2<i32>(params.size.xy) - 1);
+        let c = textureLoad(refl_in, q, 0);
+        let l = luminance(c.rgb);
+        if l > out.top.x {
+            out.top = vec3<f32>(l, out.top.xy);
+            out.brightest = c.rgb;
+        } else if l > out.top.y {
+            out.top = vec3<f32>(out.top.x, l, out.top.y);
+        } else {
+            out.top.z = max(out.top.z, l);
+        }
+        if all(q == o) && c.a > 0.0 {
+            out.sum += c;
+            out.squares += c * c;
+            out.total += 1.0;
+        }
+    }
+    return out;
 }
 
 // Pas de la passe réservée aux pixels tout juste découverts.
@@ -374,27 +391,12 @@ fn slide(src: vec2<i32>, here: Spot, z: f32, step: vec3<f32>, seen: vec3<f32>) -
 // Écarts types gardés autour de la moyenne des reflets voisins.
 const CLIP_SPREAD: f32 = 1.25;
 
-// Historique ramené parmi les reflets que l'image actuelle montre autour de `p` : un reflet peut
+// Historique ramené parmi les reflets que l'image actuelle montre autour du pixel : un reflet peut
 // changer sans que rien ne glisse, par exemple l'ombre de l'objet lui-même.
-fn clip(p: vec2<i32>, past: vec4<f32>) -> vec4<f32> {
-    var sum = vec4<f32>(0.0);
-    var squares = vec4<f32>(0.0);
-    var total = 0.0;
-    for (var k = 0; k < 9; k++) {
-        let q = p + vec2<i32>(k % 3 - 1, k / 3 - 1);
-        if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
-            continue;
-        }
-        let c = textureLoad(refl_in, q, 0);
-        if c.a <= 0.0 {
-            continue;
-        }
-        sum += c;
-        squares += c * c;
-        total += 1.0;
-    }
-    let mean = sum / max(total, 1.0);
-    let spread = CLIP_SPREAD * sqrt(max(squares / max(total, 1.0) - mean * mean, vec4<f32>(0.0)));
+fn clip(near: Nine, past: vec4<f32>) -> vec4<f32> {
+    let total = max(near.total, 1.0);
+    let mean = near.sum / total;
+    let spread = CLIP_SPREAD * sqrt(max(near.squares / total - mean * mean, vec4<f32>(0.0)));
     return clamp(past, mean - spread, mean + spread);
 }
 
@@ -429,7 +431,13 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let z = (params.view_proj * vec4<f32>(world, 1.0)).w;
     let nr = textureLoad(normal_tex, src, 0);
     let n = normalize(nr.xyz);
-    let refl = without_specks(p, textureLoad(refl_in, p, 0), nr.w);
+    var refl = textureLoad(refl_in, p, 0);
+    let rough = nr.w >= 0.05;
+    var near: Nine;
+    if rough {
+        near = nine_around(p);
+        refl = without_specks(refl, near);
+    }
     var count = 1.0;
     var out_refl = refl;
     var out_ao = ao;
@@ -472,7 +480,10 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     seen = recall(from_uv, n, (params.prev_view_proj * vec4<f32>(there - step, 1.0)).w);
                     let slipped = length((from_uv - uv) * vec2<f32>(params.full.xy)) + length(step);
                     if slipped > 0.05 && refl.a > 0.0 {
-                        seen.refl = clip(p, seen.refl);
+                        if !rough {
+                            near = nine_around(p);
+                        }
+                        seen.refl = clip(near, seen.refl);
                         // Relire entre deux pixels à chaque image étale un peu le détail.
                         most = mix(most, min(most, SLIDING_FRAMES), min(slipped, 1.0));
                     }
@@ -502,8 +513,17 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if !SHARP_ONLY {
         center_bounce = textureLoad(bounce_in, p, 0);
     }
-    let z = view_depth(p);
-    if z < 0.0 || left_out(source_pixel(p)) {
+    // La reprise a déjà rangé la profondeur, négative sans reflet à suivre.
+    var z: f32;
+    var skip: bool;
+    if SHARP_ONLY {
+        z = textureLoad(meta_hist, p, 0).x;
+        skip = z < 0.0;
+    } else {
+        z = view_depth(p);
+        skip = z < 0.0 || left_out(source_pixel(p));
+    }
+    if skip {
         textureStore(refl_out, p, center_refl);
         textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
         store_bounce(p, center_bounce);

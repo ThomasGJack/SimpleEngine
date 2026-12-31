@@ -55,7 +55,7 @@ sont tous chronométrés d'office. Ailleurs, l'ajouter au filtre des tests chron
 `.config/nextest.toml`, aux deux endroits (le script refuse de démarrer s'ils diffèrent). Mieux :
 faire avancer le jeu tick par tick sans regarder l'horloge ; le test n'a alors besoin de rien.
 
-La durée de chaque test est gardée avec la CI (artefact `durees-des-tests`).
+La durée de chaque test est gardée avec la CI (artefacts `durees-des-tests-<part>`).
 
 ### Dépendances optimisées en debug
 
@@ -82,8 +82,10 @@ PR, que `main` ait déjà été dans la PR et que la CI de cette PR soit réussi
 `chore/integration-lot-*` ou `chore/version-*` de ce dépôt. Une suite complète lancée à la main (« Run
 workflow ») sur le dernier commit de la branche compte aussi : si elle est verte, marquer la PR prête ne
 refait pas les tests. C'est la voie à prendre quand le PC fixe est occupé (champ « runner » =
-`ubuntu-latest`, 3 à 4 h). Une seule condition manquante, et la CI complète tourne. Le
-format, l'audit des failles et le client navigateur tournent toujours.
+`ubuntu-latest`) : quatre machines GitHub se partagent alors les tests (`SE_PART=2/4` de
+`scripts/ci-essais.sh`), et le job « Clippy et tests » n'est vert que si les quatre parts le sont.
+Une seule condition manquante, et la CI complète tourne. Le format, l'audit des failles et le client
+navigateur tournent toujours.
 
 ### Briques non Rust
 

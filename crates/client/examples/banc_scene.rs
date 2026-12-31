@@ -3,9 +3,18 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
-//!     [--seconds 8] [--mode cost|double|surge|image|camera|tick] [--budget 16.6] [--png dossier]
-//!     [--beside 4]
+//!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--beside 4] [--repeat 8] [--present vsync|fast|immediate] [--latency 1|2|3]
 //! ```
+//!
+//! `--repeat` : en mode `surge`, ne double que toute la scène, autant de fois. L'image la plus longue
+//! varie du simple au double d'une fois à l'autre : une seule ne dit rien.
+//!
+//! `--present` et `--latency` : façon de montrer les images (`surge` et `image`), et combien peuvent
+//! attendre leur tour. Pour savoir si une image longue vient du moteur ou de l'affichage. Autour de
+//! chaque image longue, le banc donne le travail et les pauses de la carte : un long travail accuse
+//! l'image (ou un autre programme qui prend la carte), une longue pause accuse ce qui l'alimente ou
+//! la montre.
 //!
 //! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu ;
 //! sans cette option, comme dans un jeu).
@@ -18,10 +27,13 @@
 //!   une vraie fenêtre, en temps réel, avec le rendu sur son propre fil comme dans un jeu ;
 //! - `image` : la même fenêtre sans budget ni double : ce que coûte une image, passe par passe, et
 //!   les images refusées par la carte. Pour comparer deux versions du moteur ;
+//! - `levels` : la scène à chaque palier de la qualité automatique : ce que la carte y gagne, et les
+//!   passes qui coûtent encore ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,8 +59,8 @@ use se_ecs::{
 use se_liquid::{LiquidDetail, LiquidEye};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, Physics3dConfig};
 use se_render::{
-    FrameStatus, ImageData, OffscreenRenderer, PostSettings, Quality, RenderError, RenderProfile,
-    WindowRenderer,
+    FrameStatus, GpuImage, ImageData, OffscreenRenderer, PostSettings, PresentChoice, Quality,
+    RenderError, RenderProfile, WindowRenderer,
 };
 use se_vehicle::{
     GroundResource, RealCarParams, SimpleGround, Vehicle, VehicleAi, VehicleHull, VehicleParams,
@@ -88,6 +100,9 @@ struct Options {
     mode: String,
     budget: Option<f32>,
     png: Option<PathBuf>,
+    repeat: u32,
+    present: PresentChoice,
+    latency: u32,
 }
 
 fn parse() -> Result<Options> {
@@ -98,6 +113,9 @@ fn parse() -> Result<Options> {
         mode: "cost".to_owned(),
         budget: None,
         png: None,
+        repeat: 0,
+        present: PresentChoice::Immediate,
+        latency: 2,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -119,9 +137,15 @@ fn parse() -> Result<Options> {
             "--mode" => o.mode = value,
             "--budget" => o.budget = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
+            "--repeat" => o.repeat = value.parse()?,
+            "--present" => {
+                o.present = PresentChoice::parse(&value)
+                    .with_context(|| format!("affichage « {value} » inconnu"))?;
+            }
+            "--latency" => o.latency = value.parse::<u32>()?.clamp(1, 3),
             "--beside" => se_core::set_beside_threads(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png"
+                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png, --beside, --repeat, --present, --latency"
             ),
         }
     }
@@ -309,6 +333,8 @@ struct Game {
     frame: u32,
     /// Tout au plus fin.
     whole: bool,
+    /// Palier de la qualité automatique, imposé (mode `levels`).
+    level: u8,
 }
 
 fn asked(quality: Quality) -> RenderQuality {
@@ -334,6 +360,7 @@ impl Game {
             post: PostSettings::preset(o.quality),
             frame: 0,
             whole: everything,
+            level: 0,
         })
     }
 
@@ -360,7 +387,7 @@ impl Game {
         // Comme dans la fenêtre du jeu : la mesure de l'image d'avant règle celle-ci.
         let last = renderer.renderer_3d()?.profile();
         follow(&mut self.engine.world, &mut self.post, last);
-        let post = &self.post;
+        let (post, level) = (&self.post, self.level);
         with_offscreen_frame(
             renderer,
             size,
@@ -369,6 +396,7 @@ impl Game {
             |r, f| {
                 let mut f = f.clone();
                 f.post = post.clone();
+                se_render::apply_level(&mut f.post, level);
                 f.time = time;
                 if read {
                     return r.render_3d(&f).map(Some);
@@ -589,6 +617,59 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Coût de la carte à chaque palier de la qualité automatique, la scène rejouée à l'identique ; le
+/// palier 0 est repris à la fin : l'écart entre ses deux passages est le bruit de l'essai.
+fn levels(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
+    blank(renderer, o)?;
+    let all = SYSTEMS.map(|(_, n)| n);
+    let mut full = None;
+    for level in (0..=se_render::MAX_BUDGET_LEVEL).chain([0]) {
+        let mut game = Game::new(o, &all, false)?;
+        game.level = level;
+        // La lumière suit plus vite, et coûte plus, pendant les deux premières secondes d'une scène
+        // qui bouge : elles ne comptent pas.
+        for _ in 0..3 * FPS {
+            game.advance();
+            game.draw(renderer, o.size, false)?;
+        }
+        renderer.gpu().wait_idle()?;
+        renderer.renderer_3d()?.finish_pipelines();
+        let errors = renderer.gpu().health.report().validation_errors;
+        let mut profile = Profile::default();
+        for _ in 0..o.seconds * FPS {
+            game.advance();
+            game.draw(renderer, o.size, false)?;
+            renderer.gpu().wait_idle()?;
+            profile.add(renderer.renderer_3d()?.profile());
+        }
+        let refused = renderer.gpu().health.report().validation_errors - errors;
+        let gpu = mean(&profile.gpu);
+        let full = *full.get_or_insert(gpu);
+        println!(
+            "palier {level} : carte {gpu:.2} ms ({:+.1} %), {refused} erreurs de la carte",
+            100.0 * (gpu / full.max(1e-6) - 1.0)
+        );
+        println!("    {}", dearest(&profile.passes, profile.images));
+        if let Some(dir) = &o.png
+            && let Some(shot) = game.draw(renderer, o.size, true)?
+        {
+            std::fs::create_dir_all(dir)?;
+            std::fs::write(dir.join(format!("palier-{level}.png")), shot.to_png()?)?;
+        }
+    }
+    Ok(())
+}
+
+/// Les douze passes les plus chères, en ms par image.
+fn dearest(all: &[(String, f64)], images: u32) -> String {
+    let mut all = all.to_vec();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let list: Vec<String> = (all.iter().take(12))
+        .map(|(name, ms)| format!("{name} {:.2}", ms / f64::from(images.max(1))))
+        .collect();
+    list.join(", ")
+}
+
 fn double(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     let all = SYSTEMS.map(|(_, n)| n);
     blank(renderer, o)?;
@@ -628,6 +709,8 @@ const OVER: f64 = 1.05;
 struct Note {
     level: u8,
     gpu: f32,
+    /// Son numéro pour la carte.
+    image: u64,
     pipelines: f32,
     dearest: (String, f32),
 }
@@ -638,6 +721,7 @@ impl Note {
             return Self {
                 level: 0,
                 gpu: 0.0,
+                image: 0,
                 pipelines: 0.0,
                 dearest: (String::new(), 0.0),
             };
@@ -647,6 +731,7 @@ impl Note {
         Self {
             level: p.budget.level,
             gpu: p.gpu_ms,
+            image: three.gpu_image(),
             pipelines: p.pipelines_ms,
             dearest: dearest.map_or((String::new(), 0.0), |s| (s.name.clone(), s.ms)),
         }
@@ -674,6 +759,8 @@ struct Live {
     parts: Vec<[f64; 3]>,
     /// Ce que le rendu dit de chaque image.
     notes: Vec<Note>,
+    /// Passage de chaque image sur la carte.
+    cards: BTreeMap<u64, GpuImage>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
 }
@@ -707,6 +794,7 @@ impl Live {
             moments: Vec::new(),
             parts: Vec::new(),
             notes: Vec::new(),
+            cards: BTreeMap::new(),
             beside: 0,
         })
     }
@@ -727,12 +815,78 @@ impl Live {
             let before = i.checked_sub(1).map_or(0.0, |b| self.times[b]);
             format!(
                 "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1} et attente de \
-                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; palier {} ; image d'avant {before:.1})",
-                self.times[i], note.dearest.0, note.dearest.1, note.pipelines, note.level
+                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; palier {} ; image d'avant {before:.1} ; \
+                 carte {})",
+                self.times[i],
+                note.dearest.0,
+                note.dearest.1,
+                note.pipelines,
+                note.level,
+                self.card(i)
             )
         };
         let list: Vec<String> = all.into_iter().take(5).map(say).collect();
         list.join(" ; ")
+    }
+
+    /// La carte autour de l'image `i` : travail et pause d'avant (ms) des trois images que
+    /// l'attente de la surface peut concerner, puis de la sienne.
+    fn card_around(&self, i: usize) -> Vec<Option<(f64, f64)>> {
+        let image = self.notes[i].image;
+        (image.saturating_sub(3)..=image)
+            .map(|n| {
+                let own = self.cards.get(&n)?;
+                let before = self.cards.get(&n.checked_sub(1)?)?;
+                Some((own.end_ms - own.start_ms, own.start_ms - before.end_ms))
+            })
+            .collect()
+    }
+
+    fn card(&self, i: usize) -> String {
+        let say = |c: &Option<(f64, f64)>| {
+            c.map_or("?".to_owned(), |(work, idle)| {
+                format!("{work:.1} après {idle:.1} de pause")
+            })
+        };
+        let all: Vec<String> = self.card_around(i).iter().map(say).collect();
+        all.join(", ")
+    }
+
+    /// Images nettement plus longues que les autres : combien, et ce qu'y prend l'affichage.
+    fn say_waits(&self) {
+        let mut sorted = self.times.clone();
+        sorted.sort_by(f64::total_cmp);
+        let usual = sorted.get(sorted.len() / 2).copied().unwrap_or_default();
+        let long: Vec<usize> = (0..self.times.len())
+            .filter(|i| self.times[*i] > usual * 2.0)
+            .collect();
+        let waits: Vec<f64> = long.iter().map(|i| self.parts[*i][1]).collect();
+        let renders: Vec<f64> = long.iter().map(|i| self.parts[*i][0]).collect();
+        println!(
+            "    {} images de plus de deux fois la médiane, dont attente de la surface {:.1} ms et rendu {:.1} en moyenne",
+            long.len(),
+            mean(&waits),
+            mean(&renders)
+        );
+        let around: Vec<(f64, f64)> = (long.iter())
+            .map(|i| {
+                let known = self.card_around(*i).into_iter().flatten();
+                known.fold((0.0, 0.0), |(w, p), (work, idle)| {
+                    (work.max(w), idle.max(p))
+                })
+            })
+            .collect();
+        let (work, idle): (Vec<f64>, Vec<f64>) = around.into_iter().unzip();
+        println!(
+            "    sur la carte autour d'elles : plus long travail {:.1} ms, plus longue pause {:.1} en moyenne ({} images suivies sur {})",
+            mean(&work),
+            mean(&idle),
+            (self.notes.iter())
+                .filter(|n| self.cards.contains_key(&n.image))
+                .count(),
+            self.times.len()
+        );
+        println!("    les plus longues : {}", self.longest());
     }
 
     /// Chaque changement de palier de la qualité automatique : instant, durée de l'image, carte.
@@ -863,6 +1017,9 @@ impl Live {
         };
         let part = (parts_of(renderer, drawn_at), Note::new(renderer));
         self.count(Instant::now(), moment, part);
+        for card in renderer.renderer_3d()?.take_gpu_images() {
+            self.cards.insert(card.image, card);
+        }
         Ok(())
     }
 }
@@ -960,12 +1117,7 @@ impl Profile {
             errors.saturating_sub(self.errors)
         );
         for (what, all) in [("carte", &self.passes), ("processeur", &self.stages)] {
-            let mut all = all.clone();
-            all.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let list: Vec<String> = (all.iter().take(12))
-                .map(|(name, ms)| format!("{name} {:.2}", ms / images))
-                .collect();
-            println!("    {what} : {}", list.join(", "));
+            println!("    {what} : {}", dearest(all, self.images));
         }
     }
 }
@@ -974,7 +1126,11 @@ impl Surge {
     fn new(options: Options) -> Self {
         let all = SYSTEMS.map(|(_, n)| n);
         let mut cases = vec![("tout", all.map(|n| n * 2))];
-        for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(FLESH) {
+        let each = if options.repeat == 0 { FLESH } else { 0 };
+        for _ in 1..options.repeat {
+            cases.extend_from_within(..1);
+        }
+        for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(each) {
             let mut to = all;
             to[k] *= 2;
             if k == PEOPLE {
@@ -1009,7 +1165,14 @@ impl Surge {
             .with_inner_size(PhysicalSize::new(w, h));
         let window = Arc::new(event_loop.create_window(look)?);
         let mut renderer = WindowRenderer::new(Arc::clone(&window))?;
-        renderer.set_vsync(false);
+        let shown = renderer.set_present(self.options.present);
+        renderer.set_frame_latency(self.options.latency);
+        let (gpu, three) = renderer.gpu_and_3d()?;
+        three.follow_gpu_images(gpu);
+        println!(
+            "affichage {shown:?}, {} images en attente au plus",
+            self.options.latency
+        );
         let screen = window.current_monitor();
         if let Some(mhz) = screen.and_then(|m| m.refresh_rate_millihertz()) {
             let screen = Duration::from_secs_f64(1e3 / f64::from(mhz.max(20_000)));
@@ -1053,6 +1216,7 @@ impl Surge {
                 let errors = renderer.gpu().health.report().validation_errors;
                 let ticks = live.engine.world.get_resource::<TickProfile>();
                 profile.say(&live.times, ticks.context("tick non mesuré")?, errors);
+                live.say_waits();
                 return Ok(false);
             }
             profile.add(renderer.renderer_3d()?.profile());
@@ -1388,9 +1552,12 @@ fn main() -> Result<()> {
     match o.mode.as_str() {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
+        "levels" => levels(&mut renderer, &o),
         "camera" => camera(&mut renderer, &o),
         other => {
-            bail!("mode « {other} » inconnu ; modes : cost, double, surge, image, camera, tick")
+            bail!(
+                "mode « {other} » inconnu ; modes : cost, double, surge, image, levels, camera, tick"
+            )
         }
     }
 }

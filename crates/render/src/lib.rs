@@ -136,7 +136,7 @@ pub use three::{
     build_clusters, cluster_index, depth_slice,
 };
 pub use three::{
-    CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster,
+    CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, GpuImage, MAX_LEVELS, MailleCluster,
     MailleInstance, MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer,
     MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, ShaderCount, Side, SizeTest,
     Sphere, TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
