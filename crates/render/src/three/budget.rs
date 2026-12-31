@@ -49,6 +49,13 @@ const RISE_AFTER: f32 = 0.1;
 const RISE_AGAIN: f32 = 0.05;
 /// Une baisse vise un peu sous le temps visé : au ras du budget, la moindre hausse le dépasse.
 const AIM: f32 = 0.95;
+/// Part du temps qui reste à chaque palier avec les rayons : mesures de `banc_scene --mode levels` sur
+/// RTX 5070 Ti, 31 décembre 2026, scène complète en 1080p. Le premier palier y rend bien moins que
+/// les autres : le croire égal aux autres laissait l'image collée au budget.
+const LEFT_WITH_RAYS: [f32; MAX_BUDGET_LEVEL as usize + 1] =
+    [1.0, 0.95, 0.80, 0.68, 0.57, 0.46, 0.46];
+/// Sans les rayons, un palier rend environ un cinquième du temps.
+const LEFT_BY_LEVEL: f32 = 0.8;
 /// Images que la carte met à montrer l'effet d'un changement.
 const LAG: u32 = 2;
 /// Ce qu'une image dure de plus que le travail du GPU, au plus : remise des commandes, affichage.
@@ -91,6 +98,8 @@ pub struct BudgetController {
     lag: u32,
     /// Temps restant (s) où une hausse demande vite une autre baisse.
     again: f32,
+    /// L'image se sert des rayons : ses paliers ne rendent pas le même temps.
+    rays: bool,
 }
 
 /// Durée d'une image (ms) à tenir sous le budget : le temps du GPU, et ce qui l'entoure quand c'est
@@ -115,6 +124,27 @@ impl BudgetController {
             level,
             ..Self::default()
         }
+    }
+
+    /// L'image à venir se sert ou non des rayons.
+    pub(super) fn set_rays(&mut self, rays: bool) {
+        self.rays = rays;
+    }
+
+    /// Premier palier plus bas dont l'image, longue de `ratio` fois le budget au palier actuel,
+    /// passe dessous ; le dernier si aucun ne suffit.
+    fn level_for(&self, ratio: f32) -> u8 {
+        let left = |level: u8| {
+            if self.rays {
+                LEFT_WITH_RAYS[usize::from(level.min(MAX_BUDGET_LEVEL))]
+            } else {
+                LEFT_BY_LEVEL.powi(level.into())
+            }
+        };
+        let now = left(self.level);
+        (self.level + 1..MAX_BUDGET_LEVEL)
+            .find(|level| ratio * left(*level) / now <= AIM)
+            .unwrap_or(MAX_BUDGET_LEVEL)
     }
 
     /// Le dernier changement n'est pas encore à l'image : les mesures en route datent d'avant lui.
@@ -163,9 +193,7 @@ impl BudgetController {
                     RISE_AFTER
                 };
             if (burst || rise) && ratio < STALL && self.level < MAX_BUDGET_LEVEL {
-                // Un palier rend environ un cinquième du temps.
-                let steps = ((ratio / AIM).ln() / 1.25_f32.ln()).ceil() as u8;
-                self.level = self.level.saturating_add(steps).min(MAX_BUDGET_LEVEL);
+                self.level = self.level_for(ratio);
                 self.changed();
                 (self.lag, self.again) = (LAG, COOLDOWN);
                 self.smoothed = settings.target_ms;
@@ -385,6 +413,28 @@ mod tests {
             let back = back.unwrap();
             let back = back as f32 / rate;
             assert!(back <= 0.25, "charge {load} à {rate} images/s : {back} s");
+        }
+    }
+
+    /// Avec les rayons, le premier palier rend peu : une hausse de quelques centièmes doit quand même
+    /// ramener l'image nettement sous le budget, et pas juste à son ras.
+    #[test]
+    fn with_rays_a_rise_ends_clearly_under_budget() {
+        let b = on();
+        for load in [1.04_f32, 1.1, 1.18, 1.3, 1.5, 2.0] {
+            let mut c = BudgetController::default();
+            c.set_rays(true);
+            let mut shown = [0_u8; 3];
+            let mut last = 0.0;
+            for _ in 0..70 {
+                let left = LEFT_WITH_RAYS[usize::from(shown[2])];
+                last = b.target_ms * load * left;
+                shown = [c.update(&b, last, 1.0 / 140.0), shown[0], shown[1]];
+            }
+            assert!(last <= b.target_ms * AIM, "charge {load} : {last} ms");
+            // Et sans aller plus bas qu'il ne faut.
+            let above = LEFT_WITH_RAYS[usize::from(c.level()) - 1];
+            assert!(load * above > AIM, "charge {load} : palier {}", c.level());
         }
     }
 

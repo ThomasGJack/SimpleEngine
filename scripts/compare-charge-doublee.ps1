@@ -4,8 +4,8 @@
 # qualite automatique. Ouvre une fenetre, a laisser visible.
 # Usage :  powershell -File scripts\compare-charge-doublee.ps1 [-Tours 3] [-Fois 6] [-Compiler]
 # Le script cree ses clones manquants sous E:\se-184-image et ne supprime rien.
-param([string]$Racine = "E:\se-184-image", [string]$Branche = "perf/paliers-rayons",
-      [string]$Avant = "7f37d8f94", [int]$Tours = 3, [int]$Fois = 6, [int]$Secondes = 4, [switch]$Compiler)
+param([string]$Racine = "E:\se-184-image", [string]$Branche = "perf/choix-du-palier",
+      [string]$Avant = "e170c2e64", [int]$Tours = 3, [int]$Fois = 6, [int]$Secondes = 4, [switch]$Compiler)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force $Racine | Out-Null

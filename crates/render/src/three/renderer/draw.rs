@@ -84,6 +84,7 @@ impl Renderer3d {
             0
         } else {
             let wanted = if first_view {
+                self.budget.set_rays(settings.ray_tracing.wants_hybrid());
                 self.budget.update(&settings.budget, measured, dt)
             } else {
                 self.budget.level()
