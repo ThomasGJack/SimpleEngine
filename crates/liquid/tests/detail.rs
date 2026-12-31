@@ -14,7 +14,11 @@ use se_physics::{
 };
 
 fn engine(cells: usize) -> Engine {
-    let mut engine = Engine::new(20.0).unwrap();
+    engine_at(20.0, cells)
+}
+
+fn engine_at(rate: f64, cells: usize) -> Engine {
+    let mut engine = Engine::new(rate).unwrap();
     register_physics3d_components(&mut engine.registry).unwrap();
     install_liquids(&mut engine);
     add_physics3d_systems(&mut engine, Physics3dConfig::default());
@@ -596,4 +600,51 @@ fn a_fall_in_slow_motion_does_not_pile_up() {
     assert!(worst < 1e-3);
     // Moins d'une demi-seconde du ruisseau : une chute de 50 cm en dure un tiers.
     assert!(most > 1e-4 && most < 0.008, "{most} m³ dans la chute");
+}
+
+/// Vingt petites flaques côte à côte finissent toutes par dormir.
+#[test]
+fn twenty_small_puddles_all_fall_asleep() {
+    let mut engine = engine_at(60.0, 6_000);
+    block(
+        &mut engine,
+        Vec3::new(0.0, -0.495, 0.0),
+        Vec3::new(10.0, 0.5, 10.0),
+    );
+    let mut puddles = Vec::new();
+    for i in 0..20_u8 {
+        let (column, row) = (f32::from(i % 5), f32::from(i / 5));
+        let place = Vec3::new((column - 2.0) * 0.094, 0.005, (row - 1.5) * 0.094);
+        for s in [-0.04, 0.04] {
+            let middle = place + Vec3::Y * 0.007;
+            block(
+                &mut engine,
+                middle + Vec3::X * s,
+                Vec3::new(0.001, 0.007, 0.04),
+            );
+            block(
+                &mut engine,
+                middle + Vec3::Z * s,
+                Vec3::new(0.04, 0.007, 0.001),
+            );
+        }
+        let mut drops = LiquidDrops::new(["honey", "water"][usize::from(i % 2)]);
+        drops.spill(place.with_y(0.03), 4e-6, Vec3::ZERO);
+        puddles.push(engine.world.spawn((at(place), drops)).id());
+    }
+    look_from(&mut engine, Vec3::new(0.0, 0.32, -0.42));
+    // À ce budget, toutes sont plus minces que leurs cellules : elles tremblent sans aller nulle part.
+    let mut waited = 0;
+    while waited < 60 * 20
+        && (puddles.iter()).any(|e| !engine.world.get::<LiquidDrops>(*e).unwrap().is_asleep())
+    {
+        engine.tick();
+        waited += 1;
+    }
+    println!("endormies en {:.1} s", f64::from(waited) / 60.0);
+    let awake: Vec<_> = (puddles.iter().enumerate())
+        .filter(|(_, e)| !engine.world.get::<LiquidDrops>(**e).unwrap().is_asleep())
+        .map(|(i, _)| i)
+        .collect();
+    assert!(awake.is_empty(), "encore éveillées : {awake:?}");
 }

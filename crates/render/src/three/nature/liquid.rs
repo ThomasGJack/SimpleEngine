@@ -1457,7 +1457,8 @@ impl LiquidRenderer {
         rounds
     }
 
-    /// Ciel que reflètent les étendues de `water` à l'écran, vues du dessus.
+    /// Ciel que reflètent les étendues de `water` à l'écran, vues du dessus ; à défaut, celui des
+    /// liquides versés.
     pub(crate) fn mirrors_sky(view_proj: Mat4, eye: Vec3, water: &[WaterSurface]) -> Mirror {
         let frustum = Frustum::from_view_proj(view_proj);
         let shown = |w: &&WaterSurface| {
@@ -1476,7 +1477,16 @@ impl LiquidRenderer {
             all_rough &= rough(w);
         }
         match (any, all_rough) {
-            (false, _) => Mirror::None,
+            (false, _) => {
+                let poured = |w: &WaterSurface| {
+                    (w.flowing.as_ref()).is_some_and(|f| f.drops && !f.meshes.is_empty())
+                };
+                if water.iter().any(poured) {
+                    Mirror::Around
+                } else {
+                    Mirror::None
+                }
+            }
             (true, false) => Mirror::Still,
             (true, true) => Mirror::Rough,
         }

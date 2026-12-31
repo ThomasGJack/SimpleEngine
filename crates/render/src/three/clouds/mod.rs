@@ -390,6 +390,8 @@ pub(crate) struct CloudRenderer {
     views: Views,
     engine: Option<Engine>,
     active: bool,
+    /// Une carte a changé de taille : les groupes sont à refaire.
+    grown: bool,
     frame: u32,
     /// Dernière carte d'ombre complète ou en cours de reprise.
     shadow: Option<ShadowState>,
@@ -667,6 +669,7 @@ impl CloudRenderer {
             views,
             engine: None,
             active: false,
+            grown: false,
             frame: 0,
             shadow: None,
         }
@@ -801,6 +804,18 @@ impl CloudRenderer {
         }
     }
 
+    /// Envoie les cartes des nuages et de l'eau au sol qui ont changé. À appeler avant de remettre au
+    /// GPU le début de l'image : les convertir pendant qu'il attend la suite le laisserait sans rien
+    /// faire. Sans effet au second appel d'une même image.
+    pub(crate) fn send(&mut self, gpu: &GpuContext, scene: &CloudScene) {
+        let near = self.views.near.update(gpu, &scene.near);
+        let far = self.views.far.update(gpu, &scene.far);
+        self.grown |= self.views.wet.update(gpu, &scene.wet) || near || far;
+        if let Some(engine) = &mut self.engine {
+            engine.show_water(gpu, &scene.water);
+        }
+    }
+
     /// Envoie les cartes et calcule l'ombre. `nature` : groupe commun du ciel ; `steps` : pas de
     /// la marche ; `moving` : l'image suit la précédente.
     pub(crate) fn prepare(
@@ -829,10 +844,8 @@ impl CloudRenderer {
         uniform.wet_map[3] = (state.band * rows) as f32;
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-        let near = self.views.near.update(gpu, &scene.near);
-        let far = self.views.far.update(gpu, &scene.far);
-        let grown = self.views.wet.update(gpu, &scene.wet) || near || far;
-        if grown {
+        self.send(gpu, scene);
+        if std::mem::take(&mut self.grown) {
             self.group = self.bind(&gpu.device, true);
             let write = self.bind(&gpu.device, false);
             if let Some(engine) = &mut self.engine {
@@ -842,7 +855,6 @@ impl CloudRenderer {
         let Some(engine) = &mut self.engine else {
             return;
         };
-        engine.show_water(gpu, &scene.water);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("se_render.cloud_shadow"),
             timestamp_writes: None,

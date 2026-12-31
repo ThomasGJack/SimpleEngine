@@ -160,8 +160,11 @@ fn left_out(src: vec2<i32>) -> bool {
     return params.full.w != 0u && !shows_detail(surface.xyz, surface.w);
 }
 
+// Reflets nets seuls : ni rebonds ni occlusion à suivre, donc rien à en lire ni à en écrire.
+override SHARP_ONLY: bool = false;
+
 fn with_bounce() -> bool {
-    return (params.size.w & 4u) != 0u;
+    return !SHARP_ONLY && (params.size.w & 4u) != 0u;
 }
 
 struct Past {
@@ -395,6 +398,12 @@ fn clip(p: vec2<i32>, past: vec4<f32>) -> vec4<f32> {
     return clamp(past, mean - spread, mean + spread);
 }
 
+fn store_bounce(p: vec2<i32>, bounce: vec4<f32>) {
+    if !SHARP_ONLY {
+        textureStore(bounce_out, p, bounce);
+    }
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = params.size.xy;
@@ -403,14 +412,17 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let p = vec2<i32>(id.xy);
     let ao = textureLoad(ao_in, p, 0).rg;
-    var bounce = textureLoad(bounce_in, p, 0);
+    var bounce = vec4<f32>(0.0);
+    if !SHARP_ONLY {
+        bounce = textureLoad(bounce_in, p, 0);
+    }
     let src = source_pixel(p);
     let d = textureLoad(depth_tex, src, 0).r;
     if d >= 1.0 || left_out(src) {
         textureStore(refl_out, p, textureLoad(refl_in, p, 0));
         textureStore(ao_out, p, vec4<f32>(ao, 0.0, 0.0));
         textureStore(meta_out, p, vec4<f32>(-1.0, 0.0, 0.0, 0.0));
-        textureStore(bounce_out, p, bounce);
+        store_bounce(p, bounce);
         return;
     }
     let world = world_at(src, d);
@@ -474,7 +486,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(refl_out, p, out_refl);
     textureStore(ao_out, p, vec4<f32>(out_ao, 0.0, 0.0));
     textureStore(meta_out, p, vec4<f32>(z, min(count, 255.0), fold(n)));
-    textureStore(bounce_out, p, bounce);
+    store_bounce(p, bounce);
 }
 
 @compute @workgroup_size(8, 8)
@@ -486,12 +498,15 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let center_refl = textureLoad(refl_in, p, 0);
     let center_ao = textureLoad(ao_in, p, 0).rg;
-    let center_bounce = textureLoad(bounce_in, p, 0);
+    var center_bounce = vec4<f32>(0.0);
+    if !SHARP_ONLY {
+        center_bounce = textureLoad(bounce_in, p, 0);
+    }
     let z = view_depth(p);
     if z < 0.0 || left_out(source_pixel(p)) {
         textureStore(refl_out, p, center_refl);
         textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
-        textureStore(bounce_out, p, center_bounce);
+        store_bounce(p, center_bounce);
         return;
     }
     // Dernière passe, très large : elle ne sert qu'aux rebonds des pixels tout juste découverts (bord
@@ -503,7 +518,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
         if fresh <= 0.0 {
             textureStore(refl_out, p, center_refl);
             textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
-            textureStore(bounce_out, p, center_bounce);
+            store_bounce(p, center_bounce);
             return;
         }
     }
@@ -522,7 +537,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if params.full.w != 0u && !path && refl_spread < 0.02 {
         textureStore(refl_out, p, center_refl);
         textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
-        textureStore(bounce_out, p, center_bounce);
+        store_bounce(p, center_bounce);
         return;
     }
     // Surface courbe : un voisin tourné de plus que cette tache voit autre chose.
@@ -572,5 +587,5 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(ao_out, p, vec4<f32>(select(sum_ao / max(w_ao, 1e-5), center_ao, widest), 0.0, 0.0));
     // Un voisin sans rebond connu n'a rien à dire (couleur et poids nuls).
     let known = select(0.0, 1.0, center_bounce.a > 0.0);
-    textureStore(bounce_out, p, mix(center_bounce, known * sum_bounce / max(sum_bounce.a, 1e-5), fresh));
+    store_bounce(p, mix(center_bounce, known * sum_bounce / max(sum_bounce.a, 1e-5), fresh));
 }

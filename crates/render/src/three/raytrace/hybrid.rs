@@ -499,6 +499,9 @@ pub(crate) struct HybridTracer {
     denoise_layout: wgpu::BindGroupLayout,
     temporal: ComputePipeline,
     atrous: ComputePipeline,
+    /// Les mêmes pour les reflets nets seuls, sans rien suivre des rebonds.
+    temporal_sharp: ComputePipeline,
+    atrous_sharp: ComputePipeline,
     blit_layout: wgpu::BindGroupLayout,
     blit: RenderPipeline,
     lamps: wgpu::Buffer,
@@ -667,6 +670,19 @@ impl HybridTracer {
             "cs_atrous",
             &[],
         )();
+        let [temporal_sharp, atrous_sharp] = [
+            ("se_render.rt_temporal_sharp_pipeline", "cs_temporal"),
+            ("se_render.rt_atrous_sharp_pipeline", "cs_atrous"),
+        ]
+        .map(|(label, entry)| {
+            compute(
+                label,
+                &[&denoise_layout],
+                &denoise_module,
+                entry,
+                &[("SHARP_ONLY", 1.0)],
+            )()
+        });
         let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_blit"),
             source: wgpu::ShaderSource::Wgsl(BLIT.into()),
@@ -725,6 +741,8 @@ impl HybridTracer {
             denoise_layout,
             temporal,
             atrous,
+            temporal_sharp,
+            atrous_sharp,
             blit_layout,
             blit,
             stage: Stage::new(device),
@@ -1229,10 +1247,10 @@ impl HybridTracer {
             [&t.raw_refl, &t.raw_ao, &t.raw_bounce, &t.probes],
             known,
         );
-        let tracer = if req.smooth_only {
-            &self.sharp
+        let (tracer, smoothing, spreading) = if req.smooth_only {
+            (&self.sharp, &self.temporal_sharp, &self.atrous_sharp)
         } else {
-            &self.hybrid
+            (&self.hybrid, &self.temporal, &self.atrous)
         };
         Self::dispatch(encoder, tracer.get(), &trace, None, size);
         timer.mark(encoder, labels[0]);
@@ -1269,7 +1287,7 @@ impl HybridTracer {
                 &t.meta[cur],
             ],
         );
-        Self::dispatch(encoder, &self.temporal, &temporal, Some(0), size);
+        Self::dispatch(encoder, smoothing, &temporal, Some(0), size);
         let (mut refl, mut ao) = (t.hist_refl[cur].clone(), t.hist_ao[cur].clone());
         let mut bounce = t.hist_bounce[cur].clone();
         if req.denoise {
@@ -1288,7 +1306,7 @@ impl HybridTracer {
                 );
                 Self::dispatch(
                     encoder,
-                    &self.atrous,
+                    spreading,
                     &group,
                     Some((pass * DENOISE_SLOT) as u32),
                     size,

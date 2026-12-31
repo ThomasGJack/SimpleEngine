@@ -260,8 +260,12 @@ fn on_ray(ro: vec3<f32>, rd: vec3<f32>, far: f32) -> vec3<f32> {
 // Pas dans la pluie qui se partagent un calcul de lumière. Sous un nuage, elle ne change que sur des
 // centaines de mètres, et la chercher coûte plus de vingt lectures du ciel.
 const RAIN_SHARE: u32 = 12u;
-// Longueur d'un pas sous les nuages, en pas ordinaires.
+// Longueur d'un pas sous les nuages, en pas ordinaires. Un rideau vu de loin a un bord et des traînées,
+// que des pas plus longs couvrent de grain.
 const RAIN_STRIDE: f32 = 2.0;
+// La même quand l'œil est sous l'averse : tout près, elle n'est qu'un voile sans bord.
+const SOAKED_STRIDE: f32 = 3.0;
+const SOAKED_REACH: f32 = 3000.0;
 
 // Marche dans les nuages depuis `ro` vers `rd`, jusqu'à `limit` mètres, avec `steps` pas.
 fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f32) -> CloudLight {
@@ -289,6 +293,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     var weight = 0.0;
     var inside = false;
     var crowded = false;
+    var soaked = false;
     var clear = 0.0;
     var stride = 0.0;
     var last = 1e-3;
@@ -301,9 +306,10 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         if inside {
             dt = min(min(stride, open * 0.5), max(OPAQUE_STEP / last, 5.0));
         }
-        // Là où il n'y a que de la pluie, aucun bord à trouver : des pas deux fois plus longs.
-        if !inside && on_ray(ro, rd, t).y < lowest && on_ray(ro, rd, t + open * RAIN_STRIDE).y < lowest {
-            dt = open * RAIN_STRIDE;
+        // Là où il n'y a que de la pluie, aucun bord à trouver : des pas plus longs.
+        let long = open * select(RAIN_STRIDE, SOAKED_STRIDE, soaked && t < SOAKED_REACH);
+        if !inside && on_ray(ro, rd, t).y < lowest && on_ray(ro, rd, t + long).y < lowest {
+            dt = long;
         }
         // Le dernier pas s'arrête au décor : au-delà, la pluie ne cache rien.
         dt = min(dt, t1 - t);
@@ -320,6 +326,9 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         crowded = map.y > 0.003;
         let fine = open < 800.0;
         var m = matter(p, map, fine);
+        if i == 0 {
+            soaked = p.y < lowest && map.z + cloud_data.stratus.w > 0.01;
+        }
         // Loin de l'œil, le pied du rideau de pluie se perd dans la brume, au lieu de finir par un
         // trait droit là où le décor s'arrête.
         m.rain *= mix(1.0, smoothstep(-50.0, 500.0, p.y), smoothstep(5000.0, 12000.0, here));
