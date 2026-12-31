@@ -11,7 +11,10 @@
 //! varie du simple au double d'une fois à l'autre : une seule ne dit rien.
 //!
 //! `--present` et `--latency` : façon de montrer les images (`surge` et `image`), et combien peuvent
-//! attendre leur tour. Pour savoir si une image longue vient du moteur ou de l'affichage.
+//! attendre leur tour. Pour savoir si une image longue vient du moteur ou de l'affichage. Autour de
+//! chaque image longue, le banc donne le travail et les pauses de la carte : un long travail accuse
+//! l'image (ou un autre programme qui prend la carte), une longue pause accuse ce qui l'alimente ou
+//! la montre.
 //!
 //! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu ;
 //! sans cette option, comme dans un jeu).
@@ -30,6 +33,7 @@
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -55,8 +59,8 @@ use se_ecs::{
 use se_liquid::{LiquidDetail, LiquidEye};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, Physics3dConfig};
 use se_render::{
-    FrameStatus, ImageData, OffscreenRenderer, PostSettings, PresentChoice, Quality, RenderError,
-    RenderProfile, WindowRenderer,
+    FrameStatus, GpuImage, ImageData, OffscreenRenderer, PostSettings, PresentChoice, Quality,
+    RenderError, RenderProfile, WindowRenderer,
 };
 use se_vehicle::{
     GroundResource, RealCarParams, SimpleGround, Vehicle, VehicleAi, VehicleHull, VehicleParams,
@@ -705,6 +709,8 @@ const OVER: f64 = 1.05;
 struct Note {
     level: u8,
     gpu: f32,
+    /// Son numéro pour la carte.
+    image: u64,
     pipelines: f32,
     dearest: (String, f32),
 }
@@ -715,6 +721,7 @@ impl Note {
             return Self {
                 level: 0,
                 gpu: 0.0,
+                image: 0,
                 pipelines: 0.0,
                 dearest: (String::new(), 0.0),
             };
@@ -724,6 +731,7 @@ impl Note {
         Self {
             level: p.budget.level,
             gpu: p.gpu_ms,
+            image: three.gpu_image(),
             pipelines: p.pipelines_ms,
             dearest: dearest.map_or((String::new(), 0.0), |s| (s.name.clone(), s.ms)),
         }
@@ -751,6 +759,8 @@ struct Live {
     parts: Vec<[f64; 3]>,
     /// Ce que le rendu dit de chaque image.
     notes: Vec<Note>,
+    /// Passage de chaque image sur la carte.
+    cards: BTreeMap<u64, GpuImage>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
 }
@@ -784,6 +794,7 @@ impl Live {
             moments: Vec::new(),
             parts: Vec::new(),
             notes: Vec::new(),
+            cards: BTreeMap::new(),
             beside: 0,
         })
     }
@@ -804,12 +815,41 @@ impl Live {
             let before = i.checked_sub(1).map_or(0.0, |b| self.times[b]);
             format!(
                 "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1} et attente de \
-                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; palier {} ; image d'avant {before:.1})",
-                self.times[i], note.dearest.0, note.dearest.1, note.pipelines, note.level
+                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; palier {} ; image d'avant {before:.1} ; \
+                 carte {})",
+                self.times[i],
+                note.dearest.0,
+                note.dearest.1,
+                note.pipelines,
+                note.level,
+                self.card(i)
             )
         };
         let list: Vec<String> = all.into_iter().take(5).map(say).collect();
         list.join(" ; ")
+    }
+
+    /// La carte autour de l'image `i` : travail et pause d'avant (ms) des trois images que
+    /// l'attente de la surface peut concerner, puis de la sienne.
+    fn card_around(&self, i: usize) -> Vec<Option<(f64, f64)>> {
+        let image = self.notes[i].image;
+        (image.saturating_sub(3)..=image)
+            .map(|n| {
+                let own = self.cards.get(&n)?;
+                let before = self.cards.get(&n.checked_sub(1)?)?;
+                Some((own.end_ms - own.start_ms, own.start_ms - before.end_ms))
+            })
+            .collect()
+    }
+
+    fn card(&self, i: usize) -> String {
+        let say = |c: &Option<(f64, f64)>| {
+            c.map_or("?".to_owned(), |(work, idle)| {
+                format!("{work:.1} après {idle:.1} de pause")
+            })
+        };
+        let all: Vec<String> = self.card_around(i).iter().map(say).collect();
+        all.join(", ")
     }
 
     /// Images nettement plus longues que les autres : combien, et ce qu'y prend l'affichage.
@@ -827,6 +867,24 @@ impl Live {
             long.len(),
             mean(&waits),
             mean(&renders)
+        );
+        let around: Vec<(f64, f64)> = (long.iter())
+            .map(|i| {
+                let known = self.card_around(*i).into_iter().flatten();
+                known.fold((0.0, 0.0), |(w, p), (work, idle)| {
+                    (work.max(w), idle.max(p))
+                })
+            })
+            .collect();
+        let (work, idle): (Vec<f64>, Vec<f64>) = around.into_iter().unzip();
+        println!(
+            "    sur la carte autour d'elles : plus long travail {:.1} ms, plus longue pause {:.1} en moyenne ({} images suivies sur {})",
+            mean(&work),
+            mean(&idle),
+            (self.notes.iter())
+                .filter(|n| self.cards.contains_key(&n.image))
+                .count(),
+            self.times.len()
         );
         println!("    les plus longues : {}", self.longest());
     }
@@ -959,6 +1017,9 @@ impl Live {
         };
         let part = (parts_of(renderer, drawn_at), Note::new(renderer));
         self.count(Instant::now(), moment, part);
+        for card in renderer.renderer_3d()?.take_gpu_images() {
+            self.cards.insert(card.image, card);
+        }
         Ok(())
     }
 }
@@ -1106,6 +1167,8 @@ impl Surge {
         let mut renderer = WindowRenderer::new(Arc::clone(&window))?;
         let shown = renderer.set_present(self.options.present);
         renderer.set_frame_latency(self.options.latency);
+        let (gpu, three) = renderer.gpu_and_3d()?;
+        three.follow_gpu_images(gpu);
         println!(
             "affichage {shown:?}, {} images en attente au plus",
             self.options.latency
