@@ -4,6 +4,7 @@
 #   scripts/ci-essais.sh calme    les tests chronométrés : la machine doit être au calme
 #   scripts/ci-essais.sh rejouer  les tests ratés des deux passages, un par un, machine libre
 #   scripts/ci-essais.sh          tout, l'un après l'autre
+# SE_PART=2/4 : seulement la deuxième de quatre parts des tests, pour plusieurs machines à la fois.
 # Les arguments suivants vont à cargo-nextest (`--locked`, `-p server`…).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -36,16 +37,29 @@ fi
 # nextest écrit ses rapports dans le `target` du dépôt, même quand CARGO_TARGET_DIR est ailleurs.
 rapports="target/nextest"
 
+# Les parts réunies font exactement la suite entière : nextest donne chaque test à une seule part.
+SE_PART="${SE_PART:-1/1}"
+if [[ ! "$SE_PART" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
+  echo "ERREUR : SE_PART vaut « $SE_PART », il faut une part et leur nombre, comme 2/4." >&2
+  exit 2
+fi
+parts="${BASH_REMATCH[2]}"
+# Sans part, l'option n'est pas donnée : une version de nextest plus ancienne convient aussi.
+partage=()
+[ "$parts" -eq 1 ] || partage=(--partition "slice:$SE_PART")
+# Au-delà de 10 tests ratés sur toute la suite, ce n'est plus la charge de la machine.
+rates_max=$(((10 + parts - 1) / parts))
+
 charge() {
   # Le dossier target du PC fixe reste d'une CI à l'autre : ne jamais relire un ancien rapport.
   rm -f "$rapports/ci/junit.xml"
   echo "==> Tests, sauf les chronométrés"
-  cargo nextest run --workspace --profile ci -E "not ($filtre)" "$@"
+  cargo nextest run --workspace --profile ci -E "not ($filtre)" ${partage[@]+"${partage[@]}"} "$@"
 }
 calme() {
   rm -f "$rapports/ci-calme/junit.xml"
   echo "==> Tests chronométrés (machine au calme)"
-  cargo nextest run --workspace --profile ci-calme "$@"
+  cargo nextest run --workspace --profile ci-calme ${partage[@]+"${partage[@]}"} "$@"
 }
 
 # Un test raté parce que la machine était chargée ne doit pas coûter une CI entière. Chaque raté est
@@ -79,7 +93,7 @@ rejouer() {
     echo "Aucun test raté."
     return 0
   fi
-  if [ "$nombre" -gt 10 ]; then
+  if [ "$nombre" -gt "$rates_max" ]; then
     echo "ERREUR : $nombre tests ratés, ce n'est pas la charge de la machine." >&2
     return 1
   fi

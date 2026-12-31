@@ -115,17 +115,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-deja-teste.sh
 
-  check:
+  essais:
     needs: deja-teste
     if: >-
       !cancelled()
       && needs.deja-teste.outputs.oui != 'true'
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    name: Clippy et tests
+    name: Essais (part ${{ matrix.part }})
     runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
-    # Machine GitHub (4 cœurs, sans carte graphique) : environ 2 h 20 en tout, une fois et demie plus sur
-    # les plus lentes. PC fixe : 1 h 35.
+    # Machines GitHub (4 cœurs, sans carte graphique) : une seule mettait 3 à 4 h et dépassait la
+    # limite les jours lents. Quatre se partagent les tests, chacune compile tout. Notre runner a une
+    # seule part : tous les tests, 1 h 35 sur le PC fixe.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON((inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest') == 'ubuntu-latest' && '[1, 2, 3, 4]' || '[1]') }}
     timeout-minutes: 240
+    env:
+      SE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
     defaults:
       run:
         shell: bash
@@ -193,6 +200,7 @@ jobs:
           cargo nextest --version || cargo install cargo-nextest --locked --root "$tools"
           cargo nextest --version
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        if: matrix.part == 1
       # Dossiers de test dans le dossier temporaire du job, vidé par le runner : sinon chaque
       # passage laisse plus d'un gigaoctet sur la machine interne.
       - name: Compiler les tests
@@ -211,7 +219,7 @@ jobs:
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
       - name: Tests de documentation
-        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.part == 1 }}
         run: cargo test --workspace --locked --doc
       # En dernier et à part : c'est la seule étape qui demande une machine au calme.
       - name: Tests chronométrés (machine au calme)
@@ -242,7 +250,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         with:
-          name: durees-des-tests
+          name: durees-des-tests-${{ matrix.part }}
           path: durees
       - name: Rendre la place prise par nos binaires (runner interne)
         if: ${{ always() && runner.environment == 'self-hosted' }}
@@ -253,3 +261,19 @@ jobs:
         run: |
           dir='${{ runner.workspace }}/se-target'
           scripts/ci-alleger-target.sh "$(cygpath -u "$dir" 2>/dev/null || echo "$dir")"
+
+  check:
+    # Le résultat que la protection de `main` exige, sous un nom qui ne dépend pas du nombre de parts.
+    needs: [deja-teste, essais]
+    if: >-
+      !cancelled()
+      && needs.deja-teste.outputs.oui != 'true'
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    name: Clippy et tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Toutes les parts sont réussies
+        run: |
+          echo "Essais : ${{ needs.essais.result }}"
+          test "${{ needs.essais.result }}" = success
