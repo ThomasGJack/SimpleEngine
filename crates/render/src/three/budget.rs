@@ -49,6 +49,13 @@ const RISE_AFTER: f32 = 0.1;
 const RISE_AGAIN: f32 = 0.05;
 /// Une baisse vise un peu sous le temps visé : au ras du budget, la moindre hausse le dépasse.
 const AIM: f32 = 0.95;
+/// Part du temps qui reste à chaque palier avec les rayons : mesures de `banc_scene --mode levels` sur
+/// RTX 5070 Ti, 31 décembre 2026, scène complète en 1080p. Le premier palier y rend bien moins que
+/// les autres : le croire égal aux autres laissait l'image collée au budget.
+const LEFT_WITH_RAYS: [f32; MAX_BUDGET_LEVEL as usize + 1] =
+    [1.0, 0.95, 0.80, 0.68, 0.57, 0.46, 0.46];
+/// Sans les rayons, un palier rend environ un cinquième du temps.
+const LEFT_BY_LEVEL: f32 = 0.8;
 /// Images que la carte met à montrer l'effet d'un changement.
 const LAG: u32 = 2;
 /// Ce qu'une image dure de plus que le travail du GPU, au plus : remise des commandes, affichage.
@@ -91,6 +98,8 @@ pub struct BudgetController {
     lag: u32,
     /// Temps restant (s) où une hausse demande vite une autre baisse.
     again: f32,
+    /// L'image se sert des rayons : ses paliers ne rendent pas le même temps.
+    rays: bool,
 }
 
 /// Durée d'une image (ms) à tenir sous le budget : le temps du GPU, et ce qui l'entoure quand c'est
@@ -115,6 +124,27 @@ impl BudgetController {
             level,
             ..Self::default()
         }
+    }
+
+    /// L'image à venir se sert ou non des rayons.
+    pub(super) fn set_rays(&mut self, rays: bool) {
+        self.rays = rays;
+    }
+
+    /// Premier palier plus bas dont l'image, longue de `ratio` fois le budget au palier actuel,
+    /// passe dessous ; le dernier si aucun ne suffit.
+    fn level_for(&self, ratio: f32) -> u8 {
+        let left = |level: u8| {
+            if self.rays {
+                LEFT_WITH_RAYS[usize::from(level.min(MAX_BUDGET_LEVEL))]
+            } else {
+                LEFT_BY_LEVEL.powi(level.into())
+            }
+        };
+        let now = left(self.level);
+        (self.level + 1..MAX_BUDGET_LEVEL)
+            .find(|level| ratio * left(*level) / now <= AIM)
+            .unwrap_or(MAX_BUDGET_LEVEL)
     }
 
     /// Le dernier changement n'est pas encore à l'image : les mesures en route datent d'avant lui.
@@ -163,9 +193,7 @@ impl BudgetController {
                     RISE_AFTER
                 };
             if (burst || rise) && ratio < STALL && self.level < MAX_BUDGET_LEVEL {
-                // Un palier rend environ un cinquième du temps.
-                let steps = ((ratio / AIM).ln() / 1.25_f32.ln()).ceil() as u8;
-                self.level = self.level.saturating_add(steps).min(MAX_BUDGET_LEVEL);
+                self.level = self.level_for(ratio);
                 self.changed();
                 (self.lag, self.again) = (LAG, COOLDOWN);
                 self.smoothed = settings.target_ms;
@@ -242,20 +270,33 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
     let scale = |s: &mut PostSettings, factor: f32| {
         s.render_scale = (s.render_scale * factor).max(min_scale.min(s.render_scale));
     };
+    let rays = s.ray_tracing.wants_hybrid();
     if level >= 1 {
-        // Effets chers et peu visibles en mouvement.
+        // Effets chers et peu visibles en mouvement. Avec les rayons, SSR et SSAO ne servent déjà
+        // plus : ce sont les rayons et le nombre de pixels qui coûtent.
+        let rt = &mut s.ray_tracing;
+        rt.ao_samples = (rt.ao_samples / 2).max(1);
+        rt.shadow_samples = (rt.shadow_samples / 2).max(1);
+        if rays {
+            s.lueur.rays_per_probe = (s.lueur.rays_per_probe / 2).max(16);
+            scale(s, 0.9);
+        }
         s.ssr.enabled = false;
         s.motion_blur.enabled = false;
         s.depth_of_field.enabled = false;
         s.ssao.samples = (s.ssao.samples / 2).max(4);
-        done.push("reflets écran, flou, SSAO allégée");
+        done.push(if rays {
+            "échelle 90 %, moitié moins de rayons, flou"
+        } else {
+            "reflets écran, flou, SSAO allégée"
+        });
     }
     if level >= 2 {
-        scale(s, 0.85);
+        scale(s, if rays { 0.9 } else { 0.85 });
         s.shadows.resolution = (s.shadows.resolution / 2).max(512);
         s.shadows.point_resolution = (s.shadows.point_resolution / 2).max(128);
         s.contact_shadows.enabled = false;
-        done.push("échelle 85 %, ombres moitié");
+        done.push("échelle réduite, ombres moitié");
     }
     if level >= 3 {
         s.ssao.enabled = false;
@@ -264,7 +305,8 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
         s.gi.probes_per_frame = 1;
         s.lueur.rays_per_probe = 16;
         s.lueur.reflections = false;
-        done.push("SSAO, sonde de reflets, bloom réduit, Lueur allégée");
+        s.ray_tracing.reflections = false;
+        done.push("SSAO, reflets par rayons et sonde, bloom réduit, Lueur allégée");
     }
     if level >= 4 {
         scale(s, 0.8);
@@ -280,13 +322,15 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
             s.anti_aliasing = AntiAliasing::Smaa;
         }
         s.lueur.cascades = s.lueur.cascades.min(2);
+        s.ray_tracing.bounce_light = false;
         s.shadows.distance = s.shadows.distance.min(40.0);
-        done.push("échelle -20 %, sans MSAA ni TAA, ombres à 40 m");
+        done.push("échelle -20 %, sans MSAA ni TAA ni rebonds par pixel, ombres à 40 m");
     }
     if level >= 6 {
         s.render_scale = min_scale.min(s.render_scale);
         s.lueur.enabled = false;
         s.gi.enabled = false;
+        s.ray_tracing.ao = false;
         s.shadows.cascades = 1;
         done.push("échelle minimale, sans GI");
     }
@@ -372,6 +416,28 @@ mod tests {
         }
     }
 
+    /// Avec les rayons, le premier palier rend peu : une hausse de quelques centièmes doit quand même
+    /// ramener l'image nettement sous le budget, et pas juste à son ras.
+    #[test]
+    fn with_rays_a_rise_ends_clearly_under_budget() {
+        let b = on();
+        for load in [1.04_f32, 1.1, 1.18, 1.3, 1.5, 2.0] {
+            let mut c = BudgetController::default();
+            c.set_rays(true);
+            let mut shown = [0_u8; 3];
+            let mut last = 0.0;
+            for _ in 0..70 {
+                let left = LEFT_WITH_RAYS[usize::from(shown[2])];
+                last = b.target_ms * load * left;
+                shown = [c.update(&b, last, 1.0 / 140.0), shown[0], shown[1]];
+            }
+            assert!(last <= b.target_ms * AIM, "charge {load} : {last} ms");
+            // Et sans aller plus bas qu'il ne faut.
+            let above = LEFT_WITH_RAYS[usize::from(c.level()) - 1];
+            assert!(load * above > AIM, "charge {load} : palier {}", c.level());
+        }
+    }
+
     /// La carte tient le budget de justesse, l'image non : elle doit s'alléger quand même. Une
     /// image que le processeur retient ne coûte rien à la qualité.
     #[test]
@@ -451,6 +517,32 @@ mod tests {
         let mut s = base.clone();
         apply_level(&mut s, MAX_BUDGET_LEVEL);
         assert!(!s.ssr.enabled && !s.lueur.enabled && s.msaa == 1);
+    }
+
+    #[test]
+    fn every_level_lightens_what_rays_cost() {
+        let base = PostSettings::preset(super::super::post::Quality::High);
+        let at = |level| {
+            let mut s = base.clone();
+            apply_level(&mut s, level);
+            s
+        };
+        // Rayons par pixel de l'image : le premier palier doit déjà en retirer plus de la moitié.
+        let traced = |s: &PostSettings| {
+            let rt = &s.ray_tracing;
+            let own =
+                rt.ao_samples * u32::from(rt.ao || rt.bounce_light) + u32::from(rt.reflections);
+            s.render_scale.powi(2) * (own + rt.shadow_samples) as f32
+        };
+        assert!(traced(&at(1)) < 0.5 * traced(&at(0)));
+        for level in 1..=MAX_BUDGET_LEVEL {
+            assert!(
+                traced(&at(level)) < traced(&at(level - 1)),
+                "palier {level}"
+            );
+        }
+        assert!(at(2).ray_tracing.reflections && !at(3).ray_tracing.reflections);
+        assert!(!at(MAX_BUDGET_LEVEL).ray_tracing.wants_hybrid());
     }
 
     #[test]

@@ -3,10 +3,16 @@
 //! `DIM × DIM` block per particle pair sharing an element, stored as block-CSR (both triangles).
 
 use crate::alloc_prelude::*;
-use crate::math::{Matrix, Real, Vector};
+use crate::math::{DIM, Matrix, Real, Vector};
 #[cfg(not(feature = "std"))]
 #[allow(unused_imports)]
 use simba::scalar::{ComplexField as _, RealField as _};
+
+/// SimpleEngine: a vector on four lanes, the last ones zero.
+#[inline(always)]
+pub(crate) fn lanes(v: Vector) -> [Real; 4] {
+    core::array::from_fn(|k| if k < DIM { v[k] } else { 0.0 })
+}
 
 /// A block-sparse symmetric matrix with `DIM × DIM` blocks, stored in block-CSR with both
 /// triangles; the sparsity pattern is built once from the element graph and reused across steps,
@@ -127,17 +133,46 @@ impl BlockMatrix {
         (&self.row_offsets, &self.cols)
     }
 
-    /// `out = A · x`.
+    /// `out = A · x`. SimpleEngine: on the widest vectors of the processor, same result.
     pub fn mul(&self, x: &[Vector], out: &mut [Vector]) {
         debug_assert_eq!(x.len(), self.num_rows());
+        #[cfg(all(target_arch = "x86_64", feature = "std"))]
+        {
+            #[target_feature(enable = "avx2")]
+            fn wide(matrix: &BlockMatrix, x: &[Vector], out: &mut [Vector]) {
+                matrix.mul_rows(x, out);
+            }
+            if std::is_x86_feature_detected!("avx2") {
+                // SAFETY: the processor has these instructions.
+                return unsafe { wide(self, x, out) };
+            }
+        }
+        self.mul_rows(x, out);
+    }
+
+    #[inline(always)]
+    fn mul_rows(&self, x: &[Vector], out: &mut [Vector]) {
         for (r, o) in out.iter_mut().enumerate() {
             let start = self.row_offsets[r] as usize;
             let end = self.row_offsets[r + 1] as usize;
-            let mut acc = Vector::ZERO;
-            for k in start..end {
-                acc += self.blocks[k] * x[self.cols[k] as usize];
+            // A fourth number, never read, fills the vectors.
+            let mut acc = [0.0; 4];
+            for (block, col) in self.blocks[start..end].iter().zip(&self.cols[start..end]) {
+                let x = x[*col as usize];
+                let mut part = lanes(block.col(0)).map(|b| b * x[0]);
+                for d in 1..DIM {
+                    let b = lanes(block.col(d));
+                    for l in 0..4 {
+                        part[l] += b[l] * x[d];
+                    }
+                }
+                for l in 0..4 {
+                    acc[l] += part[l];
+                }
             }
-            *o = acc;
+            for d in 0..DIM {
+                o[d] = acc[d];
+            }
         }
     }
 

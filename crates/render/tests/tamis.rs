@@ -387,3 +387,39 @@ fn layered_and_styled_objects_stay_out_of_the_hlod() {
     assert_eq!(merged(Some(layered)), 8);
     assert_eq!(merged(Some(styled)), 8);
 }
+
+#[test]
+fn every_image_followed_is_timed_on_the_card() {
+    let Some(mut r) = renderer() else {
+        return;
+    };
+    let (instances, camera) = city(&mut r);
+    let frame = Frame3d {
+        post: PostSettings::preset(Quality::Low),
+        continuous: true,
+        ..Frame3d::new(camera, &instances)
+    };
+    let (gpu, r3d) = r.gpu_and_renderer_3d().unwrap();
+    r3d.follow_gpu_images(gpu);
+    let first = r3d.gpu_image() + 1;
+    let mut images = Vec::new();
+    for _ in 0..12 {
+        r.draw_3d(&frame).unwrap();
+        // La carte garde au plus une image de retard, comme dans une fenêtre.
+        r.gpu().wait_idle().unwrap();
+        images.extend(r.renderer_3d().unwrap().take_gpu_images());
+    }
+    let (gpu, r3d) = r.gpu_and_renderer_3d().unwrap();
+    if !r3d.collect_profile(gpu).gpu_timing {
+        eprintln!("GPU sans horodatage : rien à suivre");
+        return;
+    }
+    images.extend(r3d.take_gpu_images());
+    let numbers: Vec<u64> = images.iter().map(|i| i.image).collect();
+    assert_eq!(numbers, (first..first + 12).collect::<Vec<_>>());
+    assert!(images.iter().all(|i| i.end_ms > i.start_ms), "{images:?}");
+    assert!(
+        images.is_sorted_by(|a, b| a.end_ms <= b.start_ms),
+        "{images:?}"
+    );
+}

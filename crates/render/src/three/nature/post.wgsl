@@ -3,6 +3,61 @@
 // Couleur prémultipliée, mélangée par-dessus l'image (One, OneMinusSrcAlpha).
 
 @group(1) @binding(0) var depth_tex: texture_2d<f32>;
+// Gouttes et gerbes déjà réunies (`rain.rs`), couleur prémultipliée ; un seul texel vide sans pluie.
+@group(3) @binding(0) var rain_layer: texture_2d<f32>;
+// La brume des roues, un pixel sur deux dans chaque sens.
+@group(3) @binding(1) var mist_layer: texture_2d<f32>;
+
+// Inverse de la distance (le long de l'axe de la caméra) du décor vu au pixel `p`.
+fn inverse_depth(p: vec2<i32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(depth_tex));
+    let uv = (vec2<f32>(p) + 0.5) / size;
+    let ndc = vec2<f32>(uv.x, 1.0 - uv.y) * 2.0 - 1.0;
+    let inverse = nature.inv_view_proj;
+    let d = textureLoad(depth_tex, p, 0).r;
+    return max(inverse[0].w * ndc.x + inverse[1].w * ndc.y + inverse[2].w * d + inverse[3].w, 1e-6);
+}
+
+// Brume au pixel `p` : la sienne s'il a été dessiné, sinon celle des voisins qui le furent. Devant
+// un bord, seuls comptent ceux qui voient le décor à la même distance.
+fn mist_at(p: vec2<i32>) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(mist_layer)) - 1;
+    let q = min(p >> vec2<u32>(1u), last);
+    let odd = p & vec2<i32>(1);
+    let own = textureLoad(mist_layer, q, 0);
+    if odd.x + odd.y == 0 {
+        return own;
+    }
+    var near: array<vec4<f32>, 4>;
+    near[0] = own;
+    var seen = own.a;
+    for (var k = 1; k < 4; k++) {
+        let o = vec2<i32>(k & 1, k >> 1u);
+        if any(o > odd) {
+            continue;
+        }
+        near[k] = textureLoad(mist_layer, min(q + o, last), 0);
+        seen += near[k].a;
+    }
+    if seen <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let here = inverse_depth(p);
+    let far_end = vec2<i32>(textureDimensions(depth_tex)) - 1;
+    var sum = vec4<f32>(0.0);
+    var total = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let o = vec2<i32>(k & 1, k >> 1u);
+        if any(o > odd) {
+            continue;
+        }
+        let there = inverse_depth(min(min(q + o, last) * 2, far_end));
+        let w = 1e-4 + max(1.0 - 10.0 * abs(there - here) / max(there, here), 0.0);
+        sum += w * near[k];
+        total += w;
+    }
+    return sum / total;
+}
 
 // Couleur, puis opacité : la lumière indirecte et le reflet de la scène s'effacent dans le
 // brouillard comme sa couleur.
@@ -103,5 +158,11 @@ fn fs_post(in: PostOut) -> Veil {
     var a = 1.0 - (1.0 - f) * (1.0 - pa);
     rgb = rgb * (1.0 - flash) + vec3<f32>(flash * nature.tint.w);
     a = 1.0 - (1.0 - a) * (1.0 - flash);
+    // La pluie, par-dessus tout cela.
+    let last = vec2<i32>(textureDimensions(rain_layer)) - 1;
+    let drops = textureLoad(rain_layer, min(coord, last), 0);
+    let rain = drops + mist_at(coord) * (1.0 - drops.a);
+    rgb = rain.rgb + rgb * (1.0 - rain.a);
+    a = 1.0 - (1.0 - a) * (1.0 - rain.a);
     return Veil(vec4<f32>(rgb, a), vec4<f32>(a), vec4<f32>(a));
 }

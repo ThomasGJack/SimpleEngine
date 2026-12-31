@@ -66,3 +66,50 @@ fn a_kept_box_and_mass_follow_the_shape_and_its_place() {
         check(&world.colliders[co], &format!("autre forme, pas {step}"));
     }
 }
+
+/// Une surface qui se déforme (objet mou) garde les normales de la même surface faite d'un coup, même
+/// retournée entre-temps et avec un triangle écrasé.
+#[test]
+fn a_moved_surface_has_the_normals_of_a_new_one() {
+    const SIDE: u32 = 6;
+    let at = |step: Real| -> Vec<Vector> {
+        let mut points: Vec<Vector> = (0..SIDE * SIDE)
+            .map(|i| {
+                let (x, z) = (Real::from(i % SIDE), Real::from(i / SIDE));
+                let height = (x * 1.3 + step).sin() * (z * 0.7 - step).cos();
+                Vector::new(x, height, z)
+            })
+            .collect();
+        // Aligné avec ses deux voisins, le premier coin ne laisse plus de normale à son triangle.
+        if step > 1.0 {
+            points[1].y = 0.0;
+            points[0] = (points[1] + points[SIDE as usize]) * 0.5;
+        }
+        points
+    };
+    let mut triangles = Vec::new();
+    for i in (0..SIDE * (SIDE - 1)).filter(|i| i % SIDE != SIDE - 1) {
+        triangles.push([i, i + SIDE, i + 1]);
+        triangles.push([i + 1, i + SIDE, i + SIDE + 1]);
+    }
+    // Sans fusion des sommets, qui les renumérote.
+    let flags = TriMeshFlags::ORIENTED;
+    let mut moved = TriMesh::with_flags(at(0.0), triangles, flags).unwrap();
+    for step in 1..5 {
+        if step == 3 {
+            moved.reverse();
+        }
+        let points = at(Real::from(step));
+        moved.set_vertices(&points);
+        let fresh = TriMesh::with_flags(points, moved.indices().to_vec(), flags).unwrap();
+        let (a, b) = (
+            moved.pseudo_normals().unwrap(),
+            fresh.pseudo_normals().unwrap(),
+        );
+        if step > 1 {
+            assert_eq!(a.vertices_pseudo_normal[0], Vector::ZERO);
+        }
+        assert_eq!(a.vertices_pseudo_normal, b.vertices_pseudo_normal, "{step}");
+        assert_eq!(a.edges_pseudo_normal, b.edges_pseudo_normal, "{step}");
+    }
+}

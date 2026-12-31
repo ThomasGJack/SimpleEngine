@@ -11,6 +11,7 @@ mod liquid;
 mod sea;
 
 use crate::three::pipelines::RenderPipeline;
+use crate::three::post::HDR_FORMAT;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -754,17 +755,22 @@ impl NatureTargets {
         )
     }
 
-    /// Pipeline de petites bandes (gouttes, brume) par-dessus les mêmes images.
+    /// Pipeline de petites bandes (gouttes, brume), couleur prémultipliée dans une couche à part.
     pub(crate) fn strip_pipeline(
         device: &wgpu::Device,
         (label, layout): (&str, &wgpu::PipelineLayout),
         (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+        constants: &[(&str, f64)],
     ) -> RenderPipeline {
-        let targets = scene_targets(
-            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            SceneWrite::Veil,
-        );
-        let resolved = [targets[0].clone(), targets[2].clone(), targets[3].clone()];
+        let options = wgpu::PipelineCompilationOptions {
+            constants,
+            ..Default::default()
+        };
+        let layer = wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        };
         crate::three::pipelines::render(
             device,
             &wgpu::RenderPipelineDescriptor {
@@ -773,7 +779,7 @@ impl NatureTargets {
                 vertex: wgpu::VertexState {
                     module: shader,
                     entry_point: Some(vs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    compilation_options: options.clone(),
                     buffers: &[],
                 },
                 primitive: wgpu::PrimitiveState {
@@ -785,8 +791,8 @@ impl NatureTargets {
                 fragment: Some(wgpu::FragmentState {
                     module: shader,
                     entry_point: Some(fs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &resolved,
+                    compilation_options: options.clone(),
+                    targets: &[Some(layer)],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -996,6 +1002,10 @@ pub struct NatureRenderer {
     shaders: [wgpu::ShaderModule; 2],
     layouts: [wgpu::PipelineLayout; 2],
     post_pipeline: RenderPipeline,
+    /// Couches de pluie posées par `post.wgsl`.
+    rain_layout: wgpu::BindGroupLayout,
+    /// Couche de pluie d'un seul texel vide, quand il ne pleut pas.
+    dry: wgpu::TextureView,
     uniform: wgpu::Buffer,
     /// Astres (phase 211), et carte des étoiles, remplie au premier besoin.
     heavens: wgpu::Buffer,
@@ -1163,9 +1173,15 @@ impl NatureRenderer {
             ],
             immediate_size: 0,
         });
+        let rain_layout = super::rain::layers_layout(device);
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_post"),
-            bind_group_layouts: &[Some(&layout), Some(&depth_layout), Some(&cover_layout)],
+            bind_group_layouts: &[
+                Some(&layout),
+                Some(&depth_layout),
+                Some(&cover_layout),
+                Some(&rain_layout),
+            ],
             immediate_size: 0,
         });
         // Brouillard et pluie : par-dessus l'image HDR résolue (pas de MSAA).
@@ -1242,6 +1258,8 @@ impl NatureRenderer {
             shadow_sampler: super::effects::medium_shadow_sampler(device),
             depth_layout,
             cover_layout,
+            rain_layout,
+            dry: super::rain::layer(device, (1, 1)),
             items: Vec::new(),
             no_map: None,
             grass_tiles: Vec::new(),
@@ -1551,13 +1569,19 @@ impl NatureRenderer {
                 resource: wgpu::BindingResource::TextureView(depth),
             }],
         });
+        let layer = rain.draw(encoder, [&self.group, &depth_group, &cover_group]);
+        let layer_group = super::rain::layers_group(
+            &gpu.device,
+            &self.rain_layout,
+            layer.unwrap_or([&self.dry; 2]),
+        );
         let mut pass = NatureTargets::over_pass(encoder, targets);
         pass.set_pipeline(&self.post_pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &depth_group, &[]);
         pass.set_bind_group(2, &cover_group, &[]);
+        pass.set_bind_group(3, &layer_group, &[]);
         pass.draw(0..3, 0..1);
-        rain.draw(&mut pass);
     }
 }
 

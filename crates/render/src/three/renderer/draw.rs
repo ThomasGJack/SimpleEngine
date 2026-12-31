@@ -84,6 +84,7 @@ impl Renderer3d {
             0
         } else {
             let wanted = if first_view {
+                self.budget.set_rays(settings.ray_tracing.wants_hybrid());
                 self.budget.update(&settings.budget, measured, dt)
             } else {
                 self.budget.level()
@@ -591,13 +592,21 @@ impl Renderer3d {
             };
             if self.lueur.prepare(
                 gpu,
-                early.as_mut().unwrap_or(&mut *encoder),
+                (
+                    early.as_mut().unwrap_or(&mut *encoder),
+                    Some(&mut self.timer),
+                ),
                 &settings.lueur,
                 frame.shared_camera().position,
                 &lueur_light,
                 (&order, &spheres),
                 self.maille.near(),
-                (frame.dt, frame.continuous, settings.cadence.spread_lueur),
+                (
+                    frame.dt,
+                    frame.continuous,
+                    settings.cadence.spread_lueur,
+                    budget_level > 0,
+                ),
                 tlas,
             ) {
                 self.groups_dirty = true;

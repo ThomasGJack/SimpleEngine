@@ -6,6 +6,7 @@
 //! Ils arrivent avec deux images de retard (lecture sans attente) ; un banc d'essai
 //! peut attendre avec [`super::Renderer3d::collect_profile`].
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -246,20 +247,94 @@ const COPIED: u8 = 1;
 const MAPPING: u8 = 2;
 const MAPPED: u8 = 3;
 
+/// Images mesurées à la fois quand on les suit toutes ([`GpuTimer::follow`]).
+const FOLLOWED: usize = 4;
+/// Images gardées en attendant qu'on les prenne : au-delà, les plus vieilles partent.
+const KEPT: usize = 256;
+
+/// Passage d'une image sur la carte (phase 184). Les instants partagent la même origine : l'écart
+/// entre la fin d'une image et le début de la suivante est du temps où la carte n'en dessinait
+/// aucune.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpuImage {
+    /// Numéro de l'image, celui de [`crate::Renderer3d::gpu_image`].
+    pub image: u64,
+    /// Début de son travail sur la carte (ms).
+    pub start_ms: f64,
+    /// Fin de son travail sur la carte (ms).
+    pub end_ms: f64,
+}
+
+/// Requêtes et relecture d'une image mesurée.
+struct Slot {
+    query: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    /// Marques de l'image copiée dans `readback`.
+    copied: Vec<&'static str>,
+    /// Son numéro.
+    image: u64,
+    state: Arc<AtomicU8>,
+}
+
+impl Slot {
+    fn new(device: &wgpu::Device) -> Self {
+        let size = u64::from(MAX_MARKS) * 8;
+        Self {
+            query: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("se_render.profile_queries"),
+                ty: wgpu::QueryType::Timestamp,
+                count: MAX_MARKS,
+            }),
+            resolve: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.profile_resolve"),
+                size,
+                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            readback: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.profile_readback"),
+                size,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            copied: Vec::new(),
+            image: 0,
+            state: Arc::new(AtomicU8::new(FREE)),
+        }
+    }
+
+    fn state(&self) -> u8 {
+        self.state.load(Ordering::Acquire)
+    }
+
+    fn start_map(&self) {
+        self.state.store(MAPPING, Ordering::Release);
+        let state = Arc::clone(&self.state);
+        self.readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| {
+                state.store(if r.is_ok() { MAPPED } else { FREE }, Ordering::Release);
+            });
+    }
+}
+
 /// Horodatages GPU entre les passes d'une image.
 pub(crate) struct GpuTimer {
-    query: Option<wgpu::QuerySet>,
-    resolve: Option<wgpu::Buffer>,
-    readback: Option<wgpu::Buffer>,
+    /// Vide si la carte n'horodate pas ; une image à la fois, sauf si on les suit toutes.
+    slots: Vec<Slot>,
+    /// Celui de l'image en cours d'enregistrement.
+    current: usize,
     period_ns: f32,
     /// Marques écrites dans l'image en cours d'enregistrement.
     marks: Vec<&'static str>,
-    /// Marques de l'image copiée dans `readback`.
-    copied: Vec<&'static str>,
-    state: Arc<AtomicU8>,
     /// Dernier résultat lu.
     pub last: Vec<PassTime>,
     pub last_total: f32,
+    /// Numéro de l'image en cours.
+    pub image: u64,
+    /// Images suivies, déjà relues ([`Self::follow`]).
+    pub images: VecDeque<GpuImage>,
     recording: bool,
     /// Image déjà commencée par le calcul des feux et des fumées.
     opened: bool,
@@ -270,63 +345,52 @@ impl GpuTimer {
         let wanted =
             wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
         let enabled = device.features().contains(wanted);
-        let size = u64::from(MAX_MARKS) * 8;
         Self {
-            query: enabled.then(|| {
-                device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("se_render.profile_queries"),
-                    ty: wgpu::QueryType::Timestamp,
-                    count: MAX_MARKS,
-                })
-            }),
-            resolve: enabled.then(|| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("se_render.profile_resolve"),
-                    size,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                })
-            }),
-            readback: enabled.then(|| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("se_render.profile_readback"),
-                    size,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                })
-            }),
+            slots: enabled.then(|| Slot::new(device)).into_iter().collect(),
+            current: 0,
             period_ns: queue.get_timestamp_period(),
             marks: Vec::new(),
-            copied: Vec::new(),
-            state: Arc::new(AtomicU8::new(FREE)),
             last: Vec::new(),
             last_total: 0.0,
+            image: 0,
+            images: VecDeque::new(),
             recording: false,
             opened: false,
         }
     }
 
     pub fn available(&self) -> bool {
-        self.query.is_some()
+        !self.slots.is_empty()
     }
 
-    /// Début d'une image : lit le résultat prêt, lance la lecture de l'image copiée
-    /// (soumise depuis), et décide si cette image peut être mesurée.
+    /// Mesure toutes les images, et plus une sur deux ou trois (bancs).
+    pub fn follow(&mut self, device: &wgpu::Device) {
+        if self.available() {
+            self.slots.resize_with(FOLLOWED, || Slot::new(device));
+        }
+    }
+
+    /// Début d'une image : lit les résultats prêts, lance la lecture des images copiées
+    /// (soumises depuis), et décide si cette image peut être mesurée.
     pub fn begin_frame(&mut self, device: &wgpu::Device) {
         if std::mem::take(&mut self.opened) {
             return;
         }
+        self.image += 1;
         self.marks.clear();
         self.recording = false;
-        if self.query.is_none() {
+        if !self.available() {
             return;
         }
         let _ = device.poll(wgpu::PollType::Poll);
-        self.read_if_mapped();
-        if self.state.load(Ordering::Acquire) == COPIED {
-            self.start_map();
+        self.read_mapped();
+        for slot in self.slots.iter().filter(|s| s.state() == COPIED) {
+            slot.start_map();
         }
-        self.recording = self.state.load(Ordering::Acquire) == FREE;
+        if let Some(free) = self.slots.iter().position(|s| s.state() == FREE) {
+            self.current = free;
+            self.recording = true;
+        }
     }
 
     /// Commence l'image avant [`Self::begin_frame`], pour un travail soumis à part.
@@ -344,31 +408,26 @@ impl GpuTimer {
         self.opened = true;
     }
 
-    fn start_map(&mut self) {
-        let Some(readback) = &self.readback else {
-            return;
-        };
-        self.state.store(MAPPING, Ordering::Release);
-        let state = Arc::clone(&self.state);
-        readback.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-            state.store(if r.is_ok() { MAPPED } else { FREE }, Ordering::Release);
-        });
+    /// Lit les images prêtes, de la plus ancienne à la plus récente.
+    fn read_mapped(&mut self) {
+        let mut ready: Vec<usize> = (0..self.slots.len())
+            .filter(|i| self.slots[*i].state() == MAPPED)
+            .collect();
+        ready.sort_by_key(|i| self.slots[*i].image);
+        for i in ready {
+            self.read(i);
+        }
     }
 
-    fn read_if_mapped(&mut self) {
-        if self.state.load(Ordering::Acquire) != MAPPED {
-            return;
-        }
-        let Some(readback) = &self.readback else {
-            return;
-        };
-        if let Ok(data) = readback.slice(..).get_mapped_range() {
+    fn read(&mut self, slot: usize) {
+        let slot = &self.slots[slot];
+        if let Ok(data) = slot.readback.slice(..).get_mapped_range() {
             let stamps: &[u64] = bytemuck::cast_slice(&data);
-            let n = self.copied.len().min(stamps.len());
+            let n = slot.copied.len().min(stamps.len());
             let to_ms = |a: u64, b: u64| b.saturating_sub(a) as f32 * self.period_ns / 1.0e6;
             self.last = (1..n)
                 .map(|i| PassTime {
-                    name: self.copied[i].to_owned(),
+                    name: slot.copied[i].to_owned(),
                     ms: to_ms(stamps[i - 1], stamps[i]),
                 })
                 .collect();
@@ -377,49 +436,55 @@ impl GpuTimer {
             } else {
                 0.0
             };
+            if n > 1 && self.slots.len() > 1 {
+                let at = |stamp: u64| stamp as f64 * f64::from(self.period_ns) / 1.0e6;
+                self.images.push_back(GpuImage {
+                    image: slot.image,
+                    start_ms: at(stamps[0]),
+                    end_ms: at(stamps[n - 1]),
+                });
+                if self.images.len() > KEPT {
+                    self.images.pop_front();
+                }
+            }
         }
-        readback.unmap();
-        self.state.store(FREE, Ordering::Release);
+        slot.readback.unmap();
+        slot.state.store(FREE, Ordering::Release);
     }
 
     /// Horodatage après le travail déjà enregistré ; `label` nomme ce travail.
     pub fn mark(&mut self, encoder: &mut wgpu::CommandEncoder, label: &'static str) {
-        let Some(query) = &self.query else {
-            return;
-        };
         if !self.recording || self.marks.len() as u32 >= MAX_MARKS {
             return;
         }
+        let query = &self.slots[self.current].query;
         encoder.write_timestamp(query, self.marks.len() as u32);
         self.marks.push(label);
     }
 
     /// Fin d'une image : copie les horodatages vers le tampon de relecture.
     pub fn end_frame(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        let (Some(query), Some(resolve), Some(readback)) =
-            (&self.query, &self.resolve, &self.readback)
-        else {
-            return;
-        };
         if !self.recording || self.marks.len() < 2 {
             return;
         }
         let n = self.marks.len() as u32;
-        encoder.resolve_query_set(query, 0..n, resolve, 0);
-        encoder.copy_buffer_to_buffer(resolve, 0, readback, 0, u64::from(n) * 8);
-        self.copied = std::mem::take(&mut self.marks);
-        self.state.store(COPIED, Ordering::Release);
+        let slot = &mut self.slots[self.current];
+        encoder.resolve_query_set(&slot.query, 0..n, &slot.resolve, 0);
+        encoder.copy_buffer_to_buffer(&slot.resolve, 0, &slot.readback, 0, u64::from(n) * 8);
+        slot.copied = std::mem::take(&mut self.marks);
+        slot.image = self.image;
+        slot.state.store(COPIED, Ordering::Release);
         self.recording = false;
     }
 
     /// Attend le résultat de la dernière image copiée (à appeler après sa soumission).
     pub fn collect_blocking(&mut self, device: &wgpu::Device) {
-        if self.state.load(Ordering::Acquire) == COPIED {
-            self.start_map();
+        for slot in self.slots.iter().filter(|s| s.state() == COPIED) {
+            slot.start_map();
         }
-        if self.state.load(Ordering::Acquire) == MAPPING {
+        if self.slots.iter().any(|s| s.state() == MAPPING) {
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
         }
-        self.read_if_mapped();
+        self.read_mapped();
     }
 }

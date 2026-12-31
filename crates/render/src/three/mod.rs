@@ -170,7 +170,7 @@ pub use post::{
     Relief, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao, Ssr, Streaming, ThinLens, Tonemap,
     Transparency, TransparencyMode, Vignette, blur_diameter, exact_aperture,
 };
-pub use profile::{PassTime, RenderProfile};
+pub use profile::{GpuImage, PassTime, RenderProfile};
 pub use rain::{MAX_WET_WHEELS, WetWheel};
 pub use raytrace::RayTracingStats;
 pub use reference::meter::{LightProbe, ProbeLight};
