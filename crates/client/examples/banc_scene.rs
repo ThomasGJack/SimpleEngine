@@ -4,8 +4,11 @@
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
 //!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|tick] [--budget 16.6] [--png dossier]
-//!     [--beside 4]
+//!     [--beside 4] [--repeat 8]
 //! ```
+//!
+//! `--repeat` : en mode `surge`, ne double que toute la scène, autant de fois. L'image la plus longue
+//! varie du simple au double d'une fois à l'autre : une seule ne dit rien.
 //!
 //! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu ;
 //! sans cette option, comme dans un jeu).
@@ -90,6 +93,7 @@ struct Options {
     mode: String,
     budget: Option<f32>,
     png: Option<PathBuf>,
+    repeat: u32,
 }
 
 fn parse() -> Result<Options> {
@@ -100,6 +104,7 @@ fn parse() -> Result<Options> {
         mode: "cost".to_owned(),
         budget: None,
         png: None,
+        repeat: 0,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -121,9 +126,10 @@ fn parse() -> Result<Options> {
             "--mode" => o.mode = value,
             "--budget" => o.budget = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
+            "--repeat" => o.repeat = value.parse()?,
             "--beside" => se_core::set_beside_threads(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png"
+                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png, --beside, --repeat"
             ),
         }
     }
@@ -1028,7 +1034,11 @@ impl Surge {
     fn new(options: Options) -> Self {
         let all = SYSTEMS.map(|(_, n)| n);
         let mut cases = vec![("tout", all.map(|n| n * 2))];
-        for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(FLESH) {
+        let each = if options.repeat == 0 { FLESH } else { 0 };
+        for _ in 1..options.repeat {
+            cases.extend_from_within(..1);
+        }
+        for (k, (name, _)) in SYSTEMS.into_iter().enumerate().take(each) {
             let mut to = all;
             to[k] *= 2;
             if k == PEOPLE {

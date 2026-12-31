@@ -248,6 +248,12 @@ pub(super) fn storage_texture(
     size: (u32, u32),
     format: wgpu::TextureFormat,
 ) -> wgpu::TextureView {
+    // Ces formats peuvent être effacés d'un coup (`renderer/level_change.rs`).
+    let cleared = if matches!(format, RT_FORMAT | ACCUM_FORMAT) {
+        wgpu::TextureUsages::RENDER_ATTACHMENT
+    } else {
+        wgpu::TextureUsages::empty()
+    };
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -262,7 +268,8 @@ pub(super) fn storage_texture(
             format,
             usage: wgpu::TextureUsages::STORAGE_BINDING
                 | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+                | wgpu::TextureUsages::COPY_SRC
+                | cleared,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
@@ -285,6 +292,24 @@ impl Shape {
 }
 
 impl Targets {
+    /// Toutes les textures.
+    pub(crate) fn textures(&self) -> Vec<&wgpu::Texture> {
+        let pairs = [
+            &self.hist_refl,
+            &self.hist_ao,
+            &self.meta,
+            &self.tmp_refl,
+            &self.tmp_ao,
+            &self.hist_bounce,
+            &self.tmp_bounce,
+            &self.accum,
+        ];
+        let single = [&self.raw_refl, &self.raw_ao, &self.raw_bounce, &self.probes];
+        (pairs.into_iter().flatten().chain(single))
+            .map(wgpu::TextureView::texture)
+            .collect()
+    }
+
     fn shape(&self) -> Shape {
         Shape {
             size: self.size,

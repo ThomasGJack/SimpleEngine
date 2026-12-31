@@ -2,10 +2,10 @@
 # D'abord ce que la carte gagne a chaque palier de qualite, sans fenetre, puis la charge doublee.
 # Deux versions du moteur, le meme banc, passages alternes : avant et apres le changement de la
 # qualite automatique. Ouvre une fenetre, a laisser visible.
-# Usage :  powershell -File scripts\compare-charge-doublee.ps1 [-Tours 2] [-Compiler]
+# Usage :  powershell -File scripts\compare-charge-doublee.ps1 [-Tours 3] [-Fois 6] [-Compiler]
 # Le script cree ses clones manquants sous E:\se-184-image et ne supprime rien.
 param([string]$Racine = "E:\se-184-image", [string]$Branche = "perf/paliers-rayons",
-      [string]$Avant = "f1f43aef0", [int]$Tours = 2, [int]$Secondes = 4, [switch]$Compiler)
+      [string]$Avant = "7f37d8f94", [int]$Tours = 3, [int]$Fois = 6, [int]$Secondes = 4, [switch]$Compiler)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force $Racine | Out-Null
@@ -50,7 +50,7 @@ foreach ($tour in 1..$Tours) {
   foreach ($nom in $ordre) {
     "--- tour $tour, $nom ($($versions[$nom]))" | Tee-Object $journal -Append
     Push-Location "$Racine\$nom"
-    & ".\target\release\examples\banc_scene.exe" --mode surge --seconds $Secondes 2>&1 | ForEach-Object { "$_" } | Tee-Object $journal -Append
+    & ".\target\release\examples\banc_scene.exe" --mode surge --repeat $Fois --seconds $Secondes 2>&1 | ForEach-Object { "$_" } | Tee-Object $journal -Append
     Pop-Location
   }
 }
