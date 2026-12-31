@@ -405,6 +405,8 @@ impl Extent {
 }
 
 enum State {
+    /// Repris par [`take_back`].
+    Taken,
     Idle(Box<Bulk>),
     Busy(se_core::beside::Job<Done>),
 }
@@ -491,7 +493,8 @@ pub(super) fn step(
     };
     let mut blobs: Vec<(Entity, LiquidDrops)> = order
         .into_iter()
-        .filter_map(|(_, e)| Some((e, world.entity_mut(e).take::<LiquidDrops>()?)))
+        // Prêté, pas retiré : changer d'archétype coûte plus que tout le reste d'une flaque endormie.
+        .filter_map(|(_, e)| Some((e, std::mem::take(&mut *world.get_mut::<LiquidDrops>(e)?))))
         .collect();
     let waters = pools(world);
     let notches = choose(world, &blobs, budget, dt);
@@ -744,7 +747,9 @@ pub(super) fn step(
             t.age += dt;
             t.age < super::ANNOUNCED
         });
-        world.entity_mut(entity).insert(blob);
+        if let Some(mut place) = world.get_mut::<LiquidDrops>(entity) {
+            *place = blob;
+        }
     }
     world.insert_resource(works);
 }
@@ -895,8 +900,8 @@ fn take_back(
     let (Some(work), Some(_)) = (work, &blob.full) else {
         return (afresh(), None);
     };
-    let blank = State::Idle(Box::new(Bulk::new(liquid, 1.0)));
-    match std::mem::replace(&mut work.state, blank) {
+    match std::mem::replace(&mut work.state, State::Taken) {
+        State::Taken => (afresh(), None),
         State::Idle(bulk) => (bulk, None),
         State::Busy(handle) => match handle.join() {
             Ok(done) => (done.bulk, Some(done.result)),
