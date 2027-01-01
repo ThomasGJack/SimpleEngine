@@ -1,0 +1,170 @@
+{
+ "titre": "Envois réseau par lots et rang des fils sous Windows",
+ "versions": {
+  "apres": "ede3eac458df70c2206c2181abeb3c5dc5ead6f3"
+ },
+ "cibles": [
+  "se_net/banc_envoi",
+  "client/banc_fils"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "envois-200-joueurs",
+   "version": "apres",
+   "banc": "banc_envoi",
+   "args": [
+    "200",
+    "800",
+    "200"
+   ],
+   "carte": false,
+   "chiffres": {
+    "un par un, médiane (ms)": "un par un : médiane ([\\d.]+) ms",
+    "un par un, 99 % (ms)": "un par un : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms",
+    "par lots, médiane (ms)": "par lots : médiane ([\\d.]+) ms",
+    "par lots, 99 % (ms)": "par lots : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "envois-1000-joueurs",
+   "version": "apres",
+   "banc": "banc_envoi",
+   "args": [
+    "1000",
+    "800",
+    "200"
+   ],
+   "carte": false,
+   "chiffres": {
+    "un par un, médiane (ms)": "un par un : médiane ([\\d.]+) ms",
+    "un par un, 99 % (ms)": "un par un : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms",
+    "par lots, médiane (ms)": "par lots : médiane ([\\d.]+) ms",
+    "par lots, 99 % (ms)": "par lots : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "fils-aucun-avant",
+   "version": "apres",
+   "banc": "banc_fils",
+   "args": [
+    "--seconds",
+    "8",
+    "--load",
+    "aucun"
+   ],
+   "carte": false,
+   "env": {
+    "SE_FILS": "egaux"
+   },
+   "chiffres": {
+    "image médiane (ms)": "médiane ([\\d.]+) ms",
+    "99 % (ms)": "99 % ([\\d.]+) ms",
+    "pire (ms)": "pire ([\\d.]+) ms",
+    "en retard (%)": "en retard ([\\d.]+) %"
+   }
+  },
+  {
+   "nom": "fils-aucun-apres",
+   "version": "apres",
+   "banc": "banc_fils",
+   "args": [
+    "--seconds",
+    "8",
+    "--load",
+    "aucun"
+   ],
+   "carte": false,
+   "chiffres": {
+    "image médiane (ms)": "médiane ([\\d.]+) ms",
+    "99 % (ms)": "99 % ([\\d.]+) ms",
+    "pire (ms)": "pire ([\\d.]+) ms",
+    "en retard (%)": "en retard ([\\d.]+) %"
+   },
+   "contre": "fils-aucun-avant"
+  },
+  {
+   "nom": "fils-programme-avant",
+   "version": "apres",
+   "banc": "banc_fils",
+   "args": [
+    "--seconds",
+    "8",
+    "--load",
+    "programme"
+   ],
+   "carte": false,
+   "env": {
+    "SE_FILS": "egaux"
+   },
+   "chiffres": {
+    "image médiane (ms)": "médiane ([\\d.]+) ms",
+    "99 % (ms)": "99 % ([\\d.]+) ms",
+    "pire (ms)": "pire ([\\d.]+) ms",
+    "en retard (%)": "en retard ([\\d.]+) %"
+   }
+  },
+  {
+   "nom": "fils-programme-apres",
+   "version": "apres",
+   "banc": "banc_fils",
+   "args": [
+    "--seconds",
+    "8",
+    "--load",
+    "programme"
+   ],
+   "carte": false,
+   "chiffres": {
+    "image médiane (ms)": "médiane ([\\d.]+) ms",
+    "99 % (ms)": "99 % ([\\d.]+) ms",
+    "pire (ms)": "pire ([\\d.]+) ms",
+    "en retard (%)": "en retard ([\\d.]+) %"
+   },
+   "contre": "fils-programme-avant"
+  },
+  {
+   "nom": "fils-chargement-avant",
+   "version": "apres",
+   "banc": "banc_fils",
+   "args": [
+    "--seconds",
+    "8",
+    "--load",
+    "chargement"
+   ],
+   "carte": false,
+   "env": {
+    "SE_FILS": "egaux"
+   },
+   "chiffres": {
+    "image médiane (ms)": "médiane ([\\d.]+) ms",
+    "99 % (ms)": "99 % ([\\d.]+) ms",
+    "pire (ms)": "pire ([\\d.]+) ms",
+    "en retard (%)": "en retard ([\\d.]+) %",
+    "travail des chargements (s)": "chargements : ([\\d.]+) s"
+   }
+  },
+  {
+   "nom": "fils-chargement-apres",
+   "version": "apres",
+   "banc": "banc_fils",
+   "args": [
+    "--seconds",
+    "8",
+    "--load",
+    "chargement"
+   ],
+   "carte": false,
+   "chiffres": {
+    "image médiane (ms)": "médiane ([\\d.]+) ms",
+    "99 % (ms)": "99 % ([\\d.]+) ms",
+    "pire (ms)": "pire ([\\d.]+) ms",
+    "en retard (%)": "en retard ([\\d.]+) %",
+    "travail des chargements (s)": "chargements : ([\\d.]+) s"
+   },
+   "contre": "fils-chargement-avant"
+  }
+ ]
+}
