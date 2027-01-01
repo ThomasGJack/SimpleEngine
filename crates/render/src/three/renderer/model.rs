@@ -1,6 +1,6 @@
 //! Modèles sur le GPU : maillages, matières, squelettes et leur chargement.
 
-use std::sync::{Mutex, PoisonError, Weak};
+use std::sync::{Mutex, OnceLock, PoisonError, Weak};
 
 use super::*;
 use crate::texture::{ImageKey, MapRole};
@@ -486,19 +486,31 @@ fn maps_of(model: &ModelData, mesh: &MeshData) -> MaterialMaps {
 /// Calculs longs d'un modèle, sans GPU : à faire sur un autre fil que celui de l'image, puis à
 /// donner à [`Renderer3d::load_prepared_model`]. Le résultat est celui de
 /// [`Renderer3d::load_model`].
+#[derive(Debug, PartialEq)]
 pub struct ModelPrep {
     /// Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
-    lods: Vec<LodLevel>,
+    pub(in crate::three) lods: Vec<LodLevel>,
     /// Phase 70 : champ de distance (scène simplifiée de Lueur).
-    field: Option<MeshField>,
+    pub(super) field: Option<MeshField>,
     /// Sols du modèle (place de la sonde de réflexion).
-    floors: Option<Floors>,
+    pub(super) floors: Option<Floors>,
 }
 
 impl ModelPrep {
-    /// Prépare `model`.
+    /// Prépare `model`, ou relit sa préparation dans le cache des assets préparés s'il est
+    /// actif ([`crate::set_prepared_cache_dir`]) : même résultat, des dizaines de fois plus vite.
     #[must_use]
     pub fn new(model: &ModelData) -> Self {
+        let Some(dir) = crate::prepared_cache_dir() else {
+            return Self::compute(model);
+        };
+        prep_cache::get(&dir, model, || Self::compute(model))
+    }
+
+    pub(super) fn compute(model: &ModelData) -> Self {
+        for image in &model.images {
+            image.summary();
+        }
         Self {
             lods: build_lods(model, LodBuild::default()),
             field: MeshField::from_model(model),
@@ -588,17 +600,32 @@ pub(super) struct PoseCache {
 /// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
 pub(super) struct ModelSource {
     pub(super) data: ModelData,
-    pub(super) pyramids: Vec<Arc<Vec<ImageData>>>,
+    /// Calculées la première fois que la mémoire vidéo manque.
+    pub(super) pyramids: Vec<OnceLock<Arc<Vec<ImageData>>>>,
+    /// Images dont la mémoire vidéo compte avec ce modèle, et non avec un autre.
+    pub(super) owned: Vec<bool>,
 }
 
 impl ModelSource {
+    /// Images de moitié en moitié de l'image `index`.
+    pub(super) fn pyramid(&self, index: usize, shared: &SharedImages) -> Option<&[ImageData]> {
+        let image = self.data.images.get(index)?;
+        let slot = self.pyramids.get(index)?;
+        Some(slot.get_or_init(|| shared.pyramid(image)))
+    }
+
     /// Image `index` au niveau `level` (le plus petit disponible au-delà).
-    pub(super) fn image(&self, index: usize, level: u8) -> Option<&ImageData> {
+    pub(super) fn image(
+        &self,
+        index: usize,
+        level: u8,
+        shared: &SharedImages,
+    ) -> Option<&ImageData> {
         let base = self.data.images.get(index)?;
         if level == 0 {
             return Some(base);
         }
-        let pyramid = self.pyramids.get(index)?;
+        let pyramid = self.pyramid(index, shared)?;
         pyramid
             .get(level as usize - 1)
             .or_else(|| pyramid.last())
@@ -608,18 +635,38 @@ impl ModelSource {
     /// Octets des textures par niveau (indice = niveau).
     pub(super) fn texture_bytes(&self, features: wgpu::Features) -> Vec<u64> {
         let uses = MapUses::new(&self.data);
-        let levels = 1 + self.pyramids.iter().map(|p| p.len()).max().unwrap_or(0);
-        (0..levels as u8)
-            .map(|l| {
-                let images = (0..self.data.images.len()).filter_map(|i| self.image(i, l));
-                image_bytes(images, &uses, features)
+        let mut roles = Vec::new();
+        for (i, image) in self.data.images.iter().enumerate() {
+            if !self.owned.get(i).copied().unwrap_or(true) {
+                continue;
+            }
+            let Some(&role) = uses.first.get(i) else {
+                roles.push((image.level_bytes(features, false), false));
+                continue;
+            };
+            let more = uses.more.iter().filter(|u| u.0 == i).map(|u| u.1);
+            for role in std::iter::once(role).chain(more) {
+                roles.push((image.level_bytes(features, role == MapRole::Normal), true));
+            }
+        }
+        // Toutes les images comptent, même celles d'un autre : les niveaux voulus en dépendent.
+        let count = self.data.images.iter();
+        let count = count.map(|i| i.level_bytes(features, false).len()).max();
+        (0..count.unwrap_or(1))
+            .map(|level| {
+                let bytes = roles.iter().map(|(levels, mapped)| {
+                    let bytes = levels.get(level).or(levels.last()).copied().unwrap_or(0);
+                    // Un tiers de plus pour les images réduites.
+                    if *mapped { bytes * 4 / 3 } else { bytes }
+                });
+                bytes.sum()
             })
             .collect()
     }
 }
 
-/// Image et usage qu'en fait une matière.
-type SharedKey = (ImageKey, Option<MapRole>);
+/// Image, usage qu'en fait une matière, et si elle est compressée.
+type SharedKey = (ImageKey, Option<MapRole>, bool);
 
 /// Phase 172 : images communes à plusieurs modèles (une matière posée sur des objets de tailles
 /// différentes), envoyées et réduites une seule fois. Rien n'est gardé au-delà du dernier modèle
@@ -627,7 +674,9 @@ type SharedKey = (ImageKey, Option<MapRole>);
 #[derive(Default)]
 pub(super) struct SharedImages {
     textures: Mutex<HashMap<SharedKey, Weak<wgpu::Texture>>>,
-    pyramids: Mutex<HashMap<ImageKey, Weak<Vec<ImageData>>>>,
+    pyramids: Mutex<HashMap<(ImageKey, bool), Weak<Vec<ImageData>>>>,
+    /// Images dont la mémoire vidéo est déjà comptée avec un modèle.
+    counted: Mutex<std::collections::HashSet<ImageKey>>,
 }
 
 fn shared<K: Eq + std::hash::Hash, T, E>(
@@ -652,18 +701,23 @@ impl SharedImages {
         role: Option<MapRole>,
         send: impl FnOnce() -> Result<wgpu::Texture, RenderError>,
     ) -> Result<Arc<wgpu::Texture>, RenderError> {
-        shared(&self.textures, (image.key(), role), send)
+        shared(&self.textures, (image.key(), role, image.is_light()), send)
     }
 
-    /// Images réduites, et `true` si un autre modèle les avait déjà.
-    pub(super) fn pyramid(&self, image: &ImageData) -> (Arc<Vec<ImageData>>, bool) {
-        let mut known = true;
-        let make = || {
-            known = false;
-            Ok::<_, std::convert::Infallible>(image_pyramid(image))
-        };
-        let Ok(ready) = shared(&self.pyramids, image.key(), make);
-        (ready, known)
+    /// Images réduites, calculées une fois.
+    fn pyramid(&self, image: &ImageData) -> Arc<Vec<ImageData>> {
+        let make = || Ok::<_, std::convert::Infallible>(image_pyramid(image));
+        let Ok(ready) = shared(&self.pyramids, (image.key(), image.is_light()), make);
+        ready
+    }
+
+    /// `true` la première fois qu'un modèle porte cette image.
+    pub(super) fn count(&self, image: &ImageData) -> bool {
+        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
+        if counted.len() == counted.capacity() {
+            counted.retain(ImageKey::alive);
+        }
+        counted.insert(image.key())
     }
 }
 

@@ -34,6 +34,7 @@ mod gpu;
 mod gpu_health;
 mod gpu_timer;
 mod hdr;
+mod images;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
@@ -61,6 +62,7 @@ pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
 pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
+pub use images::images_to_lighten;
 pub use mirror::MirrorWindow;
 pub use offscreen::{
     MeterSettings, OffscreenRenderer, ReferenceImage, ReferenceReport, TextureCopy, read_texture,
@@ -112,8 +114,8 @@ pub use three::{
     StereoEye, StyleMode, StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind,
     SurfaceLayerMask, SurfacePattern, SurfacePlacement, SwarmBody, SwarmKind, TankLayer,
     TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable,
-    WakeTrail, WaterSurface, WindMap, fold_normal, has_fixed_side, heat_glow, machine_model, skull,
-    sky_radiance_cpu, sun_transmittance,
+    WakeTrail, WaterSurface, WindMap, fold_normal, has_fixed_side, heat_glow, machine_model,
+    order_triangles, skull, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent,

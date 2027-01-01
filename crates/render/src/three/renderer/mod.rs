@@ -16,6 +16,7 @@ mod occlusion_pass;
 mod origin;
 pub(in crate::three) mod parallel;
 mod passes;
+mod prep_cache;
 mod rays;
 mod readiness;
 mod reference_pass;
@@ -410,6 +411,8 @@ pub struct Renderer3d {
     /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
     /// chargés ensuite).
     streaming_on: bool,
+    /// Images compressées déjà reprises (voir `lighten_models`).
+    lightened: u64,
     /// Phase 94 : horloge des images (somme des `dt`), en secondes.
     clock: f64,
     /// Phase 94 : budget de mémoire vidéo des modèles de la dernière image, en octets

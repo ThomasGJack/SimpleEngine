@@ -1,7 +1,7 @@
 //! Images CPU (décodage PNG) et textures GPU.
 
 use std::path::Path;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use crate::ktx2::TextureFormat as Format;
 use crate::{RenderError, TextureFilter};
@@ -17,23 +17,87 @@ pub(crate) const COMPRESSED_FORMATS: wgpu::Features = wgpu::Features::TEXTURE_CO
 pub struct TextureId(pub u32);
 
 /// Image RGBA 8 bits en mémoire (sRGB), ligne du haut en premier.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct ImageData {
     width: u32,
     height: u32,
+    /// Commune à toutes les copies de l'image.
+    identity: Arc<Identity>,
     /// Partagés entre les copies : les modèles qui portent la même matière ne la gardent qu'une
-    /// fois en mémoire (phase 172).
-    rgba: Arc<Vec<u8>>,
-    /// Données compressées d'origine (texture KTX2) : envoyées telles quelles si le GPU
-    /// sait les lire.
+    /// fois en mémoire (phase 172). Une image compressée n'est dépliée qu'à la première lecture
+    /// de ses pixels.
+    pixels: Arc<OnceLock<Vec<u8>>>,
+    /// Données compressées (texture KTX2, ou cache des images compressées) : envoyées telles
+    /// quelles si le GPU sait les lire.
     compressed: Option<Arc<Compressed>>,
 }
+
+/// Ce qui ne change pas quand une image passe de ses pixels à sa version compressée.
+#[derive(Debug, Default)]
+pub(crate) struct Identity {
+    /// Empreinte du fichier d'origine, s'il est connu.
+    pub(crate) source: Option<u128>,
+    summary: OnceLock<Summary>,
+    /// Version compressée arrivée après coup (voir [`crate::blocks_cache`]).
+    later: OnceLock<Arc<Compressed>>,
+}
+
+/// Résumé d'une image, calculé une fois sur ses pixels d'origine.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Summary {
+    /// Moyenne des trois canaux d'une image de couleur, en lumière.
+    pub(crate) light: [f32; 3],
+    /// Moyenne des valeurs brutes, de 0 à 1.
+    pub(crate) raw: [f32; 3],
+    /// Alpha de pixels répartis sur l'image ; vide si tous ses pixels sont opaques.
+    pub(crate) alphas: Vec<u8>,
+}
+
+impl Summary {
+    /// Pixels lus pour une moyenne.
+    const SAMPLES: usize = 4096;
+
+    fn new(rgba: &[u8]) -> Self {
+        let pixels = rgba.as_chunks::<4>().0;
+        let step = (pixels.len() / Self::SAMPLES).max(1);
+        let (mut light, mut raw, mut n) = ([0.0_f32; 3], [0.0_f32; 3], 0.0_f32);
+        for p in pixels.iter().step_by(step) {
+            for k in 0..3 {
+                let c = f32::from(p[k]) / 255.0;
+                light[k] += crate::three::srgb(c);
+                raw[k] += c;
+            }
+            n += 1.0;
+        }
+        Self {
+            light: light.map(|s| s / n.max(1.0)),
+            raw: raw.map(|s| s / n.max(1.0)),
+            alphas: if pixels.iter().all(|p| p[3] == 255) {
+                Vec::new()
+            } else {
+                pixels.iter().step_by(step).map(|p| p[3]).collect()
+            },
+        }
+    }
+}
+
+impl PartialEq for ImageData {
+    fn eq(&self, other: &Self) -> bool {
+        (self.width, self.height) == (other.width, other.height)
+            && self.compressed == other.compressed
+            && (self.compressed.is_some()
+                || Arc::ptr_eq(&self.pixels, &other.pixels)
+                || self.rgba() == other.rgba())
+    }
+}
+
+impl Eq for ImageData {}
 
 /// Données compressées d'une image, par niveau (l'image entière, puis de moitié en moitié).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Compressed {
     format: Format,
-    levels: Vec<Vec<u8>>,
+    levels: Vec<Arc<Vec<u8>>>,
 }
 
 /// Ce qu'une image envoie au GPU.
@@ -50,7 +114,7 @@ pub struct Upload<'a> {
 
 /// Identité d'une image : deux copies du même [`ImageData`] ont la même.
 #[derive(Debug, Clone)]
-pub(crate) struct ImageKey(Weak<Vec<u8>>);
+pub(crate) struct ImageKey(Weak<Identity>);
 
 impl PartialEq for ImageKey {
     fn eq(&self, other: &Self) -> bool {
@@ -84,16 +148,161 @@ pub(crate) struct MapUpload {
     pub data: Vec<u8>,
 }
 
+impl ImageKey {
+    /// Une copie de l'image existe encore.
+    pub(crate) fn alive(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+}
+
+/// De quoi retrouver une image déjà lue sans la garder en vie (voir
+/// [`crate::prepared`]).
+#[derive(Debug)]
+pub(crate) struct WeakImage {
+    size: (u32, u32),
+    identity: Weak<Identity>,
+    pixels: Weak<OnceLock<Vec<u8>>>,
+    compressed: Option<Weak<Compressed>>,
+}
+
+impl WeakImage {
+    pub(crate) fn new(image: &ImageData) -> Self {
+        Self {
+            size: (image.width, image.height),
+            identity: Arc::downgrade(&image.identity),
+            pixels: Arc::downgrade(&image.pixels),
+            compressed: image.compressed.as_ref().map(Arc::downgrade),
+        }
+    }
+
+    pub(crate) fn alive(&self) -> bool {
+        self.identity.strong_count() > 0
+    }
+
+    pub(crate) fn upgrade(&self) -> Option<ImageData> {
+        let identity = self.identity.upgrade()?;
+        let compressed = match &self.compressed {
+            Some(c) => Some(c.upgrade()?),
+            None => identity.later.get().cloned(),
+        };
+        let pixels = match self.pixels.upgrade() {
+            Some(pixels) if self.compressed.is_some() == compressed.is_some() => pixels,
+            // Dépliée à la demande depuis sa version compressée.
+            _ if compressed.is_some() => Arc::default(),
+            _ => return None,
+        };
+        Some(ImageData {
+            width: self.size.0,
+            height: self.size.1,
+            identity,
+            pixels,
+            compressed,
+        })
+    }
+}
+
 impl ImageData {
     /// Identité de l'image. Tant que la clé existe, aucune autre image ne prend la même.
     pub(crate) fn key(&self) -> ImageKey {
-        ImageKey(Arc::downgrade(&self.rgba))
+        ImageKey(Arc::downgrade(&self.identity))
     }
 
     /// Octets en mémoire vive, données compressées comprises.
     pub(crate) fn ram_bytes(&self) -> u64 {
         let compressed = (self.compressed.iter()).flat_map(|c| &c.levels);
-        (self.rgba.len() + compressed.map(Vec::len).sum::<usize>()) as u64
+        let pixels = self.pixels.get().map_or(0, Vec::len);
+        (pixels + compressed.map(|l| l.len()).sum::<usize>()) as u64
+    }
+
+    /// Même image, avec l'empreinte de son fichier d'origine.
+    pub(crate) fn from_source(mut self, source: u128) -> Self {
+        self.identity = Arc::new(Identity {
+            source: Some(source),
+            ..Identity::default()
+        });
+        self
+    }
+
+    /// Ce qui distingue le contenu de cette image : son fichier d'origine, sinon ses octets.
+    pub(crate) fn digest(&self, digest: &mut crate::prepared::Digest) {
+        digest.add(&self.width.to_le_bytes());
+        digest.add(&self.height.to_le_bytes());
+        match (self.identity.source, &self.compressed) {
+            (Some(source), _) => digest.add(&source.to_le_bytes()),
+            (None, Some(c)) => c.levels.iter().for_each(|l| digest.add(l)),
+            (None, None) => digest.add(self.rgba()),
+        }
+    }
+
+    /// Résumé des pixels d'origine.
+    pub(crate) fn summary(&self) -> &Summary {
+        (self.identity.summary).get_or_init(|| Summary::new(self.rgba()))
+    }
+
+    /// Donne un résumé déjà calculé (cache des modèles préparés).
+    pub(crate) fn set_summary(&self, summary: Summary) {
+        let _ = self.identity.summary.set(summary);
+    }
+
+    /// `true` si elle porte des données compressées.
+    pub(crate) fn is_light(&self) -> bool {
+        self.compressed.is_some()
+    }
+
+    /// `true` si elle n'a que ses pixels et qu'une version compressée l'attend.
+    pub(crate) fn can_lighten(&self) -> bool {
+        self.compressed.is_none() && self.identity.later.get().is_some()
+    }
+
+    /// Même image, avec sa version compressée si elle est arrivée, et sans ses pixels dépliés :
+    /// ils se recalculent si quelqu'un les relit.
+    pub(crate) fn light(&self) -> Self {
+        let compressed = self.compressed.as_ref().or(self.identity.later.get());
+        Self {
+            pixels: if compressed.is_some() {
+                Arc::default()
+            } else {
+                Arc::clone(&self.pixels)
+            },
+            compressed: compressed.cloned(),
+            identity: Arc::clone(&self.identity),
+            ..*self
+        }
+    }
+
+    /// Annonce la version compressée à toutes les copies de l'image (voir [`Self::light`]).
+    pub(crate) fn announce(&self, compressed: &Self) {
+        if let Some(c) = &compressed.compressed {
+            let _ = self.identity.later.set(Arc::clone(c));
+        }
+    }
+
+    /// Octets de chaque niveau, l'image entière d'abord, tels que les donne
+    /// [`crate::image_pyramid`], sans rien calculer.
+    pub(crate) fn level_bytes(&self, features: wgpu::Features, normal: bool) -> Vec<u64> {
+        if let Some(c) = &self.compressed {
+            let sizes = (0..).map(|i| ((self.width >> i).max(1), (self.height >> i).max(1)));
+            let used = self.compressed_level(features, normal, 0).is_some();
+            return (c.levels.iter().zip(sizes).enumerate())
+                .take_while(|(i, (_, (w, h)))| {
+                    *i == 0 || w.is_multiple_of(4) && h.is_multiple_of(4)
+                })
+                .map(|(_, (level, (w, h)))| {
+                    if used {
+                        level.len() as u64
+                    } else {
+                        u64::from(w) * u64::from(h) * 4
+                    }
+                })
+                .collect();
+        }
+        let (mut w, mut h) = (self.width, self.height);
+        let mut levels = vec![u64::from(w) * u64::from(h) * 4];
+        while w.max(h) > crate::three::MIN_STREAMED_SIDE {
+            (w, h) = (w.div_ceil(2), h.div_ceil(2));
+            levels.push(u64::from(w) * u64::from(h) * 4);
+        }
+        levels
     }
 
     /// Construit une image à partir de pixels RGBA bruts.
@@ -121,14 +330,15 @@ impl ImageData {
         Ok(Self {
             width,
             height,
-            rgba: Arc::new(rgba),
+            identity: Arc::default(),
+            pixels: Arc::new(OnceLock::from(rgba)),
             compressed: None,
         })
     }
 
-    /// Lit une texture KTX2 (voir [`Format`] ; supercompression zstd possible). Les pixels
-    /// sont décodés sur le CPU (repli universel) et les données compressées gardées pour
-    /// être envoyées telles quelles à un GPU qui lit ce format.
+    /// Lit une texture KTX2 (voir [`Format`] ; supercompression zstd possible). Les données
+    /// compressées sont gardées pour être envoyées telles quelles à un GPU qui lit ce format ;
+    /// les pixels ne sont dépliés que si quelqu'un les lit (repli universel).
     ///
     /// # Errors
     /// [`RenderError::DecodeImage`] si le fichier n'est pas un KTX2 pris en charge.
@@ -136,31 +346,54 @@ impl ImageData {
         Self::from_ktx2(crate::ktx2::read_ktx2(bytes, origin)?)
     }
 
-    fn from_ktx2(tex: crate::ktx2::Ktx2Texture) -> Result<Self, RenderError> {
+    pub(crate) fn from_ktx2(tex: crate::ktx2::Ktx2Texture) -> Result<Self, RenderError> {
         let level = tex.levels.first().map_or(&[][..], Vec::as_slice);
-        let rgba = if tex.format.is_hdr() {
-            crate::ktx2::decode_hdr(tex.format, tex.width, tex.height, level)?
-                .into_iter()
-                .flat_map(|[r, g, b]| {
-                    [
-                        linear_to_srgb8(r),
-                        linear_to_srgb8(g),
-                        linear_to_srgb8(b),
-                        255,
-                    ]
-                })
-                .collect()
-        } else {
-            crate::ktx2::decode_image(tex.format, tex.width, tex.height, level)?
-        };
-        let mut image = Self::from_rgba(tex.width, tex.height, rgba)?;
-        if tex.format != Format::Rgba8Srgb {
-            image.compressed = Some(Arc::new(Compressed {
-                format: tex.format,
-                levels: tex.levels,
-            }));
+        if tex.format == Format::Rgba8Srgb {
+            return Self::from_rgba(tex.width, tex.height, level.to_vec());
         }
-        Ok(image)
+        if tex.width == 0 || tex.height == 0 {
+            return Err(RenderError::InvalidImageSize {
+                width: tex.width,
+                height: tex.height,
+                max: u32::MAX,
+            });
+        }
+        crate::ktx2::check_image(tex.format, tex.width, tex.height, level)?;
+        Ok(Self::from_levels(
+            (tex.width, tex.height),
+            Compressed {
+                format: tex.format,
+                levels: tex.levels.into_iter().map(Arc::new).collect(),
+            },
+        ))
+    }
+
+    fn from_levels((width, height): (u32, u32), compressed: Compressed) -> Self {
+        Self {
+            width,
+            height,
+            identity: Arc::default(),
+            pixels: Arc::default(),
+            compressed: Some(Arc::new(compressed)),
+        }
+    }
+
+    /// Pixels dépliés d'une image compressée, vérifiée à sa lecture.
+    fn unfold(&self) -> Vec<u8> {
+        let size = (self.width, self.height);
+        let unfolded = self.compressed.as_ref().and_then(|c| {
+            let level = c.levels.first()?;
+            if !c.format.is_hdr() {
+                return crate::ktx2::decode_image(c.format, size.0, size.1, level).ok();
+            }
+            let pixels = crate::ktx2::decode_hdr(c.format, size.0, size.1, level).ok()?;
+            let srgb = |[r, g, b]: [f32; 3]| {
+                let [r, g, b] = [r, g, b].map(linear_to_srgb8);
+                [r, g, b, 255]
+            };
+            Some(pixels.into_iter().flat_map(srgb).collect())
+        });
+        unfolded.unwrap_or_else(|| vec![128; size.0 as usize * size.1 as usize * 4])
     }
 
     /// Lit une image selon son extension : `.ktx2` (voir [`Self::from_ktx2_bytes`]) ou PNG.
@@ -229,15 +462,13 @@ impl ImageData {
             if !width.is_multiple_of(4) || !height.is_multiple_of(4) {
                 break;
             }
-            mips.push(
-                Self::from_ktx2(crate::ktx2::Ktx2Texture {
-                    width,
-                    height,
+            mips.push(Self::from_levels(
+                (width, height),
+                Compressed {
                     format: c.format,
-                    levels: vec![level.clone()],
-                })
-                .ok()?,
-            );
+                    levels: vec![Arc::clone(level)],
+                },
+            ));
         }
         Some(mips)
     }
@@ -262,7 +493,7 @@ impl ImageData {
             } else {
                 wgpu::TextureFormat::Rgba8UnormSrgb
             },
-            data: &self.rgba,
+            data: self.rgba(),
             bytes_per_row: 4 * self.width,
             rows: self.height,
         }
@@ -274,11 +505,11 @@ impl ImageData {
         features: wgpu::Features,
         normal: bool,
         level: usize,
-    ) -> Option<(Format, &Vec<u8>)> {
+    ) -> Option<(Format, &[u8])> {
         self.compressed
             .as_ref()
             .filter(|c| c.format.is_normal() == normal && c.format.supported(features))
-            .and_then(|c| Some((c.format, c.levels.get(level)?)))
+            .and_then(|c| Some((c.format, c.levels.get(level)?.as_slice())))
     }
 
     /// Texture à envoyer pour une carte de matière, avec ses images de moitié en moitié (sans
@@ -303,14 +534,14 @@ impl ImageData {
             .as_ref()
             .filter(|_| self.compressed_level(features, normal, 0).is_some())
         {
-            let mut levels: Vec<&[u8]> = c.levels.iter().map(Vec::as_slice).collect();
+            let mut levels: Vec<&[u8]> = c.levels.iter().map(|l| l.as_slice()).collect();
             if levels.len() == 1 {
                 // Image déjà réduite par le streaming : les suivantes sont à part.
                 let next = smaller.iter().map_while(|s| s.compressed.as_ref());
                 levels.extend(
                     next.filter(|n| n.format == c.format)
                         .filter_map(|n| n.levels.first())
-                        .map(Vec::as_slice),
+                        .map(|l| l.as_slice()),
                 );
             }
             return MapUpload {
@@ -319,7 +550,7 @@ impl ImageData {
                 data: levels.concat(),
             };
         }
-        let mut data = self.rgba.to_vec();
+        let mut data = self.rgba().to_vec();
         let mut last: std::borrow::Cow<'_, Self> = std::borrow::Cow::Borrowed(self);
         let mut levels = 1;
         while last.width > 1 || last.height > 1 {
@@ -330,7 +561,7 @@ impl ImageData {
                 }
                 _ => std::borrow::Cow::Owned(last.halved()),
             };
-            data.extend_from_slice(&last.rgba);
+            data.extend_from_slice(last.rgba());
             levels += 1;
         }
         MapUpload {
@@ -348,13 +579,14 @@ impl ImageData {
             4 * (y.min(self.height - 1) as usize * self.width as usize
                 + x.min(self.width - 1) as usize)
         };
+        let source = self.rgba();
         let mut rgba = Vec::with_capacity(4 * width as usize * height as usize);
         for y in 0..height {
             for x in 0..width {
                 let corners =
                     [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| at(2 * x + a, 2 * y + b));
                 for k in 0..4 {
-                    let sum: u32 = corners.iter().map(|c| u32::from(self.rgba[c + k])).sum();
+                    let sum: u32 = corners.iter().map(|c| u32::from(source[c + k])).sum();
                     rgba.push(((sum + 2) / 4) as u8);
                 }
             }
@@ -362,7 +594,8 @@ impl ImageData {
         Self {
             width,
             height,
-            rgba: Arc::new(rgba),
+            identity: Arc::default(),
+            pixels: Arc::new(OnceLock::from(rgba)),
             compressed: None,
         }
     }
@@ -416,7 +649,7 @@ impl ImageData {
         let mut out = std::io::Cursor::new(Vec::new());
         image::write_buffer_with_format(
             &mut out,
-            &self.rgba,
+            self.rgba(),
             self.width,
             self.height,
             image::ColorType::Rgba8,
@@ -438,10 +671,11 @@ impl ImageData {
         self.height
     }
 
-    /// Pixels RGBA, `width * height * 4` octets.
+    /// Pixels RGBA, `width * height * 4` octets. Une image compressée est dépliée à la première
+    /// lecture.
     #[must_use]
     pub fn rgba(&self) -> &[u8] {
-        &self.rgba
+        self.pixels.get_or_init(|| self.unfold())
     }
 
     /// Couleur RGBA du pixel (x, y), origine en haut à gauche. `None` hors de l'image.
@@ -451,7 +685,7 @@ impl ImageData {
             return None;
         }
         let i = (y as usize * self.width as usize + x as usize) * 4;
-        let p = self.rgba.get(i..i + 4)?;
+        let p = self.rgba().get(i..i + 4)?;
         Some([p[0], p[1], p[2], p[3]])
     }
 }

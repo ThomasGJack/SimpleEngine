@@ -78,7 +78,10 @@ impl Viewer<'_> {
             };
             self.viewport.orbit = Some(Orbit::from_camera(&camera, target));
             self.ui_state.want_frame_all = false;
-        } else if self.ui_state.want_frame_all && !self.viewport.last_models.is_empty() {
+        } else if self.ui_state.want_frame_all
+            && self.viewport.coming().is_none()
+            && !self.viewport.last_models.is_empty()
+        {
             self.glide(ui, |v| v.viewport.frame_3d(|_| true, None));
             self.ui_state.want_frame_all = false;
         }

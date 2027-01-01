@@ -267,7 +267,7 @@ impl App {
         for tab in std::mem::take(&mut self.options.detach) {
             self.ui.detach(tab);
         }
-        let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root);
+        let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root).beside_window();
         let bg = editor::theme::color::viewport();
         let lin = |c: u8| {
             let c = f64::from(c) / 255.0;
@@ -986,6 +986,7 @@ fn main() -> Result<()> {
 }
 
 fn run(options: Options) -> Result<()> {
+    client::game::GameSource::keep_prepared_assets();
     let (mut state, welcome) = open_state(&options, &se_starter::data_dir())?;
     state.link_dir = se_starter::data_dir();
     state.machine = editor::guides::software::Machine::current();

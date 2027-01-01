@@ -207,8 +207,9 @@ fn prepare(queue: &Queue, sender: &SyncSender<Arrival>) {
 fn read((name, file): Wanted) -> Arrival {
     // Un fichier abîmé ne doit pas laisser son objet attendu pour toujours.
     let model = std::panic::catch_unwind(|| {
-        let model = crate::view3d::load_scene_model(&file).ok()?;
-        let prep = ModelPrep::new(&model);
+        let mut model = crate::view3d::load_scene_model(&file).ok()?;
+        let mut prep = ModelPrep::new(&model);
+        se_render::order_triangles(&mut model, &mut prep);
         Some((model, prep))
     })
     .ok()

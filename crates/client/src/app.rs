@@ -443,6 +443,7 @@ impl Options {
         let game = if let Some(pak) = &self.pak {
             Some(GameSource::from_pak(pak)?)
         } else if let Some(project) = &self.project {
+            GameSource::keep_prepared_assets();
             Some(GameSource::from_project(project)?)
         } else if !self.scene_explicit {
             GameSource::pak_next_to_exe()

@@ -11,7 +11,6 @@ use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 
 use super::living::Nature;
 use super::model::{MeshData, ModelData, Vertex3d};
-use crate::ImageData;
 
 /// Maillage qui peut concentrer la lumière ([`MeshData::bend`]), dans son repère.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -770,29 +769,12 @@ pub struct AverageMaterial {
     pub emissive: [f32; 3],
 }
 
-fn srgb(c: f32) -> f32 {
+pub(crate) fn srgb(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92
     } else {
         ((c + 0.055) / 1.055).powf(2.4)
     }
-}
-
-/// Moyenne des trois canaux d'une image ; `color` : image sRGB, moyenne en lumière.
-fn mean(image: &ImageData, color: bool) -> [f32; 3] {
-    let pixels = image.rgba().as_chunks::<4>().0;
-    // 4096 pixels répartis suffisent pour une moyenne.
-    let step = (pixels.len() / 4096).max(1);
-    let mut sum = [0.0_f32; 3];
-    let mut n = 0.0_f32;
-    for p in pixels.iter().step_by(step) {
-        for (s, c) in sum.iter_mut().zip(p) {
-            let c = f32::from(*c) / 255.0;
-            *s += if color { srgb(c) } else { c };
-        }
-        n += 1.0;
-    }
-    sum.map(|s| s / n.max(1.0))
 }
 
 impl ModelData {
@@ -805,11 +787,13 @@ impl ModelData {
         let (Some(image), AlphaMode::Cut(_) | AlphaMode::Blend) = (image, m.maps.alpha) else {
             return 1.0;
         };
-        let pixels = image.rgba().as_chunks::<4>().0;
-        let step = (pixels.len() / 4096).max(1);
+        let alphas = match image.summary().alphas.as_slice() {
+            [] => &[255],
+            some => some,
+        };
         let (mut sum, mut n) = (0.0_f32, 0.0_f32);
-        for p in pixels.iter().step_by(step) {
-            let a = f32::from(p[3]) / 255.0;
+        for a in alphas {
+            let a = f32::from(*a) / 255.0;
             sum += match m.maps.alpha {
                 AlphaMode::Cut(at) => f32::from(u8::from(a * m.base_color[3] >= at)),
                 _ => a,
@@ -824,7 +808,7 @@ impl ModelData {
         let image = (self.materials.get(index))
             .and_then(|m| m.base_color_texture)
             .and_then(|i| self.images.get(i));
-        image.is_none_or(|i| i.rgba().as_chunks::<4>().0.iter().all(|p| p[3] == 255))
+        image.is_none_or(|i| i.summary().alphas.is_empty())
     }
 
     /// Matière `index` résumée (voir [`AverageMaterial`]).
@@ -839,10 +823,10 @@ impl ModelData {
                 .filter(|_| m.maps.has_roughness)
                 .map(|s| s.image),
         )
-        .map_or([1.0; 3], |i| mean(i, false));
-        let glow = image(m.maps.emissive.map(|e| e.image)).map_or([1.0; 3], |i| mean(i, true));
+        .map_or([1.0; 3], |i| i.summary().raw);
+        let glow = image(m.maps.emissive.map(|e| e.image)).map_or([1.0; 3], |i| i.summary().light);
         AverageMaterial {
-            texture: image(m.base_color_texture).map_or([1.0; 3], |i| mean(i, true)),
+            texture: image(m.base_color_texture).map_or([1.0; 3], |i| i.summary().light),
             metallic: m.metallic * surface[2],
             roughness: m.roughness * surface[1],
             emissive: std::array::from_fn(|k| m.emissive[k] * glow[k]),

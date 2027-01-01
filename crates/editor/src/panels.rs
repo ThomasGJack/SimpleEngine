@@ -1737,6 +1737,8 @@ impl Viewer<'_> {
         self.mode_badge(&painter, rect);
         if playing {
             self.mouse_hint(&painter, rect);
+        } else {
+            self.coming_note(&painter, rect);
         }
         if !playing {
             self.drop_asset_ui(ui, &response, rect);
@@ -1875,6 +1877,19 @@ impl Viewer<'_> {
         if shown <= 0.0 {
             return;
         }
+        Self::note(painter, rect, text, shown);
+    }
+
+    /// Modèles de la scène encore en route, comptés au bas de la vue.
+    fn coming_note(&self, painter: &egui::Painter, rect: egui::Rect) {
+        if let Some((here, asked @ 1..)) = self.viewport.coming() {
+            let text = format!("Modèles de la scène : {here} sur {asked}");
+            Self::note(painter, rect, text, 1.0);
+        }
+    }
+
+    /// Une ligne au bas de la vue ; `shown` : de 0 (effacée) à 1.
+    fn note(painter: &egui::Painter, rect: egui::Rect, text: String, shown: f32) {
         let ink = color::text().gamma_multiply(shown);
         let font = egui::FontId::proportional(13.0);
         let galley = painter.layout(text, font, ink, rect.width() - 40.0);

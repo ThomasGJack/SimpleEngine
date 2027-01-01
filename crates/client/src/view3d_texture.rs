@@ -21,6 +21,10 @@ use crate::view3d::{
     publish_lueur, resolve_shaders, sync_fields, sync_maille, sync_plants,
 };
 
+/// Temps donné à l'envoi des modèles lus à côté, par image de l'éditeur : il n'a pas la cadence
+/// d'un jeu à tenir, et la scène se remplit plus vite.
+const ARRIVAL_TIME: std::time::Duration = std::time::Duration::from_millis(8);
+
 /// Moteur 3D emprunté, avec le GPU qui va avec.
 struct Host<'a> {
     gpu: &'a GpuContext,
@@ -159,6 +163,8 @@ pub struct TextureTarget<'a> {
     pub view: &'a wgpu::TextureView,
     /// Taille en pixels.
     pub size: (u32, u32),
+    /// Une partie est en cours : les modèles qui manquent se lisent sans prendre tous les cœurs.
+    pub playing: bool,
     /// [`DrawnView::revision`] des boîtes que l'appelant a encore ; `None` : aucune.
     pub known: Option<u64>,
 }
@@ -189,13 +195,19 @@ pub fn render_texture(
         encoder,
         view,
         size,
+        playing,
         known,
     } = target;
     models.follow_eye(world, alpha, eye);
     let origin = models.origin();
     sync_fields(world, models, &mut Host { gpu, three })?;
     sync_plants(world, models, &mut Host { gpu, three }, Some(dt))?;
-    models.preload(world, |model| three.load_model(gpu, model));
+    if models.is_beside() {
+        let send = |model: &_, prep| Ok(three.load_prepared_model(gpu, model, prep)?);
+        models.receive(world, send, ARRIVAL_TIME, !playing)?;
+    } else {
+        models.preload(world, |model| three.load_model(gpu, model));
+    }
     sync_maille(world, models, gpu, three)?;
     let mut load =
         |path: &Path| load_scene_model(path).and_then(|model| three.load_model(gpu, &model));

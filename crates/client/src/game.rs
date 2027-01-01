@@ -114,6 +114,12 @@ impl GameSource {
         }
     }
 
+    /// Garde d'un lancement à l'autre les modèles et les images préparés des projets ouverts sans
+    /// export : l'éditeur et `--project` partagent ce cache. Un jeu exporté a le sien.
+    pub fn keep_prepared_assets() {
+        se_render::set_prepared_cache_dir(Some(paths::cache_dir("client").join("prepared")));
+    }
+
     /// Projet lu directement (développement, sans build) : son `.seproj` ou son dossier.
     ///
     /// # Errors
