@@ -165,7 +165,7 @@ fn only_the_last_games_stay_on_disk() {
     b.flush();
     let names = list(&dir);
     assert_eq!(names.len(), KEPT_FILES);
-    assert!(names[0] > "2020-01-01_00-00-29");
+    assert!(names[0].as_str() > "2020-01-01_00-00-29");
     assert!(names.contains(&"2020-01-01_00-00-29".to_owned()));
     assert!(dir.join("notes.txt").exists());
     let _ = std::fs::remove_dir_all(&dir);
