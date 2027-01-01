@@ -510,10 +510,12 @@ impl<'a> Stage<'a> {
                 .create_window(
                     se_render::with_app_icon(Window::default_attributes())
                         .with_title(format!("{ENGINE_NAME} — VR"))
-                        .with_inner_size(PhysicalSize::new(1152, 640)),
+                        .with_inner_size(PhysicalSize::new(1152, 640))
+                        .with_visible(false),
                 )
                 .context("création de la fenêtre miroir impossible")?,
         );
+        window.set_visible(true);
         let mirror = MirrorWindow::new(self.renderer.gpu(), window.clone())?;
         self.window = Some((window, mirror));
         Ok(())

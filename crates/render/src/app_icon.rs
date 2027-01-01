@@ -11,6 +11,9 @@ const LARGE: &[u8] = include_bytes!("../../../assets/branding/png/icone_tuile/ic
 /// Donne le logo SimpleEngine à une fenêtre. Sans cela, Windows affiche son icône de programme
 /// inconnu, même si l'exécutable contient la bonne. macOS et Wayland prennent l'icône de
 /// l'application installée.
+///
+/// Créer la fenêtre cachée (`with_visible(false)`), puis la montrer : `winit` pose l'icône après
+/// la création, et la barre des tâches de Windows garde l'icône blanche d'une fenêtre déjà visible.
 pub fn with_app_icon(attributes: WindowAttributes) -> WindowAttributes {
     #[cfg(windows)]
     {
