@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 228**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 229**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 10 | 0 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 8 | 0 | 0 |
+| Aides pour les débutants | 9 | 0 | 0 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
@@ -2002,6 +2002,27 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - ce bug s'ouvre dans l'éditeur au bon endroit et dans la bonne version.
 - **Fait (26 décembre 2026) :** dans un vrai navigateur, sans compte ni SimpleEngine, un testeur ouvre le lien d'une démo du « Loup », entre dans la partie en 2 secondes et envoie son bug 22 secondes après avoir ouvert la page, avec la capture, la version et l'endroit. L'éditeur l'ouvre ensuite dans la même scène, au même endroit, objet voisin choisi ; le projet ayant changé entre-temps, il ouvre une copie de la version du testeur. Même chose par MCP, et avec un jeu 3D. Essais : `crates/server/tests/essais_equipe.rs` et `crates/team/tests/vitrine.rs`. Une IA prépare une démo, seule une personne la publie. Reste à voir : de vrais testeurs, sur leurs téléphones et par Internet.
 
+### [x] Phase 228 — Boîte noire : tout ce que le moteur mesure, relu par l'IA
+- **Vague :** feuille de route 3 (à tout moment)
+- **Pourquoi :** quand un jeu rame, il faut aujourd'hui lancer une mesure, rejouer la même chose et savoir lire le résultat. Une IA branchée au moteur n'a aucune trace de ce qui s'est passé pendant qu'on jouait.
+- **Déjà là, à réutiliser :** profileur des images (63), profil du tick (98), mémoire des modèles et chargement à la demande (94), budget des simulations (184), rapport de mémoire (101).
+- **Ce qui manque :** un enregistrement permanent, l'état de la machine, et le lien entre les deux.
+- **Livrables :** le moteur note seul, deux fois par seconde, tout ce qu'il sait, et répond à « pourquoi mon jeu a ramé ? ».
+  - **mesures :** FPS, durée des images et pire image, logique, rendu, carte graphique, processeur, RAM, mémoire vidéo, disque, objets, physique, sons, place de la caméra ;
+  - **mémoire :** ce qui la remplit, par famille puis par fichier ;
+  - **à-coups et événements :** la cause de chaque image longue, et ce que l'IA ou la personne venait de faire ;
+  - **format :** fichier `.seblackbox`, une ligne de texte par mesure, lisible même après un plantage ;
+  - **constats :** en français simple, du plus grave au moins grave, avec les nombres et le moment ;
+  - **éditeur :** courbes en direct et constats en haut du panneau **Profileur**.
+- **À respecter :** une valeur que la machine ne donne pas est dite absente, jamais inventée ; un lien entre deux courbes n'est pas présenté comme une preuve ; rien ne quitte l'ordinateur.
+- **Validé si :**
+  - une partie où la RAM se remplit donne le moment, la baisse de FPS liée et ce qui a rempli la mémoire ;
+  - enregistrer coûte moins de 0,1 ms par image, avec 50 000 objets ;
+  - par MCP, « pourquoi mon jeu a ramé ? » reçoit la réponse sans rien lancer avant ;
+  - sur le PC fixe, charge de la carte et mémoire vidéo sont lues, et les FPS sont les mêmes avec et sans enregistrement, à 1 % près.
+- **Essais :** `crates/debug/src/blackbox/tests.rs`, `crates/client/src/blackbox.rs` (coût), `crates/mcp/tests/blackbox_tools.rs`. Coût dans le conteneur, 50 000 objets, sans optimisation : 0,025 ms par image.
+- **Mesuré sur le PC fixe** (RTX 5070 Ti, lac de montagne avec ses modèles, 1920 × 1080) : durée des images changée de -0,5 % ± 1,2 % par l'enregistrement, sur 28 blocs, une fois retirée la variation due à la caméra qui tourne ; l'écart est donc sous ce que l'essai sait voir. Mémoire vidéo : 3 895 Mo pour la boîte noire comme pour `nvidia-smi`, charge 100 % contre 99 à 100 %.
+
 ## Ordre conseillé
 
 *Ordre proposé pour la feuille de route 3 entière. Les phases 121, 124, 173, 174, 176 et 177, citées comme dépendances, viennent des vagues précédentes.*
@@ -2013,7 +2034,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
-| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220, 226, 227 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220, 226, 227, 228 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
 | Pour la version 0.3 | 221, 222, 223, 224, 225 | Serveur d'équipe : chaque phase s'appuie sur les précédentes ; 224 peut commencer dès la fin de 222 |
 
 ## Références que le mainteneur peut encore fournir

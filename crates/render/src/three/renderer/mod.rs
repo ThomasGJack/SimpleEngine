@@ -133,6 +133,7 @@ use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
 pub use sky_alone::SkyRender;
+pub use streaming::ModelMemory;
 pub use velocity::Mover;
 use velocity::VelocityPass;
 pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};

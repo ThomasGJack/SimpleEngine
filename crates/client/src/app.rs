@@ -1270,6 +1270,9 @@ struct App {
     page: page::Page,
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
+    /// Boîte noire du jeu lancé avec MCP (phase 228), et durée des images pas encore relevées.
+    feed: crate::blackbox::Feed,
+    shown_ms: Vec<f64>,
     /// Écran de chargement (phase 180) ; il prépare aussi le moteur 3D sur un autre fil.
     loading: crate::loading::LoadingScreen,
     /// Lancement du programme, pour dire en combien de temps vient la première image.
@@ -1505,6 +1508,11 @@ impl App {
                 .is_some_and(|p| p.device().mobile);
         let console = start_console(&options);
         let pacing = options.pacing;
+        if mcp.is_some() {
+            let recorder = se_debug::BlackBox::default();
+            recorder.start(Some(se_debug::blackbox::folder_of(&asset_root)));
+            engine.world.insert_resource(recorder);
+        }
         Ok(Box::new(Self {
             game_io,
             window_choice: crate::player_options::WindowChoice::default(),
@@ -1536,6 +1544,8 @@ impl App {
             #[cfg(target_os = "wasi")]
             page: page::Page::default(),
             gpu: GpuRecovery::default(),
+            feed: crate::blackbox::Feed::default(),
+            shown_ms: Vec::new(),
             loading,
             launched: now,
             online: None,
@@ -1650,6 +1660,7 @@ impl App {
         }
         self.window = Some(window);
         self.renderer = Some(renderer);
+        self.blackbox_gpu(false);
         self.update_refresh();
         let now = Instant::now();
         self.started = now;
@@ -2191,6 +2202,9 @@ impl App {
     fn count_image(&mut self, at: Instant) {
         let seconds = at.saturating_duration_since(self.last_shown).as_secs_f32();
         self.last_shown = at;
+        if self.mcp.is_some() {
+            self.shown_ms.push(f64::from(seconds) * 1000.0);
+        }
         crate::player_data::image_shown(&mut self.engine.world, seconds);
         self.fps_overlay.image_shown(seconds);
     }
@@ -2441,7 +2455,40 @@ impl App {
         profiler.begin_frame();
         let result = self.redraw_frame(event_loop, (now, elapsed), &profiler);
         profiler.end_frame();
+        self.feed_blackbox(&profiler);
         result
+    }
+
+    /// Relève l'image qui vient de finir, si une IA peut lire le jeu.
+    fn feed_blackbox(&mut self, profiler: &se_debug::ProfilerHandle) {
+        if self.mcp.is_none() {
+            return;
+        }
+        let renderer = self.renderer.as_ref();
+        let seen = crate::blackbox::Seen {
+            scene: Some(&self.options.scene),
+            paused: self.paused,
+            images: Some(&self.shown_ms),
+            waited_ms: renderer.map_or(0.0, |r| f64::from(r.surface_wait_ms())),
+            three: renderer.and_then(WindowRenderer::loaded_3d),
+            audio: self.game_io.audio(),
+            size: renderer.map(WindowRenderer::size),
+            ..crate::blackbox::Seen::new(se_debug::blackbox::Activity::Game)
+        };
+        self.feed.frame(&mut self.engine.world, profiler, &seen);
+        self.shown_ms.clear();
+    }
+
+    /// Donne la carte graphique à la boîte noire, ou la reprend avant de la recréer.
+    fn blackbox_gpu(&self, lost: bool) {
+        let recorder = self.engine.world.get_resource::<se_debug::BlackBox>();
+        if let (Some(recorder), Some(renderer)) = (recorder, &self.renderer) {
+            if lost {
+                recorder.forget_gpu();
+            } else {
+                crate::blackbox::watch_gpu(recorder, renderer.gpu());
+            }
+        }
     }
 
     /// MCP, plateforme, logique à pas fixe, console : tout ce qui ne dépend pas de l'écran
@@ -2573,9 +2620,13 @@ impl App {
     fn gpu_ready(&mut self) -> Result<bool> {
         // GPU perdu (pilote réinitialisé, carte débranchée) : le rendu est recréé et le jeu
         // continue (phase 120).
+        if (self.renderer.as_ref()).is_some_and(|r| r.gpu().health.lost().is_some()) {
+            self.blackbox_gpu(true);
+        }
         match self.gpu.check(&mut self.renderer, &mut self.engine.world)? {
             GpuState::Ready => {}
             GpuState::Restored => {
+                self.blackbox_gpu(false);
                 self.shown = None;
                 self.textures.gpu_lost();
                 self.models.gpu_lost();

@@ -823,6 +823,14 @@ impl AudioEngine {
         self.cache.insert(sound.path, sound.data);
     }
 
+    /// Mémoire des sons décodés : fichier, octets.
+    pub fn sound_memory(&self) -> impl Iterator<Item = (&Path, u64)> {
+        (self.cache.iter()).map(|(path, data)| {
+            let bytes = std::mem::size_of_val(data.frames.as_ref()) as u64;
+            (path.as_path(), bytes)
+        })
+    }
+
     fn sound(&mut self, path: &Path) -> Result<StaticSoundData, AudioError> {
         if let Some(data) = self.cache.get(path) {
             return Ok(data.clone());
