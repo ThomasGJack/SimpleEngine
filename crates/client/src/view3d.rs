@@ -3392,7 +3392,7 @@ impl WindowFrame {
         let instances: Vec<_> = self
             .instances
             .iter()
-            .map(|list| std::borrow::Cow::Borrowed(list))
+            .map(std::borrow::Cow::Borrowed)
             .collect();
         draw(&self.scene.frames(
             &self.views,
