@@ -44,15 +44,18 @@ jobs:
       PYTHONUTF8: "1"
       CLE: ${{ matrix.banc.cle }}
       SHA: ${{ matrix.banc.sha }}
-      SOURCE: C:/se-bancs/${{ matrix.banc.dossier }}
+      # Toujours le même dossier : le cache de compilation retrouve nos crates d'une version à l'autre.
+      SOURCE: C:/se-bancs/version
       CARGO_TARGET_DIR: C:/se-target
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_RELEASE_DEBUG: "0"
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_VERSION: essais-v1
     steps:
       - uses: actions/checkout@v4
       - id: deja
         run: python outils/essais_pc.py present "$CLE" >> "$GITHUB_OUTPUT"
-      # Même chemin que sur le PC : des bancs gardent celui de leurs assets à la compilation.
+      # Le PC donne ce chemin à la version mesurée : des bancs gardent celui de leurs assets.
       - name: Version à compiler
         if: steps.deja.outputs.present != 'oui'
         run: |
@@ -71,11 +74,17 @@ jobs:
             C:/se-target
           key: essais-v1-${{ matrix.banc.profil }}-${{ hashFiles('Cargo.lock.version') }}
           restore-keys: essais-v1-${{ matrix.banc.profil }}-
+      # Résultat de rustc crate par crate, partagé entre toutes les versions.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        if: steps.deja.outputs.present != 'oui'
       - name: Compiler
         if: steps.deja.outputs.present != 'oui'
         env:
           BANC: ${{ toJSON(matrix.banc) }}
-        run: python outils/essais_pc.py compiler paquet
+          RUSTC_WRAPPER: sccache
+        run: |
+          python outils/essais_pc.py compiler paquet
+          sccache --show-stats
       - uses: actions/upload-artifact@v4
         if: steps.deja.outputs.present != 'oui'
         with:

@@ -24,6 +24,8 @@ seul le fil « Accélérer les essais sur le PC fixe » le pousse.
 | `mesures` | `nom`, `version`, `banc`, `args`, et au choix `env`, `contre` (mesure de référence), `delai` (s), `carte: false` pour un banc du processeur |
 | `images` | comme `mesures`, une fois chacune ; `{images}` dans `args` = dossier où écrire les PNG |
 
+Les bancs sont compilés dans `C:\se-bancs\version` ; le PC fait mener ce nom à la version mesurée.
+
 Plusieurs pistes peuvent partager une compilation : les fusionner dans une branche d'essai, un réglage par piste,
 et une mesure par réglage. Les bancs partent de la racine de leur version : `demos/…` marche.
 

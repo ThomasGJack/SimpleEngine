@@ -216,6 +216,17 @@ def source(sha):
     return LIEN / sha[:12] if os.name == "nt" else ou
 
 
+def donner_le_chemin(sha):
+    """Les bancs sont compilés dans C:/se-bancs/version : ce nom mène à la version mesurée."""
+    if os.name != "nt":
+        return
+    lien = RACINE / "version"
+    if os.path.lexists(lien):
+        os.rmdir(lien)  # retire le lien, jamais ce qu'il montre ; échoue sur un vrai dossier rempli
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(lien).replace("/", "\\"), str(RACINE / sha[:12]).replace("/", "\\")],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
 def programmes(c):
     ou = RACINE / "programmes" / c
     if not ou.exists():
@@ -272,6 +283,7 @@ def lancer(m, d, dossier, nom):
     """Un passage. Rend (raison s'il est faussé, notes, chiffres lus, secondes)."""
     sha = d["versions"][m["version"]]
     ou = source(sha)
+    donner_le_chemin(sha)
     images = dossier / "images" / m["nom"]
     valeurs = {"{images}": str(images), "{sortie}": str(dossier), "{source}": str(ou)}
 
