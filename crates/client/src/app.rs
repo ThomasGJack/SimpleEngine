@@ -2141,31 +2141,35 @@ impl App {
             say!("[rendu] images intermédiaires : {e:#}");
         }
         let extraction = started.elapsed();
-        let (Some(mut renderer), Some(mut shown)) = (self.renderer.take(), self.shown.take())
-        else {
+        let (Some(renderer), Some(shown)) = (self.renderer.take(), self.shown.take()) else {
             self.game_logic(elapsed, profiler);
             return;
         };
-        let mut lit = self.lit2d.take();
+        let lit = self.lit2d.take();
         let clock = self.clock;
         let gap = self.pacing.interval(self.refresh);
-        let mut last = self.last_drawn;
-        let ((), images) = crate::render_thread::run_beside(
+        let last = self.last_drawn;
+        let beside = crate::render_thread::run_beside(
             last + gap,
             gap,
+            (renderer, shown, lit, last),
             || self.game_logic(elapsed, profiler),
-            |at| {
+            move |(renderer, shown, lit, last), at| {
                 let position = clock.shown(after, at.duration_since(now), step, speed);
-                let dt = at.duration_since(last).as_secs_f32();
+                let dt = at.duration_since(*last).as_secs_f32();
                 let lit = lit.as_mut().map(|(r2d, _)| r2d);
-                let status = shown.draw(&mut renderer, lit, position, dt);
+                let status = shown.draw(renderer, lit, position, dt);
                 let drawn = matches!(status, Ok(FrameStatus::Presented));
                 if drawn {
-                    last = at;
+                    *last = at;
                 }
                 drawn
             },
         );
+        let images = beside.shown;
+        let Some((renderer, shown, lit, last)) = beside.state else {
+            return;
+        };
         self.renderer = Some(renderer);
         self.shown = Some(shown);
         self.lit2d = lit;
