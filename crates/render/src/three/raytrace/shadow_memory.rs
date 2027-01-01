@@ -7,6 +7,7 @@
 
 use glam::{Mat4, Vec3};
 
+use super::{Bounds, EVERYWHERE};
 use crate::GpuContext;
 use crate::three::LampShape;
 use crate::three::lighting::MAX_POINT_LIGHTS;
@@ -15,7 +16,9 @@ pub(crate) const SHADOW_MEMORY_WGSL: &str = include_str!("shadow_memory.wgsl");
 pub(crate) const SHADOW_ENTRIES_WGSL: &str = include_str!("shadow_memory_entries.wgsl");
 
 /// Lignes ajoutées à l'uniforme des ombres par rayons.
-pub(crate) const MEMORY_ROWS: usize = 8;
+pub(crate) const MEMORY_ROWS: usize = 6 + 2 * MOST_CHANGES;
+/// Endroits du décor qui changent à la fois ; au-delà, les plus proches sont réunis.
+const MOST_CHANGES: usize = 8;
 /// Octets d'une réponse (`ShadowNote`).
 const NOTE: u64 = 8;
 /// Numéro d'une lampe qui vient de changer.
@@ -23,6 +26,37 @@ const NO_NAME: u8 = 31;
 /// Déplacement du soleil (radians) d'une image à l'autre au-delà duquel tout est à refaire : au
 /// double de la vitesse d'une journée de dix minutes, l'image reste juste.
 const SUN_STEP: f32 = 1e-3;
+
+/// Endroits du décor immobile qui viennent de changer, en quelques boîtes.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct Changes {
+    boxes: Vec<(Vec3, Vec3)>,
+}
+
+impl Changes {
+    /// `None` : place inconnue, tout a pu changer.
+    pub(crate) fn add(&mut self, place: Bounds) {
+        let (lo, hi) = place.unwrap_or(EVERYWHERE);
+        let size = |(lo, hi): (Vec3, Vec3)| {
+            let d = hi - lo;
+            d.x * d.y + d.y * d.z + d.z * d.x
+        };
+        let with = |b: &(Vec3, Vec3)| (b.0.min(lo), b.1.max(hi));
+        let growth = |b: &(Vec3, Vec3)| size(with(b)) - size(*b);
+        let full = self.boxes.len() >= MOST_CHANGES;
+        let best = (self.boxes.iter_mut()).min_by(|a, b| growth(a).total_cmp(&growth(b)));
+        match best {
+            Some(b) if full || growth(b) <= 0.5 * size((lo, hi)) => *b = with(b),
+            _ => self.boxes.push((lo, hi)),
+        }
+    }
+
+    /// Boîte de tout ce qui change.
+    #[cfg(test)]
+    pub(crate) fn whole(&self) -> Bounds {
+        (self.boxes.iter().copied()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+}
 
 /// Lampe telle que les rayons la visent.
 pub(crate) type Aimed = (Vec3, LampShape);
@@ -34,8 +68,6 @@ const LONG_SHADOW: f32 = 60.0;
 /// Tout ce qui, en changeant, rend les réponses fausses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Lit {
-    /// Lumières lancées en photons ([`super::RayTracer::marked`]).
-    pub marked: u64,
     pub sun: Vec3,
     /// Largeur du soleil et rayons par pixel.
     pub cone: f32,
@@ -81,7 +113,7 @@ impl ShadowMemory {
         encoder: &mut wgpu::CommandEncoder,
         size: (u32, u32),
         (view_proj, lit): (Mat4, Lit),
-        (lamps, changed): (&[(Aimed, f32)], Option<(Vec3, Vec3)>),
+        (lamps, changes): (&[(Aimed, f32)], &Changes),
     ) -> [[f32; 4]; MEMORY_ROWS] {
         let half = u64::from(size.0) * u64::from(size.1) * NOTE;
         let limits = gpu.device.limits();
@@ -109,18 +141,17 @@ impl ShadowMemory {
         }
         let before = (self.before).filter(|(_, old)| still_true(old, &lit));
         self.before = Some((view_proj, lit));
-        let changed = changed.map(|(lo, hi)| {
-            let margin = 0.2 + lit.cone * LONG_SHADOW;
-            (lo - margin, hi + margin)
-        });
-        if let Some((lo, hi)) = changed {
-            // Une lampe dont la portée touche ce qui a changé repart de rien.
-            for (aimed, range) in lamps {
-                if aimed.0.clamp(lo, hi).distance(aimed.0) < *range {
-                    (self.lamps.iter_mut().flatten())
-                        .filter(|(_, l)| l == aimed)
-                        .for_each(|(_, l)| l.0 = Vec3::NAN);
-                }
+        let margin = 0.2 + lit.cone * LONG_SHADOW;
+        let changed: Vec<_> = (changes.boxes.iter())
+            .map(|(lo, hi)| (*lo - margin, *hi + margin))
+            .collect();
+        // Une lampe dont la portée touche ce qui a changé repart de rien.
+        for (aimed, range) in lamps {
+            let near = |(lo, hi): &(Vec3, Vec3)| aimed.0.clamp(*lo, *hi).distance(aimed.0) < *range;
+            if changed.iter().any(near) {
+                (self.lamps.iter_mut().flatten())
+                    .filter(|(_, l)| l == aimed)
+                    .for_each(|(_, l)| l.0 = Vec3::NAN);
             }
         }
         let aimed: Vec<Aimed> = lamps.iter().map(|(aimed, _)| *aimed).collect();
@@ -140,9 +171,9 @@ impl ShadowMemory {
             // 20 bits : exact dans un nombre à virgule.
             rows[5][k] = word as f32;
         }
-        if let Some((lo, hi)) = changed {
-            rows[6] = lo.extend(1.0).to_array();
-            rows[7] = hi.extend(0.0).to_array();
+        for (k, (lo, hi)) in changed.iter().enumerate() {
+            rows[6 + 2 * k] = lo.extend(changed.len() as f32).to_array();
+            rows[7 + 2 * k] = hi.extend(0.0).to_array();
         }
         rows
     }
@@ -255,9 +286,25 @@ mod tests {
     }
 
     #[test]
+    fn far_changes_stay_apart_and_close_ones_together() {
+        let mut changes = Changes::default();
+        let cube = |x: f32| Some((Vec3::splat(x), Vec3::splat(x + 1.0)));
+        changes.add(cube(0.0));
+        changes.add(cube(0.1));
+        changes.add(cube(100.0));
+        assert_eq!(changes.boxes.len(), 2);
+        for k in 0..100_u8 {
+            changes.add(cube(f32::from(k) * 50.0));
+        }
+        assert_eq!(changes.boxes.len(), MOST_CHANGES);
+        assert_eq!(changes.whole().unwrap().1, Vec3::splat(4951.0));
+        changes.add(None);
+        assert_eq!(changes.whole(), Some(EVERYWHERE));
+    }
+
+    #[test]
     fn a_slow_sun_keeps_the_answers() {
         let lit = Lit {
-            marked: 1,
             sun: Vec3::NEG_Y,
             cone: 0.004,
             samples: 2,
@@ -268,6 +315,6 @@ mod tests {
         };
         assert!(still_true(&lit, &turned(2e-4)));
         assert!(!still_true(&lit, &turned(2e-3)));
-        assert!(!still_true(&lit, &Lit { marked: 2, ..lit }));
+        assert!(!still_true(&lit, &Lit { samples: 1, ..lit }));
     }
 }

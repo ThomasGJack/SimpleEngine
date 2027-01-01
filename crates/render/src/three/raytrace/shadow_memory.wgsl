@@ -6,8 +6,8 @@
 //
 // Lignes de `rt_shadow_rows` à partir de `MEMORY_ROWS` : x = 1 si l'image d'avant est relisible, y et
 // z = taille de l'image, w = 1 si cette image s'écrit dans la deuxième moitié ; quatre lignes : matrice
-// de l'image d'avant ; une ligne : numéros des seize lampes, quatre par nombre (5 bits chacun) ; deux
-// lignes : boîte de ce que le décor vient de gagner ou de perdre (w = 1 s'il y en a).
+// de l'image d'avant ; une ligne : numéros des seize lampes, quatre par nombre (5 bits chacun) ; puis
+// huit boîtes de deux lignes : ce que le décor vient de gagner ou de perdre (w : leur nombre).
 struct ShadowNote {
     // Profondeur linéaire du point affiché.
     depth: f32,
@@ -85,10 +85,16 @@ fn recall(p: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>) {
     checks = (tile.x * 5u + tile.y * 3u + u32(rt_shadow_rows[0].z)) % NOTE_REFRESH == 0u;
 }
 
-// Le soleil arrivait-il en `p` à travers ce que le décor vient de gagner ou de perdre ? La boîte est
-// élargie par le processeur de l'étendue du soleil.
+// Le soleil arrivait-il en `p` à travers ce que le décor vient de gagner ou de perdre ? Les boîtes sont
+// élargies par le processeur de l'étendue du soleil.
 fn scenery_changed(p: vec3<f32>, dir: vec3<f32>) -> bool {
-    return rt_shadow_rows[MEMORY_ROWS + 6u].w > 0.5 && meets_box(MEMORY_ROWS + 6u, p, dir, 2000.0);
+    let count = u32(rt_shadow_rows[MEMORY_ROWS + 6u].w);
+    // Pas de sortie en cours de boucle : le rendu logiciel (lavapipe) plante sur les rayons qui suivent.
+    var met = false;
+    for (var i = 0u; i < count; i++) {
+        met = met || meets_box(MEMORY_ROWS + 6u + 2u * i, p, dir, 2000.0);
+    }
+    return met;
 }
 
 // Réponse notée pour la lumière `lamp` (`NO_LAMP` : le soleil), avec son âge.

@@ -1,10 +1,12 @@
 //! Mémoire des ombres : les rayons vers le décor immobile sont repris de l'image d'avant. L'image
 //! doit rester celle où tous les rayons sont lancés ; il faut une carte graphique à ray tracing.
 
+#![allow(clippy::unwrap_used)]
+
 use glam::{Mat4, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelId,
-    ModelInstance, OffscreenRenderer, PointLight, PostSettings, Quality,
+    ModelInstance, OffscreenRenderer, PointLight, PostSettings, Quality, ShadingModel,
 };
 
 const W: u32 = 240;
@@ -150,12 +152,15 @@ fn play(
 const SUN: Vec3 = Vec3::new(-0.5, -0.8, 0.35);
 const NIGHT: Vec3 = Vec3::new(0.0, -1.0, 0.0);
 
+/// Part des pixels épargnés (soleil, lampes), écart dû à la mémoire, grain des rayons.
+type Compared = ([f32; 3], (f32, f32), (f32, f32));
+
 /// Compare la mémoire à tous les rayons sur la même suite d'images, et au grain d'une autre suite.
 fn compare(
     name: &str,
     images: u16,
     scene: impl Fn(u16, &mut Vec<ModelInstance>) -> (Camera3d, Vec3, Vec<PointLight>) + Copy,
-) -> Option<([f32; 3], (f32, f32), (f32, f32))> {
+) -> Option<Compared> {
     let mut stages = [stage()?, stage()?, stage()?];
     let (kept, share) = play(&mut stages[0], true, 0..images, scene);
     let (full, _) = play(&mut stages[1], false, 0..images, scene);
@@ -255,6 +260,39 @@ fn removed_scenery_takes_its_shadow_away() {
         return;
     };
     // Le reste de la cour garde ses réponses.
+    assert!(share[0] > 0.4, "{share:?}");
+    assert!(
+        gaps.0 < grain.0 + 0.15 && gaps.1 < grain.1 + 0.004,
+        "{gaps:?} {grain:?}"
+    );
+}
+
+/// Une vitre teintée laisse passer une part du soleil : immobile ou en marche, sa couleur reste.
+#[test]
+fn glass_still_tints_the_light() {
+    let Some(probe) = stage() else { return };
+    let cube = probe.cube;
+    let Some((share, gaps, grain)) = compare("vitre", 20, move |k, list| {
+        let pane = |x: f32| {
+            let mut pane = block(cube, Vec3::new(x, 1.2, 2.0), Vec3::new(1.5, 1.5, 0.05));
+            pane.material = Some(MaterialOverride {
+                base_color: [0.3, 0.8, 0.4, 0.5],
+                shading: ShadingModel::Glass,
+                ..MaterialOverride::default()
+            });
+            pane
+        };
+        list.push(pane(-3.0));
+        list.push(pane(1.0 + 0.1 * f32::from(k)));
+        list.push(block(
+            cube,
+            Vec3::new(3.5 - 0.1 * f32::from(k), 0.6, 3.0),
+            Vec3::splat(0.8),
+        ));
+        (eye(0.0), SUN, Vec::new())
+    }) else {
+        return;
+    };
     assert!(share[0] > 0.4, "{share:?}");
     assert!(
         gaps.0 < grain.0 + 0.15 && gaps.1 < grain.1 + 0.004,
