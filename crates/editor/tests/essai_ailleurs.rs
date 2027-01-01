@@ -192,3 +192,54 @@ fn an_ai_can_choose_the_place_and_keep_the_changes() {
     assert!(editor.state.id_by_name("Ajout").is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Les touches tapées dans la fenêtre du jeu ne bougent pas l'objet choisi dans l'éditeur.
+#[test]
+fn keys_of_the_game_window_leave_the_scene_alone() {
+    let (mut editor, dir) = open("touches");
+    let id = cube(&mut editor);
+    let start = place(&mut editor, id);
+    editor.state.set_play_place(PlayPlace::Window);
+    click(&mut editor, "Jouer");
+    editor.state.selected = Some(id);
+    let ctx = egui::Context::default();
+    let press = |editor: &mut HeadlessEditor, key| {
+        // La fenêtre principale se dessine avant celle du jeu, comme dans l'éditeur.
+        editor.frames(1).unwrap();
+        let mut input = egui::RawInput {
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(640.0, 360.0),
+            )),
+            ..Default::default()
+        };
+        input.events.push(egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let (ui, state, viewport) = (&mut editor.ui, &mut editor.state, &mut editor.viewport);
+        let mut out = ctx.run_ui(input, |root| {
+            ui.show_window(root, state, viewport, Tab::Game);
+        });
+        out.textures_delta.clear();
+    };
+    for key in [egui::Key::ArrowUp, egui::Key::Delete] {
+        press(&mut editor, key);
+        assert_eq!(editor.state.live_edit_count(), 0, "{key:?} en jeu");
+    }
+    editor.state.pause();
+    for key in [egui::Key::ArrowUp, egui::Key::Delete] {
+        press(&mut editor, key);
+        assert_eq!(editor.state.live_edit_count(), 0, "{key:?} en pause");
+    }
+    press(&mut editor, egui::Key::F5);
+    assert_eq!(editor.state.mode(), PlayMode::Playing, "F5 reprend");
+    press(&mut editor, egui::Key::F5);
+    assert_eq!(editor.state.mode(), PlayMode::Edit, "F5 arrête");
+    assert!((place(&mut editor, id) - start).length() < 1e-6);
+    std::fs::remove_dir_all(dir).unwrap();
+}

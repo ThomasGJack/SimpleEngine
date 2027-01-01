@@ -1340,8 +1340,25 @@ impl EditorUi {
             actions.retain(|a| !matches!(a, PaletteAction::Tool(_)));
             nudge = (0, 0);
         }
+        // La fenêtre du jeu ne montre pas la scène : ses touches n'y changent rien.
+        let game_only = self.current_window == Some(Tab::Game);
+        if game_only && state.mode() != PlayMode::Playing {
+            actions.retain(|a| {
+                matches!(
+                    a,
+                    PaletteAction::Play
+                        | PaletteAction::Stop
+                        | PaletteAction::Pause
+                        | PaletteAction::Step
+                )
+            });
+            for action in actions {
+                self.run(action, state);
+            }
+            return;
+        }
         if state.mode() == PlayMode::Playing
-            && self.game_focus
+            && (self.game_focus || game_only)
             && self.current_window == self.game_window(state)
         {
             // Les touches vont au jeu, sauf F5 / Maj+F5 (arrêt).
