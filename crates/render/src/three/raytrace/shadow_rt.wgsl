@@ -5,7 +5,8 @@
 // temps lissent la pénombre. Deuxième ligne, x : écart d'un modèle simplifié à l'écran, en tangente ;
 // y : 1 si `tlas_moving` n'est pas vide, z : nombre de vitres. Les deux suivantes : boîte de ce qui bouge ; treize
 // lignes : eau dont la lumière est lancée en photons (`caustics/shade.wgsl`) ; puis quatre par vitre (`panes.wgsl`), et
-// quatre pour son faisceau (`pane_reaches`) ; les huit dernières : `shadow_memory.wgsl`.
+// quatre pour son faisceau (`pane_reaches`) ; huit : `shadow_memory.wgsl` ; les cinquante dernières :
+// `surface_memory.wgsl`.
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(31) var tlas_moving: acceleration_structure;
 struct HitMaterial {
@@ -22,7 +23,7 @@ struct HitMaterial {
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
 // Reflets des vitres (rgb) et distance de la vitre (a, 0 : aucun).
 @group(0) @binding(36) var glass_seen: texture_2d<f32>;
-@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 153>;
+@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 203>;
 
 // Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
 // parfois dessous : sans cet écart, un terrain lointain se couvre de points d'ombre. Il reste sous la
@@ -107,6 +108,8 @@ fn pane_reaches(i: u32, p: vec3<f32>) -> bool {
 //#panes
 
 //#memory
+
+//#surfaces
 
 //#transmission
 

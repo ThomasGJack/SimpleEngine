@@ -18,6 +18,7 @@ mod glass;
 pub(crate) mod hybrid;
 mod light;
 mod shadow_memory;
+mod surface_memory;
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,6 +38,7 @@ pub(crate) use light::{LightFilters, LightRequest, PathLight, SunMaps};
 pub(crate) use shadow_memory::{
     Lit, MEMORY_ROWS, SHADOW_ENTRIES_WGSL, SHADOW_MEMORY_WGSL, ShadowMemory,
 };
+pub(crate) use surface_memory::{SURFACE_MEMORY_WGSL, SURFACE_ROWS, SurfaceLamp, SurfaceMemory};
 
 use super::keyed::KeyMap;
 use super::renderer::parallel::par_chunks;
@@ -158,6 +160,8 @@ pub(crate) struct RayTracer {
     pub instance_count: u32,
     sides: Sides,
     moving_box: (Vec3, Vec3),
+    /// Boîte de chaque objet mobile.
+    moving_boxes: Vec<(Vec3, Vec3)>,
     /// Maillages ajoutés ou remplacés depuis le début.
     meshes_added: u64,
 }
@@ -449,6 +453,7 @@ impl RayTracer {
             instance_count: 0,
             sides: Sides::default(),
             moving_box: EVERYWHERE,
+            moving_boxes: Vec::new(),
             meshes_added: 0,
         }
     }
@@ -594,7 +599,11 @@ impl RayTracer {
         // ne fait plus refaire celle des dizaines de milliers d'objets immobiles.
         let (keys, sides) = self.sides.split(instances, &bounds);
         let moving = instances.iter().zip(&sides).filter(|(_, side)| **side);
-        self.moving_box = box_of(moving.map(|(key, _)| bounds(key)));
+        let boxes: Vec<Bounds> = moving.map(|(key, _)| bounds(key)).collect();
+        self.moving_box = box_of(boxes.iter().copied());
+        self.moving_boxes.clear();
+        self.moving_boxes
+            .extend(boxes.into_iter().map(|b| b.unwrap_or(EVERYWHERE)));
         // Phase 149 : relevé même si les TLAS sont gardées (le rang des objets peut changer).
         self.placed.clear();
         if keep_placed {
@@ -790,6 +799,11 @@ impl RayTracer {
     /// Boîte de ce que la dernière construction a ajouté au décor ou en a retiré.
     pub fn changed(&self) -> Option<(Vec3, Vec3)> {
         self.sides.changed
+    }
+
+    /// Boîte de chaque objet mobile, sans limite si elle est inconnue.
+    pub fn moving_boxes(&self) -> &[(Vec3, Vec3)] {
+        &self.moving_boxes
     }
 
     /// Change quand une lumière passe aux photons ou en revient.

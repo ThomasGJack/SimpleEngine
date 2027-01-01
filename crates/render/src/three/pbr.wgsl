@@ -1431,7 +1431,12 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     if lueur_on {
         // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
         // la normale et la caméra contre les fuites de lumière.
-        let li = lueur_received(world_pos, n, v);
+        var li: vec4<f32>;
+        if surface_bounce_known() {
+            li = vec4<f32>(kept_bounced, 1.0);
+        } else {
+            li = keep_bounced(lueur_received(world_pos, n, v));
+        }
         if li.a > 0.0 {
             let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
             let sky_light = dot(lueur.sky.rgb, luma) * lueur.sky.w * PI;
@@ -2290,7 +2295,14 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         let mirrored = brdf_eval(m, n, v, sent.dir);
         direct += (mirrored.diffuse + mirrored.specular) * sent.kept * scene.light_color.rgb * sunny;
     }
-    direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct);
+    // Mémoire des surfaces : lumière des lampes et du décor reprise de l'image d'avant.
+    let returned = m.diffuse_albedo + m.specular_albedo;
+    recall_surface(in.world_pos, n, in.clip.xy, footprint, roughness, dot(m.specular_albedo, LUMA) / max(dot(returned, LUMA), 1e-3));
+    if lamps_kept {
+        direct += kept_lamps(returned);
+    } else {
+        direct += keep_lamps(mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct), returned);
+    }
     if myriade_on {
         direct += myriade_light;
     }

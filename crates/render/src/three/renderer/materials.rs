@@ -235,6 +235,11 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
                     .replacen("//#panes", crate::three::panes::PANES_WGSL, 1)
                     .replacen("//#memory", crate::three::raytrace::SHADOW_MEMORY_WGSL, 1)
                     .replacen(
+                        "//#surfaces",
+                        crate::three::raytrace::SURFACE_MEMORY_WGSL,
+                        1
+                    )
+                    .replacen(
                         "//#transmission",
                         crate::three::raytrace::TRANSMISSION_WGSL,
                         1
@@ -245,7 +250,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
     } else {
         composed.replacen(
             "//#raytrace",
-            "fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footprint: mat2x3<f32>) -> vec3<f32> {\n    return vec3<f32>(-1.0);\n}\nfn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, salt: u32) -> vec3<f32> {\n    return vec3<f32>(-1.0);\n}\nfn traced_glass(p: vec2<i32>) -> vec4<f32> {\n    return vec4<f32>(0.0);\n}\nfn rt_misses_animated() -> bool {\n    return true;\n}\nfn rays_shade_sun() -> bool {\n    return false;\n}\nfn pane_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>) -> PaneLight {\n    return PaneLight(vec3<f32>(0.0), vec3<f32>(0.0));\n}",
+            "fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footprint: mat2x3<f32>) -> vec3<f32> {\n    return vec3<f32>(-1.0);\n}\nfn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, salt: u32) -> vec3<f32> {\n    return vec3<f32>(-1.0);\n}\nfn traced_glass(p: vec2<i32>) -> vec4<f32> {\n    return vec4<f32>(0.0);\n}\nfn rt_misses_animated() -> bool {\n    return true;\n}\nfn rays_shade_sun() -> bool {\n    return false;\n}\nfn pane_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>) -> PaneLight {\n    return PaneLight(vec3<f32>(0.0), vec3<f32>(0.0));\n}\nconst lamps_kept: bool = false;\nconst kept_bounced: vec3<f32> = vec3<f32>(0.0);\nfn surface_bounce_known() -> bool {\n    return false;\n}\nfn keep_bounced(light: vec4<f32>) -> vec4<f32> {\n    return light;\n}\nfn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>, roughness: f32, shine: f32) {\n}\nfn kept_lamps(albedo: vec3<f32>) -> vec3<f32> {\n    return vec3<f32>(0.0);\n}\nfn keep_lamps(light: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {\n    return light;\n}",
             1,
         )
     }

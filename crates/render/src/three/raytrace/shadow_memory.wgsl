@@ -11,7 +11,8 @@
 struct ShadowNote {
     // Profondeur linéaire du point affiché.
     depth: f32,
-    // Soleil (bits 0 à 4), deux lampes (numéro puis réponse, bits 5 à 14 et 15 à 24), bits 28 à 30 :
+    // Soleil (bits 0 à 4), deux lampes (numéro puis réponse, bits 5 à 14 et 15 à 24), bit 27 : lumière
+    // des lampes et du décor reprise (`surface_memory.wgsl`), bits 28 à 30 :
     // rayons épargnés (soleil, lampes), bit 31 : pixel écrit.
     word: u32,
 };
@@ -221,5 +222,6 @@ fn write_note(clip: vec4<f32>) {
         return;
     }
     shadow_notes[notes_start(true) + pixel.y * size.x + pixel.x] = ShadowNote(1.0 / clip.w, note | NOTE_WRITTEN);
+    write_surface(pixel);
 }
 

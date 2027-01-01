@@ -5,7 +5,7 @@ use crate::three::brdf::FLESH_WGSL;
 use crate::three::caustics::{CausticScreen, WATER_ROWS};
 use crate::three::panes::MOST_PANES;
 use crate::three::pipelines::both;
-use crate::three::raytrace::{MEMORY_ROWS, ShadowMemory};
+use crate::three::raytrace::{MEMORY_ROWS, SURFACE_ROWS, ShadowMemory, SurfaceMemory};
 
 /// Biais des cartes d'ombre.
 pub(super) const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
@@ -393,11 +393,13 @@ impl Renderer3d {
                     glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: (4 + WATER_ROWS + 8 * MOST_PANES + MEMORY_ROWS) as u64 * 16,
+                        size: (4 + WATER_ROWS + 8 * MOST_PANES + MEMORY_ROWS + SURFACE_ROWS) as u64
+                            * 16,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),
                     memory: ShadowMemory::default(),
+                    surfaces: SurfaceMemory::default(),
                     noted: false,
                     can_note: ShadowMemory::possible(device),
                 }

@@ -839,6 +839,9 @@ pub struct RayTracingSettings {
     /// des ombres, sur ce qui vient d'apparaître et vers ce qui bouge : même image, bien moins de
     /// rayons. Sans effet hors de Vulkan, en écran partagé et en réalité virtuelle.
     pub shadow_memory: bool,
+    /// Reprend aussi la lumière que les surfaces immobiles reçoivent des lampes et du décor ; leur
+    /// matière est recalculée à chaque image. Demande [`Self::shadow_memory`].
+    pub surface_memory: bool,
     /// Reflets ray tracés (remplacent le SSR ; les objets hors écran se reflètent aussi).
     pub reflections: bool,
     /// Rugosité au-delà de laquelle on ne lance plus de rayon de reflet (0 à 1).
@@ -914,6 +917,7 @@ impl Default for RayTracingSettings {
             shadow_softness: 0.5,
             shadow_samples: 2,
             shadow_memory: true,
+            surface_memory: true,
             reflections: true,
             reflection_roughness: 1.0,
             ao: true,

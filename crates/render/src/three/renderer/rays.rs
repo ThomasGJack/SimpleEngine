@@ -6,7 +6,7 @@ use crate::three::lamp::RayLamps;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
     GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, ShadowMemory,
-    SunMaps,
+    SunMaps, SurfaceMemory,
 };
 use crate::three::reference::fitted::Fit;
 use crate::three::reference::hash_words;
@@ -141,6 +141,8 @@ pub(super) struct RtState {
     pub(super) shadow_params: wgpu::Buffer,
     /// Réponses des rayons d'ombre gardées d'une image à l'autre, et leurs pipelines en place.
     pub(super) memory: ShadowMemory,
+    /// Lumière des surfaces immobiles, gardée dans le même tampon.
+    pub(super) surfaces: SurfaceMemory,
     pub(super) noted: bool,
     /// La carte graphique sait tenir cette mémoire.
     pub(super) can_note: bool,
@@ -833,11 +835,28 @@ impl Renderer3d {
         &self.rt_stats
     }
 
+    /// Part des pixels du décor qui ont repris leur lumière de l'image d'avant à la dernière image.
+    /// Attend la carte graphique : pour les tests et les bancs.
+    #[must_use]
+    pub fn kept_surfaces(&self, gpu: &GpuContext) -> Option<f32> {
+        let notes = self.shadow_notes(gpu)?;
+        let written = notes.iter().filter(|[_, word]| *word != 0);
+        let (kept, all) = written.fold((0_u32, 0_u32), |(kept, all), [_, word]| {
+            (kept + (word >> 27 & 1), all + 1)
+        });
+        Some(kept as f32 / all.max(1) as f32)
+    }
+
     /// Part des pixels à qui la mémoire des ombres a épargné leurs rayons à la dernière image, parmi
     /// ceux qui en cherchaient : soleil, puis première et deuxième lampe. Attend la carte graphique :
     /// pour les tests et les bancs.
     #[must_use]
     pub fn spared_shadow_rays(&self, gpu: &GpuContext) -> Option<[f32; 3]> {
+        Some(spared(&self.shadow_notes(gpu)?))
+    }
+
+    /// Réponses de la dernière image.
+    fn shadow_notes(&self, gpu: &GpuContext) -> Option<Vec<[u32; 2]>> {
         let (notes, start, size) = self.rt.as_ref()?.memory.last()?;
         let words = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.shadow_memory_read"),
@@ -851,7 +870,7 @@ impl Renderer3d {
         words.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
         let data = words.slice(..).get_mapped_range().ok()?;
-        Some(spared(bytemuck::cast_slice(&data)))
+        Some(bytemuck::cast_slice(&data).to_vec())
     }
 
     /// Phase 24 : vrai si la dernière image a utilisé les ombres ray tracées.

@@ -8,7 +8,7 @@ use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
 use crate::three::panes::MOST_PANES;
-use crate::three::raytrace::Lit;
+use crate::three::raytrace::{Lit, SurfaceLamp};
 
 /// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
 /// en part de la distance à la caméra.
@@ -919,13 +919,44 @@ impl Renderer3d {
                         size,
                         (main_view_proj, lit),
                         (&lamps, rt.tracer.changed()),
+                        rts.surface_memory,
                     )
                 }
                 None => rt.memory.rest(),
             };
+            let surface_rows = if kept.is_some() && rt.memory.holds_surfaces() {
+                let lamps = important_lights(frame.point_lights, frame.camera.position)
+                    .into_iter()
+                    .map(|(i, p)| SurfaceLamp {
+                        aimed: (p.position, p.shape),
+                        range: p.range,
+                        light: p.color * p.intensity,
+                        mapped: plan.shadow_mapped.contains(&i),
+                    })
+                    .collect();
+                // Les corps animés manquent aux rayons : leurs boules s'ajoutent.
+                let mut moving = rt.tracer.moving_boxes().to_vec();
+                let animated = order.iter().zip(&spheres).filter(|(i, _)| {
+                    i.joints.is_some() || i.pose.is_some() || i.morph_weights.is_some()
+                });
+                moving.extend(animated.map(|(_, s)| {
+                    let reach = if s.radius < 0.0 { 1e9 } else { s.radius };
+                    (s.center - reach, s.center + reach)
+                }));
+                rt.surfaces.prepare(
+                    (frame.camera.position, jitter_px),
+                    lamps,
+                    (&moving, rt.tracer.changed()),
+                )
+            } else {
+                rt.surfaces.rest()
+            };
             let at = (4 + WATER_ROWS + 8 * MOST_PANES) as u64 * 16;
             gpu.queue
                 .write_buffer(&rt.shadow_params, at, bytemuck::cast_slice(&rows));
+            let at = at + std::mem::size_of_val(&rows) as u64;
+            gpu.queue
+                .write_buffer(&rt.shadow_params, at, bytemuck::cast_slice(&surface_rows));
         }
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)

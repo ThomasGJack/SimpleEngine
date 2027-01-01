@@ -451,6 +451,8 @@ overrides!(
         shadow_samples: u32,
         /// Ombres du décor immobile reprises de l'image d'avant : même image, moins de rayons.
         shadow_memory: bool,
+        /// Lumière des surfaces immobiles reprise de l'image d'avant, matière recalculée.
+        surface_memory: bool,
         /// Reflets ray tracés.
         reflections: bool,
         /// Rugosité max des reflets tracés (0 à 1).

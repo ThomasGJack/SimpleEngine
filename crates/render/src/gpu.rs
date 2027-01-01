@@ -84,6 +84,18 @@ impl GpuContext {
                     .limits()
                     .max_sampled_textures_per_shader_stage
                     .min(desc.required_limits.max_sampled_textures_per_shader_stage + 1);
+                // Mémoire des surfaces : 48 octets par pixel, soit 400 Mo en 4K.
+                let most = 1 << 29;
+                let limits = adapter.limits();
+                let required = &mut desc.required_limits;
+                required.max_storage_buffer_binding_size = limits
+                    .max_storage_buffer_binding_size
+                    .min(most)
+                    .max(required.max_storage_buffer_binding_size);
+                required.max_buffer_size = limits
+                    .max_buffer_size
+                    .min(most)
+                    .max(required.max_buffer_size);
                 desc.experimental_features = *experimental;
             }
             adapter.request_device(&desc)

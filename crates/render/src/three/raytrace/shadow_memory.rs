@@ -7,6 +7,7 @@
 
 use glam::{Mat4, Vec3};
 
+use super::surface_memory::SURFACE_BYTES;
 use crate::GpuContext;
 use crate::three::LampShape;
 use crate::three::lighting::MAX_POINT_LIGHTS;
@@ -52,6 +53,8 @@ pub(crate) struct ShadowMemory {
     before: Option<(Mat4, Lit)>,
     second: bool,
     lamps: [Option<(u8, Aimed)>; MAX_POINT_LIGHTS],
+    /// Le tampon garde aussi la lumière des surfaces.
+    surfaces: bool,
 }
 
 impl ShadowMemory {
@@ -82,6 +85,7 @@ impl ShadowMemory {
         size: (u32, u32),
         (view_proj, lit): (Mat4, Lit),
         (lamps, changed): (&[(Aimed, f32)], Option<(Vec3, Vec3)>),
+        surfaces: bool,
     ) -> [[f32; 4]; MEMORY_ROWS] {
         let half = u64::from(size.0) * u64::from(size.1) * NOTE;
         let limits = gpu.device.limits();
@@ -90,16 +94,20 @@ impl ShadowMemory {
             self.notes = None;
             return self.rest();
         }
-        if self.notes.is_none() || self.size != size {
+        // La lumière des surfaces suit les deux moitiés des ombres, si elle y tient.
+        let whole = half / NOTE * 2 * (NOTE + SURFACE_BYTES);
+        let surfaces = surfaces && whole <= most;
+        if self.notes.is_none() || self.size != size || self.surfaces != surfaces {
             self.notes = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.shadow_memory"),
-                size: 2 * half,
+                size: if surfaces { whole } else { 2 * half },
                 usage: wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::COPY_DST
                     | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }));
             self.size = size;
+            self.surfaces = surfaces;
             self.forget();
         }
         self.second = !self.second;
@@ -187,6 +195,11 @@ impl ShadowMemory {
             .as_ref()
             .filter(|_| self.before.is_some())
             .unwrap_or(empty)
+    }
+
+    /// Cette image peut aussi garder la lumière des surfaces.
+    pub(crate) fn holds_surfaces(&self) -> bool {
+        self.surfaces && self.before.is_some()
     }
 
     /// La dernière image a écrit ses réponses.
