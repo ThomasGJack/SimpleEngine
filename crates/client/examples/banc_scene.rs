@@ -867,6 +867,27 @@ impl Live {
             .collect()
     }
 
+    /// Durée à l'écran (ms) de chaque image suivie par la carte : sans synchronisation verticale,
+    /// une image se montre quand la carte la finit. Le processeur, lui, remet parfois deux images
+    /// coup sur coup puis attend, sans que l'écran le voie. `last` : fin de l'image d'avant.
+    /// Une image non suivie allonge la suivante : l'écart n'est jamais caché.
+    fn on_screen(&self, mut last: Option<f64>) -> Vec<f64> {
+        let mut times = Vec::new();
+        for card in self.notes.iter().filter_map(|n| self.cards.get(&n.image)) {
+            if let Some(last) = last {
+                times.push(card.end_ms - last);
+            }
+            last = Some(card.end_ms);
+        }
+        times
+    }
+
+    /// Fin sur la carte (ms) de la dernière image suivie.
+    fn last_end(&self) -> Option<f64> {
+        let mut cards = self.notes.iter().rev();
+        cards.find_map(|n| Some(self.cards.get(&n.image)?.end_ms))
+    }
+
     fn card(&self, i: usize) -> String {
         let say = |c: &Option<(f64, f64)>| {
             c.map_or("?".to_owned(), |(work, idle)| {
@@ -1101,6 +1122,8 @@ struct Surge {
     cases: std::vec::IntoIter<(&'static str, Counts)>,
     case: Option<(&'static str, Counts)>,
     before: Vec<f64>,
+    /// Les mêmes images à l'écran, et la fin de la dernière sur la carte.
+    shown_before: (Vec<f64>, Option<f64>),
     /// Temps mis à ajouter les objets, compris dans l'image qui suit.
     added: Duration,
     /// Mode `image` : ce que le rendu dit de chaque image.
@@ -1190,6 +1213,7 @@ impl Surge {
             cases: cases.into_iter(),
             case: None,
             before: Vec::new(),
+            shown_before: (Vec::new(), None),
             added: Duration::ZERO,
             profile: (options.mode == "image").then(Profile::default),
             options,
@@ -1283,6 +1307,7 @@ impl Surge {
             }
             Stage::Before(since) if since.elapsed() >= length => {
                 self.before = std::mem::take(&mut live.times);
+                self.shown_before = (live.on_screen(None), live.last_end());
                 live.moments.clear();
                 live.parts.clear();
                 live.leads.clear();
@@ -1306,6 +1331,15 @@ impl Surge {
             Stage::After(since) if since.elapsed() >= length => {
                 if let (Some((name, _)), Some(budget)) = (self.case, self.budget) {
                     report(name, f64::from(budget), &self.before, &live.times);
+                    let (before, last) = &self.shown_before;
+                    let shown = live.on_screen(*last);
+                    println!(
+                        "{:<12} {} images suivies sur la carte, sur {}",
+                        "",
+                        shown.len(),
+                        live.times.len()
+                    );
+                    report("  à l'écran", f64::from(budget), before, &shown);
                     let long = |moment: Moment| {
                         let images = live.times.iter().zip(&live.moments);
                         let of = images.filter(|(_, m)| **m == moment);
