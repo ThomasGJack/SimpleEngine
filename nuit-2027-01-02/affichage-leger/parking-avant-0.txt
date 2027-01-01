@@ -1,0 +1,37 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1920x1080, 480 images
+composants du serveur ignorés : Data, Script, Zone
+
+scenes/rassemblement.sescene, high : GPU 28.28 ms, CPU 7.70 ms
+  modèles : 2190 Mo sur 3072 Mo permis, 2190 Mo pour tout garder ; 8 envois et 0 retraits pendant la mesure
+  8.99 ms de processeur pour une image courante (médiane, scène et dessin)
+   20.818 ms  scène (opaques, ciel, foules)
+    4.223 ms  attente du CPU (Lueur soumis en avance)
+    1.925 ms  Lueur (GI dynamique)
+    1.488 ms  décals, verre et fumée (éclairage)
+    1.126 ms  rayons : tracé
+    0.947 ms  nuages (Voûte)
+    0.331 ms  ombres
+    0.262 ms  rayons : lissage
+    0.259 ms  reflets nets : tracé
+    0.222 ms  sonde de reflets
+    0.183 ms  reflets des vitres
+    0.159 ms  post : éclairage écran (AO, SSR, contact)
+    0.144 ms  reflets nets : lissage
+    0.139 ms  post : TAA
+    0.081 ms  brouillard et pluie
+    0.064 ms  post : exposition et bloom
+    0.054 ms  passe tardive (verre, décals, fumée, particules)
+    0.034 ms  post : composition, AA et sortie
+    0.020 ms  ombre des nuages
+    0.018 ms  Lueur : assemblage
+    0.006 ms  pré-passe et occlusion (Hi-Z)
+    0.002 ms  préparation (massif, nature, effets)
+    0.001 ms  rayons : fin
+    0.001 ms  Maille (parcours et rastérisation logicielle)
+    0.001 ms  préparation (CPU → GPU)
+    0.000 ms  Maille et nature (préparation)
+    0.000 ms  vitesse des objets
+    0.000 ms  sondes GI
+    0.000 ms  rayons : ciel
+    0.000 ms  agrandissement FSR et style
+  {"gpu_timing":true,"gpu_ms":27.69856,"lueur_cascades_updated":3,"cpu_ms":6.9069004,"submit_ms":2.7941003,"pipelines_created":0,"pipelines_ms":0.0,"pipeline_stutters":0,"cpu_stages":[{"name":"cibles et réglages","ms":0.053799998},{"name":"HLOD","ms":0.2433},{"name":"tri des instances et bornes","ms":0.1273},{"name":"foules","ms":0.0032000002},{"name":"Lueur et TLAS","ms":1.085},{"name":"envoi anticipé au GPU (submit)","ms":0.1521},{"name":"plan d'éclairage et vues","ms":0.0115},{"name":"tri par vue, poses et envoi des instances","ms":0.5279},{"name":"ombres et sondes (enregistrement)","ms":0.2032},{"name":"massif, nature, effets","ms":0.0176},{"name":"scène et post-traitement (enregistrement)","ms":1.8398},{"name":"envoi au GPU (submit)","ms":2.6420002}],"instances":2379,"main_drawn":730,"main_outside":1639,"main_small":10,"main_lod":75,"hlod_cells":274,"hlod_merged":2772,"occlusion":false,"occluders":0,"main_tested":0,"main_occluded":0,"triangles_occluded":0,"occlusion_paused":true,"shadow_drawn":252,"shadow_culled":4506,"capture_drawn":298,"capture_culled":2081,"views":78,"shadow_maps_rendered":2,"shadow_maps_reused":70,"shadow_maps_deferred":4,"draw_calls":1022,"triangles":2249976,"streaming":{"enabled":true,"budget_mb":3072.0,"resident_mb":2189.9014,"peak_mb":2189.9014,"full_mb":2189.9014,"models":632,"resident_models":632,"evicted_models":0,"degraded_models":0,"pending_models":0,"uploaded_mb":0.0,"loads_total":8,"evictions_total":0,"over_budget":false},"budget":{"enabled":false,"target_ms":16.7,"measured_ms":0.0,"level":0,"reductions":[],"changes":0},"far_poses_shared":0,"movers":0,"far_particles_skipped":0,"early_submit":true}
