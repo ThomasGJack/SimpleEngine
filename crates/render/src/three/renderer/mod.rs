@@ -445,9 +445,8 @@ impl Renderer3d {
     /// alors calculées à chaque image, même sans anticrénelage temporel.
     pub fn set_frame_creation(&mut self, gpu: &GpuContext, on: bool) {
         if on != self.between.is_some() {
-            self.between = on.then(|| {
-                crate::three::between::Between::new(&gpu.device, self.target_format)
-            });
+            self.between =
+                on.then(|| crate::three::between::Between::new(&gpu.device, self.target_format));
         }
     }
 
@@ -459,11 +458,7 @@ impl Renderer3d {
 
     /// Texture où dessiner la vraie image qui commence, quand des images sont créées : la donner à
     /// [`Self::draw`] à la place de l'écran.
-    pub fn real_target(
-        &mut self,
-        gpu: &GpuContext,
-        size: (u32, u32),
-    ) -> Option<wgpu::TextureView> {
+    pub fn real_target(&mut self, gpu: &GpuContext, size: (u32, u32)) -> Option<wgpu::TextureView> {
         let between = self.between.as_mut()?;
         Some(between.target(&gpu.device, size))
     }

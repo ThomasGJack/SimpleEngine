@@ -24,6 +24,8 @@
 
 mod animation;
 mod between;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use between::{create_copy, full_screen, screen_group};
 mod brdf;
 mod brdf_table;
 mod budget;

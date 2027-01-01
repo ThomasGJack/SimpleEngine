@@ -49,12 +49,27 @@ fn street(cube: ModelId, time: f32, speed: f32) -> (Vec<ModelInstance>, Vec<Move
         let x = i as f32 + 0.5;
         let light = if i % 2 == 0 { 0.85 } else { 0.35 };
         let tint = [light, light * 0.95, light * 0.85, 1.0];
-        out.push(block(cube, place(x, 1.5, -4.0), Vec3::new(0.9, 3.0, 0.3), tint));
+        out.push(block(
+            cube,
+            place(x, 1.5, -4.0),
+            Vec3::new(0.9, 3.0, 0.3),
+            tint,
+        ));
         let mark = [0.9, 0.9, 0.9, 1.0];
-        out.push(block(cube, place(x, 0.01, 2.2), Vec3::new(0.5, 0.02, 0.15), mark));
+        out.push(block(
+            cube,
+            place(x, 0.01, 2.2),
+            Vec3::new(0.5, 0.02, 0.15),
+            mark,
+        ));
         if i % 4 == 0 {
             let post = [0.15, 0.35, 0.2, 1.0];
-            out.push(block(cube, place(x, 1.0, 3.4), Vec3::new(0.12, 2.0, 0.12), post));
+            out.push(block(
+                cube,
+                place(x, 1.0, 3.4),
+                Vec3::new(0.12, 2.0, 0.12),
+                post,
+            ));
         }
     }
     let still = out.len();
@@ -67,7 +82,12 @@ fn street(cube: ModelId, time: f32, speed: f32) -> (Vec<ModelInstance>, Vec<Move
     ));
     for i in 0..9 {
         let at = place(x - 1.8 + i as f32 * 0.4, 0.85, 0.91);
-        out.push(block(cube, at, Vec3::new(0.12, 0.9, 0.02), [0.95, 0.9, 0.2, 1.0]));
+        out.push(block(
+            cube,
+            at,
+            Vec3::new(0.12, 0.9, 0.02),
+            [0.95, 0.9, 0.2, 1.0],
+        ));
     }
     let wheel = place(x + 1.2, 0.5, 1.0) * Mat4::from_quat(Quat::from_rotation_z(-time * 6.0));
     out.push(block(cube, wheel, Vec3::new(0.7, 0.12, 0.1), [0.9; 4]));
@@ -115,7 +135,13 @@ const SHOTS: [Shot; 4] = [
     },
 ];
 
-fn draw(r: &mut OffscreenRenderer, cube: ModelId, shot: &Shot, time: f32, first: bool) -> ImageData {
+fn draw(
+    r: &mut OffscreenRenderer,
+    cube: ModelId,
+    shot: &Shot,
+    time: f32,
+    first: bool,
+) -> ImageData {
     let (scene, movers) = street(cube, time, shot.car);
     let mut post = PostSettings::off();
     post.anti_aliasing = AntiAliasing::Smaa;
@@ -189,7 +215,12 @@ fn a_created_image_looks_like_the_real_one_in_the_middle() {
             mix_wrong * 100.0,
             kept_wrong * 100.0
         );
-        for (name, image) in [("avant", &images[1]), ("creee", &created), ("vraie", &truth), ("apres", &images[2])] {
+        for (name, image) in [
+            ("avant", &images[1]),
+            ("creee", &created),
+            ("vraie", &truth),
+            ("apres", &images[2]),
+        ] {
             save(&format!("{}-{name}", shot.name), image);
         }
         assert!(close > mix + 5.0 && close > kept + 5.0, "{}", shot.name);

@@ -153,8 +153,8 @@ struct Found {
     past: vec2<f32>,
     now: vec2<f32>,
     distance: f32,
-    in_past: bool,
-    in_now: bool,
+    in_past: f32,
+    in_now: f32,
     valid: bool,
 };
 
@@ -162,37 +162,44 @@ fn inside(uv: vec2<f32>) -> bool {
     return all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
 }
 
-// La surface vue en `uv` est bien à `distance` (un des quatre points autour suffit).
-fn seen(field: texture_2d<f32>, uv: vec2<f32>, distance: f32) -> bool {
+// Confiance dans la couleur lue en `uv` pour une surface à `distance` : 0 si elle n'y est pas
+// visible, faible au ras d'un objet plus proche, dont le bord lissé a déjà teinté ce pixel.
+fn trust(field: texture_2d<f32>, uv: vec2<f32>, distance: f32) -> f32 {
     if !inside(uv) {
-        return false;
+        return 0.0;
     }
     let size = vec2<i32>(params.size.xy);
-    let base = vec2<i32>(floor(uv * params.size.xy - 0.5));
+    let here = vec2<i32>(floor(uv * params.size.xy));
+    let margin = 0.05 + 0.03 * distance;
     var best = 1e9;
-    for (var i = 0; i < 4; i++) {
-        let t = clamp(base + vec2<i32>(i & 1, i >> 1u), vec2<i32>(0), size - vec2<i32>(1));
-        best = min(best, abs(textureLoad(field, t, 0).w - distance));
+    var nearest = FAR;
+    for (var i = 0; i < 9; i++) {
+        let t = clamp(here + vec2<i32>(i % 3, i / 3) - 1, vec2<i32>(0), size - vec2<i32>(1));
+        let d = textureLoad(field, t, 0).w;
+        best = min(best, abs(d - distance));
+        nearest = min(nearest, d);
     }
-    return best <= 0.05 + 0.03 * distance;
+    if best > margin {
+        return 0.0;
+    }
+    return select(1.0, 0.02, nearest < distance - margin);
 }
 
 fn read_now(place: vec2<i32>, uv: vec2<f32>) -> Found {
     let size = vec2<i32>(params.size.xy);
     let code = from_now[place.y * size.x + place.x];
     if code == 0u {
-        return Found(uv, uv, FAR, false, false, false);
+        return Found(uv, uv, FAR, 0.0, 0.0, false);
     }
     let texel = place + vec2<i32>(i32((code >> 9u) & 511u), i32(code & 511u)) - 256;
     let field = textureLoad(now_field, texel, 0);
     let there = (vec2<f32>(texel) + 0.5) * params.size.zw;
     let past = before(there, field);
     let half = 0.5 * (there - past.uv);
-    let found = Found(uv - half, uv + half, 0.5 * (field.w + past.distance), false, false, true);
     return Found(
-        found.past, found.now, found.distance,
-        seen(past_field, found.past, past.distance),
-        seen(now_field, found.now, field.w),
+        uv - half, uv + half, 0.5 * (field.w + past.distance),
+        trust(past_field, uv - half, past.distance),
+        trust(now_field, uv + half, field.w),
         true,
     );
 }
@@ -201,7 +208,7 @@ fn read_past(place: vec2<i32>, uv: vec2<f32>) -> Found {
     let size = vec2<i32>(params.size.xy);
     let code = from_past[place.y * size.x + place.x];
     if code == 0u {
-        return Found(uv, uv, FAR, false, false, false);
+        return Found(uv, uv, FAR, 0.0, 0.0, false);
     }
     let texel = place + vec2<i32>(i32((code >> 9u) & 511u), i32(code & 511u)) - 256;
     let field = textureLoad(past_field, texel, 0);
@@ -210,8 +217,8 @@ fn read_past(place: vec2<i32>, uv: vec2<f32>) -> Found {
     let half = 0.5 * (now.uv - there);
     return Found(
         uv - half, uv + half, 0.5 * (field.w + now.distance),
-        seen(past_field, uv - half, field.w),
-        seen(now_field, uv + half, now.distance),
+        trust(past_field, uv - half, field.w),
+        trust(now_field, uv + half, now.distance),
         true,
     );
 }
@@ -250,11 +257,11 @@ fn fs_between(in: FsIn) -> @location(0) vec4<f32> {
     let a = read_now(place, in.uv);
     let b = read_past(place, in.uv);
     var best = a;
-    var known = a.valid && (a.in_now || a.in_past);
+    var known = a.valid && a.in_now + a.in_past > 0.0;
     // Surface vue seulement avant, ou placée devant par l'image d'avant et bien présente dans les
     // deux.
-    let closer = b.valid && b.in_past && b.in_now && b.distance < a.distance * 0.97 - 0.05;
-    if b.valid && b.in_past && (!known || closer) {
+    let closer = b.valid && b.in_past * b.in_now > 0.0 && b.distance < a.distance * 0.97 - 0.05;
+    if b.valid && b.in_past > 0.0 && (!known || closer) {
         best = b;
         known = true;
     }
@@ -267,7 +274,7 @@ fn fs_between(in: FsIn) -> @location(0) vec4<f32> {
                     round(cos(f32(i) * 0.785398)), round(sin(f32(i) * 0.785398)))) * ring;
                 let near = clamp(place + side, vec2<i32>(0), size - vec2<i32>(1));
                 let c = read_now(near, in.uv);
-                if c.valid && (c.in_now || c.in_past) && c.distance > farthest {
+                if c.valid && c.in_now + c.in_past > 0.0 && c.distance > farthest {
                     farthest = c.distance;
                     best = c;
                     known = true;
@@ -276,16 +283,17 @@ fn fs_between(in: FsIn) -> @location(0) vec4<f32> {
         }
     }
     if !known {
-        best = Found(in.uv, in.uv, FAR, true, true, true);
+        best = Found(in.uv, in.uv, FAR, 1.0, 1.0, true);
     }
-    if best.in_past && best.in_now {
-        let color = 0.5 * (sharp(past_color, best.past) + sharp(now_color, best.now));
-        return vec4<f32>(color, 1.0);
-    }
-    if best.in_now {
+    let weight = best.in_now / (best.in_now + best.in_past);
+    if weight > 0.97 {
         return vec4<f32>(sharp(now_color, best.now), 1.0);
     }
-    return vec4<f32>(sharp(past_color, best.past), 1.0);
+    if weight < 0.03 {
+        return vec4<f32>(sharp(past_color, best.past), 1.0);
+    }
+    let color = mix(sharp(past_color, best.past), sharp(now_color, best.now), weight);
+    return vec4<f32>(color, 1.0);
 }
 
 // Copie de la vraie image vers l'écran.

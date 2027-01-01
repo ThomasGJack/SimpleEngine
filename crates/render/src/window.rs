@@ -5,6 +5,8 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use crate::hdr::{self, HdrRequest, HdrStatus, WhiteScale};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::paced::{Pair, Presenter};
 use crate::{
     Camera2d, Frame3d, GpuContext, GpuTimer, ModelData, ModelId, PerfOverlay, RenderError,
     Renderer3d, SplitDraw, Sprite, SpriteRenderer, ViewRect, split::SplitScreen,
@@ -72,7 +74,10 @@ impl WindowRecovery {
 pub struct WindowRenderer {
     window: Arc<Window>,
     /// Absente quand le système a repris la fenêtre (application Android en arrière-plan).
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<Arc<wgpu::Surface<'static>>>,
+    /// Images créées entre deux vraies, si le jeu en demande.
+    #[cfg(not(target_arch = "wasm32"))]
+    creation: Option<Creation>,
     /// Image d'écran déjà obtenue par [`Self::wait_surface`].
     ready: Option<wgpu::CurrentSurfaceTexture>,
     config: wgpu::SurfaceConfiguration,
@@ -97,6 +102,57 @@ pub struct WindowRenderer {
     hdr_supported: bool,
     hdr_status: HdrStatus,
     white: Option<WhiteScale>,
+}
+
+/// Ce qu'il faut pour montrer des images créées.
+#[cfg(not(target_arch = "wasm32"))]
+struct Creation {
+    presenter: Presenter,
+    copy: wgpu::RenderPipeline,
+    images: Option<((u32, u32), [wgpu::TextureView; 2])>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Creation {
+    /// Images finies, interface comprise : la vraie, puis la créée.
+    fn images(
+        &mut self,
+        device: &wgpu::Device,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+    ) -> [wgpu::TextureView; 2] {
+        let (_, images) = self
+            .images
+            .take()
+            .filter(|(s, _)| *s == size)
+            .unwrap_or_else(|| {
+                let make = |label| {
+                    device
+                        .create_texture(&wgpu::TextureDescriptor {
+                            label: Some(label),
+                            size: wgpu::Extent3d {
+                                width: size.0,
+                                height: size.1,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format,
+                            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        })
+                        .create_view(&wgpu::TextureViewDescriptor::default())
+                };
+                (
+                    size,
+                    ["se_render.shown_real", "se_render.shown_created"].map(make),
+                )
+            });
+        self.images = Some((size, images.clone()));
+        images
+    }
 }
 
 /// Format dans lequel le jeu dessine sur un écran de format `surface`.
@@ -190,7 +246,9 @@ impl WindowRenderer {
         let timer = GpuTimer::new(&gpu);
         Ok(Self {
             window,
-            surface: Some(surface),
+            surface: Some(Arc::new(surface)),
+            #[cfg(not(target_arch = "wasm32"))]
+            creation: None,
             ready: None,
             config,
             gpu,
@@ -379,21 +437,38 @@ impl WindowRenderer {
         self.reconfigure();
     }
 
-    fn reconfigure(&mut self) {
-        // Une surface ne se règle pas tant qu'une de ses images est tenue.
+    /// Rend les images de la surface : elle ne se règle pas tant qu'une seule est tenue.
+    fn free_surface(&mut self) {
         self.ready = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(creation) = &self.creation {
+            creation.presenter.finish();
+        }
+    }
+
+    fn reconfigure(&mut self) {
+        self.free_surface();
         if self.is_minimized() {
             return;
         }
+        let mut config = self.config.clone();
+        if self.creates_frames() {
+            // Deux images par tour. DirectX 12 ne sait pas attendre entre les deux : sans synchro,
+            // la seconde remplacerait la première aussitôt.
+            config.desired_maximum_frame_latency = config.desired_maximum_frame_latency.max(2);
+            if self.gpu.adapter.get_info().backend == wgpu::Backend::Dx12 {
+                config.present_mode = wgpu::PresentMode::Fifo;
+            }
+        }
         if let Some(surface) = &self.surface {
-            surface.configure(&self.gpu.device, &self.config);
+            surface.configure(&self.gpu.device, &config);
         }
     }
 
     /// Le système reprend la fenêtre (application Android mise en arrière-plan) : rend la
     /// surface et garde le périphérique, les textures et les pipelines (phase 147).
     pub fn suspend(&mut self) {
-        self.ready = None;
+        self.free_surface();
         self.surface = None;
     }
 
@@ -654,7 +729,15 @@ impl WindowRenderer {
     /// appeler avant de lire les entrées : l'image montre alors un geste plus récent que si elle
     /// attendait une fois calculée. Sans effet si l'image est déjà là.
     pub fn wait_surface(&mut self) {
-        if self.ready.is_some() || self.is_minimized() {
+        // Les images créées ont leur propre attente, une fois l'image envoyée à la carte.
+        if self.ready.is_some() || self.is_minimized() || self.creates_frames() {
+            return;
+        }
+        self.take_surface();
+    }
+
+    fn take_surface(&mut self) {
+        if self.ready.is_some() {
             return;
         }
         let Some(surface) = &self.surface else {
@@ -665,11 +748,140 @@ impl WindowRenderer {
         self.surface_wait_ms = asked.elapsed().as_secs_f32() * 1000.0;
     }
 
+    /// Ajoute (ou non) une image créée entre deux vraies images 3D. La vraie image est alors montrée
+    /// une demi-période plus tard : le mouvement est plus fluide, mais le jeu répond un peu moins
+    /// vite. Les images créées ne comptent pas comme des images par seconde.
+    ///
+    /// # Errors
+    /// Moteur 3D ou fil d'affichage impossible à créer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_frame_creation(&mut self, on: bool) -> Result<(), RenderError> {
+        if on == self.creates_frames() {
+            return Ok(());
+        }
+        self.renderer_3d()?;
+        if let Some(three) = self.three.as_mut() {
+            three.set_frame_creation(&self.gpu, on);
+        }
+        self.free_surface();
+        self.creation = None;
+        if on {
+            let presenter = Presenter::new(self.gpu.device.clone(), self.gpu.queue.clone())
+                .map_err(|e| RenderError::SurfaceLost(format!("fil d'affichage : {e}")))?;
+            self.creation = Some(Creation {
+                presenter,
+                copy: crate::three::create_copy(&self.gpu.device, self.format()),
+                images: None,
+            });
+        }
+        // La file d'attente et la synchro dépendent de ce réglage.
+        self.reconfigure();
+        Ok(())
+    }
+
+    /// Des images sont créées entre les vraies.
+    #[must_use]
+    pub fn creates_frames(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.creation.is_some();
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+
+    /// Bilan des images créées ; `None` si le jeu n'en demande pas.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn created_frames(&self) -> Option<crate::CreatedFrames> {
+        self.creation.as_ref().map(|c| c.presenter.report())
+    }
+
+    /// Une vraie image 3D et celle qui la précède, calculée avec la vraie d'avant.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn draw_created_pair(&mut self, scene: &Frame3d<'_>) -> Result<FrameStatus, RenderError> {
+        let size = (self.config.width, self.config.height);
+        if self
+            .creation
+            .as_ref()
+            .is_some_and(|c| c.presenter.is_broken())
+        {
+            self.reconfigure();
+        }
+        let format = self.format();
+        let headroom = self.hdr_status.headroom;
+        let device = self.gpu.device.clone();
+        let (Some(creation), Some(three), Some(surface)) =
+            (&mut self.creation, &mut self.three, &self.surface)
+        else {
+            return Ok(FrameStatus::Skipped);
+        };
+        let surface = Arc::clone(surface);
+        let images = creation.images(&device, size, format);
+        three.set_hdr_headroom(headroom);
+        three.select_view(0, 1);
+        let Some(target) = three.real_target(&self.gpu, size) else {
+            return Ok(FrameStatus::Skipped);
+        };
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("se_render.pair_encoder"),
+        });
+        if let Some(timer) = self.timer.as_mut() {
+            timer.poll(&self.gpu, false);
+            timer.begin(&mut encoder);
+        }
+        three.draw(&self.gpu, &mut encoder, &target, size, scene)?;
+        let preset = three.last_post_settings().quality.name();
+        three.draw_real(&self.gpu, &mut encoder, &images[0]);
+        let created = three.draw_created(&self.gpu, &mut encoder, &images[1]);
+        // L'interface est nette sur les deux images : elle n'est pas déformée avec la scène.
+        let overlay = self.overlay.take();
+        for view in images.iter().take(if created { 2 } else { 1 }) {
+            self.overlay.clone_from(&overlay);
+            self.draw_overlay(&mut encoder, view, size)?;
+            self.draw_perf_and_white(&mut encoder, view, size, preset)?;
+        }
+        if let Some(timer) = self.timer.as_mut() {
+            timer.end(&mut encoder);
+        }
+        let (Some(creation), Some(three)) = (&self.creation, &mut self.three) else {
+            return Ok(FrameStatus::Skipped);
+        };
+        let asked = crate::clock::Instant::now();
+        creation.presenter.wait_copied();
+        self.surface_wait_ms = asked.elapsed().as_secs_f32() * 1000.0;
+        three.submit(&self.gpu, encoder);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.after_submit();
+        }
+        let group = |view| crate::three::screen_group(&device, &creation.copy, view);
+        creation.presenter.show(Pair {
+            surface,
+            window: self.window.clone(),
+            format,
+            created: created.then(|| group(&images[1])),
+            real: group(&images[0]),
+            copy: creation.copy.clone(),
+            timed: self.gpu.adapter.get_info().backend != wgpu::Backend::Dx12,
+        });
+        Ok(FrameStatus::Presented)
+    }
+
     fn render_content(&mut self, content: Content<'_>) -> Result<FrameStatus, RenderError> {
         if self.is_minimized() {
             return Ok(FrameStatus::Skipped);
         }
-        self.wait_surface();
+        #[cfg(not(target_arch = "wasm32"))]
+        let content = match content {
+            Content::Scene3d(scene) if self.creates_frames() => {
+                return self.draw_created_pair(scene);
+            }
+            other => other,
+        };
+        // Une image sans création (menu, 2D) attend son tour derrière les précédentes.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.creation.as_ref().is_some_and(|c| c.presenter.finish()) {
+            self.reconfigure();
+        }
+        self.take_surface();
         let Some(got) = self.ready.take() else {
             return Ok(FrameStatus::Skipped);
         };
@@ -767,18 +979,7 @@ impl WindowRenderer {
         if let Some(timer) = self.timer.as_mut() {
             timer.end(&mut encoder);
         }
-        // Après la mesure GPU : le compteur ne compte pas dans le temps qu'il affiche.
-        let format = self.format();
-        if let Some(perf) = self.perf.as_mut() {
-            let gpu_ms = self.timer.as_ref().and_then(GpuTimer::last_ms);
-            perf.draw(&self.gpu, &mut encoder, &view, format, size, preset, gpu_ms)?;
-        }
-        if self.hdr_status.active {
-            let scale = self.hdr_status.scale;
-            self.white
-                .get_or_insert_with(|| WhiteScale::new(&self.gpu.device))
-                .draw(&mut encoder, &view, scale);
-        }
+        self.draw_perf_and_white(&mut encoder, &view, size, preset)?;
         match self.three.as_mut().filter(|_| scene_3d) {
             // Le temps d'envoi compte dans le profil de l'image 3D (phase 105).
             Some(three) => three.submit(&self.gpu, encoder),
@@ -792,6 +993,29 @@ impl WindowRenderer {
         self.window.pre_present_notify();
         self.gpu.queue.present(frame);
         Ok(FrameStatus::Presented)
+    }
+
+    /// Compteur de performances, puis blanc de l'écran HDR.
+    fn draw_perf_and_white(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        size: (u32, u32),
+        preset: &str,
+    ) -> Result<(), RenderError> {
+        // Après la mesure GPU : le compteur ne compte pas dans le temps qu'il affiche.
+        let format = self.format();
+        if let Some(perf) = self.perf.as_mut() {
+            let gpu_ms = self.timer.as_ref().and_then(GpuTimer::last_ms);
+            perf.draw(&self.gpu, encoder, view, format, size, preset, gpu_ms)?;
+        }
+        if self.hdr_status.active {
+            let scale = self.hdr_status.scale;
+            self.white
+                .get_or_insert_with(|| WhiteScale::new(&self.gpu.device))
+                .draw(encoder, view, scale);
+        }
+        Ok(())
     }
 
     fn draw_overlay(
@@ -809,13 +1033,13 @@ impl WindowRenderer {
     }
 
     fn recreate_surface(&mut self) -> Result<(), RenderError> {
-        self.ready = None;
-        self.surface = Some(
+        self.free_surface();
+        self.surface = Some(Arc::new(
             self.gpu
                 .instance
                 .create_surface(self.window.clone())
                 .map_err(|e| RenderError::SurfaceLost(e.to_string()))?,
-        );
+        ));
         self.reconfigure();
         Ok(())
     }

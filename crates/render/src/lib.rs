@@ -37,6 +37,8 @@ pub mod ktx2;
 mod mirror;
 mod offscreen;
 pub mod optics;
+#[cfg(not(target_arch = "wasm32"))]
+mod paced;
 mod perf_overlay;
 mod prepared;
 mod screenshot;
@@ -63,6 +65,8 @@ pub use mirror::MirrorWindow;
 pub use offscreen::{
     MeterSettings, OffscreenRenderer, ReferenceImage, ReferenceReport, TextureCopy, read_texture,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use paced::CreatedFrames;
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,

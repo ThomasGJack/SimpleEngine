@@ -113,10 +113,7 @@ fn between_cameras(to: Mat4, from: Mat4) -> [[f32; 4]; 4] {
 
 impl Between {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("se_render.between"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("between.wgsl").into()),
-        });
+        let module = shader(device);
         let compute = |entry: &str| {
             pipelines::compute(
                 device,
@@ -130,31 +127,9 @@ impl Between {
                 },
             )
         };
+        let targets = [Some(format.into())];
         let draw = |entry: &str| {
-            pipelines::render(
-                device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some(entry),
-                    layout: None,
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs_full"),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        buffers: &[],
-                    },
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        targets: &[Some(format.into())],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                },
-            )
+            pipelines::render(device, &full_screen_pipeline(&module, entry, &targets))
         };
         Self {
             pipelines: Pipelines {
@@ -364,15 +339,70 @@ impl Between {
             return;
         };
         let pipeline = &self.pipelines.copy;
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.between_copy"),
-            layout: &pipeline.get_bind_group_layout(1),
-            entries: &[entry(
-                2,
-                wgpu::BindingResource::TextureView(&images.colors[self.current]),
-            )],
-        });
+        let group = screen_group(device, pipeline, &images.colors[self.current]);
         full_screen(encoder, target, pipeline, &[(1, &group)]);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Pipeline qui copie une image de même taille vers une cible de format `format`.
+pub(crate) fn create_copy(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let module = shader(device);
+    device.create_render_pipeline(&full_screen_pipeline(
+        &module,
+        "fs_copy",
+        &[Some(format.into())],
+    ))
+}
+
+/// Image que [`create_copy`] copie.
+pub(crate) fn screen_group(
+    device: &wgpu::Device,
+    copy: &wgpu::RenderPipeline,
+    image: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("se_render.screen_copy"),
+        layout: &copy.get_bind_group_layout(1),
+        entries: &[entry(2, wgpu::BindingResource::TextureView(image))],
+    })
+}
+
+fn shader(device: &wgpu::Device) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("se_render.between"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("between.wgsl").into()),
+    })
+}
+
+fn full_screen_pipeline<'a>(
+    module: &'a wgpu::ShaderModule,
+    entry: &'a str,
+    targets: &'a [Option<wgpu::ColorTargetState>],
+) -> wgpu::RenderPipelineDescriptor<'a> {
+    wgpu::RenderPipelineDescriptor {
+        label: Some(entry),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_full"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets,
+        }),
+        multiview_mask: None,
+        cache: None,
     }
 }
 
@@ -380,10 +410,11 @@ fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEn
     wgpu::BindGroupEntry { binding, resource }
 }
 
-fn full_screen(
+/// Dessine tout l'écran avec `pipeline`.
+pub(crate) fn full_screen(
     encoder: &mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
-    pipeline: &RenderPipeline,
+    pipeline: &wgpu::RenderPipeline,
     groups: &[(u32, &wgpu::BindGroup)],
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
