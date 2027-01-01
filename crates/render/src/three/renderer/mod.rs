@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use glam::{DVec3, Mat3, Mat4, Vec3};
+use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period, image_time};
@@ -78,8 +78,8 @@ use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
-    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, SeaEye,
-    Sky, TankSurface, WaterSurface,
+    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, Reuse,
+    SeaEye, Sky, TankSurface, WaterSurface,
 };
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,

@@ -136,7 +136,7 @@ fn gap(a: &ImageData, b: &ImageData) -> (f32, f32) {
 
 #[test]
 fn a_still_puddle_keeps_its_color() {
-    for (turn, most) in [(0.0, 24), (30.0, 28)] {
+    for (turn, most) in [(0.0, 20), (30.0, 28)] {
         let film = |keep| Film {
             turn,
             flows: false,
