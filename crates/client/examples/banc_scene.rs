@@ -1594,18 +1594,6 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
                 settled_jump = (more, image);
             }
         }
-        if let Some(dir) = o.png.as_ref().filter(|_| image % FPS == 0) {
-            std::fs::create_dir_all(dir)?;
-            for (shot, name) in now
-                .iter()
-                .zip([if sway { "decale" } else { "variable" }, "complet"])
-            {
-                std::fs::write(
-                    dir.join(format!("camera-{image:04}-{name}.png")),
-                    shot.to_png()?,
-                )?;
-            }
-        }
         last = [Some(now.remove(0)), Some(now.remove(0))];
     }
     println!(
