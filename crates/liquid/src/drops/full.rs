@@ -527,6 +527,24 @@ pub(super) fn step(
         };
         let home = world.get::<Transform3d>(*entity).map(|t| t.translation);
         let liquid = Liquid::of(&fluid, blob.kelvin);
+        // Endormi, sans rien autour qui ait changé : tout reste en place.
+        if budget > 0
+            && blob.is_asleep()
+            && blob.drops.is_empty()
+            && blob.spout.is_none_or(|s| !s.open)
+            && waters.is_empty()
+            && let (Some(full), Some(kept)) = (&blob.full, works.0.get(entity))
+            && let State::Idle(bulk) = &kept.state
+            && notches[n].max(full.least) == full.notch
+            && (bulk.gravity, bulk.liquid) == (gravity, liquid)
+            && full.given == 0.0
+            && full.skipped == 0.0
+            && (world.get_resource::<Physics3d>()).is_some_and(|p| {
+                p.still_near(kept.region, &QueryFilter3d::solid_ground(), &kept.solids)
+            })
+        {
+            continue;
+        }
         let mut work = works.0.remove(entity);
         // Les particules rendues par le calcul, tant que rien ici ne les change.
         let (mut same, mut extent) = match &work {
