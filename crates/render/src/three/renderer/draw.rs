@@ -30,9 +30,12 @@ impl Renderer3d {
         target_size: (u32, u32),
         frame: &Frame3d<'_>,
     ) -> Result<(), RenderError> {
-        self.check_models(frame.instances)?;
-        self.check_shaders(frame.instances)?;
         let cpu_start = crate::clock::Instant::now();
+        let changed = self.steady.changes(frame, &self.models);
+        if let Err(e) = self.check_instances(frame.instances, &changed) {
+            self.steady.forget();
+            return Err(e);
+        }
         let mut cpu = CpuTimer::start();
         let mut early_submit_ms = 0.0;
         self.timer.begin_frame(&gpu.device);
@@ -193,58 +196,42 @@ impl Renderer3d {
         }
 
         cpu.mark("cibles et réglages");
-        // Instances triées : opaques puis transparentes, par shader, contour, modèle.
-        // Phase 91 : une seule passe (en parallèle sur les grosses scènes) calcule la clé
-        // compacte, la sphère et la boîte de chaque instance ; puis elles sont rangées par clé,
-        // dans l'ordre de la scène à clé égale.
+        // Instances triées : opaques puis transparentes, par shader, contour, modèle ; puis dans
+        // l'ordre de la scène. Seuls les objets changés depuis l'image d'avant sont relus.
         // Phase 92 : les objets immobiles des carrés lointains cèdent la place à leur HLOD.
         let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
-        let (kept, hlod_instances) = self.hlod_pass(gpu, frame, &settings, focal)?;
-        let all: Vec<&ModelInstance> = match &kept {
-            Some(kept) => par_map(kept.len() + hlod_instances.len(), |k| match kept.get(k) {
-                Some(&i) => &frame.instances[i as usize],
-                None => &hlod_instances[k - kept.len()],
-            }),
-            None => par_map(frame.instances.len(), |k| &frame.instances[k]),
-        };
-        let shown = self.shown_now(gpu, frame, &settings, &all);
-        let (all, without_layers) = match shown {
-            Some(shown) => (shown.instances, shown.without_layers),
-            None => (all, Vec::new()),
-        };
+        let (same, merged) = self.hlod_pass(gpu, (frame, &changed), &settings, focal)?;
         cpu.mark("HLOD");
         self.rank_models();
-        // Phase 105 : ces listes gardent leur mémoire d'une image à l'autre.
-        let SortScratch {
-            mut prepared,
-            mut sorted,
-            mut keys,
-            mut spheres,
-        } = std::mem::take(&mut self.sort_scratch);
-        let models = &self.models;
-        par_fill(&mut prepared, all.len(), |index| {
-            let i = all[index];
-            let model = models.get(i.model.0 as usize);
-            let mut key = draw_key(i);
-            key.1 &= !without_layers.get(index).is_some_and(|w| *w);
-            let veil = i.material.as_ref().is_some_and(MaterialOverride::is_veil);
-            // Les voiles à part : leur pipeline est bien plus léger.
-            let key = pack_key(key, model.map_or(u32::MAX, |m| m.rank)) | u128::from(veil) << 101;
-            match model {
-                Some(model) => {
-                    let (sphere, aabb) = instance_bounds(i, model);
-                    (key, sphere, aabb)
-                }
-                None => (key, Sphere::unknown(), None),
+        self.steady.sort(&merged, &self.models, same);
+        #[cfg(debug_assertions)]
+        self.steady.verify(frame, &self.models);
+        let mut bounds = self.steady.bounds();
+        let any_morphs = self.steady.any_morphs();
+        let mut list = std::mem::take(&mut self.steady.list);
+        let kept = list.kept.as_ref();
+        let drawn = kept.map_or(frame.instances.len(), Vec::len);
+        let scene = |k: usize| match k.checked_sub(drawn) {
+            Some(k) => &merged[k],
+            None => &frame.instances[kept.map_or(k, |kept| kept[k] as usize)],
+        };
+        let heads: Vec<&ModelInstance> = (list.heads.iter())
+            .map(|&k| scene(list.sorted[k as usize] as usize))
+            .collect();
+        let shown = self.shown_now(gpu, frame, &settings, &heads, || {
+            par_map(drawn + merged.len(), scene)
+        });
+        let order: Vec<&ModelInstance> = match &shown {
+            None => par_map(list.sorted.len(), |k| scene(list.sorted[k] as usize)),
+            Some(shown) => {
+                bounds = list.sort_shown(shown, &self.models);
+                let sorted = &list.sorted;
+                par_map(sorted.len(), |k| shown.instances[sorted[k] as usize])
             }
-        });
-        group_by_key(prepared.len(), |i| prepared[i].0, &mut sorted, &mut keys);
-        let order: Vec<&ModelInstance> = par_map(sorted.len(), |k| all[sorted[k] as usize]);
-        par_fill(&mut spheres, sorted.len(), |k| {
-            prepared[sorted[k] as usize].1
-        });
+        };
+        let (keys, spheres) = (&list.keys, &list.spheres);
         // Pipelines complets créés à la première image qui montre des couches ou un style.
-        if keys.iter().any(|&k| key_layers_and_style(k)) {
+        if list.any_key(key_layers_and_style) {
             self.ensure_pbr(
                 &gpu.device,
                 PbrVariant {
@@ -280,15 +267,6 @@ impl Renderer3d {
             && settings.culling.occlusion
             && self.occlusion.is_some()
             && (self.occlusion_pause == 0 || !frame.continuous);
-        let merge = |a: Option<(Vec3, Vec3)>, b: Option<(Vec3, Vec3)>| match (a, b) {
-            (Some((lo, hi)), Some((a, b))) => Some((lo.min(a), hi.max(b))),
-            (a, b) => a.or(b),
-        };
-        let mut bounds = par_chunks(&prepared, |part, _| {
-            part.iter().fold(None, |sum, p| merge(sum, p.2))
-        })
-        .into_iter()
-        .fold(None, merge);
         cpu.mark("tri des instances et bornes");
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
@@ -351,13 +329,13 @@ impl Renderer3d {
 
         // Phase 20 : cascades, lumières ponctuelles, sondes de GI et de réflexion.
         // Un voile ne fait pas d'ombre.
-        let glass = (keys.iter()).any(|&k| key_transparent(k) && !key_veil(k));
-        self.vitrail.tinted = glass
-            && order.iter().any(|i| {
-                i.material
-                    .as_ref()
-                    .is_some_and(|m| m.is_tinted_glass(i.tint))
-            });
+        let pane = |k| key_transparent(k) && !key_veil(k);
+        let glass = list.any_key(pane);
+        self.vitrail.tinted = list.runs(pane).flat_map(|run| &order[run]).any(|i| {
+            i.material
+                .as_ref()
+                .is_some_and(|m| m.is_tinted_glass(i.tint))
+        });
         let mut plan = self.plan_lighting(
             gpu,
             frame,
@@ -372,12 +350,11 @@ impl Renderer3d {
         let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
         // Les rayons ne voient pas les objets animés : leurs cartes d'ombre complètent.
         let animated = crowd_shadows
-            || order.iter().any(|i| {
-                i.morph_weights.is_some()
-                    || self
-                        .models
-                        .get(i.model.0 as usize)
-                        .is_some_and(|m| m.is_animated())
+            || any_morphs
+            || list.runs(|_| true).any(|run| {
+                self.models
+                    .get(order[run.start].model.0 as usize)
+                    .is_some_and(|m| m.is_animated())
             });
         if sun_shadows && self.sun_shadows.layers > plan.cascade_count && animated {
             plan.uniform.sun_dir[3] = 2.0;
@@ -445,7 +422,7 @@ impl Renderer3d {
                     gpu,
                     early.as_mut().unwrap_or(&mut *encoder),
                     &order,
-                    &spheres,
+                    spheres,
                     reach,
                     // L'image vient de ces rayons : rien n'y manque.
                     (rt_path || rt_light, !caustics.is_empty()),
@@ -599,7 +576,7 @@ impl Renderer3d {
                 &settings.lueur,
                 frame.shared_camera().position,
                 &lueur_light,
-                (&order, &spheres),
+                (&order, spheres),
                 self.maille.near(),
                 (
                     frame.dt,
@@ -724,13 +701,13 @@ impl Renderer3d {
         let culled = self.upload_instances(
             gpu,
             frame,
-            (&order, &keys, &spheres),
+            (&order, keys, spheres, list.moved.as_deref()),
             (&settings, &plan, crowd_shadows),
             (&cull_views, occlusion_on.then_some(focal)),
         );
         // Phase 94 : modèles en mémoire vidéo sous budget (avant les passes de dessin).
         if settings.streaming.enabled {
-            self.note_model_needs(frame, &settings, (&order, &spheres, &culled.visible), focal);
+            self.note_model_needs(frame, &settings, (&order, spheres, &culled.visible), focal);
         }
         self.apply_streaming(gpu, &settings, frame.continuous);
         self.streaming_on = settings.streaming.enabled;
@@ -1404,12 +1381,7 @@ impl Renderer3d {
         self.profile.early_submit = self.early_submitted;
         self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
         self.profile.far_particles_skipped = self.effects.far_skipped();
-        self.sort_scratch = SortScratch {
-            prepared,
-            sorted,
-            keys,
-            spheres,
-        };
+        self.steady.list = list;
         Ok(())
     }
 }

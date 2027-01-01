@@ -48,8 +48,9 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, Frame3d, FrameStats, ImageData, MaterialOverride, MeshData, ModelData,
-    ModelInstance, OffscreenRenderer, PointLight, PostSettings, Quality, Upscaling, Vertex3d,
+    AntiAliasing, Camera3d, Frame3d, FrameStats, ImageData, InstanceList, MaterialOverride,
+    MeshData, ModelData, ModelInstance, OffscreenRenderer, PointLight, PostSettings, Quality,
+    Upscaling, Vertex3d,
 };
 
 /// Objet lisse détaillé : sphère déformée (`bumps` > 0, rocher) ou colonne arrondie.
@@ -466,12 +467,16 @@ fn main() -> Result<()> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0)
         .min(instances.len().saturating_sub(1));
+    // « Rémanence » : la liste dit ce qui change. `--relire` mesure sans.
+    let keeps = !has("--relire");
+    let instances = InstanceList::from(instances);
     let mut moving = instances.clone();
     let mut frame = Frame3d {
         post,
         upscaling,
         continuous,
         point_lights: &lights,
+        unchanged: keeps.then(|| (&instances).into()),
         ..Frame3d::new(camera, &instances)
     };
     if has("--still") {
@@ -542,13 +547,16 @@ fn main() -> Result<()> {
             cam.position = camera.position + forward.normalize_or_zero() * (1.5 * t);
             cam.target = cam.position + forward;
         }
-        for (k, m) in moving.iter_mut().enumerate().skip(1).take(movers) {
+        for k in 1..=movers {
             let dx = (t * 2.0 + k as f32).sin() * 0.05;
+            let m = &mut moving[k];
             m.transform = Mat4::from_translation(Vec3::new(dx, 0.0, 0.0)) * m.transform;
         }
+        let shown = if movers > 0 { &moving } else { &instances };
         let f = Frame3d {
             camera: cam,
-            instances: if movers > 0 { &moving } else { &instances },
+            instances: shown,
+            unchanged: keeps.then(|| shown.into()),
             ..frame.clone()
         };
         renderer.draw_3d(&f)?;

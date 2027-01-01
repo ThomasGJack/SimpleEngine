@@ -156,6 +156,10 @@ pub struct Frame3d<'a> {
     pub light: DirectionalLight,
     /// Objets à dessiner.
     pub instances: &'a [ModelInstance],
+    /// Ce qui n'a pas bougé dans `instances` : `Some((&liste).into())` si elles viennent d'une
+    /// [`InstanceList`](super::InstanceList), et seuls les objets changés sont relus. `None` : tous
+    /// le sont. L'image est la même.
+    pub unchanged: Option<super::Unchanged<'a>>,
     /// Couleur du fond (ciel), RGBA linéaire. Ignorée si `sky` est donné.
     pub clear_color: [f64; 4],
     /// Phase 186 : lumière d'un blanc dessiné sans éclairage (aplats, étiquettes,
@@ -279,6 +283,7 @@ impl<'a> Frame3d<'a> {
             origin: DVec3::ZERO,
             light: DirectionalLight::default(),
             instances,
+            unchanged: None,
             clear_color: [0.32, 0.45, 0.62, 1.0],
             drawn_light: 1.0,
             post: PostSettings::default(),

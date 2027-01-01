@@ -178,19 +178,6 @@ impl InstanceRaw {
     }
 }
 
-/// Phase 105 : listes de la préparation des instances, gardées d'une image à l'autre.
-#[derive(Default)]
-pub(super) struct SortScratch {
-    /// Clé, sphère et boîte de chaque instance, dans l'ordre de la scène.
-    pub(super) prepared: Vec<Prepared>,
-    /// Indices des instances dans l'ordre de dessin.
-    pub(super) sorted: Vec<u32>,
-    /// Clés de tri, dans l'ordre de dessin.
-    pub(super) keys: Vec<u128>,
-    /// Sphères, dans l'ordre de dessin.
-    pub(super) spheres: Vec<Sphere>,
-}
-
 /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
 #[derive(Default)]
 pub(super) struct InstanceScratch {
@@ -1626,6 +1613,7 @@ impl Renderer3d {
         for (rank, i) in ids.into_iter().enumerate() {
             self.models[i].rank = rank as u32;
         }
+        self.steady.ranks_changed();
     }
 
     /// Noms des blend shapes du modèle `id` (ordre des poids de
@@ -1797,15 +1785,40 @@ impl Renderer3d {
         acc
     }
 
-    pub(super) fn check_models(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
+    /// Modèles et shaders des objets de `changed` : les autres ont été vérifiés avant, et rien
+    /// de chargé ne disparaît.
+    pub(super) fn check_instances(
+        &self,
+        instances: &[ModelInstance],
+        changed: &steady::Changed,
+    ) -> Result<(), RenderError> {
+        match changed {
+            steady::Changed::All => {
+                self.check_models(instances)?;
+                self.check_shaders(instances)
+            }
+            steady::Changed::Some(places) => {
+                let changed: Vec<&ModelInstance> = (places.iter())
+                    .filter_map(|&k| instances.get(k as usize))
+                    .collect();
+                self.check_models(&changed)?;
+                self.check_shaders(&changed)
+            }
+        }
+    }
+
+    fn check_models<T: Borrow<ModelInstance> + Sync>(
+        &self,
+        instances: &[T],
+    ) -> Result<(), RenderError> {
         let count = self.models.len();
         // En parallèle : ce seul parcours prenait plusieurs millisecondes pour 100 000 objets.
         let bad = par_chunks(instances, |part, _| {
-            part.iter().find(|i| i.model.0 as usize >= count).copied()
+            (part.iter().map(|i| i.borrow().model.0)).find(|id| *id as usize >= count)
         });
-        if let Some(bad) = bad.into_iter().flatten().next() {
+        if let Some(requested) = bad.into_iter().flatten().next() {
             return Err(RenderError::UnknownModel {
-                requested: bad.model.0,
+                requested,
                 existing: format_ids(0..self.models.len() as u32),
             });
         }

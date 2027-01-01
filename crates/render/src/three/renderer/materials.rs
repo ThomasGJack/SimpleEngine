@@ -507,11 +507,14 @@ impl Renderer3d {
             .map(|(id, _)| *id)
     }
 
-    pub(super) fn check_shaders(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
+    pub(super) fn check_shaders<T: Borrow<ModelInstance> + Sync>(
+        &self,
+        instances: &[T],
+    ) -> Result<(), RenderError> {
         let used = par_chunks(instances, |part, _| {
             let mut ids: Vec<ShaderId> = part
                 .iter()
-                .filter_map(|i| i.material.as_ref()?.shader)
+                .filter_map(|i| i.borrow().material.as_ref()?.shader)
                 .collect();
             ids.sort_unstable();
             ids.dedup();

@@ -118,12 +118,12 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
-        (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
+        (order, keys, spheres, moved): (&[&ModelInstance], &[u128], &[Sphere], Option<&[u32]>),
         (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
         (views, occlusion_focal): (&[CullView], Option<f32>),
     ) -> CulledViews {
         let cull = settings.culling.enabled;
-        self.cull_grid.build(spheres);
+        self.cull_grid.follow(spheres, moved);
         let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
         let mut lists: Vec<(Vec<u32>, ViewCounts)> =
             self.cull_grid.query_many(spheres, &queries, cull);

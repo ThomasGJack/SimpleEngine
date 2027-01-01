@@ -222,6 +222,10 @@ pub struct CullGrid {
     /// Objets trop grands pour une case, ou sans bornes : testés un par un.
     loose: Vec<u32>,
     total: usize,
+    /// Fin des objets de chaque case dans `items` : avance quand il en part.
+    ends: Vec<u32>,
+    /// Objets libres juste après [`Self::build`].
+    loose_built: usize,
     /// Case de chaque objet ([`NO_CELL`] : objet libre) ; mémoire gardée d'une image à l'autre.
     cell_by_item: Vec<u32>,
 }
@@ -274,7 +278,9 @@ impl CullGrid {
             self.dims = [0, 0];
             self.starts.clear();
             self.boxes.clear();
+            self.ends.clear();
             self.loose.extend(0..spheres.len() as u32);
+            self.loose_built = self.loose.len();
             return;
         }
         let extent = (hi.x - lo.x).max(hi.z - lo.z);
@@ -306,7 +312,9 @@ impl CullGrid {
             self.starts[c + 1] += self.starts[c];
         }
         self.items.resize(self.starts[cells] as usize, 0);
-        let mut fill: Vec<u32> = self.starts[..cells].to_vec();
+        let mut fill = std::mem::take(&mut self.ends);
+        fill.clear();
+        fill.extend(&self.starts[..cells]);
         self.boxes.clear();
         self.boxes
             .resize(cells, (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)));
@@ -323,12 +331,60 @@ impl CullGrid {
             }
         }
         self.cell_by_item = cell_by_item;
+        self.ends = fill;
+        self.loose_built = self.loose.len();
         for b in &mut self.boxes {
             *b = if b.0.x > b.1.x {
                 (Vec3::ZERO, Vec3::splat(-1.0))
             } else {
                 ((b.0 + b.1) * 0.5, (b.1 - b.0) * 0.5)
             };
+        }
+    }
+
+    /// Comme [`Self::build`], quand seules les sphères de `moved` ont changé depuis le dernier
+    /// appel (`None` : toutes). Un objet resté dans sa case en élargit la boîte, un objet qui en
+    /// sort devient libre ; la grille est refaite quand il y en a trop. Les vues sont les mêmes.
+    pub fn follow(&mut self, spheres: &[Sphere], moved: Option<&[u32]>) {
+        let most = (self.total / 16).max(512);
+        let Some(moved) =
+            moved.filter(|m| self.total == spheres.len() && m.len() <= most.max(self.total / 4))
+        else {
+            self.build(spheres);
+            return;
+        };
+        for &i in moved {
+            let Some(&c) = (self.cell_by_item.get(i as usize)).filter(|c| **c != NO_CELL) else {
+                continue;
+            };
+            let (s, c) = (&spheres[i as usize], c as usize);
+            let (center, half) = &mut self.boxes[c];
+            let (lo, hi) = (*center - *half, *center + *half);
+            let corner = Vec3::new(
+                self.origin[0] + (c % self.dims[0]) as f32 * self.cell,
+                0.0,
+                self.origin[1] + (c / self.dims[0]) as f32 * self.cell,
+            );
+            let at = s.center - corner;
+            let here = (0.0..=self.cell).contains(&at.x) && (0.0..=self.cell).contains(&at.z);
+            if s.known() && s.radius <= self.cell && here {
+                let (a, b) = (s.center - s.radius, s.center + s.radius);
+                if !(a.cmpge(lo).all() && b.cmple(hi).all()) {
+                    let (lo, hi) = (lo.min(a), hi.max(b));
+                    (*center, *half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+                }
+                continue;
+            }
+            let (start, end) = (self.starts[c] as usize, self.ends[c] as usize);
+            if let Some(k) = self.items[start..end].iter().position(|k| *k == i) {
+                self.items.swap(start + k, end - 1);
+                self.ends[c] -= 1;
+            }
+            self.cell_by_item[i as usize] = NO_CELL;
+            self.loose.push(i);
+        }
+        if self.loose.len() > self.loose_built + most {
+            self.build(spheres);
         }
     }
 
@@ -405,7 +461,7 @@ impl CullGrid {
             if half.x < 0.0 {
                 continue;
             }
-            let range = self.starts[c] as usize..self.starts[c + 1] as usize;
+            let range = self.starts[c] as usize..self.ends[c] as usize;
             match frustum.aabb(center, half) {
                 Side::Outside => skipped += range.len() as u32,
                 Side::Inside => {
@@ -522,6 +578,51 @@ mod tests {
         assert!(counts.outside > 4000, "{counts:?}");
         let all = grid.query(&spheres, &f, SizeTest::None, false, &mut out);
         assert_eq!(all.kept as usize, spheres.len());
+    }
+
+    /// Des objets qui bougent d'une image à l'autre : mêmes vues qu'une grille refaite.
+    #[test]
+    fn followed_grid_gives_the_same_views() {
+        let mut seed = 11u32;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut spheres: Vec<Sphere> = (0..6000)
+            .map(|_| {
+                let x = (rnd() - 0.5) * 600.0;
+                sphere(x, rnd() * 20.0, (rnd() - 0.5) * 600.0, 0.2 + rnd() * 3.0)
+            })
+            .collect();
+        let mut followed = CullGrid::default();
+        followed.follow(&spheres, None);
+        let f = Frustum::from_view_proj(camera());
+        for step in 0..60 {
+            let mut moved: Vec<u32> = (0..80).map(|_| (rnd() * 5999.0) as u32).collect();
+            moved.sort_unstable();
+            moved.dedup();
+            for &i in &moved {
+                let s = &mut spheres[i as usize];
+                let reach = if step % 3 == 0 { 400.0 } else { 2.0 };
+                s.center += Vec3::new(rnd() - 0.5, 0.0, rnd() - 0.5) * reach;
+                if step % 7 == 0 {
+                    *s = if rnd() < 0.5 {
+                        Sphere::unknown()
+                    } else {
+                        sphere(0.0, 0.0, 0.0, 90.0)
+                    };
+                }
+            }
+            followed.follow(&spheres, Some(&moved));
+            let mut fresh = CullGrid::default();
+            fresh.build(&spheres);
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            for size in [SizeTest::None, SizeTest::Ortho { min_size: 2.0 }] {
+                followed.query(&spheres, &f, size, true, &mut a);
+                fresh.query(&spheres, &f, size, true, &mut b);
+                assert_eq!(a, b, "étape {step}");
+            }
+        }
     }
 
     #[test]
