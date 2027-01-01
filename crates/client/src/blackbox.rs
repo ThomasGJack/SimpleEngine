@@ -377,7 +377,7 @@ const VIDEO_KINDS: &[(&str, &[&str])] = &[
         "modèles : maillages",
         &["mesh_", "morph", "joints", "instances"],
     ),
-    ("textures", &["texture", "sprite"]),
+    ("textures", &["texture", "sprite", "model_map"]),
     (
         "images de travail et effets",
         &[
@@ -456,6 +456,7 @@ mod tests {
     fn what_holds_memory_has_a_readable_name() {
         assert_eq!(short("/jeu/assets/models/a.glb"), "models/a.glb");
         assert_eq!(short(""), "forme calculée");
+        assert_eq!(video_kind("se_render.model_map_3"), "textures");
         let (a, b) = (("a".to_owned(), 3 << 20), ("b".to_owned(), 2 << 20));
         assert_eq!(
             largest([a, b.clone(), b]),

@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 10 | 0 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 8 | 1 | 0 |
+| Aides pour les débutants | 9 | 0 | 0 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
@@ -39,7 +39,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
-| [228. Boîte noire : tout ce que le moteur mesure, relu par l'IA](#--phase-228--boîte-noire--tout-ce-que-le-moteur-mesure-relu-par-lia) | Lire la charge et la mémoire de la carte graphique sur un vrai PC, et comparer les FPS avec et sans enregistrement. |
 <!-- /avancement -->
 
 ## Règles
@@ -2003,7 +2002,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - ce bug s'ouvre dans l'éditeur au bon endroit et dans la bonne version.
 - **Fait (26 décembre 2026) :** dans un vrai navigateur, sans compte ni SimpleEngine, un testeur ouvre le lien d'une démo du « Loup », entre dans la partie en 2 secondes et envoie son bug 22 secondes après avoir ouvert la page, avec la capture, la version et l'endroit. L'éditeur l'ouvre ensuite dans la même scène, au même endroit, objet voisin choisi ; le projet ayant changé entre-temps, il ouvre une copie de la version du testeur. Même chose par MCP, et avec un jeu 3D. Essais : `crates/server/tests/essais_equipe.rs` et `crates/team/tests/vitrine.rs`. Une IA prépare une démo, seule une personne la publie. Reste à voir : de vrais testeurs, sur leurs téléphones et par Internet.
 
-### [ ] Phase 228 — Boîte noire : tout ce que le moteur mesure, relu par l'IA
+### [x] Phase 228 — Boîte noire : tout ce que le moteur mesure, relu par l'IA
 - **Vague :** feuille de route 3 (à tout moment)
 - **Pourquoi :** quand un jeu rame, il faut aujourd'hui lancer une mesure, rejouer la même chose et savoir lire le résultat. Une IA branchée au moteur n'a aucune trace de ce qui s'est passé pendant qu'on jouait.
 - **Déjà là, à réutiliser :** profileur des images (63), profil du tick (98), mémoire des modèles et chargement à la demande (94), budget des simulations (184), rapport de mémoire (101).
@@ -2022,6 +2021,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « pourquoi mon jeu a ramé ? » reçoit la réponse sans rien lancer avant ;
   - sur le PC fixe, charge de la carte et mémoire vidéo sont lues, et les FPS sont les mêmes avec et sans enregistrement, à 1 % près.
 - **Essais :** `crates/debug/src/blackbox/tests.rs`, `crates/client/src/blackbox.rs` (coût), `crates/mcp/tests/blackbox_tools.rs`. Coût dans le conteneur, 50 000 objets, sans optimisation : 0,025 ms par image.
+- **Mesuré sur le PC fixe** (RTX 5070 Ti, lac de montagne avec ses modèles, 1920 × 1080) : durée des images changée de -0,5 % ± 1,2 % par l'enregistrement, sur 28 blocs, une fois retirée la variation due à la caméra qui tourne ; l'écart est donc sous ce que l'essai sait voir. Mémoire vidéo : 3 895 Mo pour la boîte noire comme pour `nvidia-smi`, charge 100 % contre 99 à 100 %.
 
 ## Ordre conseillé
 
