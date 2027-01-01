@@ -4470,6 +4470,6 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Où va le travail | Lecture de la machine et écriture du fichier sur un fil à part | Lire la charge du système peut prendre plusieurs millisecondes. |
 | Format | `.seblackbox` : une ligne JSON par élément, écrite au fil de la partie | Lisible par une personne et par une IA. Après un plantage, seule la dernière ligne peut manquer. |
 | Fichiers gardés | Les 20 dernières parties, dans `.simpleengine/boite-noire` du projet. L'édition, jeu arrêté, reste en mémoire | Assez pour comparer sans remplir le disque. |
-| Dépendance | `sysinfo` 0.40, en Rust, licence MIT | Processeur, RAM et carte graphique sous Windows, Linux et macOS sans code `unsafe` chez nous. |
+| Dépendance | `sysinfo` 0.40, en Rust, licence MIT | Processeur, RAM et carte graphique sous Windows, Linux et macOS sans code `unsafe` chez nous. Elle amène `winapi` et ses deux paquets MinGW, inscrits dans `docs/briques-non-rust.toml` : notre compilation par MSVC ne les lie pas. |
 | Valeur absente | Dite « non mesuré » | Certains pilotes ne donnent ni charge ni mémoire vidéo. |
 | Mémoire non nommée | Séparée en deux : ce qu'occupait le moteur à l'ouverture, et « non détaillé », apparu depuis | La seconde seule peut révéler une fuite. |
