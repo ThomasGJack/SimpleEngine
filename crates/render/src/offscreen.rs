@@ -215,6 +215,42 @@ impl OffscreenRenderer {
             .ok_or_else(|| RenderError::Readback("moteur 3D indisponible".to_owned()))
     }
 
+    /// Crée aussi des images entre deux vraies, à lire avec [`Self::created_image`].
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn set_frame_creation(&mut self, on: bool) -> Result<(), RenderError> {
+        self.renderer_3d()?;
+        if let Some(three) = self.three.as_mut() {
+            three.set_frame_creation(&self.gpu, on);
+        }
+        Ok(())
+    }
+
+    /// Image créée au milieu des deux dernières de [`Self::render_3d`] ; `None` si elles ne se
+    /// suivent pas, ou sans [`Self::set_frame_creation`].
+    ///
+    /// # Errors
+    /// Relecture de l'image impossible.
+    pub fn created_image(&mut self) -> Result<Option<ImageData>, RenderError> {
+        let Some(three) = &self.three else {
+            return Ok(None);
+        };
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.created_encoder"),
+            });
+        if !three.draw_created(&self.gpu, &mut encoder, &view) {
+            return Ok(None);
+        }
+        self.read_back(encoder, false).map(Some)
+    }
+
     /// Contexte GPU et moteur 3D (créé à la première demande), empruntés ensemble.
     ///
     /// # Errors
@@ -335,14 +371,15 @@ impl OffscreenRenderer {
             timer.begin(&mut encoder);
         }
         if let Some(three) = self.three.as_mut() {
+            let size = (self.width, self.height);
             three.select_view(0, 1);
-            three.draw(
-                &self.gpu,
-                &mut encoder,
-                &view,
-                (self.width, self.height),
-                frame,
-            )?;
+            match three.real_target(&self.gpu, size) {
+                Some(real) => {
+                    three.draw(&self.gpu, &mut encoder, &real, size, frame)?;
+                    three.draw_real(&self.gpu, &mut encoder, &view);
+                }
+                None => three.draw(&self.gpu, &mut encoder, &view, size, frame)?,
+            }
         }
         self.draw_overlay(&mut encoder, &view)?;
         let image = self.read_back(encoder, true)?;

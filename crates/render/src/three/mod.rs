@@ -23,6 +23,7 @@
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
+mod between;
 mod brdf;
 mod brdf_table;
 mod budget;

@@ -653,6 +653,7 @@ impl Renderer3d {
             main_probes: [false; 2],
             view_histories: Vec::new(),
             velocity: None,
+            between: None,
             skin: None,
             strands: None,
             origin: DVec3::ZERO,

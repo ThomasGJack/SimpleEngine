@@ -430,6 +430,8 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Images créées entre deux vraies, si le jeu en demande.
+    between: Option<crate::three::between::Between>,
     /// Étalement sous la peau (phase 193), créé au premier visage proche.
     skin: Option<skin_pass::SkinPass>,
     /// Cheveux éclairés une fois par pixel (phase 193), créés aux premières mèches.
@@ -439,6 +441,58 @@ pub struct Renderer3d {
 }
 
 impl Renderer3d {
+    /// Prépare (ou oublie) la création d'images entre deux vraies. Les vitesses des objets sont
+    /// alors calculées à chaque image, même sans anticrénelage temporel.
+    pub fn set_frame_creation(&mut self, gpu: &GpuContext, on: bool) {
+        if on != self.between.is_some() {
+            self.between = on.then(|| {
+                crate::three::between::Between::new(&gpu.device, self.target_format)
+            });
+        }
+    }
+
+    /// Images créées demandées par [`Self::set_frame_creation`].
+    #[must_use]
+    pub fn creates_frames(&self) -> bool {
+        self.between.is_some()
+    }
+
+    /// Texture où dessiner la vraie image qui commence, quand des images sont créées : la donner à
+    /// [`Self::draw`] à la place de l'écran.
+    pub fn real_target(
+        &mut self,
+        gpu: &GpuContext,
+        size: (u32, u32),
+    ) -> Option<wgpu::TextureView> {
+        let between = self.between.as_mut()?;
+        Some(between.target(&gpu.device, size))
+    }
+
+    /// Dessine dans `target` l'image du milieu entre les deux dernières vraies. `false` si elles ne
+    /// se suivent pas : rien n'est dessiné.
+    pub fn draw_created(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+    ) -> bool {
+        self.between
+            .as_ref()
+            .is_some_and(|b| b.create(&gpu.device, encoder, target))
+    }
+
+    /// Copie la dernière vraie image dans `target`.
+    pub fn draw_real(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+    ) {
+        if let Some(between) = &self.between {
+            between.copy(&gpu.device, encoder, target);
+        }
+    }
+
     /// Phase 121 : charge la répartition de lumière d'un luminaire (fichier IES) ; `None` quand
     /// [`MAX_PROFILES`] profils sont déjà chargés.
     pub fn add_light_profile(

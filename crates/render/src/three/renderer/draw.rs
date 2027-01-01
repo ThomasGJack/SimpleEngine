@@ -1089,6 +1089,7 @@ impl Renderer3d {
                 },
                 frame.continuous
                     && (rt_light
+                        || self.between.is_some()
                         || rt_hybrid
                         || taa
                         || settings.motion_blur.enabled
@@ -1333,6 +1334,8 @@ impl Renderer3d {
             (Some(t), true) => &t.view,
             _ => final_target,
         };
+        let past_view = (self.post.previous_view_proj())
+            .filter(|_| frame.continuous && !self.borrows_light && self.split.1 == 1);
         match (fsr, self.upscaler.scene_view()) {
             (true, Some(scene)) => {
                 self.post.run(
@@ -1356,6 +1359,26 @@ impl Renderer3d {
                 &post_frame,
                 Some(&mut self.timer),
             ),
+        }
+        if let Some(between) = self.between.as_mut()
+            && !self.borrows_light
+            && let Some(targets) = self.post.targets.as_ref()
+        {
+            let motion = &self.post.motion;
+            between.keep(
+                gpu,
+                encoder,
+                &crate::three::between::RealFrame {
+                    depth: targets.post_depth(),
+                    velocity: (self.post.velocity_target(motion.current).map(|(v, _)| v))
+                        .filter(|_| motion.live[motion.current]),
+                    size,
+                    view_proj: proj * view,
+                    past: past_view,
+                    proj,
+                },
+            );
+            self.mark_pass(gpu, encoder, "distances gardées pour l'image créée");
         }
         if let (Some(source), true) = (&self.style_target, styled)
             && let Some((depth, _)) = self.post.scene_views()
