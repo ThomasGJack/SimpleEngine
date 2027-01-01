@@ -911,6 +911,26 @@ impl Renderer3d {
         let has_glass = culled.main.iter().any(|g| self.shows_through(g));
         let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
         if has_liquid {
+            // Un liquide arrêté reprend sa couleur de l'image d'avant : une image sur deux quand la vue
+            // ou un objet bouge, quatre sur cinq sinon. Cinq ne divise pas le tour de la gigue (huit) :
+            // chaque décalage de la TAA est quand même calculé.
+            let alone = self.keeps_liquids
+                && taa
+                && msaa == 1
+                && self.split.1 <= 1
+                && frame.stereo.is_none();
+            let moves = self.post.previous_view_proj() != Some(proj * view)
+                || !frame.movers.is_empty()
+                || !frame.joint_palette.is_empty()
+                || !frame.crowd.is_empty()
+                || !frame.swarms.is_empty()
+                || !frame.particles.is_empty()
+                || !frame.volumes.is_empty();
+            let reuse = match (alone && !self.loading_frame, moves) {
+                (false, _) => 0,
+                (true, true) => 1,
+                (true, false) => 4,
+            };
             if frame.sky.is_none() {
                 self.nature.prepare_without_sky(
                     gpu,
@@ -946,6 +966,7 @@ impl Renderer3d {
                     (frame.water, frame.tanks),
                     // Sans photons, l'eau dessine elle-même la lumière au fond.
                     (has_glass, rts.caustics && caustics.is_empty()),
+                    reuse,
                 );
             self.hurry_liquids(frame, msaa);
             if let Some(liquid) = &self.liquid {
@@ -1129,8 +1150,9 @@ impl Renderer3d {
         } else {
             self.rest_caustics();
         }
+        let fresh = has_liquid && !self.liquid.as_ref().is_some_and(LiquidRenderer::reuses);
         if has_liquid {
-            if has_glass {
+            if has_glass && fresh {
                 self.vitrail.ensure_samples(&gpu.device, 1);
                 self.post.copy_depth(&gpu.device, encoder);
                 if mirrors {
@@ -1150,7 +1172,7 @@ impl Renderer3d {
         if depth_copied {
             self.post.copy_depth(&gpu.device, encoder);
         }
-        if mirrors && !has_liquid {
+        if mirrors && !fresh {
             self.trace_glass(gpu, encoder, &culled.main, &rt_frame, frame);
             self.mark_pass(gpu, encoder, "reflets des vitres");
         }
@@ -1187,7 +1209,7 @@ impl Renderer3d {
                 // particules : ses listes savent ce que les liquides cachent depuis.
                 let alone = volumes == 0 && !self.effects.has_particles();
                 let exact = settings.transparency.mode == crate::TransparencyMode::Exact;
-                if !(has_liquid && has_glass && alone && exact) {
+                if !(fresh && has_glass && alone && exact) {
                     let view = (size, msaa, true);
                     self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
                 }
