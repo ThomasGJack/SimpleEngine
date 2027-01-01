@@ -53,6 +53,17 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::SET,
         },
         ToolDef {
+            name: "culling_show",
+            description: "Montre dans la vue 3D de l'éditeur ce que le moteur dessine vraiment pour une caméra, et ce qu'il laisse de côté : hors du champ ou derrière elle (rouge), caché derrière un mur (orange), trop petit (violet). La vue devient libre : focus_view la déplace, capture_view la photographie. L'image du jeu ne change pas. `on` : true (défaut) ou false pour fermer. `camera` : view fige la caméra affichée maintenant (défaut à l'ouverture), game suit celle du jeu en direct ; absent : garde la caméra en cours. `look` : colors (défaut) peint les objets non dessinés, removed les retire. Renvoie les réglages et `report`, le bilan de la dernière image : objets `drawn`, `outside`, `hidden`, `small`, `triangles`, `triangles_drawn`, `spared_percent` (part des triangles évitée, en %), `occlusion` (les objets cachés ont été cherchés). `report` vaut null tant que l'image n'est pas dessinée : rappeler l'outil sans argument.",
+            schema: object(json!({
+                "on": { "type": "boolean", "default": true },
+                "camera": { "type": "string", "enum": ["view", "game"] },
+                "look": { "type": "string", "enum": ["colors", "removed"] }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
             name: "collab_host",
             description: "Héberge une session d'édition à plusieurs : d'autres éditeurs (humains ou IA) rejoignent cette scène et toutes les modifications sont partagées en direct. `port` (défaut 7979, 0 = libre), `lan` (true = réseau local, sinon 127.0.0.1), `name`. Renvoie l'adresse et le jeton à donner aux invités.",
             schema: object(json!({
@@ -1284,6 +1295,7 @@ impl EditorState {
                     format!("vue cadrée sur l'entité {id}")
                 }))
             }
+            "culling_show" => self.culling_show(args),
             "collab_host" => {
                 let port = args
                     .get("port")

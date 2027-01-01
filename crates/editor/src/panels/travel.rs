@@ -177,7 +177,8 @@ impl Viewer<'_> {
         let solid = self.viewport.is_3d;
         let playing = self.state.mode() == PlayMode::Playing;
         self.ui_state.travel.read_keys(ui);
-        if solid && playing {
+        let watching = self.state.sort_view.is_some() && !self.ui_state.game_mouse.captured();
+        if solid && playing && !watching {
             self.ui_state.travel.gesture = None;
             return false;
         }
@@ -371,8 +372,10 @@ impl Viewer<'_> {
     fn keyboard_step(&mut self, ui: &Ui, response: &egui::Response, letters: bool) -> Vec3 {
         let typing = ui.ctx().egui_wants_keyboard_input();
         // Avec un objet choisi, les flèches le déplacent.
-        let arrows =
-            letters || (response.contains_pointer() && self.state.selected.is_none() && !typing);
+        let playing = self.state.mode() == PlayMode::Playing;
+        let free = response.contains_pointer() && self.state.selected.is_none() && !typing;
+        // Pendant une partie, elles vont au jeu.
+        let arrows = letters || (free && !playing);
         let (dt, shift, ctrl) =
             ui.input(|i| (i.stable_dt.min(0.1), i.modifiers.shift, i.modifiers.command));
         let travel = &mut self.ui_state.travel;
@@ -475,20 +478,22 @@ impl Viewer<'_> {
     }
 
     /// Boutons de la vue, en haut à droite : axes (3D), main, + et −, tout voir, capture d'écran.
-    /// Pendant la partie, il ne reste que la capture.
+    /// Pendant la partie, il ne reste que la capture et le tri du moteur.
     pub(super) fn view_controls(&mut self, ui: &mut Ui, rect: Rect) {
         let solid = self.viewport.is_3d;
-        let needed = if solid { 330.0 } else { 250.0 };
+        let needed = if solid { 365.0 } else { 250.0 };
         let side = ui.spacing().interact_size.y + 6.0;
         if self.state.mode() == PlayMode::Playing {
             // La souris est au jeu, ou la vue trop petite : reste le raccourci.
             let small = rect.width() < 260.0 || rect.height() < 160.0;
             if !small && !self.ui_state.game_mouse.captured() {
                 let corner = pos2(rect.right() - 12.0 - side, rect.top() + 44.0);
+                let rows = if solid { 2.0 } else { 1.0 };
                 self.view_buttons(
                     ui,
-                    Rect::from_min_size(corner, vec2(side, side)),
+                    Rect::from_min_size(corner, vec2(side, rows * side)),
                     |v, ui| {
+                        v.sort_button(ui);
                         v.shot_button(ui);
                     },
                 );
@@ -507,9 +512,10 @@ impl Viewer<'_> {
             self.axes_ball(ui, ball);
             top += BALL + 8.0;
         }
+        let rows = if solid { 6.0 } else { 5.0 };
         let area = Rect::from_min_size(
             pos2(rect.right() - 12.0 - side, top),
-            vec2(side, 5.0 * side),
+            vec2(side, rows * side),
         );
         self.view_buttons(ui, area, |this, ui| {
             let hand = fx::icon_grip(ui, Icon::Hand, "Glisser la vue");
@@ -535,6 +541,7 @@ impl Viewer<'_> {
             if fx::icon_button(ui, Icon::Frame, "Tout voir").clicked() {
                 this.ui_state.want_frame_all = true;
             }
+            this.sort_button(ui);
             this.shot_button(ui);
         });
     }

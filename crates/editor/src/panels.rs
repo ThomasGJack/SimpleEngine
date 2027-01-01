@@ -62,6 +62,7 @@ mod shots;
 mod sky;
 mod smoke_fire;
 mod soil;
+mod sort_view;
 mod structure;
 mod talk;
 mod tester;
@@ -1083,6 +1084,7 @@ impl EditorUi {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
             PaletteAction::LightMeter => self.light_meter.toggle(),
+            PaletteAction::SortView => state.toggle_sort_view(),
             PaletteAction::Quality => self.want_quality = true,
             PaletteAction::Shot => self.take_shot(state),
             PaletteAction::ShotSettings => self.shots.want_menu = true,
@@ -1703,10 +1705,14 @@ impl Viewer<'_> {
         let captured = mouse.captured();
         // Un clic qui revient au jeu ne sert qu'à ça : il ne tire pas et n'appuie sur rien.
         let was_waiting = mouse.waiting();
-        if playing && response.clicked() {
+        // Le tri du moteur est montré : la souris est à la vue, le clavier reste au jeu.
+        let watching = self.viewport.is_3d && self.state.sort_view.is_some();
+        if playing && !watching && response.clicked() {
             mouse.click();
         }
-        self.ui_state.game_focus = playing && mouse.game_has_input(response.hovered());
+        let travelling = watching && self.ui_state.travel.busy();
+        self.ui_state.game_focus =
+            playing && !travelling && mouse.game_has_input(response.hovered());
         if captured {
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
             // Un champ de texte encore actif prendrait les touches du jeu.
@@ -1717,7 +1723,7 @@ impl Viewer<'_> {
             });
         }
         self.state.game.size = self.ui_state.viewport_pixels;
-        let pointer = if captured || was_waiting {
+        let pointer = if captured || was_waiting || watching {
             None
         } else {
             response.hover_pos()
@@ -1734,7 +1740,9 @@ impl Viewer<'_> {
         }
         self.mode_badge(&painter, rect);
         if playing {
-            self.mouse_hint(&painter, rect);
+            if !watching {
+                self.mouse_hint(&painter, rect);
+            }
         }
         if !playing {
             self.drop_asset_ui(ui, &response, rect);

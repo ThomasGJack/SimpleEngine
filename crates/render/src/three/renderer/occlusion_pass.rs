@@ -167,35 +167,44 @@ impl Renderer3d {
             },
             work.main_len,
         );
-        if let Some(depth) = occlusion.depth_view()
-            && let Some(pipeline) = for_samples(&self.occluder_pipelines, samples)
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("se_render.occluder_prepass"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(OCCLUDER_SLOT)]);
-            self.draw_models(
-                &mut pass,
-                &work.occluders,
-                [pipeline, pipeline],
-                None,
-                false,
-            );
-        }
+        self.occluder_prepass(encoder, &occlusion, &work.occluders, samples);
         occlusion.record(&gpu.device, encoder, &self.instances, work.main_len);
         self.occlusion = Some(occlusion);
+    }
+
+    /// Profondeur des occulteurs seuls, lus dans `self.instances`. Faux si le pipeline de ce
+    /// nombre d'échantillons n'est pas prêt : rien n'a été dessiné.
+    pub(super) fn occluder_prepass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        occlusion: &Occlusion,
+        occluders: &[DrawGroup],
+        samples: u32,
+    ) -> bool {
+        let (Some(depth), Some(pipeline)) = (
+            occlusion.depth_view(),
+            for_samples(&self.occluder_pipelines, samples),
+        ) else {
+            return false;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.occluder_prepass"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(OCCLUDER_SLOT)]);
+        self.draw_models(&mut pass, occluders, [pipeline, pipeline], None, false);
+        true
     }
 
     /// Phase 93 : compteurs d'occlusion lus sur le GPU (deux images de retard) dans le

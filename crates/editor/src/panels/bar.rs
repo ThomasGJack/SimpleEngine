@@ -387,6 +387,12 @@ impl EditorUi {
                 self.run(PaletteAction::LightMeter, state);
                 ui.close();
             }
+            let hint = "Fige une caméra et se promène autour : ce qu'elle ne fait pas dessiner est coloré ou retiré";
+            let sort = ui.button("Montrer ce que le moteur dessine");
+            if sort.on_hover_text(hint).clicked() {
+                self.run(PaletteAction::SortView, state);
+                ui.close();
+            }
             if ui.button("Qualité de l'image").clicked() {
                 self.run(PaletteAction::Quality, state);
                 ui.close();

@@ -2,6 +2,7 @@
 //! et caméra 2D. Scène 3D (phase 108) : même rendu que le jeu, avec une caméra libre.
 
 use client::hud::{Hud, visible_labels};
+use client::sort_view::SortView;
 use client::view::{SceneTextures, collect_sprites_with, load_image};
 use client::view3d::{SceneModels, has_3d};
 use client::view3d_texture::{Boxes, ModelBox, TextureTarget, render_texture};
@@ -77,10 +78,14 @@ pub struct Viewport {
     /// Phase 113 : point du monde d'où sont mesurés la caméra et les modèles de la dernière
     /// image 3D.
     pub origin: DVec3,
+    /// Tri d'une caméra montré à la place du jeu, vu par la caméra libre.
+    pub sort: Option<SortView>,
     /// Caméra qui suit le véhicule conduit depuis l'atelier (phase 166).
     pub chase: Option<Orbit>,
     /// Caméra de la dernière image 3D.
     pub camera3d: Camera3d,
+    /// La dernière image 3D était vue par la caméra du jeu.
+    shown_game: bool,
     /// Modèles de la dernière image 3D (sélection à la souris).
     pub last_models: Vec<(EntityId, ModelBox)>,
     /// Révision des modèles de `last_models`.
@@ -113,8 +118,10 @@ impl Viewport {
             is_3d: false,
             orbit: None,
             origin: DVec3::ZERO,
+            sort: None,
             chase: None,
             camera3d: Camera3d::default(),
+            shown_game: false,
             last_models: Vec::new(),
             models_revision: None,
         }
@@ -450,6 +457,18 @@ impl Viewport {
         game_camera: bool,
         game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
+        // La vue se promène d'abord depuis là où était la caméra à figer.
+        let watching = self.sort.is_some();
+        if let Some(sort) = &mut self.sort
+            && let Some((.., size)) = &self.target
+        {
+            sort.freeze(self.origin, self.camera3d, *size);
+            if self.shown_game {
+                self.orbit = Some(Orbit::from_camera(&self.camera3d, self.origin));
+            }
+        }
+        let game_camera = game_camera && !watching;
+        self.shown_game = game_camera;
         self.last_sprites.clear();
         let Some((_, view, size)) = &self.target else {
             return Ok(());
@@ -475,7 +494,7 @@ impl Viewport {
         }
         let alpha = engine.alpha();
         let orbit = &mut self.orbit;
-        let chase = self.chase;
+        let chase = self.chase.filter(|_| !watching);
         let eye = match chase {
             Some(chase) => Some(chase.eye()),
             None => orbit.as_ref().filter(|_| !game_camera).map(Orbit::eye),
@@ -488,6 +507,7 @@ impl Viewport {
                 encoder: &mut encoder,
                 view,
                 size: *size,
+                sort: self.sort.as_mut(),
                 known: self.models_revision,
             },
             &mut engine.world,
@@ -518,7 +538,7 @@ impl Viewport {
             .sprites(&labels, &mut loader, &camera, *size)
             .map_err(|e| format!("textes à l'écran : {e:#}"))?;
         // Phase 171 : écrans du jeu pendant la lecture.
-        if let Some(ui) = game_ui {
+        if let Some(ui) = game_ui.filter(|_| !watching) {
             hud.extend(
                 ui.sprites(&engine.world, &mut loader, &camera, *size)
                     .map_err(|e| format!("écrans du jeu : {e}"))?,

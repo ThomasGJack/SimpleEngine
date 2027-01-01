@@ -673,6 +673,7 @@ impl Renderer3d {
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
             occlusion: occlusion::supported(&gpu.adapter).then(|| Occlusion::new(device)),
+            sort_occlusion: None,
             occluder_pipelines: Vec::new(),
             depth_pipelines: Vec::new(),
             shadow_shader,

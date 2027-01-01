@@ -157,6 +157,8 @@ pub struct MassiveRenderer {
     sampler: wgpu::Sampler,
     fields: Vec<(FieldId, Field)>,
     next_id: u32,
+    /// Caméra (et rapport d'image) dont le tri est montré d'ailleurs ; `None` : celle de l'image.
+    pub watched: Option<(Camera3d, f32)>,
 }
 
 fn storage_entry(
@@ -500,6 +502,7 @@ impl MassiveRenderer {
             sampler,
             fields: Vec::new(),
             next_id: 0,
+            watched: None,
         }
     }
 
@@ -1016,6 +1019,11 @@ impl MassiveRenderer {
         };
         gpu.queue
             .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&scene));
+        // Un tri montré d'ailleurs suit sa propre caméra ; le dessin, celle de l'image.
+        let (camera, view_proj) = match &self.watched {
+            Some((camera, aspect)) => (camera, camera.view_projection(*aspect)),
+            None => (camera, view_proj),
+        };
         let world_planes = frustum_planes(view_proj);
         for (_, field) in &mut self.fields {
             if let Some(looks) = field.new_looks.take() {

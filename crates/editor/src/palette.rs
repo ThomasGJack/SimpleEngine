@@ -122,6 +122,8 @@ pub enum PaletteAction {
     DetailZones,
     /// Luxmètre : un clic dans la vue 3D mesure la lumière.
     LightMeter,
+    /// Montre ce que le moteur dessine, vu d'ailleurs.
+    SortView,
     /// Qualité de l'image de la scène et de l'essai.
     Quality,
     /// Capture d'écran, avec les réglages choisis.
@@ -324,6 +326,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Montrer les collisions", "Scène", A::Collisions),
         entry("Montrer le détail des simulations", "Scène", A::DetailZones),
         entry("Luxmètre", "Scène", A::LightMeter),
+        entry("Montrer ce que le moteur dessine", "Scène", A::SortView),
         entry("Montrer la charge des roues", "Scène", A::WheelLoads),
         entry("Qualité de l'image", "Scène", A::Quality),
         entry(SHOT, "Scène", A::Shot),

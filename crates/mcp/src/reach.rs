@@ -37,6 +37,10 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("run", "play, start game"),
     ("get_logs", "errors, console, debug output"),
     ("screenshot", "capture image, see the scene"),
+    (
+        "culling_show",
+        "frustum culling, occlusion culling, freeze camera, what is rendered, debug view",
+    ),
     ("press_action", "simulate input, keyboard, play the game"),
     ("record_video", "capture gameplay clip"),
     ("tester_", "automatic playtest, qa bot, find bugs"),

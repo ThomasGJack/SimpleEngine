@@ -605,6 +605,19 @@ pub fn render_view(
     state: &mut EditorState,
     size: (u32, u32),
 ) -> Result<(), String> {
+    viewport.sort = state.sort_view.take();
+    let drawn = render_all(viewport, gpu, egui_renderer, state, size);
+    state.sort_view = viewport.sort.take();
+    drawn
+}
+
+fn render_all(
+    viewport: &mut Viewport,
+    gpu: &GpuContext,
+    egui_renderer: &mut egui_wgpu::Renderer,
+    state: &mut EditorState,
+    size: (u32, u32),
+) -> Result<(), String> {
     let playing = state.mode() == PlayMode::Playing;
     state.shots.collect(gpu);
     if let Some(order) = state.shots.waiting.front_mut() {

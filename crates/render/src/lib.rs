@@ -157,6 +157,7 @@ pub use three::{
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
     MeshField, Transparency, TransparencyMode,
 };
+pub use three::{Fate, SortReport};
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
 pub use three::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 #[cfg(not(target_arch = "wasm32"))]

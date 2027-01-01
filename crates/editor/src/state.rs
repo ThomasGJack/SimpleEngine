@@ -167,6 +167,8 @@ pub struct EditorState {
     pub focus_request: Option<Option<EntityId>>,
     /// Côté d'où regarder la scène 3D, demandé par l'IA (`focus_view`).
     pub side_request: Option<crate::orbit::Side>,
+    /// « Ce que le moteur dessine » : tri d'une caméra montré dans la vue 3D.
+    pub sort_view: Option<client::sort_view::SortView>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
     /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
@@ -442,6 +444,7 @@ impl EditorState {
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
             side_request: None,
+            sort_view: None,
             console: VecDeque::new(),
             said: 0,
             script_log_seq: 0,

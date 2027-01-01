@@ -21,13 +21,17 @@ impl Viewer<'_> {
     /// Caméra, sélection et outils de la vue 3D.
     pub(super) fn viewport_3d_ui(&mut self, ui: &mut Ui, response: &egui::Response, rect: Rect) {
         let playing = self.state.mode() == crate::state::PlayMode::Playing;
+        let captured = self.ui_state.game_mouse.captured();
+        // La vue libre du tri se promène aussi pendant une partie, sauf si le jeu tient la souris.
+        let still = playing && (self.state.sort_view.is_none() || captured);
         let was_looking = self.ui_state.travel.looking();
         let travelling = self.begin_travel(ui, response, rect);
         if !playing && !travelling {
             self.edit_3d(ui, response, rect);
         }
         self.frame_requests_3d(ui);
-        if playing {
+        self.step_back(ui);
+        if still {
             self.view_controls(ui, rect);
             return;
         }
@@ -36,9 +40,12 @@ impl Viewer<'_> {
         self.settle_look(rect, was_looking);
         self.follow_glide(ui);
         let painter = ui.painter_at(rect);
-        self.draw_selection_3d(&painter, rect);
-        self.draw_light_meter(&painter, rect);
+        if !playing {
+            self.draw_selection_3d(&painter, rect);
+            self.draw_light_meter(&painter, rect);
+        }
         self.view_controls(ui, rect);
+        self.sort_legend(ui, rect);
     }
 
     /// Cadrages demandés par l'IA, le clavier ou un menu.
@@ -65,6 +72,7 @@ impl Viewer<'_> {
         // À l'ouverture d'une scène, la vue reprend sa caméra ; Maj+F cadre toute la scène.
         if std::mem::take(&mut self.ui_state.want_scene_view) {
             self.viewport.orbit = None;
+            self.state.sort_view = None;
             self.ui_state.want_frame_all = false;
         } else if let Some((eye, target, fov_y)) =
             self.state.team.bugs.take_look().and_then(|s| s.deep)
