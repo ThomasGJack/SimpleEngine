@@ -219,8 +219,8 @@ struct Detached {
     viewport_texture: Option<(egui::TextureId, u64)>,
 }
 
-/// Temps entre deux dessins de la vue quand personne ne voit l'éditeur.
-const HIDDEN_VIEW: Duration = Duration::from_millis(250);
+/// Temps entre deux dessins quand personne ne voit l'éditeur.
+const HIDDEN_IMAGE: Duration = Duration::from_secs(1);
 
 struct App {
     options: Options,
@@ -238,8 +238,8 @@ struct App {
     last: Instant,
     /// Aucune fenêtre de l'éditeur ne se voit : il continue sans occuper la machine.
     rest: WindowRest,
-    /// Dernier dessin de la vue.
-    view_drawn: Instant,
+    /// Dernier dessin de la vue et de l'interface.
+    drawn: Instant,
     started: Instant,
     /// Première image affichée : l'accueil peut se fermer.
     shown: bool,
@@ -677,12 +677,17 @@ impl App {
         {
             gfx.gpu.health.force_loss(&gfx.gpu.device);
         }
-        // Au repos, la vue se redessine rarement ; une capture demandée par une IA n'attend pas.
-        let view_wanted = !resting
-            || self.state.shots.busy()
-            || now.duration_since(self.view_drawn) >= HIDDEN_VIEW;
-        let rendered = if view_wanted {
-            self.view_drawn = now;
+        // Au repos, la partie et les outils MCP continuent ; l'image ne se refait que de temps en
+        // temps, ou tout de suite pour une capture.
+        let hidden =
+            resting && !self.state.shots.busy() && now.duration_since(self.drawn) < HIDDEN_IMAGE;
+        if hidden {
+            profiler.end_frame();
+            self.exit_if_over(event_loop);
+            return;
+        }
+        self.drawn = now;
+        let rendered = {
             let _s = profiler.scope("rendu");
             editor::shot::render_view(
                 viewport,
@@ -691,8 +696,6 @@ impl App {
                 &mut self.state,
                 self.ui.viewport_pixels,
             )
-        } else {
-            Ok(())
         };
         if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
@@ -736,11 +739,12 @@ impl App {
         if self.ui.exit_requested {
             event_loop.exit();
         }
-        if self
-            .options
-            .seconds
-            .is_some_and(|s| self.started.elapsed().as_secs_f64() >= s)
-        {
+        self.exit_if_over(event_loop);
+    }
+
+    /// Fin d'un lancement chronométré (`--seconds`).
+    fn exit_if_over(&self, event_loop: &ActiveEventLoop) {
+        if (self.options.seconds).is_some_and(|s| self.started.elapsed().as_secs_f64() >= s) {
             event_loop.exit();
         }
     }
@@ -1036,7 +1040,7 @@ fn run(options: Options) -> Result<()> {
         modifiers: winit::keyboard::ModifiersState::empty(),
         last: now,
         rest: WindowRest::default(),
-        view_drawn: now,
+        drawn: now,
         started: now,
         shown: false,
         error: None,
