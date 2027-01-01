@@ -14,6 +14,7 @@
 //! Sur un GPU sans ray tracing, rien de ce module n'est créé : le rendu garde la carte
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
+mod cutout;
 mod glass;
 pub(crate) mod hybrid;
 mod light;
@@ -24,6 +25,7 @@ use glam::{Mat4, Vec3};
 
 use crate::GpuContext;
 
+pub(crate) use cutout::Cutout;
 pub(crate) use glass::{GLASS_FORMAT, GlassMirror};
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{
@@ -75,6 +77,8 @@ pub(crate) struct TraceInstance {
     pub material: HitMaterial,
     /// Verre ou alpha : les rayons d'ombre de la référence le traversent.
     pub through: bool,
+    /// Partie pleine de feuilles découpées ([`Cutout`]) : seuls les rayons d'ombre la voient.
+    pub cutout: bool,
     /// Surface d'une lampe : vue dans les reflets, elle ne fait pas d'ombre à sa propre lumière.
     pub lamp: bool,
     /// Rang de l'objet dans la liste dessinée ([`NO_SOURCE`] : maillage simplifié).
@@ -122,10 +126,11 @@ impl TraceKey {
 /// [`TraceInstance::source`] d'un objet qui ne vient pas de la liste dessinée.
 pub(crate) const NO_SOURCE: u32 = u32::MAX;
 
-/// Masques des rayons : objets opaques, objets transparents.
+/// Masques des rayons : objets opaques, lampes, objets transparents, feuilles découpées.
 const MASK_OPAQUE: u8 = 0x01;
 const MASK_LAMP: u8 = 0x20;
 const MASK_TRANSPARENT: u8 = 0x02;
+const MASK_CUTOUT: u8 = 0x08;
 
 /// Lumière qui traverse les objets transparents, sur les ombres et les reflets ray tracés.
 pub(crate) const TRANSMISSION_WGSL: &str = include_str!("transmission.wgsl");
@@ -543,7 +548,7 @@ impl RayTracer {
     }
 
     /// Construit les BLAS en attente et la TLAS des `instances`.
-    /// `buffers(model, mesh)` donne (sommets, indices) d'un maillage ; `stride` = taille
+    /// `buffers(model, mesh)` donne d'un maillage ses sommets, ses indices et la taille
     /// d'un sommet (la position est en tête). `full` : l'instance complète d'un maillage d'une clé.
     /// `bounds` : sa boîte dans le monde, `None` si elle est inconnue.
     /// `keep_placed` : remplit [`Self::placed`].
@@ -555,9 +560,8 @@ impl RayTracer {
         (full, bounds, buffers): (
             impl Fn(&TraceKey, usize) -> Option<TraceInstance>,
             impl Fn(&TraceKey) -> Option<(Vec3, Vec3)>,
-            impl Fn(u32, usize) -> Option<(wgpu::BufferSlice<'a>, wgpu::BufferSlice<'a>)>,
+            impl Fn(u32, usize) -> Option<(wgpu::BufferSlice<'a>, wgpu::BufferSlice<'a>, u64)>,
         ),
-        stride: u64,
         keep_placed: bool,
     ) {
         let device = &gpu.device;
@@ -646,6 +650,8 @@ impl RayTracer {
                     row as u32,
                     if inst.lamp {
                         MASK_LAMP
+                    } else if inst.cutout {
+                        MASK_CUTOUT
                     } else if inst.through {
                         MASK_TRANSPARENT
                     } else {
@@ -697,7 +703,7 @@ impl RayTracer {
                 continue;
             }
             let geometry = |(part, size)| {
-                let (vertices, indices) = buffers(key.0, part)?;
+                let (vertices, indices, stride) = buffers(key.0, part)?;
                 Some(wgpu::BlasTriangleGeometry {
                     size,
                     vertex_buffer: vertices.buffer(),
@@ -826,6 +832,7 @@ mod tests {
                 flags: 0,
             },
             through: false,
+            cutout: false,
             lamp: false,
             source: 0,
         }

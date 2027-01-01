@@ -918,6 +918,16 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Ombres fines par rayons | Deux rayons par pixel (un avant), répartis dans la surface que le pixel voit et décalés à chaque image | D'un seul point par pixel, l'ombre d'un poteau plus fine qu'un pixel passait entre deux rayons. Les bords d'ombre sont plus lisses : images de référence `soleil`, `metal` et `verre` refaites après contrôle à l'œil |
 | Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. Avec les autres changements du lot 6, l'image passe de 14,3 à 8,0 ms après la fusion sur le PC fixe ; la part de chacun n'est pas mesurée. `rayon` était déjà dans le moteur |
 
+## Ombres ray tracées des feuillages — 2027-01-02
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Opacity micromaps | Pas employées | Absentes de wgpu 30 et 31, et réservées à quelques cartes |
+| Feuille découpée par sa texture (`AlphaMode::Cut`) | Chaque triangle est partagé en 16 au chargement ; les morceaux pleins font une structure à part, opaque, que seuls les rayons d'ombre voient (masque 8) | Un rayon traversait chaque feuille en perdant une part moyenne de sa lumière, après deux recherches. Il s'arrête maintenant au premier morceau, sur toute carte qui a le ray tracing |
+| Surface gardée | Ce qu'un morceau arrondit passe au suivant | Des aiguilles plus fines qu'un morceau donnent la même densité d'ombre. Sur trois arbres de la démo, l'écart à l'ombre exacte (découpe 64 fois plus fine) passe de 2,0 à 0,9 niveau sur 255 |
+| Path tracing et ultra | Gardent les triangles du modèle | Ils lisent les sommets touchés, qui doivent être ceux du modèle |
+| Au-delà de 60 000 feuilles par modèle, objet à demi effacé ou d'une autre matière | Comme avant | La structure pèserait plus qu'elle ne rapporte ; une feuille effacée laisse passer une part de lumière |
+
 ## Liquides et gaz réels (phase 153) — 2026-12-22
 
 | Sujet | Décision | Raison |

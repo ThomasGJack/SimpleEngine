@@ -47,12 +47,13 @@ fn unpack_flat(bits: u32) -> vec3<f32> {
 // le décor immobile puis dans ce qui bouge : opaques et transparents ensemble, et le premier obstacle
 // trouvé dit s'il arrête tout, le cas de presque toute surface au soleil ; sinon les opaques seuls ;
 // enfin chaque face transparente, jusqu'à ce qu'il ne reste plus un millième de la lumière.
+// Les feuilles découpées à leur forme (masque 8, `cutout.rs`) comptent parmi les opaques.
 // Une seule requête dans une boucle : le compilateur recopie chaque recherche écrite à part, et la
 // taille du programme ralentit tous les rayons.
 fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     // Drapeaux et masque de chaque recherche : 1 opaque, 2 faces proposées une à une, 4 arrêt au
     // premier obstacle.
-    var asked = array<vec2<u32>, 3>(vec2<u32>(5u, 0x03u), vec2<u32>(5u, 0x01u), vec2<u32>(2u, 0x02u));
+    var asked = array<vec2<u32>, 3>(vec2<u32>(5u, 0x0Bu), vec2<u32>(5u, 0x09u), vec2<u32>(2u, 0x02u));
     let moves = meets_moving(origin, dir, t_max);
     var through = vec3<f32>(1.0);
     var rq: ray_query;
