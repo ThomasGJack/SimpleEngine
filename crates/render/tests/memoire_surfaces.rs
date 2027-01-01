@@ -86,7 +86,7 @@ fn lamp(position: Vec3) -> PointLight {
     PointLight {
         position,
         range: 9.0,
-        intensity: 6.0,
+        intensity: 2.0,
         ..PointLight::default()
     }
 }
@@ -123,6 +123,9 @@ fn play(
         let frame = Frame3d {
             light: DirectionalLight {
                 direction: sun.normalize(),
+                // Presque la nuit : la cour n'est éclairée que par ses lampes.
+                intensity: 0.02,
+                ambient: Vec3::splat(0.01),
                 ..DirectionalLight::default()
             },
             post: post(memory),
@@ -153,6 +156,8 @@ fn compare(
     save(&format!("{name}_memoire"), &kept);
     save(&format!("{name}_recalcul"), &full);
     let (gaps, grain) = (gap(&kept, &full, 6), gap(&other, &full, 6));
+    let bright = kept.rgba().chunks(4).filter(|p| p[0] > 250).count();
+    assert!(bright < (W * H / 10) as usize, "image brûlée : {bright}");
     println!("{name} : reprises {share:.3}, écart {gaps:?}, grain {grain:?}");
     Some((share, gaps, grain))
 }

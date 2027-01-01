@@ -392,6 +392,12 @@ fn main() -> Result<()> {
                 "  pixels sans rayon d'ombre à la dernière image : soleil {sun:.0} %, lampes {first:.0} % et {second:.0} %"
             );
         }
+        if let Some(kept) = renderer.renderer_3d()?.kept_surfaces(&device) {
+            println!(
+                "  pixels qui reprennent leur lumière à la dernière image : {:.0} %",
+                kept * 100.0
+            );
+        }
         whole.sort_by(f64::total_cmp);
         println!(
             "  {:.2} ms de processeur pour une image courante (médiane, scène et dessin)",
