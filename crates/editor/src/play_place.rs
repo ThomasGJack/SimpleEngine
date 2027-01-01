@@ -40,7 +40,7 @@ impl PlayPlace {
             Self::Window,
             "window",
             "Dans sa fenêtre",
-            "Sur ton deuxième écran si tu en as un ; la scène reste modifiable",
+            "Pareil, sur ton deuxième écran si tu en as un",
         ),
     ];
 

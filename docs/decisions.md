@@ -4465,3 +4465,18 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Le jeu sur un deuxième écran, changements pendant la partie (2 janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Où le jeu s'affiche | Dans la scène (par défaut), à côté, ou dans sa fenêtre | Rien ne change pour qui a un seul écran. Le choix est gardé sur l'ordinateur, pas dans le projet. |
+| Première ouverture de la fenêtre | Agrandie sur l'autre écran s'il existe, sinon décalée devant l'éditeur | C'est l'usage attendu avec deux écrans. Une place sur un écran débranché est oubliée. |
+| Fermer la fenêtre du jeu | Arrête la partie | Un jeu qui continue sans fenêtre perdrait un débutant. |
+| Changements faits pendant la partie | La scène revient à son état de départ, puis une liste propose de garder ou d'abandonner | Un essai ne doit jamais abîmer la scène, et un bon réglage ne doit pas être refait à la main. |
+| Ce qui est gardé | Seulement les champs touchés par la personne, à leur valeur finale, en un seul pas annulable | Ce que la physique ou un script a changé sur le même objet n'est pas un choix de la personne. |
+| Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
+| Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
+| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Gain non mesuré sur la carte du PC fixe. |
+| Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
+| Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |
