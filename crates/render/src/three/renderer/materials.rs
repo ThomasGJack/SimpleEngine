@@ -219,6 +219,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
         &lueur::pbr_block(),
         1,
     );
+    let composed = composed.replacen("//#baked", crate::three::baked::BAKED_WGSL, 1);
     let composed = composed.replacen("//#relief", include_str!("../hollow.wgsl"), 1);
     let sky = [
         data_source(0, CLOUD_BINDINGS),

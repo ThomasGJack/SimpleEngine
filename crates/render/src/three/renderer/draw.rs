@@ -92,6 +92,26 @@ impl Renderer3d {
             self.follow_level(gpu, frame, &settings, wanted, out_size)
         };
         apply_level(&mut settings, budget_level);
+        // Décor fixe déjà éclairé : ni sondes, ni Lueur. Son champ de distance reste s'il fait les
+        // ombres de lampes sans carte d'ombre.
+        let traced = self.rt.is_some() && settings.ray_tracing.wants_hybrid();
+        let traced = traced || settings.ray_tracing.wants_path_tracing();
+        self.groups_dirty |= self.baked.choose(gpu, frame, &settings, traced);
+        let mut field_only = false;
+        if self.baked.status.active {
+            settings.gi.enabled = false;
+            let m = &settings.myriade;
+            let maps = m.shadow_maps.min(MAX_SHADOWED_POINT_LIGHTS as u32) as usize;
+            let shadowed = frame.point_lights.iter().filter(|l| l.shadows).count();
+            field_only = settings.lueur.enabled
+                && m.enabled
+                && m.shadow_rays > 0
+                && (shadowed > maps || !settings.shadows.enabled);
+            settings.lueur.enabled = field_only;
+        }
+        if !self.borrows_light {
+            self.lueur.set_field_only(field_only);
+        }
         self.loading_frame = self.prepared_msaa.is_none() || self.warming || !frame.continuous;
         self.keep_ready_source(gpu, frame, &mut settings);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est

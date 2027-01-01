@@ -651,6 +651,8 @@ pub(crate) struct LueurRenderer {
     origin: DVec3,
     /// Phase 113 : les sondes ne tombent plus aux mêmes endroits, tout est à refaire.
     restart: bool,
+    /// Seul le champ de distance sert (ombres de lampes) : la lumière vient d'ailleurs.
+    field_only: bool,
     scene_hash: u64,
     placed: Placed,
     /// Ce qui reste à refaire dans les cascades qui attendent leur tour.
@@ -1164,6 +1166,13 @@ fn quarter_lit(fast: bool, eased: bool, renewed: bool) -> bool {
 }
 
 impl LueurRenderer {
+    /// Ne garde que le champ de distance : ni lumière, ni sondes.
+    pub(crate) fn set_field_only(&mut self, on: bool) {
+        // Les sondes qui reviennent sont trop vieilles.
+        self.restart |= self.field_only && !on && self.layout.is_some();
+        self.field_only = on;
+    }
+
     /// Rebonds calculés par des rayons pour chaque pixel, à cette image et aux suivantes.
     pub(crate) fn set_pixel_bounce(&mut self, on: bool) {
         self.pixel_bounce = on;
@@ -1258,6 +1267,7 @@ impl LueurRenderer {
             layout: None,
             origin: DVec3::ZERO,
             restart: false,
+            field_only: false,
             scene_hash: 0,
             placed: Placed::default(),
             pending: [DirtyBlocks::NONE; LUEUR_MAX_CASCADES as usize],
@@ -1748,7 +1758,7 @@ impl LueurRenderer {
             .take(layout.cascades.len())
             .filter(|p| **p > 0)
             .count() as u32;
-        let mut flags = 1u32;
+        let mut flags = u32::from(!self.field_only);
         if settings.reflections {
             flags |= 2;
         }
@@ -1942,7 +1952,8 @@ impl LueurRenderer {
         let trace_group = bind(&trace_slots, &variant.trace.0);
         let blend_group = bind(BLEND_SLOTS, &self.blend.0);
         let cascades_used = layout.cascades.len() as u32;
-        for k in 0..iterations {
+        let lit = if self.field_only { 0 } else { iterations };
+        for k in 0..lit {
             let offset = (u64::from(k) * PARAM_STRIDE) as u32;
             {
                 let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

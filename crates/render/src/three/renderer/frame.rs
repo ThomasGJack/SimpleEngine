@@ -218,6 +218,9 @@ pub struct Frame3d<'a> {
     /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] plus importantes sont utilisées,
     /// les [`MAX_SHADOWED_POINT_LIGHTS`] premières avec `shadows` projettent des ombres.
     pub point_lights: &'a [PointLight],
+    /// Lumière précalculée du décor immobile. Lue si [`PostSettings::baked_light`] le veut et si
+    /// la lumière de l'image est celle du calcul.
+    pub baked: Option<&'a crate::three::BakedLight>,
     /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
     pub reflection_probe: Option<ReflectionProbe>,
     /// Phase 124 : objets de `instances` qui bougent ou s'animent, avec une identité stable.
@@ -306,6 +309,7 @@ impl<'a> Frame3d<'a> {
             upscaling: Upscaling::default(),
             ray_traced_shadows: false,
             point_lights: &[],
+            baked: None,
             reflection_probe: None,
             panels: &[],
             stereo: None,

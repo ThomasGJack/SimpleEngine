@@ -680,6 +680,8 @@ overrides!(
         myriade: MyriadeOverride,
         /// SSAO et SSR en demi-résolution (phase 96).
         half_res_effects: bool,
+        /// Lumière précalculée des décors fixes, si la scène en a une.
+        baked_light: bool,
     }
 );
 

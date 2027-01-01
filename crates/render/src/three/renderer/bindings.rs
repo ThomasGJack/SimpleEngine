@@ -84,7 +84,7 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
         depth(8, wgpu::TextureViewDimension::D2Array),
         texture_entry(
             9,
-            wgpu::TextureSampleType::Float { filterable: false },
+            wgpu::TextureSampleType::Float { filterable: true },
             wgpu::TextureViewDimension::D2,
         ),
         texture_entry(

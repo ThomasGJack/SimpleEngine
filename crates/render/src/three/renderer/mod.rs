@@ -238,6 +238,8 @@ pub struct Renderer3d {
     /// Phase 194 : pluie et gerbes.
     rain: RainRenderer,
     sh_view: wgpu::TextureView,
+    /// Lumière précalculée du décor.
+    baked: crate::three::baked::BakedGpu,
     _sh_texture: wgpu::Texture,
     env: Option<EnvCube>,
     dummy_cube: wgpu::TextureView,
@@ -498,6 +500,12 @@ impl Renderer3d {
     #[must_use]
     pub fn lueur_stats(&self) -> &LueurStats {
         self.lueur.stats()
+    }
+
+    /// Ce que la dernière image a fait de la lumière précalculée, et pourquoi.
+    #[must_use]
+    pub fn baked_status(&self) -> &crate::three::BakedStatus {
+        &self.baked.status
     }
 
     /// Phase 70 : champ de distance calculé au chargement d'un modèle (`None` : modèle

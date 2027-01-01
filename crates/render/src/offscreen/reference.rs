@@ -146,6 +146,20 @@ impl OffscreenRenderer {
         probes: &[LightProbe],
         settings: &MeterSettings<'_>,
     ) -> Result<Vec<Vec<ProbeLight>>, RenderError> {
+        self.hold_scene(frame)?;
+        let mut out = Vec::with_capacity(settings.bounces.len());
+        for bounces in settings.bounces {
+            let mut row = Vec::with_capacity(probes.len());
+            for some in probes.chunks(meter::MAX_PROBES) {
+                row.extend(self.measure_some(some, *bounces, settings, 16)?);
+            }
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    /// Range la scène de `frame` pour des mesures de lumière.
+    pub(super) fn hold_scene(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
         let support = self.gpu.ray_tracing();
         if !support.ray_query {
             return Err(RenderError::RayTracingUnavailable(support.reason));
@@ -168,15 +182,7 @@ impl OffscreenRenderer {
         (self.renderer_3d()?)
             .reference_stats()
             .map_err(RenderError::Reference)?;
-        let mut out = Vec::with_capacity(settings.bounces.len());
-        for bounces in settings.bounces {
-            let mut row = Vec::with_capacity(probes.len());
-            for some in probes.chunks(meter::MAX_PROBES) {
-                row.extend(self.measure_some(some, *bounces, settings)?);
-            }
-            out.push(row);
-        }
-        Ok(out)
+        Ok(())
     }
 
     /// Phase 186 : place et normale de ce que `eye` voit vers `toward` ; `None` si c'est le ciel.
@@ -206,11 +212,13 @@ impl OffscreenRenderer {
         Ok(normal.map(|n| (eye + glam::Vec3::from(place.color), n)))
     }
 
-    fn measure_some(
+    pub(super) fn measure_some(
         &mut self,
         probes: &[LightProbe],
         bounces: u32,
         settings: &MeterSettings<'_>,
+        // Tirages par texel à chaque envoi, au plus.
+        batch: u32,
     ) -> Result<Vec<ProbeLight>, RenderError> {
         let size = meter::target_size(probes.len() as u32);
         let device = &self.gpu.device;
@@ -234,11 +242,11 @@ impl OffscreenRenderer {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let samples = crate::three::reference_batch(size).min(16);
+        let samples = crate::three::reference_batch(size).min(batch);
         let texels = meter::TILE * meter::TILE;
         // Un capteur mat reçoit π fois la luminance moyenne ; vue de l'œil, elle est déjà juste.
         let scale = |p: &LightProbe| match p {
-            LightProbe::Received { .. } => std::f64::consts::PI,
+            LightProbe::Received { .. } | LightProbe::Bounced { .. } => std::f64::consts::PI,
             _ => 1.0,
         };
         let photons = self.three.as_ref().is_some_and(|t| t.measures_photons());

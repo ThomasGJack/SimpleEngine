@@ -38,7 +38,7 @@ struct Lights {
     sun_dir: vec4<f32>,
     // rgb × intensité ; w : pas du relief creusé (négatif : sans ombre, 0 : coupé).
     sun_color: vec4<f32>,
-    // rgb : ambiante, w : 1 si GI par sondes.
+    // rgb : ambiante, w : 1 si GI par sondes, 2 si lumière précalculée (`baked.wgsl`).
     ambient: vec4<f32>,
     // rgb : ciel, w : force des reflets de la sonde (0 = sans sonde).
     sky: vec4<f32>,
@@ -61,6 +61,11 @@ struct Lights {
     gi_spacing: vec4<f32>,
     // xyz : nombre de sondes, w : 1 si la lumière indirecte diffuse est tracée depuis l'écran.
     gi_counts: vec4<f32>,
+    // Lumière précalculée : `gi_origin` est alors le coin de la grille et l'échelle, `gi_spacing` le
+    // côté d'un voxel, l'écart des points dans l'air et leur premier texel, `gi_counts` les briques.
+    // Ici, xyz : premier point dans l'air, puis leur nombre par axe.
+    baked_air: vec4<f32>,
+    baked_counts: vec4<u32>,
     // xyz : sonde de réflexion, w : dernier niveau de mip.
     probe: vec4<f32>,
     // Phase 149 : table d'énergie des matériaux (`brdf.wgsl`), 4 valeurs par vec4.
@@ -155,6 +160,8 @@ fn override_extra(index: u32, row: u32) -> vec4<f32> {
 @group(0) @binding(11) var env_sampler: sampler;
 // Phase 70 : Lueur (cache de radiance, champ de la scène, cache monde), liaisons 13 à 19.
 //#lueur
+
+//#baked
 
 // Phase 159 : ombre des nuages (`cloud_shadow`), liaisons 24 à 26.
 //#clouds
@@ -1428,7 +1435,16 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     if scene.ambient.w > 0.0 && scene.camera_pos.w < 0.5 {
         flash = FLASH_COLOR * scene.ambient.w * open_sky(world_pos, n);
     }
-    if lueur_on {
+    let baked = baked_on();
+    var around = vec3<f32>(0.0);
+    if baked {
+        // Décor fixe : la lumière a été suivie une fois, avec les chemins de l'image de référence.
+        let li = baked_received(world_pos, n).rgb;
+        around = li / PI;
+        flash *= clamp(dot(li, LUMA) / max(dot(scene.ambient.rgb, LUMA) * PI, 1e-4), 0.0, 1.0);
+        ambient_diffuse = (li / PI + flash) * m.diffuse_albedo;
+        open = min(open, ambient_diffuse);
+    } else if lueur_on {
         // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
         // la normale et la caméra contre les fuites de lumière.
         let li = lueur_received(world_pos, n, v);
@@ -1440,7 +1456,7 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
             open = (lueur.sky.rgb * lueur.sky.w * (0.5 + 0.5 * n.y) + flash) * m.diffuse_albedo;
         }
     }
-    let probes_on = !lueur_on && lights.ambient.w > 0.5;
+    let probes_on = !lueur_on && !baked && lights.ambient.w > 0.5;
     if probes_on {
         // GI par sondes (phase 20) : lumière rebondie.
         let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
@@ -1454,6 +1470,11 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     if probes_on {
         // Dans une capture de sonde : la lumière reçue, sinon une pièce fermée luirait.
         env = gi_irradiance(world_pos, reflected) * lights.gi_origin.w / PI;
+    }
+    if baked && (lights.sky.w <= 0.0 || scene.camera_pos.w > 0.5) {
+        // Sans sonde, le décor reflété a en moyenne la clarté de la lumière reçue, plus forte vers le
+        // haut : une pièce sombre garde des reflets sombres.
+        env = around * (0.85 + 0.3 * reflected.y);
     }
     if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
         // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.

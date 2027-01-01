@@ -789,14 +789,21 @@ impl Renderer3d {
         let pool = (frame.water.iter())
             .filter(|w| !w.river)
             .min_by(|a, b| to_camera(a).total_cmp(&to_camera(b)));
-        let uniform = LightsUniform {
+        let baked = (frame.baked)
+            .filter(|_| self.baked.status.active)
+            .map(|b| b.uniform(frame.origin));
+        let mut uniform = LightsUniform {
             sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
             sun_color: (light.color * light.intensity.max(0.0))
                 .extend(settings.relief.for_shader())
                 .to_array(),
             ambient: light
                 .ambient
-                .extend(f32::from(u8::from(grid.is_some())))
+                .extend(match (baked.is_some(), grid.is_some()) {
+                    (true, _) => 2.0,
+                    (_, true) => 1.0,
+                    _ => 0.0,
+                })
                 .to_array(),
             sky: [
                 r,
@@ -836,6 +843,8 @@ impl Renderer3d {
                 let [x, y, z] = grid.map_or([1, 1, 1], |g| g.counts);
                 [x as f32, y as f32, z as f32, 0.0]
             },
+            baked_air: baked.map_or([0.0; 4], |b| b.air),
+            baked_counts: baked.map_or([0; 4], |b| b.air_counts),
             probe: self
                 .env_position
                 .unwrap_or(Vec3::ZERO)
@@ -850,6 +859,11 @@ impl Renderer3d {
                     .to_array()
             }),
         };
+        if let Some(b) = baked {
+            uniform.gi_origin = b.origin;
+            uniform.gi_spacing[..3].copy_from_slice(&b.spacing);
+            uniform.gi_counts[..3].copy_from_slice(&b.counts);
+        }
         LightingPlan {
             uniform,
             shadow_views,

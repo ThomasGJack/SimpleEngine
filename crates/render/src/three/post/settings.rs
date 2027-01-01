@@ -1046,6 +1046,10 @@ pub struct PostSettings {
     /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
     /// moins de pixels), puis ramenés à pleine résolution en suivant la profondeur.
     pub half_res_effects: bool,
+    /// Lumière précalculée des décors fixes, si la scène en a une : rebonds et ciel justes, lus
+    /// presque gratuitement. Coupée en haut et ultra, où les rayons suivent tout en direct.
+    #[serde(default)]
+    pub baked_light: bool,
     /// Phase 144 : filtre de couleur du joueur (daltonisme), en RGB linéaire, appliqué à
     /// l'image finale. Réglage de la personne qui joue, jamais écrit dans une scène.
     #[serde(skip, default = "no_filter")]
@@ -1134,6 +1138,7 @@ impl PostSettings {
             relief: Relief::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
+            baked_light: matches!(quality, Quality::Low | Quality::Medium),
         };
         match quality {
             Quality::Low => Self {

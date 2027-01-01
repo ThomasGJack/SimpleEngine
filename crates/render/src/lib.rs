@@ -123,6 +123,10 @@ pub use three::{
     look_slot_of, pack_look_color, quantize_time, select_level,
 };
 pub use three::{
+    BakeProgress, BakeRequest, BakeSettings, BakeStats, BakedLight, BakedLightFileError,
+    BakedStatus, Baker, LampKey, LightKey, Solids,
+};
+pub use three::{
     BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,
     ResidencyAction, ResidencyLimits, ResidencyPlanner, Streaming, StreamingStats, apply_level,
     far_update_period, half_image, image_pyramid,

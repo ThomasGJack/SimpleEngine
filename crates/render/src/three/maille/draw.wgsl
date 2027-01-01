@@ -52,6 +52,9 @@ fn lueur_share(p: vec3<f32>) -> f32 {
 
 // Lumière indirecte : Lueur (même lecture que le shader PBR), sinon ambiante simple.
 fn indirect(n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if baked_on() {
+        return baked_received(world, n).rgb / PI;
+    }
     let flat_ambient = params.ambient.rgb * (0.75 + 0.25 * n.y);
     if (lueur.frame.y & 1u) == 0u {
         return flat_ambient;
