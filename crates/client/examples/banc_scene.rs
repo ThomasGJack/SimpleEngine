@@ -757,12 +757,27 @@ struct Live {
     moments: Vec<Moment>,
     /// Dans chacune (ms) : moteur de rendu, attente de la surface, total passé à la faire.
     parts: Vec<[f64; 3]>,
+    /// Ce qui se passe avant chacune, depuis l'image d'avant.
+    leads: Vec<Lead>,
     /// Ce que le rendu dit de chaque image.
     notes: Vec<Note>,
     /// Passage de chaque image sur la carte.
     cards: BTreeMap<u64, GpuImage>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
+}
+
+/// Temps (ms) passé hors de l'image, entre celle d'avant et son début.
+#[derive(Clone, Copy, Default)]
+struct Lead {
+    /// Lecture de l'état avant le tick.
+    read: f64,
+    /// Fin du tick, une fois montrée la dernière image faite pendant ce temps.
+    tick: f64,
+    /// Attente du fil de rendu après la fin du tick.
+    join: f64,
+    /// Images commencées pendant le tick mais non montrées.
+    refused: usize,
 }
 
 /// Moment d'une image par rapport aux ticks.
@@ -793,6 +808,7 @@ impl Live {
             times: Vec::new(),
             moments: Vec::new(),
             parts: Vec::new(),
+            leads: Vec::new(),
             notes: Vec::new(),
             cards: BTreeMap::new(),
             beside: 0,
@@ -812,10 +828,19 @@ impl Live {
             };
             let [render, wait, whole] = self.parts[i];
             let note = &self.notes[i];
+            let lead = self.leads[i];
+            let lead = if moment == "après un tick" {
+                format!(
+                    "avant elle : lecture {:.1}, fin du tick {:.1}, fil de rendu {:.1}, {} refusées ; ",
+                    lead.read, lead.tick, lead.join, lead.refused
+                )
+            } else {
+                String::new()
+            };
             let before = i.checked_sub(1).map_or(0.0, |b| self.times[b]);
             format!(
                 "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1} et attente de \
-                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; palier {} ; image d'avant {before:.1} ; \
+                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; {lead}palier {} ; image d'avant {before:.1} ; \
                  carte {})",
                 self.times[i],
                 note.dearest.0,
@@ -905,7 +930,8 @@ impl Live {
         list.join(", ")
     }
 
-    fn count(&mut self, at: Instant, moment: Moment, (part, note): ([f64; 3], Note)) {
+    fn count(&mut self, at: Instant, moment: Moment, (part, note): ([f64; 3], Note), lead: Lead) {
+        self.leads.push(lead);
         self.notes.push(note);
         self.moments.push(moment);
         self.parts.push(part);
@@ -926,6 +952,7 @@ impl Live {
         let after = position + elapsed.as_secs_f64() / step.as_secs_f64();
         let goal = self.engine.tick_count() as f64;
         let mut ticked = None;
+        let mut lead = Lead::default();
         match self.shown.take().filter(|_| after >= goal) {
             Some(mut shown) => {
                 let started = Instant::now();
@@ -943,13 +970,13 @@ impl Live {
                 let (clock, mut last) = (self.clock, self.last_drawn);
                 let mut parts = Vec::new();
                 let engine = &mut self.engine;
-                let (spent, images) = run_beside(
+                let mut refused = 0;
+                let (ended, images) = run_beside(
                     last + self.gap,
                     self.gap,
                     || {
-                        let started = Instant::now();
                         engine.advance(elapsed);
-                        started.elapsed()
+                        Instant::now()
                     },
                     |at| {
                         let to = clock.shown(after, at.duration_since(now), step, 1.0);
@@ -961,15 +988,30 @@ impl Live {
                         if drawn {
                             last = at;
                             parts.push((parts_of(renderer, at), Note::new(renderer)));
+                        } else {
+                            refused += 1;
                         }
                         drawn
                     },
                 );
+                let ms = |d: Duration| d.as_secs_f64() * 1e3;
+                let since = images.last().copied().unwrap_or(started + extraction);
+                lead = Lead {
+                    read: if images.is_empty() {
+                        ms(extraction)
+                    } else {
+                        0.0
+                    },
+                    tick: ms(ended.saturating_duration_since(since)),
+                    join: ms(ended.max(since).elapsed()),
+                    refused,
+                };
+                let spent = ended.saturating_duration_since(started + extraction);
                 ticked = Some(spent + extraction * 2);
                 self.last_drawn = last;
                 self.beside += images.len();
                 for (at, part) in images.into_iter().zip(parts) {
-                    self.count(at, Moment::Beside, part);
+                    self.count(at, Moment::Beside, part, Lead::default());
                 }
                 self.shown = Some(shown);
             }
@@ -1016,7 +1058,7 @@ impl Live {
             Moment::Between
         };
         let part = (parts_of(renderer, drawn_at), Note::new(renderer));
-        self.count(Instant::now(), moment, part);
+        self.count(Instant::now(), moment, part, lead);
         for card in renderer.renderer_3d()?.take_gpu_images() {
             self.cards.insert(card.image, card);
         }
@@ -1226,6 +1268,7 @@ impl Surge {
                 live.times.clear();
                 live.moments.clear();
                 live.parts.clear();
+                live.leads.clear();
                 live.notes.clear();
                 if let Some(profile) = &mut self.profile {
                     profile.errors = renderer.gpu().health.report().validation_errors;
@@ -1242,6 +1285,7 @@ impl Surge {
                 self.before = std::mem::take(&mut live.times);
                 live.moments.clear();
                 live.parts.clear();
+                live.leads.clear();
                 live.notes.clear();
                 match self.case {
                     Some((_, to)) => {
