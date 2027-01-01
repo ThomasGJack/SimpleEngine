@@ -98,21 +98,33 @@ impl SurfaceMemory {
         let before = self.eye.replace(eye);
         let old = std::mem::replace(&mut self.jitter, jitter);
         self.lamps = lamps;
-        if zones.len() > MOST_ZONES {
+        if zones.len() > MOST_ZONES && trial() == 0.0 {
             // Trop de changements : la lumière est recalculée partout, et rien n'est gardé.
             return self.rest();
         }
         rows[0] = [
-            1.0,
+            f32::from(u8::from(
+                std::env::var("SE_SURFACE").as_deref() != Ok("non"),
+            )),
             zones.len() as f32,
             jitter[0] - old[0],
             jitter[1] - old[1],
         ];
-        rows[1] = before.unwrap_or(eye).extend(0.0).to_array();
-        for (two, zone) in rows[2..].chunks_mut(2).zip(&zones) {
+        rows[1] = before.unwrap_or(eye).extend(trial()).to_array();
+        for (two, zone) in rows[2..].chunks_mut(2).zip(zones.iter().take(MOST_ZONES)) {
             two.copy_from_slice(zone);
         }
         rows
+    }
+}
+
+/// ESSAI : `SE_SURFACE` = `non`, `lumiere`, `soleil` ou `tout`.
+fn trial() -> f32 {
+    match std::env::var("SE_SURFACE").as_deref() {
+        Ok("lumiere") => 1.0,
+        Ok("soleil") => 2.0,
+        Ok("tout") => 3.0,
+        _ => 0.0,
     }
 }
 

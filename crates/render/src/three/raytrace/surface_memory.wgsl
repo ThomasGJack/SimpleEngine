@@ -32,6 +32,14 @@ var<private> surface_tag: u32 = 0u;
 var<private> surface_lamps: u32 = 0u;
 var<private> surface_bounced: u32 = 0u;
 
+// ESSAI, jamais pour un lot : 1 lampes et rebonds gratuits, 2 soleil aussi, 3 toute la surface.
+fn trial() -> u32 {
+    if !REMEMBER {
+        return 0u;
+    }
+    return u32(rt_shadow_rows[SURFACE_ROWS + 1u].w + 0.5);
+}
+
 fn surface_on() -> bool {
     return REMEMBER && rt_shadow_rows[SURFACE_ROWS].x > 0.5;
 }
@@ -119,6 +127,13 @@ fn even_around(cell: vec2<i32>, here: SurfaceNote) -> bool {
 
 // À appeler avant la lumière des lampes. `shine` : part du reflet dans ce que renvoie la matière.
 fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>, roughness: f32, shine: f32) {
+    if trial() > 0u {
+        lamps_kept = true;
+        bounced_kept = true;
+        kept = SurfaceNote(encode_rgb9e5(vec3<f32>(0.1)), encode_rgb9e5(vec3<f32>(0.1)), 0u);
+        kept_bounced = vec3<f32>(0.1);
+        return;
+    }
     if !surface_on() {
         return;
     }

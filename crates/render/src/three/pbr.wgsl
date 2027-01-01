@@ -1993,6 +1993,9 @@ fn read_detail(in: DetailOut, front: bool, hollow: Hollow) -> Detail {
 }
 
 fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> FragmentOut {
+    if trial() == 3u {
+        return scene_out(0.3 * base_tex.rgb, 1.0, normalize(in.normal), 0.9);
+    }
     // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
     // branche (les dérivées exigent un flot uniforme). Pareil pour la place du pixel sur la surface.
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
@@ -2184,7 +2187,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     }
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
-    let myriade_on = myriade_active();
+    let myriade_on = myriade_active() && trial() == 0u;
     // Une matière posée sur l'objet remplace celle du modèle : ce n'est plus une feuille.
     let leaf = select(0.0, max(-material.emissive.w, 0.0), DETAIL && in.material_index == 0u);
     let leaf_n = n;
@@ -2242,7 +2245,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         // Une feuille éclairée par derrière cherche son ombre du côté du soleil.
         let lit_n = select(n, leaf_n * sign(dot(leaf_n, l) + 1e-6), leaf > 0.0);
         let lit = select(max(n_dot_l_raw, 0.0), abs(dot(leaf_n, l)), leaf > 0.0);
-        shadow = sun_shadow_over(in.world_pos, lit_n, lit, in.clip.xy, footprint) * sunny;
+        if trial() >= 2u {
+            shadow = vec3<f32>(sunny);
+        } else {
+            shadow = sun_shadow_over(in.world_pos, lit_n, lit, in.clip.xy, footprint) * sunny;
+        }
         if RELIEF {
             shadow *= d.sun;
         }
