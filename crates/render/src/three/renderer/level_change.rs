@@ -128,7 +128,10 @@ impl Renderer3d {
         let shadows = settings.shadows;
         // Couches du soleil par cascade : deux avec les ombres par rayons.
         let per_cascade = self.sun_shadows.layers / self.sun_cascades.max(1);
-        let sun = (shadows.resolution, shadows.cascades * per_cascade.max(1));
+        let sun = (
+            lighting::cascade_side(cascade_texels(&gpu.device, shadows.resolution)),
+            shadows.cascades * per_cascade.max(1),
+        );
         let sun = (self.sun_shadows.size > 1
             && sun != (self.sun_shadows.size, self.sun_shadows.layers))
             .then_some(sun);

@@ -82,6 +82,11 @@ pub struct RenderProfile {
     pub occlusion_paused: bool,
     /// Instances dessinées dans toutes les cartes d'ombre.
     pub shadow_drawn: u32,
+    /// Triangles dessinés dans toutes les cartes d'ombre (foules et Maille à part).
+    pub shadow_triangles: u64,
+    /// Part des cascades du soleil redessinée, en nombre de cartes entières : une voiture qui
+    /// passe ne fait refaire que les carrés sous elle.
+    pub shadow_sun_drawn: f32,
     /// Instances écartées des cartes d'ombre.
     pub shadow_culled: u32,
     /// Instances dessinées dans les captures de sondes (GI, reflets).
@@ -130,7 +135,7 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms (dont envoi au GPU {:.2}) | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), cartes d'ombre {} redessinées / {} en cache / {} différées, sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés), HLOD {} carrés pour {} objets{}",
+            "CPU {:.2} ms (dont envoi au GPU {:.2}) | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}, {} triangles), cartes d'ombre {} redessinées (soleil : {:.2} carte) / {} en cache / {} différées, sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés), HLOD {} carrés pour {} objets{}",
             self.cpu_ms,
             self.submit_ms,
             if self.gpu_timing {
@@ -148,7 +153,9 @@ impl RenderProfile {
             self.occluders,
             self.shadow_drawn,
             self.shadow_culled,
+            self.shadow_triangles,
             self.shadow_maps_rendered,
+            self.shadow_sun_drawn,
             self.shadow_maps_reused,
             self.shadow_maps_deferred,
             self.capture_drawn,

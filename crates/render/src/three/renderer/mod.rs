@@ -54,10 +54,10 @@ use crate::three::lighting::{
     PointLight, ProbeGrid, ReflectionProbe,
 };
 use crate::three::lights_gpu::{
-    COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture,
-    LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, POINT_SHADOWS, PointLightRaw, SH_FORMAT, SLOT_STRIDE,
-    SUN_SHADOWS, SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot,
-    point_shadow_slot, slot_buffer, write_slots,
+    ALL_SHADOW_SLOTS, COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK,
+    GiCapture, LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, POINT_SHADOWS, PointLightRaw, SH_FORMAT,
+    SLOT_STRIDE, SUN_SHADOWS, SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline,
+    gi_view_slot, piece_slot, point_shadow_slot, slot_buffer, write_slots,
 };
 use crate::three::living::{LivingLook, Nature};
 use crate::three::lueur::{
@@ -107,6 +107,7 @@ use crate::three::residency::{
 use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
+use crate::three::shadow_pages::{Caster, PAGE, PageMap, PageStep, PageWindow, PageWork, Redraw};
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
 use crate::three::vault::{SkyGroups, Vault, VaultInput};
 use crate::three::wind_map::{WindBuffer, WindMap};
@@ -229,6 +230,8 @@ pub struct Renderer3d {
     /// Teinte du soleil derrière les objets transparents (1×1 : aucun, ou ombres par rayons).
     sun_tint: TintArray,
     sun_tint_pipelines: [RenderPipeline; 2],
+    /// Vident un morceau de carte, d'ombre puis de teinte, avant de le redessiner.
+    shadow_wipes: [RenderPipeline; 2],
     /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
@@ -346,7 +349,7 @@ pub struct Renderer3d {
     warned_instances: bool,
     /// Phase 95 : cartes d'ombre gardées d'une image à l'autre.
     shadow_cache: ShadowCache,
-    /// Phase 95 : centres des cascades lointaines stabilisées.
+    /// Ce que les cascades de cette image suivent en plus de la caméra.
     cascade_anchors: CascadeAnchors,
     /// Phase 95 : lumière (position, portée) de chaque emplacement d'ombre ponctuelle à
     /// l'image précédente (une lumière garde son emplacement, donc son cache).

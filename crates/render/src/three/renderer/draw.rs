@@ -726,7 +726,7 @@ impl Renderer3d {
             frame,
             (&order, &keys, &spheres),
             (&settings, &plan, crowd_shadows),
-            (&cull_views, occlusion_on.then_some(focal)),
+            (cull_views, occlusion_on.then_some(focal)),
         );
         // Phase 94 : modèles en mémoire vidéo sous budget (avant les passes de dessin).
         if settings.streaming.enabled {
@@ -747,7 +747,11 @@ impl Renderer3d {
         }
         self.flesh.record(gpu, encoder, &self.joints, &self.models);
         // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
-        Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
+        Self::apply_reused_shadows(&mut plan, &culled.kept, &mut views);
+        let pieces: Vec<_> = (culled.kept.pieces.iter())
+            .map(|p| (p.slot, p.view_proj.to_cols_array_2d()))
+            .collect();
+        write_slots(&gpu.queue, &self.shadow_buffer, &pieces);
         write_slots(&gpu.queue, &self.view_buffer, &views);
         gpu.queue
             .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));

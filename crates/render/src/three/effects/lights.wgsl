@@ -19,7 +19,7 @@ fn medium_sun(p: vec3<f32>) -> f32 {
         if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0 {
             return 1.0;
         }
-        return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, i, ndc.z - 0.0005);
+        return textureSampleCompareLevel(shadow_map, shadow_sampler, sun_map_uv(uv, i), i, ndc.z - 0.0005);
     }
     return 1.0;
 }
@@ -39,7 +39,9 @@ fn medium_point_shadow(slot: i32, light_pos: vec3<f32>, p: vec3<f32>) -> f32 {
     let q = lights.point_vp[layer] * vec4<f32>(p, 1.0);
     let ndc = q.xyz / q.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    return textureSampleCompareLevel(point_shadow_map, shadow_sampler, uv, layer, ndc.z - 0.0005);
+    let edge = vec2<f32>(0.5 * lights.shadow.w);
+    let at = clamp(uv, edge, 1.0 - edge);
+    return textureSampleCompareLevel(point_shadow_map, shadow_sampler, at, layer, ndc.z - 0.0005);
 }
 
 // Éclairement (perpendiculaire aux rayons) d'une lumière ponctuelle au point `p`.

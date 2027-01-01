@@ -30,9 +30,8 @@ pub(super) struct DrawGroup {
 pub(super) struct CulledViews {
     /// Phase 94 : instances (indices dans l'ordre trié) vues par la caméra.
     pub(super) visible: Vec<u32>,
-    /// Phase 95 : cartes d'ombre gardées de l'image précédente (emplacement → matrice
-    /// avec laquelle elles ont été dessinées) : pas de passe cette image.
-    pub(super) reused: HashMap<u32, Mat4>,
+    /// Phase 95 : cartes d'ombre gardées de l'image précédente, et morceaux à y refaire.
+    pub(super) kept: ShadowWork,
     /// Caméra principale.
     pub(super) main: Vec<DrawGroup>,
     /// Passes d'ombre, par emplacement (cascades puis faces des lumières ponctuelles).
@@ -77,12 +76,21 @@ impl CulledViews {
         self.shadows.get(&slot).map_or(&[], Vec::as_slice)
     }
 
+    /// Morceaux à refaire d'une cascade gardée.
+    pub(super) fn pieces(&self, cascade: u32) -> &[SunPiece] {
+        let list = &self.kept.pieces;
+        let from = list.partition_point(|p| p.cascade < cascade);
+        let to = list.partition_point(|p| p.cascade <= cascade);
+        &list[from..to]
+    }
+
     pub(super) fn capture(&self, slot: u32) -> &[DrawGroup] {
         self.captures.get(&slot).map_or(&[], Vec::as_slice)
     }
 }
 
 /// Une vue à trier : emplacement, pyramide, seuil de taille.
+#[derive(Clone, Copy)]
 pub(super) struct CullView {
     pub(super) kind: ViewKind,
     pub(super) slot: u32,

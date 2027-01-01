@@ -78,6 +78,7 @@ mod renderer;
 mod residency;
 pub mod rubble;
 mod shadow_cache;
+mod shadow_pages;
 mod simplify;
 mod swarm;
 mod upscale;

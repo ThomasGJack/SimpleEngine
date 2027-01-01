@@ -120,7 +120,7 @@ impl Renderer3d {
         frame: &Frame3d<'_>,
         (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
         (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
-        (views, occlusion_focal): (&[CullView], Option<f32>),
+        (mut views, occlusion_focal): (Vec<CullView>, Option<f32>),
     ) -> CulledViews {
         let cull = settings.culling.enabled;
         self.cull_grid.build(spheres);
@@ -157,14 +157,32 @@ impl Renderer3d {
         raw.clear();
         // Phase 95 : cartes d'ombre inchangées gardées de l'image précédente ; leurs objets
         // n'ont pas besoin de données d'instance.
-        let reused = self.decide_shadows(
+        let mut kept = self.decide_shadows(
             frame,
-            order,
-            (&lists, views),
+            (order, spheres),
+            (&lists, &views),
             (settings, plan, crowd_shadows),
         );
+        // Chaque morceau de cascade à refaire est une vue de plus, avec ses seuls objets.
+        for piece in &mut kept.pieces {
+            let Some(whole) = views
+                .iter()
+                .find(|v| v.slot == piece.cascade && v.kind == ViewKind::Shadow)
+            else {
+                continue;
+            };
+            let slot = piece.slot;
+            views.push(CullView { slot, ..*whole });
+            let list = std::mem::take(&mut piece.list);
+            let counts = ViewCounts {
+                kept: list.len() as u32,
+                ..ViewCounts::default()
+            };
+            lists.push((list, counts));
+        }
+        let views = views.as_slice();
         for ((list, _), v) in lists.iter().zip(views) {
-            if v.kind == ViewKind::Shadow && reused.contains_key(&v.slot) {
+            if v.kind == ViewKind::Shadow && kept.reused.contains_key(&v.slot) {
                 continue;
             }
             for &i in list {
@@ -329,12 +347,12 @@ impl Renderer3d {
         let total: usize = lists
             .iter()
             .zip(views)
-            .filter(|(_, v)| !reused.contains_key(&v.slot) || v.kind != ViewKind::Shadow)
+            .filter(|(_, v)| !kept.reused.contains_key(&v.slot) || v.kind != ViewKind::Shadow)
             .map(|((l, _), _)| l.len())
             .sum();
         raw.reserve(total);
         let mut culled = CulledViews {
-            reused,
+            kept,
             ..CulledViews::default()
         };
         let mut profile = RenderProfile {
@@ -359,7 +377,7 @@ impl Renderer3d {
         // Une tâche par suite de même clé : la vue de la caméra est la plus longue, et de loin.
         let mut jobs: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
         for (index, v) in views.iter().enumerate() {
-            if v.kind == ViewKind::Shadow && culled.reused.contains_key(&v.slot) {
+            if v.kind == ViewKind::Shadow && culled.kept.reused.contains_key(&v.slot) {
                 continue;
             }
             let mut start = 0;
@@ -392,7 +410,7 @@ impl Renderer3d {
         for (index, v) in views.iter().enumerate() {
             let (list, lods) = &sorted[index];
             let counts = lists[index].1;
-            if v.kind == ViewKind::Shadow && culled.reused.contains_key(&v.slot) {
+            if v.kind == ViewKind::Shadow && culled.kept.reused.contains_key(&v.slot) {
                 continue;
             }
             let same = (v.kind != ViewKind::Main)
@@ -467,6 +485,14 @@ impl Renderer3d {
                 ViewKind::Shadow => {
                     profile.shadow_drawn += counts.kept;
                     profile.shadow_culled += counts.outside + counts.small;
+                    for g in &groups {
+                        if let Some(model) = self.models.get(g.model.0 as usize) {
+                            let one: u64 = (model.level(g.lod).iter())
+                                .map(|m| u64::from(m.index_count / 3))
+                                .sum();
+                            profile.shadow_triangles += one * g.range.len() as u64;
+                        }
+                    }
                     culled.shadows.insert(v.slot, groups);
                 }
                 ViewKind::Capture => {
@@ -481,6 +507,7 @@ impl Renderer3d {
         profile.shadow_maps_rendered = cache.rendered;
         profile.shadow_maps_reused = cache.reused;
         profile.shadow_maps_deferred = cache.deferred;
+        profile.shadow_sun_drawn = culled.kept.drawn;
         if raw.len() > self.instance_capacity {
             self.instance_capacity = raw.len().next_power_of_two();
             self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);

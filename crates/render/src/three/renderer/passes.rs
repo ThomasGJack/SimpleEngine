@@ -113,9 +113,16 @@ impl Renderer3d {
             return;
         }
         for (slot, view) in (0..plan.cascade_count).zip(&self.sun_tint.layer_views) {
-            if culled.reused.contains_key(&slot) {
+            let pieces = culled.pieces(slot);
+            let kept = culled.kept.reused.contains_key(&slot);
+            if kept && pieces.is_empty() {
                 continue;
             }
+            let load = if kept {
+                wgpu::LoadOp::Load
+            } else {
+                wgpu::LoadOp::Clear(wgpu::Color::WHITE)
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("se_render.sun_tint_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -123,7 +130,7 @@ impl Renderer3d {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -132,28 +139,44 @@ impl Renderer3d {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
-            pass.set_vertex_buffer(1, self.instances.slice(..));
-            let [plain, skinned] = &self.sun_tint_pipelines;
-            for g in culled.shadow(slot).iter() {
-                if !g.transparent || g.veil {
-                    continue;
-                }
-                let Some(model) = self.models.get(g.model.0 as usize) else {
-                    continue;
-                };
-                for mesh in model.level(g.lod) {
-                    match &mesh.skin {
-                        Some(skin) => {
-                            pass.set_pipeline(skinned);
-                            pass.set_vertex_buffer(2, skin.slice(..));
-                        }
-                        None => pass.set_pipeline(plain),
+            if !kept {
+                self.draw_tints(&mut pass, culled, slot);
+            }
+            for p in pieces {
+                // Deux fois moins de texels que la carte d'ombre.
+                let [x, y, w, h] = [p.corner[0], p.corner[1], p.size[0], p.size[1]].map(|v| v / 2);
+                pass.set_scissor_rect(x, y, w, h);
+                pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(p.slot)]);
+                pass.set_pipeline(&self.shadow_wipes[1]);
+                pass.draw(0..3, 0..1);
+                self.draw_tints(&mut pass, culled, p.slot);
+            }
+        }
+    }
+
+    /// Dessine ce que les objets transparents de la vue `slot` laissent passer.
+    fn draw_tints(&self, pass: &mut wgpu::RenderPass<'_>, culled: &CulledViews, slot: u32) {
+        pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let [plain, skinned] = &self.sun_tint_pipelines;
+        for g in culled.shadow(slot).iter() {
+            if !g.transparent || g.veil {
+                continue;
+            }
+            let Some(model) = self.models.get(g.model.0 as usize) else {
+                continue;
+            };
+            for mesh in model.level(g.lod) {
+                match &mesh.skin {
+                    Some(skin) => {
+                        pass.set_pipeline(skinned);
+                        pass.set_vertex_buffer(2, skin.slice(..));
                     }
-                    pass.set_vertex_buffer(0, mesh.vertices.all());
-                    pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                    None => pass.set_pipeline(plain),
                 }
+                pass.set_vertex_buffer(0, mesh.vertices.all());
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
             }
         }
     }
@@ -196,7 +219,13 @@ impl Renderer3d {
             .cover
             .map(|_| (self.cover.bindings().0, COVER_SLOT, false, true));
         for (view, slot, is_sun, all) in sun.chain(points).chain(cover) {
-            if culled.reused.contains_key(&slot) {
+            let pieces = if is_sun && all {
+                culled.pieces(slot)
+            } else {
+                &[]
+            };
+            let kept = culled.kept.reused.contains_key(&slot);
+            if kept && pieces.is_empty() {
                 continue;
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -205,7 +234,11 @@ impl Renderer3d {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: if kept {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(1.0)
+                        },
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
@@ -217,6 +250,16 @@ impl Renderer3d {
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
             let pipelines = [&self.shadow_pipeline, &self.skinned_shadow_pipeline];
             let shadows = Some((self.cut_shadow.as_ref(), &self.morph_shadow_pipelines));
+            for p in pieces {
+                pass.set_scissor_rect(p.corner[0], p.corner[1], p.size[0], p.size[1]);
+                pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(p.slot)]);
+                pass.set_pipeline(&self.shadow_wipes[0]);
+                pass.draw(0..3, 0..1);
+                self.draw_models(&mut pass, culled.shadow(p.slot), pipelines, shadows, false);
+            }
+            if kept {
+                continue;
+            }
             let groups = culled.shadow(slot);
             if let (false, Some(rt)) = (all, animated) {
                 let unseen: Vec<DrawGroup> = groups

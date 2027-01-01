@@ -71,7 +71,22 @@ struct Lights {
     pool_size: vec4<f32>,
     // Part de la lumière absorbée par mètre d'eau ; w : bleu du bassin.
     pool_sigma: vec4<f32>,
+    // xy : place du coin de chaque cascade dans sa carte, qui se referme sur elle-même.
+    cascade_turn: array<vec4<f32>, 4>,
 };
+
+// Point `uv` de la cascade `layer` (0 à 1, bords compris), là où sa carte le garde : à lire avec un
+// échantillonneur qui se répète. Les couches à part des objets animés ne tournent pas.
+fn sun_map_uv(uv: vec2<f32>, layer: i32) -> vec2<f32> {
+    let edge = vec2<f32>(0.5 * lights.shadow.x);
+    return clamp(uv, edge, 1.0 - edge) + lights.cascade_turn[layer & 3].xy;
+}
+
+// Le même point en texels, pour une carte de `size` texels de côté.
+fn sun_map_texel(at: vec2<i32>, layer: i32, size: i32) -> vec2<i32> {
+    let turn = vec2<i32>(round(lights.cascade_turn[layer & 3].xy * f32(size)));
+    return (clamp(at, vec2<i32>(0), vec2<i32>(size - 1)) + turn) % size;
+}
 
 struct Material {
     base_color: vec4<f32>,
@@ -640,7 +655,7 @@ fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: ve
         lit += textureSampleCompareLevel(
             shadow_map,
             shadow_sampler,
-            uv + o * lights.shadow.x,
+            sun_map_uv(uv + o * lights.shadow.x, layer),
             layer,
             depth + min(dot(o, plane), 0.0),
         );
@@ -657,7 +672,7 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f3
     var sum = 0.0;
     for (var i = 0; i < 16; i++) {
         let o = rotate2(POISSON[i], angle) * search;
-        let p = clamp(vec2<i32>(uv * size + o), vec2<i32>(0), vec2<i32>(i32(size) - 1));
+        let p = sun_map_texel(vec2<i32>(floor(uv * size + o)), layer, i32(size));
         let d = textureLoad(shadow_map, p, layer, 0);
         if d < depth + min(dot(o, plane), 0.0) {
             blockers += 1.0;
@@ -753,7 +768,7 @@ fn sun_tint(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
             let scale = length(forward);
             let bias = 0.0006 + 0.02 * scale;
             let cell = floor(uv * size);
-            let near = textureLoad(sun_tint_map, vec2<i32>(cell), i, 0).a;
+            let near = textureLoad(sun_tint_map, sun_map_texel(vec2<i32>(cell), i, i32(size.x)), i, 0).a;
             // La carte donne la profondeur au milieu du texel. Sur une vitre inclinée, celle d'ici
             // en diffère : on la suit jusque-là, sinon la vitre se fait de l'ombre par endroits.
             let right = normalize(vec3<f32>(m[0].x, m[1].x, m[2].x));
@@ -768,7 +783,17 @@ fn sun_tint(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
             if there <= near + bias {
                 return vec3<f32>(1.0);
             }
-            return textureSampleLevel(sun_tint_map, env_sampler, uv, i, 0.0).rgb;
+            // Moyenne des quatre texels voisins, par-dessus le bord de la carte.
+            let corner = floor(uv * size - 0.5);
+            let part = uv * size - 0.5 - corner;
+            var tint = vec3<f32>(0.0);
+            for (var k = 0; k < 4; k++) {
+                let o = vec2<i32>(k & 1, k >> 1u);
+                let w = mix(1.0 - part, part, vec2<f32>(o));
+                let at = sun_map_texel(vec2<i32>(corner) + o, i, i32(size.x));
+                tint += textureLoad(sun_tint_map, at, i, 0).rgb * w.x * w.y;
+            }
+            return tint;
         }
     }
     return vec3<f32>(1.0);
@@ -848,7 +873,8 @@ fn point_shadow(slot: i32, light_pos: vec3<f32>, world_pos: vec3<f32>, n: vec3<f
     var lit = 0.0;
     for (var i = 0; i < 4; i++) {
         let o = POISSON[i * 4] * t * 1.5;
-        lit += textureSampleCompareLevel(point_shadow_map, shadow_sampler, uv + o, layer, ndc.z - 0.0005);
+        let at = clamp(uv + o, vec2<f32>(0.5 * t), vec2<f32>(1.0 - 0.5 * t));
+        lit += textureSampleCompareLevel(point_shadow_map, shadow_sampler, at, layer, ndc.z - 0.0005);
     }
     return lit / 4.0;
 }

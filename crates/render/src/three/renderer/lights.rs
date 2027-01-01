@@ -218,6 +218,66 @@ pub(super) fn capture_set(
     ]
 }
 
+/// Texels du diamètre de la vue dans une cascade : `wanted`, si la carte tient sur ce GPU.
+pub(super) fn cascade_texels(device: &wgpu::Device, wanted: u32) -> u32 {
+    wanted.min(device.limits().max_texture_dimension_2d - PAGE)
+}
+
+/// Ce que les cartes d'ombre demandent à cette image, une fois comparées à la précédente.
+#[derive(Default)]
+pub(super) struct ShadowWork {
+    /// Cartes gardées, en tout ou en partie : emplacement, et matrice pour les lire.
+    pub(super) reused: HashMap<u32, Mat4>,
+    /// Place du coin de chaque cascade dans sa carte.
+    pub(super) turns: [[f32; 2]; MAX_CASCADES],
+    /// Morceaux de cascades à redessiner.
+    pub(super) pieces: Vec<SunPiece>,
+    /// Part redessinée des cascades, en nombre de cartes entières.
+    pub(super) drawn: f32,
+}
+
+/// Morceau d'une cascade à redessiner seul.
+pub(super) struct SunPiece {
+    pub(super) cascade: u32,
+    /// Emplacement de sa matrice.
+    pub(super) slot: u32,
+    pub(super) view_proj: Mat4,
+    pub(super) corner: [u32; 2],
+    pub(super) size: [u32; 2],
+    /// Objets qui le touchent, dans l'ordre de dessin.
+    pub(super) list: Vec<u32>,
+}
+
+/// Signe ce qu'un objet dessine dans une carte d'ombre ; faux s'il s'anime sans qu'on sache si
+/// sa pose a changé.
+fn sign_caster(models: &[GpuModel], instance: &ModelInstance, sig: &mut Signature) -> bool {
+    let model = models.get(instance.model.0 as usize);
+    let mut known = true;
+    if instance.morph_weights.is_some() || model.is_some_and(|m| m.is_animated()) {
+        // Un corps dont la chair et les os n'ont pas changé garde son ombre.
+        let key = instance.still_key();
+        known = key != 0;
+        sig.add(key as u32);
+        sig.add((key >> 32) as u32);
+    }
+    sig.add(instance.model.0);
+    sig.add(model.map_or(0, |m| m.revision));
+    sig.add_matrix(&instance.transform.to_cols_array_2d());
+    let through = instance
+        .material
+        .as_ref()
+        .and_then(|m| m.let_through(instance.tint));
+    if let Some(through) = through {
+        through.iter().for_each(|c| sig.add(c.to_bits()));
+    }
+    known
+}
+
+/// Un voile ne fait pas d'ombre : elle se garde quand il bouge.
+fn is_veil(instance: &ModelInstance) -> bool {
+    (instance.material.as_ref()).is_some_and(MaterialOverride::is_veil)
+}
+
 /// Éclairage préparé pour une image (phase 20).
 pub(super) struct LightingPlan {
     pub(super) uniform: LightsUniform,
@@ -230,8 +290,8 @@ pub(super) struct LightingPlan {
     pub(super) last_cascade: Mat4,
     /// (couche de la carte des lumières ponctuelles, emplacement de la matrice).
     pub(super) point_passes: Vec<(u32, u32)>,
-    /// Phase 95 : (centre, demi-côté) de chaque cascade, première cascade lointaine.
-    pub(super) cascade_info: Vec<(Vec3, f32)>,
+    /// Fenêtre de chaque cascade, et première cascade lointaine (phase 95).
+    pub(super) windows: Vec<PageWindow>,
     pub(super) far_from: usize,
     /// Phase 95 : (position, portée, importance 0..1) de chaque lumière ombrée, par
     /// emplacement.
@@ -497,32 +557,26 @@ impl Renderer3d {
 
         // Soleil : cascades.
         let sun_on = sh.enabled && light.shadows && !empty && light.intensity > 0.0;
-        // Phase 95 : cascades stabilisées (agrandies de 20 %, centre gardé tant que la vue
-        // y tient) pour que leur carte puisse rester en cache ; les lointaines peuvent en
-        // plus attendre quelques images (`far_cascade_interval`).
+        // Phase 95 : quand leur contenu change, les cascades lointaines peuvent attendre quelques
+        // images (`far_cascade_interval`).
         let far_from = match sh.cascades {
             0 | 1 => MAX_CASCADES,
             2 => 1,
             _ => 2,
         };
-        if sh.cache {
-            // Seule la première cascade suit la caméra au texel près : les autres sont
-            // stabilisées (une caméra qui marche ne redessine que la plus proche).
-            self.cascade_anchors.from = far_from.min(1);
-            self.cascade_anchors.margin = 1.2;
-        } else {
-            self.cascade_anchors = CascadeAnchors::default();
-        }
-        self.cascade_anchors.origin = self.origin;
-        self.cascade_anchors.face = self.nearest_face(frame);
+        self.cascade_anchors = CascadeAnchors {
+            origin: self.origin,
+            face: self.nearest_face(frame),
+        };
+        let resolution = cascade_texels(device, sh.resolution);
         let cascades = if sun_on {
-            lighting::cascades_anchored(
+            lighting::cascades(
                 frame.shared_camera(),
                 aspect,
                 sun_dir,
-                (sh.distance, sh.cascades as usize, sh.resolution),
+                (sh.distance, sh.cascades as usize, resolution),
                 radius,
-                &mut self.cascade_anchors,
+                &self.cascade_anchors,
             )
         } else {
             Vec::new()
@@ -531,7 +585,10 @@ impl Renderer3d {
             self.rt.is_some() && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows());
         self.sun_cascades = if sun_on { sh.cascades } else { 1 };
         let sun_size = if sun_on {
-            (sh.resolution, sh.cascades * if ray_traced { 2 } else { 1 })
+            (
+                lighting::cascade_side(resolution),
+                sh.cascades * if ray_traced { 2 } else { 1 },
+            )
         } else {
             (1, 1)
         };
@@ -546,7 +603,7 @@ impl Renderer3d {
         // Teinte du soleil derrière le verre : les rayons la calculent eux-mêmes.
         let tinted = sun_on && !ray_traced && glass;
         let tint_size = if tinted {
-            ((sh.resolution / 2).max(2), sh.cascades)
+            (lighting::cascade_side(resolution) / 2, sh.cascades)
         } else {
             (1, 1)
         };
@@ -849,6 +906,7 @@ impl Renderer3d {
                     .extend(POOL_ALBEDO)
                     .to_array()
             }),
+            cascade_turn: [[0.0; 4]; MAX_CASCADES],
         };
         LightingPlan {
             uniform,
@@ -857,7 +915,7 @@ impl Renderer3d {
             cover,
             last_cascade: cascades.last().map_or(Mat4::IDENTITY, |c| c.view_proj),
             point_passes,
-            cascade_info: cascades.iter().map(|c| (c.center, c.radius)).collect(),
+            windows: cascades.iter().map(|c| c.window).collect(),
             far_from,
             point_info,
             point_seen,
@@ -870,82 +928,45 @@ impl Renderer3d {
         }
     }
 
-    /// Phase 95 — Tamis : signature de chaque carte d'ombre (matrice, modèles et positions
-    /// des objets dessinés) et décision du cache. Renvoie les cartes gardées de l'image
-    /// précédente avec la matrice qui les a dessinées.
+    /// Phase 95 — Tamis : compare ce que chaque carte d'ombre doit contenir à ce qu'elle
+    /// contient déjà, et décide de ce qui est à redessiner. Les cascades du soleil le sont carré
+    /// par carré ([`crate::three::shadow_pages`]), les autres cartes d'un bloc.
     pub(super) fn decide_shadows(
         &mut self,
         frame: &Frame3d<'_>,
-        order: &[&ModelInstance],
+        (order, spheres): (&[&ModelInstance], &[Sphere]),
         (lists, views): (&[(Vec<u32>, ViewCounts)], &[CullView]),
         (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
-    ) -> HashMap<u32, Mat4> {
+    ) -> ShadowWork {
         let sh = &settings.shadows;
-        let shadow_views: Vec<usize> = (0..views.len())
+        let (suns, others): (Vec<usize>, Vec<usize>) = (0..views.len())
             .filter(|&v| views[v].kind == ViewKind::Shadow)
-            .collect();
-        if shadow_views.is_empty() {
+            .partition(|&v| views[v].slot < plan.cascade_count);
+        if suns.is_empty() && others.is_empty() {
             self.shadow_cache.counts = Default::default();
-            return HashMap::new();
+            return ShadowWork::default();
         }
         let models = &self.models;
-        let rubble = (self.rubble.as_ref()).is_some_and(RubbleRenderer::casts_shadows);
-        let moving = crowd_shadows || rubble || self.maille.casts_shadows();
         // Phase 105 : une vue par fil. Avec 200 000 objets, les cascades en contiennent presque
         // autant chacune, et les parcourir l'une après l'autre coûtait plusieurs millisecondes.
-        let work: usize = shadow_views.iter().map(|&v| lists[v].0.len()).sum();
-        let signatures: Vec<Option<u64>> = par_jobs_if(work, shadow_views.len(), |k| {
-            let v = shadow_views[k];
-            let slot = views[v].slot;
-            if slot < plan.cascade_count && moving {
-                return None; // foule animée ou gravats dans les cascades
-            }
+        let work: usize = others.iter().map(|&v| lists[v].0.len()).sum();
+        let signatures: Vec<Option<u64>> = par_jobs_if(work, others.len(), |k| {
             let mut sig = Signature::default();
-            for &i in &lists[v].0 {
+            for &i in &lists[others[k]].0 {
                 let instance = order[i as usize];
-                // Un voile ne fait pas d'ombre : elle se garde quand il bouge.
-                if (instance.material.as_ref()).is_some_and(MaterialOverride::is_veil) {
-                    continue;
-                }
-                let model = models.get(instance.model.0 as usize);
-                let animated =
-                    instance.morph_weights.is_some() || model.is_some_and(|m| m.is_animated());
-                if animated {
-                    // Un corps dont la chair et les os n'ont pas changé garde son ombre.
-                    let key = instance.still_key();
-                    if key == 0 {
-                        return None;
-                    }
-                    sig.add(key as u32);
-                    sig.add((key >> 32) as u32);
-                }
-                sig.add(instance.model.0);
-                sig.add(model.map_or(0, |m| m.revision));
-                sig.add_matrix(&instance.transform.to_cols_array_2d());
-                let through = instance
-                    .material
-                    .as_ref()
-                    .and_then(|m| m.let_through(instance.tint));
-                if let Some(through) = through {
-                    through.iter().for_each(|c| sig.add(c.to_bits()));
+                if !is_veil(instance) && !sign_caster(models, instance, &mut sig) {
+                    return None;
                 }
             }
             Some(sig.finish())
         });
-        let requests: Vec<ShadowRequest> = shadow_views
+        let requests: Vec<ShadowRequest> = others
             .iter()
             .zip(&signatures)
             .filter_map(|(&v, &signature)| {
                 let slot = views[v].slot;
                 let (_, cols) = plan.shadow_views.iter().find(|(s, _)| *s == slot)?;
-                let kind = if slot < plan.cascade_count {
-                    let (center, radius) = *plan.cascade_info.get(slot as usize)?;
-                    ShadowKind::Cascade {
-                        index: slot as usize,
-                        center,
-                        radius,
-                    }
-                } else if slot == COVER_SLOT {
+                let kind = if slot == COVER_SLOT {
                     ShadowKind::Cascade {
                         index: usize::MAX,
                         center: plan.cover?.center,
@@ -978,27 +999,133 @@ impl Renderer3d {
         let decisions = self
             .shadow_cache
             .decide(&requests, policy, frame.continuous);
-        requests
+        let reused = requests
             .iter()
             .zip(decisions)
             .filter_map(|(r, d)| match d {
                 ShadowDecision::Reuse(m) => Some((r.slot, m)),
                 ShadowDecision::Render => None,
             })
-            .collect()
+            .collect();
+        let mut out = ShadowWork {
+            reused,
+            ..ShadowWork::default()
+        };
+
+        // Soleil. Foule animée, gravats et Maille se dessinent d'un bloc, comme les couches à part
+        // des objets animés quand le reste de l'ombre vient des rayons.
+        let rubble = (self.rubble.as_ref()).is_some_and(RubbleRenderer::casts_shadows);
+        let redraw = if crowd_shadows || rubble || self.maille.casts_shadows() {
+            Redraw::Always
+        } else if self.sun_shadows.layers > plan.cascade_count {
+            Redraw::Together
+        } else {
+            Redraw::Pages
+        };
+        let number = self.shadow_cache.frame();
+        let keep = sh.cache && frame.continuous;
+        let mut maps = std::mem::take(&mut self.shadow_cache.sun);
+        if !keep {
+            maps = Default::default();
+        }
+        let mut steps: Vec<Option<SunStep>> = suns.iter().map(|_| None).collect();
+        let parts: Vec<_> = (maps.iter_mut()).zip(&suns).zip(&mut steps).collect();
+        par_each(parts, |((map, &v), out)| {
+            let index = views[v].slot as usize;
+            let (Some(window), Some((_, cols))) =
+                (plan.windows.get(index), plan.shadow_views.get(index))
+            else {
+                return;
+            };
+            let (ids, casters): (Vec<u32>, Vec<Caster>) = (lists[v].0.iter())
+                .filter(|&&i| !is_veil(order[i as usize]))
+                .map(|&i| {
+                    let mut sig = Signature::default();
+                    if !sign_caster(models, order[i as usize], &mut sig) {
+                        sig.add(number as u32);
+                    }
+                    let signature = sig.finish();
+                    let sphere = spheres[i as usize];
+                    (i, Caster { sphere, signature })
+                })
+                .unzip();
+            let wait = if index >= plan.far_from {
+                sh.far_cascade_interval
+            } else {
+                1
+            };
+            let held = map
+                .as_ref()
+                .and_then(|m| Some((m.held(window, (number, wait))?, m.clone())));
+            let view = (window, Mat4::from_cols_array_2d(cols));
+            let mut step = PageMap::step(map, view, &casters, (number, redraw));
+            let mut waits = false;
+            if let Some((view, old)) = held
+                && step.work != PageWork::Keep
+            {
+                // Changée, mais refaite il y a peu : elle attend telle quelle.
+                *map = Some(old);
+                step = PageStep {
+                    work: PageWork::Keep,
+                    view,
+                    drawn: 0.0,
+                };
+                waits = true;
+            }
+            if let PageWork::Pieces(pieces) = &mut step.work {
+                for id in pieces.iter_mut().flat_map(|p| &mut p.casters) {
+                    *id = ids[*id as usize];
+                }
+            }
+            *out = Some((step, waits));
+        });
+        self.shadow_cache.sun = maps;
+        let counts = &mut self.shadow_cache.counts;
+        for (cascade, step) in steps.into_iter().enumerate() {
+            let Some((step, waits)) = step else { continue };
+            out.turns[cascade] = step.view.turn;
+            out.drawn += step.drawn;
+            if step.work == PageWork::Whole {
+                counts.rendered += 1;
+                continue;
+            }
+            out.reused.insert(cascade as u32, step.view.view_proj);
+            let PageWork::Pieces(pieces) = step.work else {
+                if waits {
+                    counts.deferred += 1;
+                } else {
+                    counts.reused += 1;
+                }
+                continue;
+            };
+            counts.rendered += 1;
+            out.pieces
+                .extend(pieces.into_iter().enumerate().map(|(k, p)| SunPiece {
+                    cascade: cascade as u32,
+                    slot: piece_slot(cascade, k),
+                    view_proj: p.view_proj,
+                    corner: p.corner,
+                    size: p.size,
+                    list: p.casters,
+                }));
+        }
+        out
     }
 
     /// Phase 95 : remplace dans l'uniforme des lumières (et dans les vues, pour la
     /// dernière cascade) la matrice des cartes gardées par celle qui les a dessinées.
     pub(super) fn apply_reused_shadows(
         plan: &mut LightingPlan,
-        reused: &HashMap<u32, Mat4>,
+        work: &ShadowWork,
         views: &mut [(u32, SceneUniform)],
     ) {
-        if reused.is_empty() {
+        for (to, turn) in plan.uniform.cascade_turn.iter_mut().zip(work.turns) {
+            to[..2].copy_from_slice(&turn);
+        }
+        if work.reused.is_empty() {
             return;
         }
-        for (&slot, m) in reused {
+        for (&slot, m) in &work.reused {
             let cols = m.to_cols_array_2d();
             if slot < plan.cascade_count {
                 plan.uniform.cascade_vp[slot as usize] = cols;
@@ -1012,8 +1139,15 @@ impl Renderer3d {
             }
         }
         let last = plan.last_cascade.to_cols_array_2d();
+        // Maille ne lit que cette vue : la place du coin y voyage avec le numéro de la couche.
+        let [x, y] = work.turns[plan.cascade_count.saturating_sub(1) as usize]
+            .map(|t| (t / (plan.uniform.shadow[0] * PAGE as f32)).round());
         for (_, v) in views.iter_mut() {
             v.light_view_proj = last;
+            v.shadow[3] += 8.0 * (x + 128.0 * y);
         }
     }
 }
+
+/// Décision d'une cascade ; vrai si elle a changé mais attend.
+type SunStep = (PageStep, bool);

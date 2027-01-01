@@ -4,6 +4,7 @@
 use super::lighting::{MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS};
 use super::post::HDR_FORMAT;
 use super::renderer::DEPTH_FORMAT;
+use super::shadow_pages::MAX_PIECES;
 use crate::three::pipelines::RenderPipeline;
 
 /// Écart entre deux emplacements d'un tampon à décalage dynamique.
@@ -25,6 +26,10 @@ pub(crate) const SHADOW_SLOTS: u32 = (MAX_CASCADES + MAX_SHADOWED_POINT_LIGHTS *
 pub(crate) const OCCLUDER_SLOT: u32 = SHADOW_SLOTS;
 /// Emplacement de la vue de dessus qui abrite de la pluie, après celui des occulteurs.
 pub(crate) const COVER_SLOT: u32 = SHADOW_SLOTS + 1;
+/// Morceaux des cascades redessinés seuls (`shadow_pages`), après l'abri.
+const PIECE_SLOTS: u32 = COVER_SLOT + 1;
+/// Nombre d'emplacements du tampon des passes d'ombre.
+pub(crate) const ALL_SHADOW_SLOTS: u32 = PIECE_SLOTS + (MAX_CASCADES * MAX_PIECES) as u32;
 /// Format de la texture des harmoniques sphériques (mélangeable : hystérésis).
 pub(crate) const SH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -36,6 +41,11 @@ pub(crate) fn gi_view_slot(probe: u32, face: u32) -> u32 {
 /// Emplacement de la passe d'ombre de la face `face` de la lumière ombrée n° `slot`.
 pub(crate) fn point_shadow_slot(slot: usize, face: usize) -> u32 {
     (MAX_CASCADES + slot * 6 + face) as u32
+}
+
+/// Emplacement du morceau `piece` de la cascade `cascade`.
+pub(crate) fn piece_slot(cascade: usize, piece: usize) -> u32 {
+    PIECE_SLOTS + (cascade * MAX_PIECES + piece) as u32
 }
 
 #[repr(C)]
@@ -75,6 +85,8 @@ pub(crate) struct LightsUniform {
     pub pool_size: [f32; 4],
     /// Absorption de l'eau, par mètre.
     pub pool_sigma: [f32; 4],
+    /// Place du coin de chaque cascade dans sa carte (xy, 0 à 1) : voir `shadow_pages`.
+    pub cascade_turn: [[f32; 4]; MAX_CASCADES],
 }
 
 /// Part gardée à chaque rebond tant que les rayons n'ont pas lu le bassin : un carrelage pâle.

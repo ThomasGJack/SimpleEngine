@@ -5,6 +5,7 @@ use super::lamp::LampShape;
 use glam::{DVec3, Mat4, Vec3};
 
 use super::Camera3d;
+use super::shadow_pages::{PAGE, PageWindow};
 
 /// Nombre maximal de lumières ponctuelles du chemin de la phase 20 (sans Myriade, et
 /// captures des sondes). Avec Myriade (phase 71), toutes passent.
@@ -62,31 +63,19 @@ pub struct ReflectionProbe {
 /// Une cascade : matrice lumière et distance de fin (le long de l'axe de la caméra).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cascade {
-    /// Projection × vue de la lumière.
+    /// Projection × vue de la lumière, pour toute la carte.
     pub view_proj: Mat4,
     /// Fin de la cascade, en mètres devant la caméra.
     pub far: f32,
     /// Taille d'un texel de la carte, en mètres (biais).
     pub texel: f32,
-    /// Centre de la carte (aligné sur les texels), en mètres.
-    pub center: Vec3,
-    /// Demi-côté de la carte, en mètres.
-    pub radius: f32,
+    /// Place de la carte sur la grille du monde vue du soleil.
+    pub window: PageWindow,
 }
 
-/// Phase 95 — Tamis : stabilité des cascades lointaines. À partir de la cascade `from`,
-/// la carte est agrandie de `margin` (1,25 = 25 %) et garde son centre (`anchors`) tant
-/// que le morceau de vue y tient : sa matrice ne change pas quand la caméra bouge un peu,
-/// et l'ombre en cache peut être réutilisée.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Ce que les cascades suivent en plus de la caméra.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CascadeAnchors {
-    /// Derniers centres retenus, par cascade (information ; le calcul ne dépend pas de
-    /// l'historique, pour qu'une même caméra donne toujours la même matrice).
-    pub centers: [Option<Vec3>; MAX_CASCADES],
-    /// Première cascade stabilisée.
-    pub from: usize,
-    /// Agrandissement des cartes stabilisées (1 = aucun).
-    pub margin: f32,
     /// Phase 113 : origine de l'image. Les cartes restent calées sur la même grille du monde
     /// quand elle se déplace.
     pub origin: DVec3,
@@ -95,54 +84,28 @@ pub struct CascadeAnchors {
     pub face: Option<f32>,
 }
 
-impl Default for CascadeAnchors {
-    fn default() -> Self {
-        Self {
-            centers: [None; MAX_CASCADES],
-            from: MAX_CASCADES,
-            margin: 1.0,
-            origin: DVec3::ZERO,
-            face: None,
-        }
-    }
+/// Texels du côté d'une carte pour une résolution demandée : la fenêtre avance par carrés
+/// entiers, il lui en faut un de plus que la vue (voir [`super::shadow_pages`]).
+#[must_use]
+pub fn cascade_side(resolution: u32) -> u32 {
+    (resolution.max(1).div_ceil(PAGE) + 1) * PAGE
 }
 
 /// Découpe `[near, distance]` en `count` cascades (répartition logarithmique / linéaire
-/// mélangée) et ajuste chaque carte au morceau de vue, avec alignement sur les texels
-/// (les ombres ne « scintillent » pas quand la caméra bouge).
+/// mélangée). Chaque carte contient la sphère du morceau de vue, calée sur une grille du monde :
+/// les ombres ne « scintillent » pas quand la caméra bouge, et ce qui est déjà dessiné sert
+/// encore. Le résultat ne dépend pas des images précédentes.
 ///
-/// `scene_radius` agrandit le volume vers le soleil : les objets hors champ projettent
-/// quand même leur ombre.
+/// `resolution` : texels du diamètre de cette sphère. `scene_radius` : les objets hors champ,
+/// jusqu'à cette distance vers le soleil, projettent quand même leur ombre.
 #[must_use]
-#[cfg(test)]
 pub fn cascades(
     camera: &Camera3d,
     aspect: f32,
     light_dir: Vec3,
     (distance, count, resolution): (f32, usize, u32),
     scene_radius: f32,
-) -> Vec<Cascade> {
-    cascades_anchored(
-        camera,
-        aspect,
-        light_dir,
-        (distance, count, resolution),
-        scene_radius,
-        &mut CascadeAnchors::default(),
-    )
-}
-
-/// Comme [`cascades`], avec les cascades lointaines stabilisées par `anchors` (mis à jour).
-/// Le centre est aussi aligné en profondeur et le recul vers le soleil arrondi : deux
-/// images de même situation donnent exactement la même matrice.
-#[must_use]
-pub fn cascades_anchored(
-    camera: &Camera3d,
-    aspect: f32,
-    light_dir: Vec3,
-    (distance, count, resolution): (f32, usize, u32),
-    scene_radius: f32,
-    anchors: &mut CascadeAnchors,
+    anchors: &CascadeAnchors,
 ) -> Vec<Cascade> {
     let count = count.clamp(1, MAX_CASCADES);
     let near = camera.near.max(0.01);
@@ -169,92 +132,31 @@ pub fn cascades_anchored(
     } else {
         Vec3::Y
     };
+    let light = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up);
     let forward = (camera.target - camera.position).normalize_or(Vec3::NEG_Z);
-    let cam_up = if forward.cross(camera.up).length_squared() < 1e-8 {
-        Vec3::Z
-    } else {
-        camera.up
-    };
-    let right = forward.cross(cam_up).normalize();
-    let true_up = right.cross(forward);
     let tan_v = (camera.fov_y * 0.5).tan();
-    let tan_h = tan_v * aspect.max(1e-4);
+    // Écart à l'axe d'un coin de l'image, à un mètre, au carré.
+    let wide = tan_v * tan_v * (1.0 + aspect.max(1e-4).powi(2));
     (0..count)
         .map(|i| {
             let (n, f) = (split(i), split(i + 1));
-            // Sphère englobant le morceau de pyramide : taille constante quand la caméra tourne.
-            let mut corners = Vec::with_capacity(8);
-            for d in [n, f] {
-                let c = camera.position + forward * d;
-                for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                    corners.push(c + right * (sx * tan_h * d) + true_up * (sy * tan_v * d));
-                }
-            }
-            let center = corners.iter().copied().sum::<Vec3>() / 8.0;
-            let needed = corners
-                .iter()
-                .map(|p| p.distance(center))
-                .fold(0.0f32, f32::max)
-                .max(0.5);
-            let stable = i >= anchors.from && anchors.margin > 1.0;
-            let radius = if stable {
-                needed * anchors.margin
-            } else {
-                needed
-            };
-            let res = resolution.max(1) as f32;
-            let texel = radius * 2.0 / res;
-            // Cascades stabilisées : le centre est aligné sur une grille grossière (pas = marge
-            // libre, multiple d'un texel) au lieu de dépendre de l'historique. La matrice ne
-            // change que quand la caméra franchit une case, et une même position de caméra
-            // redonne toujours exactement la même matrice (retour arrière, undo, capture).
-            let step = if stable {
-                (((radius - needed) / texel).floor() * texel).max(texel)
-            } else {
-                texel
-            };
-            // Alignement du centre sur la grille, dans le repère de la lumière (profondeur
-            // comprise : la matrice ne bouge que par pas entiers).
-            let light_view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up);
-            let mut ls = light_view.transform_point3(center);
-            // Place de l'origine de l'image dans une case de la grille du monde.
-            let far = light_view
-                .as_dmat4()
-                .transform_vector3(anchors.origin)
-                .rem_euclid(DVec3::splat(f64::from(step)))
-                .as_vec3();
-            ls += far;
-            if stable {
-                ls.x = (ls.x / step).round() * step;
-                ls.y = (ls.y / step).round() * step;
-                ls.z = (ls.z / step).round() * step;
-            } else {
-                ls.x = (ls.x / texel).floor() * texel;
-                ls.y = (ls.y / texel).floor() * texel;
-                ls.z = (ls.z / texel).floor() * texel;
-            }
-            ls -= far;
-            let center = light_view.inverse().transform_point3(ls);
-            anchors.centers[i] = stable.then_some(center);
-            // Recul vers le soleil arrondi au rayon : un objet qui bouge au bord de la scène
-            // ne change pas la matrice à chaque image.
-            let back = ((radius + scene_radius.max(radius)) / radius).ceil() * radius;
-            let eye = center - dir * back;
-            let view = glam::camera::rh::view::look_at_mat4(eye, center, up);
-            let proj = glam::camera::rh::proj::directx::orthographic(
-                -radius,
-                radius,
-                -radius,
-                radius,
-                0.0,
-                back + radius,
+            // Plus petite sphère qui contient le morceau de pyramide. Son rayon ne dépend pas
+            // de l'orientation, au bit près : tourner la tête ne refait pas les cartes.
+            let middle = ((n + f) * 0.5 * (1.0 + wide)).min(f);
+            let radius = ((f - middle).powi(2) + f * f * wide).sqrt().max(0.5);
+            let center = camera.position + forward * middle;
+            let (window, view_proj) = PageWindow::around(
+                (center, radius),
+                light,
+                resolution,
+                scene_radius,
+                anchors.origin,
             );
             Cascade {
-                view_proj: proj * view,
+                view_proj,
                 far: f,
-                texel,
-                center,
-                radius,
+                texel: radius * 2.0 / resolution.max(1) as f32,
+                window,
             }
         })
         .collect()
@@ -380,6 +282,7 @@ mod tests {
             Vec3::new(-0.4, -1.0, -0.3),
             (60.0, 4, 2048),
             30.0,
+            &CascadeAnchors::default(),
         );
         assert_eq!(list.len(), 4);
         assert!(list.windows(2).all(|w| w[0].far < w[1].far));
@@ -393,30 +296,39 @@ mod tests {
     }
 
     #[test]
-    fn anchored_far_cascades_keep_their_matrix_while_the_camera_moves_a_little() {
-        let dir = Vec3::new(-0.4, -1.0, -0.3);
-        let mut anchors = CascadeAnchors {
-            from: 2,
-            margin: 1.2,
-            ..CascadeAnchors::default()
-        };
-        let at = |x: f32| Camera3d::look_at(Vec3::new(x, 5.0, 10.0), Vec3::new(x, 0.0, 0.0));
-        let params = (60.0, 3, 2048);
-        let a = cascades_anchored(&at(0.0), 16.0 / 9.0, dir, params, 30.0, &mut anchors);
-        let b = cascades_anchored(&at(0.5), 16.0 / 9.0, dir, params, 30.0, &mut anchors);
-        // La cascade lointaine ne bouge pas, la proche suit la caméra.
-        assert_eq!(a[2].view_proj, b[2].view_proj);
-        assert_ne!(a[0].view_proj, b[0].view_proj);
-        // Même situation : exactement la même matrice (cache possible).
-        let c = cascades_anchored(&at(0.5), 16.0 / 9.0, dir, params, 30.0, &mut anchors);
-        assert_eq!(b[0].view_proj, c[0].view_proj);
-        // Grand déplacement : la cascade lointaine suit.
-        let d = cascades_anchored(&at(40.0), 16.0 / 9.0, dir, params, 30.0, &mut anchors);
-        assert_ne!(c[2].view_proj, d[2].view_proj);
-        // Retour à la position de départ après un détour : mêmes matrices qu'au début.
-        let e = cascades_anchored(&at(0.0), 16.0 / 9.0, dir, params, 30.0, &mut anchors);
-        for (x, y) in a.iter().zip(&e) {
-            assert_eq!(x.view_proj, y.view_proj);
+    fn a_cascade_contains_its_part_of_the_view_whatever_the_way_it_looks() {
+        let (aspect, sun) = (16.0 / 9.0, Vec3::new(-0.4, -1.0, -0.3));
+        let eye = Vec3::new(3.0, 5.0, 10.0);
+        let mut first: Option<Vec<Cascade>> = None;
+        for turn in 0..16 {
+            let a = turn as f32 * 0.41;
+            let ahead = Vec3::new(a.cos(), (a * 1.7).sin() * 0.8, a.sin()).normalize();
+            let cam = Camera3d::look_at(eye, eye + ahead);
+            let list = cascades(
+                &cam,
+                aspect,
+                sun,
+                (60.0, 3, 2048),
+                30.0,
+                &CascadeAnchors::default(),
+            );
+            let unseen = (cam.projection(aspect) * cam.view()).inverse();
+            let mut from = cam.near;
+            for c in &list {
+                for d in [from, c.far] {
+                    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                        let way = unseen.project_point3(Vec3::new(x, y, 0.5)) - eye;
+                        let p = eye + way * (d / way.dot(ahead));
+                        let q = c.view_proj.project_point3(p);
+                        assert!(q.truncate().abs().max_element() <= 1.001, "{q}");
+                        assert!((0.0..=1.0).contains(&q.z), "{q}");
+                    }
+                }
+                from = c.far;
+            }
+            // Même finesse au bit près, condition pour garder une carte.
+            let known = first.get_or_insert_with(|| list.clone());
+            assert!(known.iter().zip(&list).all(|(a, b)| a.texel == b.texel));
         }
     }
 
