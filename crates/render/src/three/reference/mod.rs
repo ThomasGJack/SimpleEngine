@@ -437,9 +437,29 @@ pub(crate) struct ReferenceTracer {
     pub stats: ReferenceStats,
 }
 
+/// Quand une exécution de `cs_light` prend son pixel suivant. Avec les subgroups, celles qui
+/// avancent ensemble attendent d'être un quart : des pixels voisins partent alors du même pas.
+fn relay(together: bool) -> &'static str {
+    if together {
+        "var<private> lanes: u32;
+        fn takes_pixel(busy: bool) -> bool {
+            if lanes == 0u {
+                lanes = subgroupAdd(1u);
+            }
+            let idle = subgroupAdd(u32(!busy));
+            let following = subgroupAdd(u32(busy));
+            return !busy && (idle * 4u >= lanes || following == 0u);
+        }"
+    } else {
+        "fn takes_pixel(busy: bool) -> bool {
+            return !busy;
+        }"
+    }
+}
+
 /// Source du path tracer avec les formules communes au rendu temps réel.
 /// `throws` : avec le lancer des photons.
-fn trace_source(reuse: bool, features: Features, throws: bool) -> String {
+fn trace_source(reuse: bool, features: Features, throws: bool, together: bool) -> String {
     let caustics = if features.has(Features::CAUSTICS) {
         caustics::trace_part(throws)
     } else {
@@ -461,6 +481,7 @@ fn trace_source(reuse: bool, features: Features, throws: bool) -> String {
             &format!("const REUSE: bool = {reuse};\n{}", features.wgsl()),
             1,
         )
+        .replacen("//#relay", relay(together), 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
         .replacen(
             "//#living",
@@ -488,7 +509,7 @@ const HASH_START: u64 = 0xcbf2_9ce4_8422_2325;
 pub fn reference_key(post: &PostSettings, settings: PathTraceSettings) -> u64 {
     let post = serde_json::to_vec(&reference_post(post, settings)).unwrap_or_default();
     [
-        trace_source(false, Features::PHOTONS, true).as_bytes(),
+        trace_source(false, Features::PHOTONS, true, false).as_bytes(),
         SKY_LOOKUP_WGSL.as_bytes(),
         &post,
     ]
@@ -615,6 +636,7 @@ pub(crate) type Small = (wgpu::BindGroupLayout, ComputePipeline);
 impl TracePrograms {
     pub(crate) fn new(device: &wgpu::Device, depth_format: wgpu::TextureFormat) -> Self {
         use wgpu::BufferBindingType::{Storage, Uniform};
+        let together = device.features().contains(wgpu::Features::SUBGROUP);
         let read = buffer_type(Storage { read_only: true });
         let write = buffer_type(Storage { read_only: false });
         let scene = [
@@ -696,7 +718,7 @@ impl TracePrograms {
             let device = device.clone();
             let (layout, photons) = (scene_layout.clone(), photon_layout.clone());
             Later::new(move || {
-                let source = trace_source(false, Features::PHOTONS, true);
+                let source = trace_source(false, Features::PHOTONS, true, false);
                 let layouts = [&layout, &photons];
                 pipeline(&device, "se_render.photons", &layouts, source, "cs_photons")
             })
@@ -713,7 +735,7 @@ impl TracePrograms {
                         &device,
                         label,
                         &[&layout],
-                        trace_source(reuse, Features::GAME, false),
+                        trace_source(reuse, Features::GAME, false, together),
                         entry,
                     )
                 })
@@ -807,7 +829,7 @@ impl ExactPrograms {
             let device = device.clone();
             Later::new(move || {
                 let layouts: Vec<_> = layouts.iter().collect();
-                let source = trace_source(false, features, throws);
+                let source = trace_source(false, features, throws, false);
                 pipeline(&device, label, &layouts, source, entry)
             })
         };
@@ -831,6 +853,7 @@ impl ExactPrograms {
 impl ReferenceTracer {
     pub(crate) fn new(gpu: &GpuContext, programs: TracePrograms) -> Self {
         let device = &gpu.device;
+        let together = device.features().contains(wgpu::Features::SUBGROUP);
         let fitted = {
             let (device, layout) = (device.clone(), programs.light_layout.clone());
             Fitted::new(Box::new(move |features| {
@@ -840,7 +863,7 @@ impl ReferenceTracer {
                         &device,
                         "se_render.fitted_light",
                         &[&layout],
-                        trace_source(false, features, false),
+                        trace_source(false, features, false, together),
                         "cs_light",
                     )
                 })
@@ -1822,7 +1845,9 @@ mod tests {
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::default() | naga::valid::Capabilities::RAY_QUERY,
+            naga::valid::Capabilities::default()
+                | naga::valid::Capabilities::RAY_QUERY
+                | naga::valid::Capabilities::SUBGROUP,
         )
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
@@ -1830,10 +1855,11 @@ mod tests {
 
     #[test]
     fn shaders_are_valid_wgsl() {
-        validate(&trace_source(false, Features::ALL, false));
-        validate(&trace_source(true, Features::GAME, false));
-        validate(&trace_source(false, Features::PHOTONS, false));
-        validate(&trace_source(false, Features::PHOTONS, true));
+        validate(&trace_source(false, Features::ALL, false, false));
+        validate(&trace_source(true, Features::GAME, false, false));
+        validate(&trace_source(false, Features::GAME, false, true));
+        validate(&trace_source(false, Features::PHOTONS, false, false));
+        validate(&trace_source(false, Features::PHOTONS, true, false));
         validate(caustics::screen_source_compute().as_str());
         validate(caustics::screen_source_add().as_str());
         validate(&sky::sky_source());

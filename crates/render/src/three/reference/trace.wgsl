@@ -2427,7 +2427,7 @@ fn cs_light(@builtin(workgroup_id) group: vec3<u32>) {
     }
     var busy = false;
     loop {
-        if !busy {
+        if takes_pixel(busy) {
             let k = atomicAdd(&taken, 1u);
             if k >= count {
                 break;
@@ -2450,6 +2450,8 @@ fn cs_light(@builtin(workgroup_id) group: vec3<u32>) {
 
 // Pixels du groupe déjà pris.
 var<workgroup> taken: atomic<u32>;
+
+//#relay
 
 // Tous les combien d'images le pixel est éclairé ; 0 : pas à celle-ci.
 fn turn_of(p: vec2<u32>) -> u32 {
