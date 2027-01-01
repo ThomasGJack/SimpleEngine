@@ -535,7 +535,8 @@ impl Renderer3d {
         settings: &PostSettings,
         all: &[&'a ModelInstance],
     ) -> Option<Shown<'a>> {
-        if self.patient || self.loading_frame {
+        self.objects_wait = false;
+        if self.patient || self.loading_frame && !self.show_when_ready {
             return None;
         }
         let source = self.source(frame, settings);
@@ -547,7 +548,7 @@ impl Renderer3d {
         let mut ready: HashMap<Family, Kinds> = HashMap::new();
         let plain = self.ready_kinds(source, (None, false));
         // Sans le décor lui-même, cacher ce qui manque viderait l'image : elle attend.
-        if plain & PLAIN == 0 {
+        if plain & PLAIN == 0 && !self.show_when_ready {
             return None;
         }
         let mut missing: HashSet<(Family, Kinds)> = HashSet::new();
@@ -584,7 +585,19 @@ impl Renderer3d {
             self.plan_kinds(source, family, kinds, &mut jobs);
         }
         self.spare.first(jobs);
+        if self.show_when_ready && plain & PLAIN == 0 {
+            // Rien à l'écran ne se dispute encore les cœurs.
+            self.spare.run(Vec::new(), true);
+        }
+        self.objects_wait = true;
         Some(shown)
+    }
+
+    /// Des objets de la dernière image ne sont pas montrés ou le sont sans leurs couches, en
+    /// attendant leurs pipelines.
+    #[must_use]
+    pub fn waits_shaders(&self) -> bool {
+        self.objects_wait
     }
 }
 

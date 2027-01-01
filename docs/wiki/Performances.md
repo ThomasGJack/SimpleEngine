@@ -86,6 +86,7 @@ Cette puce a ses limites : 10 à 18 FPS dans la ville de nuit aux 1 000 lumière
 |---|---|---|---|
 | Lire une scène de 254 319 entités | 1,94 s | 0,39 s | Conteneur |
 | Charger cette scène avec ses modèles et ses textures | 2,03 s | 0,26 s | PC fixe |
+| Préparer les 487 modèles de Dernier Virage, au deuxième lancement | 14,3 s | 0,8 s | Conteneur |
 | Ouvrir un jeu 3D pour la première fois, jusqu'à la première image (qualité haute, 1600 × 900) | 42 s | 23 s | PC fixe |
 
 Pendant l'ouverture d'un jeu 3D, la fenêtre ne se fige plus : les shaders se préparent pendant la lecture des modèles, et seuls ceux que la scène montre passent avant la première image.

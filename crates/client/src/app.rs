@@ -3105,6 +3105,11 @@ fn run_with_window(
     app.launched = launched;
     app.start_loading(app.streamer.is_some());
     event_loop.run_app_on_demand(&mut app)?;
+    if let Some(window) = &app.window {
+        // Un shader en cours ne s'interrompt pas : le pilote le finit, parfois en plusieurs
+        // secondes, sans garder une fenêtre figée devant le joueur.
+        window.set_visible(false);
+    }
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");
     }

@@ -93,7 +93,7 @@ pub(crate) fn read(
         return Ok(image);
     }
     let image = if bytes.starts_with(&crate::ktx2::KTX2_IDENTIFIER) {
-        ImageData::from_ktx2_bytes(bytes, origin)?.from_source(source)
+        ImageData::from_ktx2_bytes(bytes, origin)?.with_source(source)
     } else {
         from_pixels(bytes, origin, pack, source)?
     };
@@ -121,13 +121,13 @@ fn from_pixels(
 ) -> Result<ImageData, RenderError> {
     let wanted = pack.filter(|_| COMPRESSES).zip(prepared_cache_dir());
     let Some((pack, dir)) = wanted else {
-        return Ok(ImageData::from_png_bytes(bytes, origin)?.from_source(source));
+        return Ok(ImageData::from_png_bytes(bytes, origin)?.with_source(source));
     };
     match stored(&dir, pack, source) {
-        Stored::Blocks(image) => Ok(image.from_source(source)),
-        Stored::Refused => Ok(ImageData::from_png_bytes(bytes, origin)?.from_source(source)),
+        Stored::Blocks(image) => Ok(image.with_source(source)),
+        Stored::Refused => Ok(ImageData::from_png_bytes(bytes, origin)?.with_source(source)),
         Stored::Nothing => {
-            let image = ImageData::decode_png(bytes, origin)?.from_source(source);
+            let image = ImageData::decode_png(bytes, origin)?.with_source(source);
             if can_pack(&image) {
                 later(Job {
                     image: image.clone(),

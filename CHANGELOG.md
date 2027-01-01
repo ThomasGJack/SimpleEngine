@@ -231,6 +231,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Un projet 3D s'ouvre sans figer l'éditeur.** L'interface répond tout de suite ; le moteur 3D, les shaders et les modèles se préparent à côté, et la vue dit où elle en est. Avant, la fenêtre restait bloquée jusqu'au dernier modèle.
+- **Le deuxième lancement ne refait plus le travail du premier.** Niveaux de détail et champs de distance des modèles sont gardés sur le disque, comme les textures, pour un jeu exporté, un projet lancé directement et l'éditeur. Sur Dernier Virage (487 modèles, conteneur de 4 cœurs), les modèles sont prêts en 0,8 s au lieu de 14,3 s.
+- **Trois fois moins de mémoire vidéo pour les modèles.** Les images se compressent toutes seules, sur un fil à part, sans rien régler : de 541 à 193 Mo sur la scène de départ de Dernier Virage, de 2 911 à 856 Mo sur la piste d'essais. Une image qui perdrait en qualité reste telle quelle, et deux modèles qui ont la même image ne la gardent qu'une fois.
+- **38 à 42 % de sommets calculés en moins**, image identique : les triangles de chaque modèle sont rangés pour que la carte graphique réutilise ce qu'elle vient de calculer.
+- **Un jeu exporté ne relit plus toute son archive à chaque lancement** : il la reconnaît à sa taille, sa date et sa fin.
+- **Un jeu 3D fermé disparaît aussitôt**, au lieu de rester figé à l'écran pendant que le dernier shader se compile.
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
 - **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
@@ -272,6 +278,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
 - **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
 - **Le logo SimpleEngine s'affiche enfin** en haut à gauche de la fenêtre et dans la barre des tâches, à la place de l'icône blanche de Windows : éditeur, jeux, launcher et fichiers `.exe`.

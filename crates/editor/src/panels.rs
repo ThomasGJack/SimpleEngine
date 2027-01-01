@@ -1882,10 +1882,16 @@ impl Viewer<'_> {
 
     /// Modèles de la scène encore en route, comptés au bas de la vue.
     fn coming_note(&self, painter: &egui::Painter, rect: egui::Rect) {
-        if let Some((here, asked @ 1..)) = self.viewport.coming() {
-            let text = format!("Modèles de la scène : {here} sur {asked}");
-            Self::note(painter, rect, text, 1.0);
-        }
+        let text = match self.viewport.coming() {
+            Some((here, asked)) if here < asked => {
+                format!("Modèles de la scène : {here} sur {asked}")
+            }
+            Some(_) => "Préparation de la vue 3D".to_owned(),
+            None => return,
+        };
+        // Au-dessus du rappel des gestes.
+        let above = rect.with_max_y(rect.bottom() - 28.0);
+        Self::note(painter, above, text, 1.0);
     }
 
     /// Une ligne au bas de la vue ; `shown` : de 0 (effacée) à 1.

@@ -311,6 +311,11 @@ pub struct Renderer3d {
     /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
     /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
     pub(crate) patient: bool,
+    /// Éditeur : tant que les pipelines du décor lui-même manquent, la vue reste vide au lieu de
+    /// figer la fenêtre. [`Self::waits_shaders`] dit que des objets attendent.
+    pub show_when_ready: bool,
+    /// Des objets de la dernière image attendent leurs pipelines.
+    objects_wait: bool,
     /// Phase 220 : plus grande échelle de rendu permise, pour borner la durée d'une image. Le
     /// reste est agrandi jusqu'à la taille demandée.
     pub scale_cap: Option<f32>,

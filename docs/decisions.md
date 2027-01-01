@@ -4478,3 +4478,15 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Dépendance | `sysinfo` 0.40, en Rust, licence MIT | Processeur, RAM et carte graphique sous Windows, Linux et macOS sans code `unsafe` chez nous. |
 | Valeur absente | Dite « non mesuré » | Certains pilotes ne donnent ni charge ni mémoire vidéo. |
 | Mémoire non nommée | Séparée en deux : ce qu'occupait le moteur à l'ouverture, et « non détaillé », apparu depuis | La seconde seule peut révéler une fuite. |
+
+## Ouverture et mémoire (2 janvier 2027)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lecture directe des gros fichiers (`mmap`) | Écartée | Elle demande du code `unsafe`, interdit ici, et le plus gros modèle des démos fait 24 Mo : la copie évitée ne se verrait pas. Le temps partait dans le calcul, maintenant gardé sur le disque, et dans la relecture de l'archive du jeu, supprimée. |
+| Reconnaître une archive | Taille, date et empreinte du dernier Mo | La fin d'un zip porte la somme de contrôle de chaque fichier : un contenu changé se voit même à taille et date égales. Au moindre écart, l'archive est relue en entier. |
+| Compression des images | D'office, en arrière-plan, gardée si elle est fidèle (38 dB au moins) | Aucun réglage pour un débutant. La première partie s'ouvre avec les images d'origine et s'allège pendant qu'on joue. |
+| Ordre des triangles | Seuls les triangles changent de place, jamais les sommets ; rien pour une matière transparente | L'image reste la même. L'ordre compte à l'écran pour un objet transparent. |
+| Captures et tests | Attendent tout, sans ordre ni compression | Une même scène donne la même image d'une machine à l'autre. |
+| Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
+| Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |

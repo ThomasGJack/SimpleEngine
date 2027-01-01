@@ -1044,6 +1044,11 @@ fn run(options: Options) -> Result<()> {
         feed: client::blackbox::Feed::default(),
     };
     event_loop.run_app(&mut app)?;
+    // Fermé pour la personne, même si le pilote finit encore un shader.
+    let main = app.gfx.iter().map(|g| &g.main.window);
+    for window in main.chain(app.detached.iter().map(|d| &d.gfx.window)) {
+        window.set_visible(false);
+    }
     app.state.stop_mcp();
     if let Some(reports) = &mut app.state.reports {
         reports.close();

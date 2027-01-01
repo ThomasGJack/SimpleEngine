@@ -215,7 +215,7 @@ impl ImageData {
     }
 
     /// Même image, avec l'empreinte de son fichier d'origine.
-    pub(crate) fn from_source(mut self, source: u128) -> Self {
+    pub(crate) fn with_source(mut self, source: u128) -> Self {
         self.identity = Arc::new(Identity {
             source: Some(source),
             ..Identity::default()

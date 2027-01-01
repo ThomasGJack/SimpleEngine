@@ -625,6 +625,8 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             patient: false,
+            show_when_ready: false,
+            objects_wait: false,
             scale_cap: None,
             fit_light_now: false,
             hlod_scratch: Vec::new(),

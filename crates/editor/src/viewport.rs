@@ -19,6 +19,15 @@ use crate::orbit::{self, Orbit};
 /// Format de la texture du viewport.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
+/// Moteur 3D en cours de création sur un autre fil.
+type Opening = se_core::beside::Job<Result<Renderer3d, RenderError>>;
+
+fn open_renderer(gpu: &GpuContext, beside: bool) -> Result<Renderer3d, RenderError> {
+    let mut renderer = Renderer3d::new(gpu, FORMAT)?;
+    renderer.show_when_ready = beside;
+    Ok(renderer)
+}
+
 /// Vue 3D : moteur 3D, modèles chargés et caméra libre.
 struct View3d {
     renderer: Renderer3d,
@@ -87,6 +96,7 @@ pub struct Viewport {
     models_revision: Option<u64>,
     /// Les modèles se lisent à côté de la fenêtre, qui reste utilisable.
     beside: bool,
+    opening: Option<Opening>,
     /// (arrivés, demandés) pendant que les modèles de la scène arrivent.
     coming: Option<(usize, usize)>,
 }
@@ -122,6 +132,7 @@ impl Viewport {
             last_models: Vec::new(),
             models_revision: None,
             beside: false,
+            opening: None,
             coming: None,
         }
     }
@@ -475,6 +486,35 @@ impl Viewport {
         Ok(())
     }
 
+    /// Crée le moteur 3D sur un autre fil ; `true` quand la vue l'a.
+    fn opened(&mut self, gpu: &GpuContext) -> Result<bool, String> {
+        let job = match self.opening.take() {
+            Some(job) => job,
+            None => {
+                let gpu = gpu.clone();
+                let open = move || open_renderer(&gpu, true);
+                match se_core::beside::spawn("vue 3D", open) {
+                    Ok(job) => job,
+                    // Sans fil disponible, la fenêtre attend comme avant.
+                    Err(_) => return Ok(true),
+                }
+            }
+        };
+        if !job.is_finished() {
+            self.opening = Some(job);
+            return Ok(false);
+        }
+        let renderer = (job.join())
+            .map_err(|_| "vue 3D : sa préparation s'est arrêtée".to_owned())?
+            .map_err(|e| format!("vue 3D : {e}"))?;
+        self.three = Some(Box::new(View3d {
+            renderer,
+            models: SceneModels::beside_game(self.asset_root.clone()),
+            last_frame: std::time::Instant::now(),
+        }));
+        Ok(true)
+    }
+
     /// Scène 3D, avec les textes du jeu par-dessus.
     fn render_3d(
         &mut self,
@@ -485,13 +525,17 @@ impl Viewport {
         game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
         self.last_sprites.clear();
+        if self.three.is_none() && self.beside && !self.opened(gpu)? {
+            self.coming = Some((0, 0));
+            return Ok(());
+        }
         let Some((_, view, size)) = &self.target else {
             return Ok(());
         };
         let three = match &mut self.three {
             Some(three) => three,
             slot => slot.insert(Box::new(View3d {
-                renderer: Renderer3d::new(gpu, FORMAT).map_err(|e| format!("vue 3D : {e}"))?,
+                renderer: open_renderer(gpu, self.beside).map_err(|e| format!("vue 3D : {e}"))?,
                 models: if self.beside {
                     SceneModels::beside_game(self.asset_root.clone())
                 } else {
@@ -552,7 +596,8 @@ impl Viewport {
             }),
         )
         .map_err(|e| format!("{e:#}"))?;
-        self.coming = three.models.coming();
+        let shaders = three.renderer.waits_shaders().then_some((0, 0));
+        self.coming = three.models.coming().or(shaders);
         let labels = visible_labels(engine);
         self.hud.sync(&engine.world);
         self.sprites.color_matrix = client::accessibility::color_matrix(&engine.world);

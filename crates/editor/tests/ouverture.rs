@@ -10,7 +10,6 @@ use editor::shot::ShotSize;
 use editor::state::EditorState;
 use se_command::EntityId;
 use se_ecs::{Model3d, Transform3d};
-use se_render::ModelData;
 use serde_json::json;
 
 fn open(name: &str) -> (HeadlessEditor, PathBuf) {
@@ -78,28 +77,13 @@ fn models_arrive_beside_the_window_and_a_shot_waits_for_them() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Modèles d'un dossier, avec leur étendue.
-fn find(dir: &Path, out: &mut Vec<(f32, PathBuf)>) {
-    for path in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
-        if path.is_dir() {
-            find(&path, out);
-        } else if path.extension().is_some_and(|e| e == "glb") {
-            let (lo, hi) = (ModelData::from_glb_file(&path).unwrap().bounds()).unwrap();
-            out.push((lo.distance(hi), path));
-        }
-    }
-}
-
 #[test]
 fn a_model_made_again_stays_shown_until_the_new_one_arrives() {
     let (mut editor, dir) = open("refait");
     let assets = editor.state.assets_root.clone();
     let glb = assets.join("objet.glb");
-    let mut found = Vec::new();
-    find(&assets, &mut found);
-    found.sort_by_key(|(side, _)| (side * 1000.0) as u32);
-    let ((_, small), (_, big)) = (&found[0], &found[found.len() - 1]);
-    std::fs::copy(small, &glb).unwrap();
+    let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+    std::fs::copy(models.join("epee.glb"), &glb).unwrap();
     editor.state.engine.world.spawn((
         EntityId(1_000_000),
         Transform3d::default(),
@@ -129,7 +113,7 @@ fn a_model_made_again_stays_shown_until_the_new_one_arrives() {
     let count = editor.viewport.last_models.len();
     let before = size(&editor).unwrap();
     std::thread::sleep(Duration::from_millis(20));
-    std::fs::write(&glb, std::fs::read(big).unwrap()).unwrap();
+    std::fs::copy(models.join("escalier.glb"), &glb).unwrap();
     until(&mut editor, &|e| {
         assert_eq!(e.viewport.last_models.len(), count, "l'objet a disparu");
         size(e).unwrap() > before * 1.5

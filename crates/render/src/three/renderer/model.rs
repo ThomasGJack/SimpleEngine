@@ -668,13 +668,16 @@ impl ModelSource {
 /// Image, usage qu'en fait une matière, et si elle est compressée.
 type SharedKey = (ImageKey, Option<MapRole>, bool);
 
+/// Images réduites encore en service, par image et selon qu'elle est compressée.
+type Pyramids = HashMap<(ImageKey, bool), Weak<Vec<ImageData>>>;
+
 /// Phase 172 : images communes à plusieurs modèles (une matière posée sur des objets de tailles
 /// différentes), envoyées et réduites une seule fois. Rien n'est gardé au-delà du dernier modèle
 /// qui s'en sert.
 #[derive(Default)]
 pub(super) struct SharedImages {
     textures: Mutex<HashMap<SharedKey, Weak<wgpu::Texture>>>,
-    pyramids: Mutex<HashMap<(ImageKey, bool), Weak<Vec<ImageData>>>>,
+    pyramids: Mutex<Pyramids>,
     /// Images dont la mémoire vidéo est déjà comptée avec un modèle.
     counted: Mutex<std::collections::HashSet<ImageKey>>,
 }

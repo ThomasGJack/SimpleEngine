@@ -4094,7 +4094,15 @@ fn offscreen_frame<T>(
     sync_fields(&mut engine.world, models, renderer)?;
     sync_plants(&mut engine.world, models, renderer, None)?;
     models.notice_new_files(true);
-    models.preload(&mut engine.world, |model| renderer.load_model(model));
+    if models.is_beside() {
+        let send = |model: &ModelData, prep| {
+            let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+            Ok(three.load_prepared_model(gpu, model, prep)?)
+        };
+        models.receive(&mut engine.world, send, ARRIVAL_TIME, true)?;
+    } else {
+        models.preload(&mut engine.world, |model| renderer.load_model(model));
+    }
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         sync_maille(&mut engine.world, models, gpu, three)?;
