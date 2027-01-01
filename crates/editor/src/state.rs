@@ -1319,7 +1319,9 @@ impl EditorState {
             .map_or(0.05, |s| s.0);
         let elapsed = Duration::from_secs_f32(step * n as f32);
         self.game_io.before_ticks(&mut self.engine.world, elapsed);
+        self.game_io.sample_look(&mut self.engine.world);
         self.engine.run_ticks(n);
+        se_camera::live::settle(&mut self.engine.world);
         self.game_io.after_ticks(&mut self.engine.world);
         self.flush_game_messages();
     }
@@ -1404,9 +1406,14 @@ impl EditorState {
             // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
             self.remember_scene();
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
-            self.engine
-                .advance(se_access::game_time(&self.engine.world, elapsed));
+            self.game_io.sample_look(&mut self.engine.world);
+            let time = se_access::game_time(&self.engine.world, elapsed);
+            if self.engine.advance(time) > 0 {
+                se_camera::live::settle(&mut self.engine.world);
+            }
             self.game_io.after_ticks(&mut self.engine.world);
+            let alpha = self.engine.alpha();
+            (self.game_io).show_look(&mut self.engine.world, Duration::ZERO, alpha);
             self.game_screens();
         }
         // Quelle que soit la façon dont la pause a été demandée (bouton, raccourci, IA).

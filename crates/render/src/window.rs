@@ -73,6 +73,8 @@ pub struct WindowRenderer {
     window: Arc<Window>,
     /// Absente quand le système a repris la fenêtre (application Android en arrière-plan).
     surface: Option<wgpu::Surface<'static>>,
+    /// Image d'écran déjà obtenue par [`Self::wait_surface`].
+    ready: Option<wgpu::CurrentSurfaceTexture>,
     config: wgpu::SurfaceConfiguration,
     gpu: GpuContext,
     sprites: SpriteRenderer,
@@ -189,6 +191,7 @@ impl WindowRenderer {
         Ok(Self {
             window,
             surface: Some(surface),
+            ready: None,
             config,
             gpu,
             sprites,
@@ -376,7 +379,9 @@ impl WindowRenderer {
         self.reconfigure();
     }
 
-    fn reconfigure(&self) {
+    fn reconfigure(&mut self) {
+        // Une surface ne se règle pas tant qu'une de ses images est tenue.
+        self.ready = None;
         if self.is_minimized() {
             return;
         }
@@ -388,6 +393,7 @@ impl WindowRenderer {
     /// Le système reprend la fenêtre (application Android mise en arrière-plan) : rend la
     /// surface et garde le périphérique, les textures et les pipelines (phase 147).
     pub fn suspend(&mut self) {
+        self.ready = None;
         self.surface = None;
     }
 
@@ -644,16 +650,29 @@ impl WindowRenderer {
         self.surface_wait_ms
     }
 
+    /// Attend dès maintenant que l'écran et la carte graphique puissent recevoir une image. À
+    /// appeler avant de lire les entrées : l'image montre alors un geste plus récent que si elle
+    /// attendait une fois calculée. Sans effet si l'image est déjà là.
+    pub fn wait_surface(&mut self) {
+        if self.ready.is_some() || self.is_minimized() {
+            return;
+        }
+        let Some(surface) = &self.surface else {
+            return;
+        };
+        let asked = crate::clock::Instant::now();
+        self.ready = Some(surface.get_current_texture());
+        self.surface_wait_ms = asked.elapsed().as_secs_f32() * 1000.0;
+    }
+
     fn render_content(&mut self, content: Content<'_>) -> Result<FrameStatus, RenderError> {
         if self.is_minimized() {
             return Ok(FrameStatus::Skipped);
         }
-        let Some(surface) = &self.surface else {
+        self.wait_surface();
+        let Some(got) = self.ready.take() else {
             return Ok(FrameStatus::Skipped);
         };
-        let asked = crate::clock::Instant::now();
-        let got = surface.get_current_texture();
-        self.surface_wait_ms = asked.elapsed().as_secs_f32() * 1000.0;
         let frame = match got {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -790,6 +809,7 @@ impl WindowRenderer {
     }
 
     fn recreate_surface(&mut self) -> Result<(), RenderError> {
+        self.ready = None;
         self.surface = Some(
             self.gpu
                 .instance

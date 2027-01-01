@@ -188,7 +188,7 @@ pub use photo_camera::{
     CameraAdaptation, CameraLens, CameraSensor, PhotoCamera, PhotoPreset, PhotoReading,
     PhotoRequest, PhotoResult,
 };
-pub use player_camera::{CameraBlur, DriveView, FootView, PlayerCamera};
+pub use player_camera::{CameraBlur, CameraLook, DriveView, FootView, PlayerCamera};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};

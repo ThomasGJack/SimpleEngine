@@ -71,10 +71,16 @@ pub struct CameraView {
 #[must_use]
 pub fn camera_view(world: &mut World, cursor: Vec2, size: Vec2) -> Option<CameraView> {
     let (eye, camera) = world
-        .query::<(&Transform3d, &se_ecs::Camera3d)>()
+        .query::<(
+            &Transform3d,
+            Option<&se_core::ShownPose>,
+            &se_ecs::Camera3d,
+        )>()
         .iter(world)
         .next()
-        .map(|(t, c)| {
+        .map(|(t, shown, c)| {
+            // Le joueur vise ce que l'image lui montre.
+            let t = shown.map_or(t, |s| &s.now);
             (
                 t.position(),
                 crate::view3d::to_render_camera(t, c, t.position()),

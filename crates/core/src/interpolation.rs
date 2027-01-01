@@ -149,10 +149,20 @@ pub struct ShownPose {
 /// Montre `entity` et ce qui lui est attaché à `pose` jusqu'au prochain appel ; `None` : de
 /// nouveau à leur vraie place.
 pub fn show_at(world: &mut World, entity: Entity, pose: Option<Transform3d>) {
+    show_tree(world, entity, pose, true);
+}
+
+/// Comme [`show_at`], sans interpolation depuis la pose précédente : `pose` est celle de l'image
+/// qui va être dessinée.
+pub fn show_now(world: &mut World, entity: Entity, pose: Transform3d) {
+    show_tree(world, entity, Some(pose), false);
+}
+
+fn show_tree(world: &mut World, entity: Entity, pose: Option<Transform3d>, glide: bool) {
     if pose.is_none() && world.get::<ShownPose>(entity).is_none() {
         return;
     }
-    show_one(world, entity, pose);
+    show_one(world, entity, pose, glide);
     for child in se_ecs::children_of(world, entity) {
         let local = world.get::<se_ecs::Parent>(child).and_then(|p| p.local);
         let placed = pose
@@ -162,11 +172,11 @@ pub fn show_at(world: &mut World, entity: Entity, pose: Option<Transform3d>) {
             Some(LocalTransform::D3(t)) => Some(t),
             _ => None,
         };
-        show_at(world, child, placed);
+        show_tree(world, child, placed, glide);
     }
 }
 
-fn show_one(world: &mut World, entity: Entity, pose: Option<Transform3d>) {
+fn show_one(world: &mut World, entity: Entity, pose: Option<Transform3d>, glide: bool) {
     let Ok(mut entity) = world.get_entity_mut(entity) else {
         return;
     };
@@ -177,7 +187,10 @@ fn show_one(world: &mut World, entity: Entity, pose: Option<Transform3d>) {
             entity.remove::<ShownPose>();
         }
         (Some(now), old) => {
-            let before = old.map_or(now, |o| o.now);
+            let before = old.filter(|_| glide).map_or(now, |o| o.now);
+            if old == Some(ShownPose { before, now }) {
+                return;
+            }
             entity.insert(ShownPose { before, now });
         }
     }

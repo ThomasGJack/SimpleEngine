@@ -49,7 +49,7 @@ pub use fs::{read_text, write_atomic};
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
 pub use interpolation::{
     PreviousTransform, PreviousTransform3d, ShownPose, interpolated_transform,
-    interpolated_transform3d, show_at, snapshot_previous_transforms,
+    interpolated_transform3d, show_at, show_now, snapshot_previous_transforms,
 };
 pub use memory::{
     AllocCounters, AllocProbe, ComponentMemory, MemoryReport, alloc_counters,

@@ -102,6 +102,16 @@ pub struct PlayerCamera {
     pub far: f32,
 }
 
+impl PlayerCamera {
+    /// Tangage le plus bas et le plus haut à pied (degrés), dans l'ordre et sans retournement.
+    #[must_use]
+    pub fn pitch_limits(&self) -> [f32; 2] {
+        let sane = |p: f32| if p.is_finite() { p.clamp(-88.0, 88.0) } else { 0.0 };
+        let [low, high] = self.pitch.map(sane);
+        [low.min(high), high.max(low)]
+    }
+}
+
 impl Default for PlayerCamera {
     fn default() -> Self {
         Self {
@@ -145,3 +155,49 @@ impl Default for PlayerCamera {
 /// les réglages de rendu de la scène.
 #[derive(crate::resource::Resource, Debug, Clone, Copy, PartialEq)]
 pub struct CameraBlur(pub f32);
+
+/// Regard immédiat d'une caméra tournée par un script : elle suit la souris à chaque image, sans
+/// attendre le tick. À poser sur l'entité qui porte `Camera3d` ; [`PlayerCamera`] n'en a pas besoin.
+///
+/// Le script garde la main : il continue de tourner la caméra avec `input.motion` à chaque tick.
+/// Le moteur montre seulement d'avance ce que le prochain tick va faire. Si la caméra ne tourne
+/// pas comme la souris (cinématique, menu, joueur à terre), il la laisse à sa place.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CameraLook {
+    /// Coupé : la caméra attend le tick.
+    pub enabled: bool,
+    /// Joueur qui regarde, à partir de 1.
+    pub player: u8,
+    /// Action d'`input.toml` qui tourne vers la gauche.
+    pub left: String,
+    /// Action qui tourne vers la droite.
+    pub right: String,
+    /// Action qui lève le regard.
+    pub up: String,
+    /// Action qui le baisse.
+    pub down: String,
+    /// Degrés tournés par le script pour un degré de `input.motion`.
+    pub scale: f32,
+    /// Jusqu'où le regard descend et monte (degrés).
+    pub pitch: [f32; 2],
+    /// Point autour duquel la caméra tourne, dans son repère (m) : droite, haut, arrière.
+    /// `[0, 0, 0]` : elle-même ; `[0, 0, -4]` : le personnage, 4 m devant elle.
+    pub pivot: [f32; 3],
+}
+
+impl Default for CameraLook {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            player: 1,
+            left: "look_left".to_owned(),
+            right: "look_right".to_owned(),
+            up: "look_up".to_owned(),
+            down: "look_down".to_owned(),
+            scale: 1.0,
+            pitch: [-88.0, 88.0],
+            pivot: [0.0; 3],
+        }
+    }
+}

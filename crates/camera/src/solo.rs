@@ -16,6 +16,7 @@ use se_physics::{CharacterController, Collider3d};
 use se_script::ScriptActions;
 use se_vehicle::{Seated, Vehicle, VehicleParams, VehicleState};
 
+use crate::live::{self, Turning};
 use crate::{CameraOptions, CameraPose, CameraRig, Look, Subject, SubjectKind};
 
 /// Vue suivante.
@@ -161,6 +162,7 @@ fn step(world: &mut World) {
     };
     if !settings.enabled || se_script_api::camera::is_scripted(world) {
         world.insert_resource(HiddenBody(None));
+        live::release(world, camera);
         stage(world, camera, None, None);
         return;
     }
@@ -188,7 +190,23 @@ fn step(world: &mut World) {
     world.insert_resource(HiddenBody(hidden));
     apply_blur(world, &settings, &options);
     let (transform, lens) = pose.components(&settings);
+    let turning = rig.turning();
     world.entity_mut(camera).insert((transform, lens, rig));
+    match turning {
+        Some((center, look)) => {
+            let up = if options.invert_y { -1.0 } else { 1.0 };
+            let turning = Turning {
+                player: 1,
+                actions: LOOK_ACTIONS.map(str::to_owned),
+                scale: [options.sensitivity, options.sensitivity * up],
+                limits: settings.pitch_limits(),
+                own: Some(own),
+                margin: settings.margin.clamp(0.02, 2.0),
+            };
+            live::hold(world, camera, turning, center, look);
+        }
+        None => live::release(world, camera),
+    }
 }
 
 /// Comme [`show_vehicle`], et remet à sa place le véhicule que `camera` montrait avant.

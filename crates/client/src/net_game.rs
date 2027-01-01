@@ -3449,6 +3449,11 @@ impl ApplicationHandler for NetApp {
                     GameUi::edit_line(&mut self.session.engine.world, &edit);
                 }
             }
+            // Voir la fenêtre du jeu en solo : les gestes faits pendant l'attente de l'écran
+            // comptent dans l'image.
+            if let Some(renderer) = &mut self.renderer {
+                renderer.wait_surface();
+            }
             window.request_redraw();
         }
     }
