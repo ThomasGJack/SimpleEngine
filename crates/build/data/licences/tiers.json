@@ -6374,9 +6374,9 @@
     },
     {
       "name": "zbus",
-      "version": "6.11.0",
+      "version": "6.12.0",
       "licence": "MIT",
-      "source": "https://crates.io/crates/zbus/6.11.0",
+      "source": "https://crates.io/crates/zbus/6.12.0",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         327
@@ -6384,9 +6384,9 @@
     },
     {
       "name": "zbus_utils",
-      "version": "6.2.1",
+      "version": "6.3.0",
       "licence": "MIT",
-      "source": "https://crates.io/crates/zbus_utils/6.2.1",
+      "source": "https://crates.io/crates/zbus_utils/6.3.0",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         327

@@ -570,7 +570,7 @@ parry3d-f64 = { path = "vendor/parry3d-f64" }
 # Phase 121 : wgpu-core relisait tous les objets de la scène à chaque passe de rayons
 # (vendor/wgpu-core/LISEZ-MOI.md).
 wgpu-core = { path = "vendor/wgpu-core" }
-# Lecteur d'écran sous Linux : passé à zbus 6, qui corrige RUSTSEC-2026-0724 et 0740, avant qu'AccessKit
+# Lecteur d'écran sous Linux : passé à zbus 6, qui corrige RUSTSEC-2026-0724, 0740 et 0752, avant qu'AccessKit
 # ne le fasse (vendor/accesskit/LISEZ-MOI.md).
 accesskit_unix = { path = "vendor/accesskit/accesskit_unix" }
 accesskit_atspi_common = { path = "vendor/accesskit/accesskit_atspi_common" }

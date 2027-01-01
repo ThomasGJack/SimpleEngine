@@ -11,9 +11,11 @@ principal. Elles présentent l'interface d'un jeu et de l'éditeur aux lecteurs 
 
 Pourquoi : la faille [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724) de zbus
 (un programme de la même session pouvait couper le lecteur d'écran) n'est corrigée qu'à partir de
-zbus 6.9, et ces crates demandaient zbus 5. Elles sont ici adaptées à **zbus 6 officiel**, 6.10 au moins
+zbus 6.9, et ces crates demandaient zbus 5. Elles sont ici adaptées à **zbus 6 officiel**, 6.12 au moins
 depuis [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) (un message pouvait couper
-le programme du bus ou lui prendre jusqu'à 3 Go de mémoire).
+le programme du bus ou lui prendre jusqu'à 3 Go de mémoire, corrigé en 6.10) et
+[RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752) (un objet ajouté ou retiré pendant
+un appel pouvait bloquer le service pour toujours, corrigé en 6.12).
 
 Règle : les mêmes objets, réponses et événements sur le bus que l'original.
 
@@ -32,5 +34,5 @@ Vérifié le 27 décembre 2026 avec le vrai service d'accessibilité (`at-spi2-c
 
 ## Mettre à jour
 
-Dès qu'une version d'`accesskit_unix` accepte zbus 6.10 ou plus (ou 5.19.2), supprimer ce dossier et ses lignes
+Dès qu'une version d'`accesskit_unix` accepte zbus 6.12 ou plus (ou 5.19.3), supprimer ce dossier et ses lignes
 dans `[patch.crates-io]`. Essais : `cargo test --manifest-path vendor/accesskit/atspi-common/Cargo.toml`.
