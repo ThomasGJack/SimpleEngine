@@ -121,7 +121,7 @@ use bindings::*;
 pub use frame::*;
 use instances::WantedPose;
 use lights::*;
-pub(crate) use materials::pbr_source;
+pub(crate) use materials::{noted_source, pbr_source};
 use materials::*;
 use model::*;
 pub use model::{MAX_MORPH_TARGETS, ModelPrep};

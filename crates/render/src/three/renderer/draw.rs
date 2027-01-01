@@ -904,20 +904,22 @@ impl Renderer3d {
             let rows = match kept {
                 Some((cone, samples)) => {
                     let lit = Lit {
-                        scenery: [
-                            rt.tracer.rebuilds()[0],
-                            rt.tracer.revision(),
-                            rt.tracer.marked(),
-                        ],
+                        marked: rt.tracer.marked(),
                         sun: Vec3::from_slice(&plan.uniform.sun_dir),
                         cone,
                         samples,
                     };
                     let lamps: Vec<_> = important_lights(frame.point_lights, frame.camera.position)
                         .into_iter()
-                        .map(|(_, p)| (p.position, p.shape))
+                        .map(|(_, p)| ((p.position, p.shape), p.range))
                         .collect();
-                    (rt.memory).prepare(gpu, encoder, size, (main_view_proj, lit), &lamps)
+                    (rt.memory).prepare(
+                        gpu,
+                        encoder,
+                        size,
+                        (main_view_proj, lit),
+                        (&lamps, rt.tracer.changed()),
+                    )
                 }
                 None => rt.memory.rest(),
             };

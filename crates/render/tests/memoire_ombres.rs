@@ -246,7 +246,7 @@ fn lamps_keep_their_shadows_and_a_moved_one_changes_at_once() {
 /// Un muret retiré du décor emporte son ombre tout de suite.
 #[test]
 fn removed_scenery_takes_its_shadow_away() {
-    let Some((_, gaps, grain)) = compare("retire", 24, |k, list| {
+    let Some((share, gaps, grain)) = compare("retire", 24, |k, list| {
         if k >= 20 {
             list.remove(3);
         }
@@ -254,6 +254,8 @@ fn removed_scenery_takes_its_shadow_away() {
     }) else {
         return;
     };
+    // Le reste de la cour garde ses réponses.
+    assert!(share[0] > 0.4, "{share:?}");
     assert!(
         gaps.0 < grain.0 + 0.15 && gaps.1 < grain.1 + 0.004,
         "{gaps:?} {grain:?}"

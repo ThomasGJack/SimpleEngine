@@ -15,7 +15,7 @@ pub(crate) const SHADOW_MEMORY_WGSL: &str = include_str!("shadow_memory.wgsl");
 pub(crate) const SHADOW_ENTRIES_WGSL: &str = include_str!("shadow_memory_entries.wgsl");
 
 /// Lignes ajoutées à l'uniforme des ombres par rayons.
-pub(crate) const MEMORY_ROWS: usize = 6;
+pub(crate) const MEMORY_ROWS: usize = 8;
 /// Octets d'une réponse (`ShadowNote`).
 const NOTE: u64 = 8;
 /// Numéro d'une lampe qui vient de changer.
@@ -27,11 +27,15 @@ const SUN_STEP: f32 = 1e-3;
 /// Lampe telle que les rayons la visent.
 pub(crate) type Aimed = (Vec3, LampShape);
 
+/// Longueur (m) sur laquelle une ombre s'élargit sans sortir de la marge prise autour de ce qui change
+/// dans le décor.
+const LONG_SHADOW: f32 = 60.0;
+
 /// Tout ce qui, en changeant, rend les réponses fausses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Lit {
-    /// Constructions du décor immobile, maillages ajoutés, lumières lancées en photons.
-    pub scenery: [u64; 3],
+    /// Lumières lancées en photons ([`super::RayTracer::marked`]).
+    pub marked: u64,
     pub sun: Vec3,
     /// Largeur du soleil et rayons par pixel.
     pub cone: f32,
@@ -77,7 +81,7 @@ impl ShadowMemory {
         encoder: &mut wgpu::CommandEncoder,
         size: (u32, u32),
         (view_proj, lit): (Mat4, Lit),
-        lamps: &[Aimed],
+        (lamps, changed): (&[(Aimed, f32)], Option<(Vec3, Vec3)>),
     ) -> [[f32; 4]; MEMORY_ROWS] {
         let half = u64::from(size.0) * u64::from(size.1) * NOTE;
         let limits = gpu.device.limits();
@@ -105,7 +109,22 @@ impl ShadowMemory {
         }
         let before = (self.before).filter(|(_, old)| still_true(old, &lit));
         self.before = Some((view_proj, lit));
-        let names = self.name(lamps);
+        let changed = changed.map(|(lo, hi)| {
+            let margin = 0.2 + lit.cone * LONG_SHADOW;
+            (lo - margin, hi + margin)
+        });
+        if let Some((lo, hi)) = changed {
+            // Une lampe dont la portée touche ce qui a changé repart de rien.
+            for (aimed, range) in lamps {
+                if aimed.0.clamp(lo, hi).distance(aimed.0) < *range {
+                    (self.lamps.iter_mut().flatten())
+                        .filter(|(_, l)| l == aimed)
+                        .for_each(|(_, l)| l.0 = Vec3::NAN);
+                }
+            }
+        }
+        let aimed: Vec<Aimed> = lamps.iter().map(|(aimed, _)| *aimed).collect();
+        let names = self.name(&aimed);
         let mut rows = [[0.0; 4]; MEMORY_ROWS];
         rows[0] = [
             f32::from(u8::from(before.is_some())),
@@ -120,6 +139,10 @@ impl ShadowMemory {
             let word = (four.iter().rev()).fold(0, |word, n| word << 5 | u32::from(*n));
             // 20 bits : exact dans un nombre à virgule.
             rows[5][k] = word as f32;
+        }
+        if let Some((lo, hi)) = changed {
+            rows[6] = lo.extend(1.0).to_array();
+            rows[7] = hi.extend(0.0).to_array();
         }
         rows
     }
@@ -234,7 +257,7 @@ mod tests {
     #[test]
     fn a_slow_sun_keeps_the_answers() {
         let lit = Lit {
-            scenery: [1, 2, 0],
+            marked: 1,
             sun: Vec3::NEG_Y,
             cone: 0.004,
             samples: 2,
@@ -245,12 +268,6 @@ mod tests {
         };
         assert!(still_true(&lit, &turned(2e-4)));
         assert!(!still_true(&lit, &turned(2e-3)));
-        assert!(!still_true(
-            &lit,
-            &Lit {
-                scenery: [2, 2, 0],
-                ..lit
-            }
-        ));
+        assert!(!still_true(&lit, &Lit { marked: 2, ..lit }));
     }
 }

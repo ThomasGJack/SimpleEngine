@@ -1572,6 +1572,7 @@ mod tests {
         validate(&denoise_source());
         validate(BLIT);
         validate(&crate::three::renderer::pbr_source(None, true));
+        validate(&crate::three::renderer::noted_source(true));
         validate(&crate::three::renderer::pbr_source(None, false));
     }
 

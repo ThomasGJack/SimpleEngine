@@ -5,7 +5,7 @@
 // temps lissent la pénombre. Deuxième ligne, x : écart d'un modèle simplifié à l'écran, en tangente ;
 // y : 1 si `tlas_moving` n'est pas vide, z : nombre de vitres. Les deux suivantes : boîte de ce qui bouge ; treize
 // lignes : eau dont la lumière est lancée en photons (`caustics/shade.wgsl`) ; puis quatre par vitre (`panes.wgsl`), et
-// quatre pour son faisceau (`pane_reaches`) ; les six dernières : `shadow_memory.wgsl`.
+// quatre pour son faisceau (`pane_reaches`) ; les huit dernières : `shadow_memory.wgsl`.
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(31) var tlas_moving: acceleration_structure;
 struct HitMaterial {
@@ -22,7 +22,7 @@ struct HitMaterial {
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
 // Reflets des vitres (rgb) et distance de la vitre (a, 0 : aucun).
 @group(0) @binding(36) var glass_seen: texture_2d<f32>;
-@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 151>;
+@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 153>;
 
 // Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
 // parfois dessous : sans cet écart, un terrain lointain se couvre de points d'ombre. Il reste sous la
@@ -56,13 +56,15 @@ fn anything_moves() -> bool {
 
 // Faux si le rayon passe à côté de tout ce qui bouge : `tlas_moving` n'est alors pas fouillée.
 fn meets_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
-    if !anything_moves() {
-        return false;
-    }
+    return anything_moves() && meets_box(2u, origin, dir, t_max);
+}
+
+// Le rayon traverse-t-il la boîte rangée dans les lignes `row` et `row + 1` ?
+fn meets_box(row: u32, origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
     // Une direction nulle sur un axe donnerait 0 / 0.
     let slope = 1.0 / select(dir, vec3<f32>(1e-9), abs(dir) < vec3<f32>(1e-9));
-    let a = (rt_shadow_rows[2].xyz - origin) * slope;
-    let b = (rt_shadow_rows[3].xyz - origin) * slope;
+    let a = (rt_shadow_rows[row].xyz - origin) * slope;
+    let b = (rt_shadow_rows[row + 1u].xyz - origin) * slope;
     let near = min(a, b);
     let far = max(a, b);
     return max(max(near.x, near.y), max(near.z, 0.0)) <= min(min(far.x, far.y), min(far.z, t_max));
@@ -136,11 +138,14 @@ fn shadow_start(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, footprint: mat2x3<f32>
 
 // `footprint` : dérivées de `p` à l'écran.
 fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footprint: mat2x3<f32>) -> vec3<f32> {
+    let dir = -normalize(scene.light_dir.xyz);
+    if REMEMBER && scenery_changed(p, dir) {
+        old_note &= ~31u;
+    }
     if begin_rays(NO_LAMP) == NOTE_DARK {
         note_sun();
         return vec3<f32>(0.0);
     }
-    let dir = -normalize(scene.light_dir.xyz);
     let origin = p + dir * shadow_start(p, n, n_dot_l, footprint) + n * lod_gap(p);
     let cone = rt_shadow_rows[0].x;
     let count = max(u32(rt_shadow_rows[0].y), 1u);
