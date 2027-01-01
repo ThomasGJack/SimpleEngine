@@ -2,7 +2,7 @@
  "titre": "Mémoire des ombres",
  "versions": {
   "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
-  "apres": "6bde4cdf6316a071670fd6b171e35ee69def3c8b"
+  "apres": "197b9ad89080ebc2b2f81360beb3777e627122ea"
  },
  "cibles": [
   "client/banc_jeu",
@@ -70,7 +70,13 @@
     "--set",
     "{\"ray_tracing\":{\"shadow_memory\":true}}"
    ],
-   "contre": "lac-sans"
+   "contre": "lac-sans",
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$",
+    "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+    "pixels au soleil sans rayon (%)": "pixels sans rayon d'ombre à la dernière image : soleil (\\d+) %"
+   }
   },
   {
    "nom": "course-avant",
@@ -121,7 +127,13 @@
     "--set",
     "{\"ray_tracing\":{\"shadow_memory\":true}}"
    ],
-   "contre": "course-sans"
+   "contre": "course-sans",
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$",
+    "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+    "pixels au soleil sans rayon (%)": "pixels sans rayon d'ombre à la dernière image : soleil (\\d+) %"
+   }
   },
   {
    "nom": "parking-avant",
@@ -178,7 +190,13 @@
     "--set",
     "{\"ray_tracing\":{\"shadow_memory\":true}}"
    ],
-   "contre": "parking-sans"
+   "contre": "parking-sans",
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$",
+    "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+    "pixels au soleil sans rayon (%)": "pixels sans rayon d'ombre à la dernière image : soleil (\\d+) %"
+   }
   },
   {
    "nom": "ville-avant",
