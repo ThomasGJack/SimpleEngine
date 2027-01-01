@@ -1,0 +1,387 @@
+{
+ "titre": "Calculs du jeu (Rémanence)",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "991329b7bd054d229fa35f6c8f60907e11053bda"
+ },
+ "cibles": [
+  "se_render/tamis",
+  "client/banc_jeu",
+  "client/ville_rp"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "ville-immobile-avant",
+   "version": "avant",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250"
+   ],
+   "chiffres": {
+    "processeur (ms)": "^\\s*CPU ([\\d.]+) ms",
+    "carte graphique (ms)": "\\| GPU ([\\d.]+) ms",
+    "objets dessinés": "caméra (\\d+) \\(",
+    "image médiane (ms)": "cadence : médiane ([\\d.]+) ms",
+    "image, 99e centile (ms)": "99ᵉ centile ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-immobile-apres",
+   "version": "apres",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250"
+   ],
+   "chiffres": {
+    "processeur (ms)": "^\\s*CPU ([\\d.]+) ms",
+    "carte graphique (ms)": "\\| GPU ([\\d.]+) ms",
+    "objets dessinés": "caméra (\\d+) \\(",
+    "image médiane (ms)": "cadence : médiane ([\\d.]+) ms",
+    "image, 99e centile (ms)": "99ᵉ centile ([\\d.]+) ms"
+   },
+   "contre": "ville-immobile-avant"
+  },
+  {
+   "nom": "ville-500-mobiles-avant",
+   "version": "avant",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500"
+   ],
+   "chiffres": {
+    "processeur (ms)": "^\\s*CPU ([\\d.]+) ms",
+    "carte graphique (ms)": "\\| GPU ([\\d.]+) ms",
+    "objets dessinés": "caméra (\\d+) \\(",
+    "image médiane (ms)": "cadence : médiane ([\\d.]+) ms",
+    "image, 99e centile (ms)": "99ᵉ centile ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-500-mobiles-apres",
+   "version": "apres",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500"
+   ],
+   "chiffres": {
+    "processeur (ms)": "^\\s*CPU ([\\d.]+) ms",
+    "carte graphique (ms)": "\\| GPU ([\\d.]+) ms",
+    "objets dessinés": "caméra (\\d+) \\(",
+    "image médiane (ms)": "cadence : médiane ([\\d.]+) ms",
+    "image, 99e centile (ms)": "99ᵉ centile ([\\d.]+) ms"
+   },
+   "contre": "ville-500-mobiles-avant"
+  },
+  {
+   "nom": "lac-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$"
+   }
+  },
+  {
+   "nom": "lac-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$"
+   },
+   "contre": "lac-avant"
+  },
+  {
+   "nom": "course-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$"
+   }
+  },
+  {
+   "nom": "course-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$"
+   },
+   "contre": "course-avant"
+  },
+  {
+   "nom": "ville-rp-avant",
+   "version": "avant",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "12",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-rp-apres",
+   "version": "apres",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "12",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   },
+   "contre": "ville-rp-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "ville-immobile-images-avant",
+   "version": "avant",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--png",
+    "{images}/image.png"
+   ]
+  },
+  {
+   "nom": "ville-immobile-images-apres",
+   "version": "apres",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--png",
+    "{images}/image.png"
+   ]
+  },
+  {
+   "nom": "ville-500-mobiles-images-avant",
+   "version": "avant",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500",
+    "--png",
+    "{images}/image.png"
+   ]
+  },
+  {
+   "nom": "ville-500-mobiles-images-apres",
+   "version": "apres",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500",
+    "--png",
+    "{images}/image.png"
+   ]
+  },
+  {
+   "nom": "lac-images-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "lac-images-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "course-images-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "course-images-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
