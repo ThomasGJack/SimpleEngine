@@ -4465,3 +4465,16 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Boîte noire (phase 228) — 2027-01-01
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Quand enregistrer | Toujours, dans la fenêtre de l'éditeur ; dans un jeu lancé seul, seulement avec `--mcp` | On ne sait qu'après coup qu'une partie a ramé. Un joueur n'a rien demandé : son jeu n'écrit rien. |
+| Cadence | Une mesure toutes les 0,5 s, le contenu de la mémoire toutes les 5 s, et chaque image longue à part | Une moyenne cacherait les à-coups ; une ligne par image ferait de gros fichiers. |
+| Où va le travail | Lecture de la machine et écriture du fichier sur un fil à part | Lire la charge du système peut prendre plusieurs millisecondes. |
+| Format | `.seblackbox` : une ligne JSON par élément, écrite au fil de la partie | Lisible par une personne et par une IA. Après un plantage, seule la dernière ligne peut manquer. |
+| Fichiers gardés | Les 20 dernières parties, dans `.simpleengine/boite-noire` du projet. L'édition, jeu arrêté, reste en mémoire | Assez pour comparer sans remplir le disque. |
+| Dépendance | `sysinfo` 0.40, en Rust, licence MIT | Processeur, RAM et carte graphique sous Windows, Linux et macOS sans code `unsafe` chez nous. |
+| Valeur absente | Dite « non mesuré » | Certains pilotes ne donnent ni charge ni mémoire vidéo. |
+| Mémoire non nommée | Séparée en deux : ce qu'occupait le moteur à l'ouverture, et « non détaillé », apparu depuis | La seconde seule peut révéler une fuite. |

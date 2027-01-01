@@ -9,6 +9,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Ajouté
 - **Des dossiers dans le panneau Fichiers.** Images, sons, scripts et scènes se rangent en dossiers au lieu de s'afficher en un seul bloc : créer, renommer, glisser un ou plusieurs fichiers, supprimer un dossier vide. Les scènes et les scripts suivent, et Ctrl+Z remet tout en place.
 - **« Range mon projet »** : le bouton **Ranger** ou l'outil MCP `asset_organize` met chaque fichier dans le bon dossier, avec un aperçu avant. L'IA crée aussi ses propres dossiers (`asset_folders`, `asset_folder_create`, `asset_folder_delete`) et y déplace des fichiers (`asset_move`).
+- **Boîte noire : « pourquoi mon jeu a ramé ? » (phase 228).** L'éditeur note seul, deux fois par seconde, les FPS, la durée des images, le processeur, la RAM, la carte graphique, les objets et la physique. Une IA relit la partie et répond : RAM pleine au moment où les FPS tombent, carte graphique à sa limite, à-coup et sa cause, mémoire qui monte sans redescendre. Outils MCP `performance_report`, `performance_timeline`, `performance_memory`, `performance_compare`, `performance_recordings`, `performance_record` et `get_hardware`.
+- **Ce qui remplit la mémoire**, par famille puis par fichier : modèles, textures, sons, objets du monde.
+- **Courbes en direct dans le panneau Profileur**, avec les constats de la partie en cours ou de la dernière. Chaque partie est un fichier `.seblackbox` du projet ; les 20 dernières sont gardées.
 - **Un feu qui brûle comme un vrai (phase 191).** Hauteur des flammes, chaleur, vitesse de montée et battements suivent les lois mesurées en laboratoire, du feu de camp au feu de 300 kW, sans rien régler. « Allume un feu de camp et vérifie-le » : outil MCP `fire_check`, bouton **Comparer aux vrais feux** de l'éditeur, `heat.fire_profile` en Luau. Douze feux à la fois au lieu de huit.
 - **Le vent couche les flammes par le haut** : presque nul au ras du sol, il pousse la pointe plus que le pied.
 - **Les assistants IA trouvent mieux les outils du moteur.** `find_tools` comprend une demande en français ou en anglais et place le bon outil parmi les cinq premiers bien plus souvent, avec ses arguments pour l'appeler aussitôt. Chaque outil porte aussi des mots-clés anglais, que cherchent Claude Code et Codex.
@@ -269,6 +272,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
+- **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
 - **Le logo SimpleEngine s'affiche enfin** en haut à gauche de la fenêtre et dans la barre des tâches, à la place de l'icône blanche de Windows : éditeur, jeux, launcher et fichiers `.exe`.
 - **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.
