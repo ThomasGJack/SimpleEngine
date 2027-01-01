@@ -6,7 +6,8 @@
 // lampe qui change, objet mobile entre une lampe et le point (`zones`), reflet vu sous un autre
 // angle (`spent`), lumière inégale autour du point (`even_around`), et à son tour de rôle.
 //
-// Lignes de `rt_shadow_rows` à partir de `SURFACE_ROWS` : x = 1 si la mémoire sert, y = nombre de zones,
+// Lignes de `rt_shadow_rows` à partir de `SURFACE_ROWS` : x = 1 si la mémoire sert, 2 si
+// l'image d'avant l'a écrite, y = nombre de zones,
 // z et w = décalage du TAA d'une image à l'autre (pixels) ; une ligne : place de la caméra d'avant ; puis
 // deux lignes par zone : ce qui a bougé (centre, rayon), puis la lampe (centre, portée).
 struct SurfaceNote {
@@ -128,7 +129,7 @@ fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x
     }
     surface_tag = pack_side(n) | 0x80000000u;
     let row = rt_shadow_rows[MEMORY_ROWS];
-    if row.x < 0.5 {
+    if row.x < 0.5 || rt_shadow_rows[SURFACE_ROWS].x < 1.5 {
         return;
     }
     let before = mat4x4<f32>(

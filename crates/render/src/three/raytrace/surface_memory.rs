@@ -103,7 +103,8 @@ impl SurfaceMemory {
             return self.rest();
         }
         rows[0] = [
-            1.0,
+            // 2 : l'image d'avant a écrit sa lumière, elle peut être relue.
+            if before.is_some() { 2.0 } else { 1.0 },
             zones.len() as f32,
             jitter[0] - old[0],
             jitter[1] - old[1],
@@ -193,8 +194,9 @@ mod tests {
         let mut memory = SurfaceMemory::default();
         let many = |light| (0..16).map(|k| lamp(k as f32, light)).collect::<Vec<_>>();
         let view = (Vec3::ZERO, [0.0; 2]);
-        memory.prepare(view, many(1.0), (&[], None));
-        assert!(memory.prepare(view, many(1.0), (&[], None))[0][0] > 0.5);
-        assert!(memory.prepare(view, many(2.0), (&[], None))[0][0] < 0.5);
+        // La première image, puis celle qui suit une coupure, écrivent sans relire.
+        let reads = [1.0, 1.0, 2.0, 2.0, 1.0]
+            .map(|light| memory.prepare(view, many(light), (&[], None))[0][0]);
+        assert_eq!(reads, [1.0, 2.0, 0.0, 1.0, 0.0]);
     }
 }
