@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
-//!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|sway|tick] [--budget 16.6] [--png dossier]
 //!     [--beside 4] [--repeat 8] [--present vsync|fast|immediate] [--latency 1|2|3]
 //! ```
 //!
@@ -31,6 +31,9 @@
 //!   passes qui coûtent encore ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
+//! - `sway` : le même trajet, calcul complet des deux côtés, mais objets mous, tissus et liquides
+//!   posés un dixième de millimètre plus loin d'un côté : l'écart que la scène se fait à elle-même,
+//!   sous lequel celui du détail variable ne veut rien dire ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
 
 use std::collections::BTreeMap;
@@ -50,7 +53,7 @@ use se_command::EntityId;
 use se_core::{Engine, TickProfile};
 use se_destruction::SoftBody;
 use se_detail::{Detail, DetailSettings, Pool};
-use se_ecs::prelude::With;
+use se_ecs::prelude::{Or, With};
 use se_ecs::world::World;
 use se_ecs::{
     Camera3d, DirectionalLight, LiquidSource, Model3d, RenderQuality, RenderSettings, SmokeFire,
@@ -322,6 +325,18 @@ fn aim(engine: &mut Engine, away: f32) {
     for mut eye in query.iter_mut(world) {
         *eye = Transform3d::at(view(away));
         eye.rotation = Vec3::new(-12.0, 0.0, 0.0);
+    }
+}
+
+/// Écarte d'un rien ce que le détail variable simule.
+fn nudge(engine: &mut Engine) {
+    /// Un centième de pixel au plus près de la caméra, en 640x360.
+    const BY: f32 = 1e-4;
+    type Eased = Or<(With<SoftBody>, With<WindCloth>, With<LiquidSource>)>;
+    let world = &mut engine.world;
+    let mut query = world.query_filtered::<&mut Transform3d, Eased>();
+    for mut at in query.iter_mut(world) {
+        at.translate(Vec3::X * BY);
     }
 }
 
@@ -1501,7 +1516,11 @@ fn gap(a: &[u8], b: &[u8]) -> (f64, f64) {
 
 fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     let counts = SYSTEMS.map(|(_, n)| n);
-    let mut games = [Game::new(o, &counts, false)?, Game::new(o, &counts, true)?];
+    let sway = o.mode == "sway";
+    let mut games = [Game::new(o, &counts, sway)?, Game::new(o, &counts, true)?];
+    if sway {
+        nudge(&mut games[0].engine);
+    }
     let mut last: [Option<ImageData>; 2] = [None, None];
     let images = o.seconds * FPS;
     let (mut worst, mut sum, mut jump) = ((0.0, 0.0, 0), 0.0, (0.0, 0.0, 0));
@@ -1529,7 +1548,10 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
         }
         if let Some(dir) = o.png.as_ref().filter(|_| image % FPS == 0) {
             std::fs::create_dir_all(dir)?;
-            for (shot, name) in now.iter().zip(["variable", "complet"]) {
+            for (shot, name) in now
+                .iter()
+                .zip([if sway { "decale" } else { "variable" }, "complet"])
+            {
                 std::fs::write(
                     dir.join(format!("camera-{image:04}-{name}.png")),
                     shot.to_png()?,
@@ -1631,10 +1653,10 @@ fn main() -> Result<()> {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
         "levels" => levels(&mut renderer, &o),
-        "camera" => camera(&mut renderer, &o),
+        "camera" | "sway" => camera(&mut renderer, &o),
         other => {
             bail!(
-                "mode « {other} » inconnu ; modes : cost, double, surge, image, levels, camera, tick"
+                "mode « {other} » inconnu ; modes : cost, double, surge, image, levels, camera, sway, tick"
             )
         }
     }
