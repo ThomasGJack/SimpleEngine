@@ -30,7 +30,7 @@ et une mesure par réglage. Les bancs partent de la racine de leur version : `de
 ## Ce que fait la file
 
 Versions alternées, ordre renversé un passage sur deux, mémoire de la carte notée deux fois par seconde. Un
-passage est refait deux fois au plus si cette mémoire ralentit (moins de 5000 MHz), si une compilation tourne ou si
+passage est refait deux fois au plus si cette mémoire ralentit (plus de 10 % sous sa fréquence normale), si une compilation tourne ou si
 quelqu'un touche au clavier. Rien ne démarre tant que le PC n'est pas au calme.
 
 Un fichier `essais/PAUSE` poussé ici arrête la file avant le passage suivant.

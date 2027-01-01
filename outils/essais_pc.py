@@ -27,7 +27,8 @@ RACINE = Path(os.environ.get("SE_BANCS", "E:/se-bancs"))
 LIEN = Path("C:/se-bancs")
 BRANCHE_RESULTATS = "chore/resultats-pc"
 COMPILATEURS = {"cargo.exe", "rustc.exe", "link.exe", "rust-lld.exe", "lld-link.exe", "cl.exe", "cargo-nextest.exe"}
-MEMOIRE_MIN = 5000  # MHz : 7001 en charge, 810 quand la carte se met au repos
+MEMOIRE_MIN = 5000  # MHz : 14001 en charge, 810 quand la carte se met au repos
+plus_haute = [0]  # mémoire la plus rapide vue par cette file
 REPRISES = 2
 LIMITE_ENVOI = 40_000_000
 
@@ -313,7 +314,9 @@ def lancer(m, d, dossier, nom):
     charge = [x for x in lignes[len(lignes) * 2 // 5:] if x[2] >= 30]
     if charge:
         memoire = statistics.median(x[0] for x in charge)
-        lents = sum(x[0] < MEMOIRE_MIN for x in charge) / len(charge)
+        plus_haute[0] = max(plus_haute[0], memoire)
+        seuil = max(MEMOIRE_MIN, 0.9 * plus_haute[0])
+        lents = sum(x[0] < seuil for x in charge) / len(charge)
         notes.append(f"mémoire {memoire:.0f} MHz, cœur {statistics.median(x[1] for x in charge):.0f} MHz, "
                      f"{max(x[4] for x in charge):.0f} °C")
         if m.get("carte", True) and lents > 0.1:
