@@ -1,0 +1,146 @@
+{
+ "titre": "Détail variable : coût avec la chair, paliers de qualité",
+ "versions": {
+  "avant": "901b5403eafe0e7996f12acb9baf1d3c723a0416",
+  "apres": "5b5a71893c2e09f7b19b34c60bb3ded15df3cf31"
+ },
+ "cibles": [
+  "client/banc_scene"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "ensemble-avant",
+   "version": "avant",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "cost",
+    "--size",
+    "1920x1080",
+    "--quality",
+    "high"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": "ensemble :\\s+([+-][\\d.]+) ms de processeur",
+    "ensemble, carte (ms)": "ensemble :.*processeur,\\s+([+-][\\d.]+) ms de carte",
+    "chair, processeur (ms)": "chair\\s+coûtent\\s+([+-][\\d.]+) ms",
+    "chair, carte (ms)": "chair\\s+coûtent.*,\\s+([+-][\\d.]+) ms de carte",
+    "tissus, processeur (ms)": "tissus\\s+coûtent\\s+([+-][\\d.]+) ms",
+    "tissus, carte (ms)": "tissus\\s+coûtent.*,\\s+([+-][\\d.]+) ms de carte"
+   },
+   "delai": 1500
+  },
+  {
+   "nom": "ensemble-apres",
+   "version": "apres",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "cost",
+    "--size",
+    "1920x1080",
+    "--quality",
+    "high"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": "ensemble :\\s+([+-][\\d.]+) ms de processeur",
+    "ensemble, carte (ms)": "ensemble :.*processeur,\\s+([+-][\\d.]+) ms de carte",
+    "chair, processeur (ms)": "chair\\s+coûtent\\s+([+-][\\d.]+) ms",
+    "chair, carte (ms)": "chair\\s+coûtent.*,\\s+([+-][\\d.]+) ms de carte",
+    "tissus, processeur (ms)": "tissus\\s+coûtent\\s+([+-][\\d.]+) ms",
+    "tissus, carte (ms)": "tissus\\s+coûtent.*,\\s+([+-][\\d.]+) ms de carte"
+   },
+   "delai": 1500,
+   "contre": "ensemble-avant"
+  },
+  {
+   "nom": "paliers-avant",
+   "version": "avant",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "levels",
+    "--seconds",
+    "4",
+    "--size",
+    "1920x1080",
+    "--quality",
+    "high"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": "palier 0 : carte ([\\d.]+) ms",
+    "palier 1, carte (ms)": "palier 1 : carte ([\\d.]+) ms",
+    "palier 2, carte (ms)": "palier 2 : carte ([\\d.]+) ms",
+    "palier 3, carte (ms)": "palier 3 : carte ([\\d.]+) ms",
+    "palier 4, carte (ms)": "palier 4 : carte ([\\d.]+) ms",
+    "palier 5, carte (ms)": "palier 5 : carte ([\\d.]+) ms",
+    "palier 6, carte (ms)": "palier 6 : carte ([\\d.]+) ms",
+    "erreurs de la carte": "([\\d]+) erreurs de la carte"
+   }
+  },
+  {
+   "nom": "paliers-apres",
+   "version": "apres",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "levels",
+    "--seconds",
+    "4",
+    "--size",
+    "1920x1080",
+    "--quality",
+    "high"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": "palier 0 : carte ([\\d.]+) ms",
+    "palier 1, carte (ms)": "palier 1 : carte ([\\d.]+) ms",
+    "palier 2, carte (ms)": "palier 2 : carte ([\\d.]+) ms",
+    "palier 3, carte (ms)": "palier 3 : carte ([\\d.]+) ms",
+    "palier 4, carte (ms)": "palier 4 : carte ([\\d.]+) ms",
+    "palier 5, carte (ms)": "palier 5 : carte ([\\d.]+) ms",
+    "palier 6, carte (ms)": "palier 6 : carte ([\\d.]+) ms",
+    "erreurs de la carte": "([\\d]+) erreurs de la carte"
+   },
+   "contre": "paliers-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "paliers-images-avant",
+   "version": "avant",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "levels",
+    "--seconds",
+    "1",
+    "--size",
+    "1920x1080",
+    "--quality",
+    "high",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "paliers-images-apres",
+   "version": "apres",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "levels",
+    "--seconds",
+    "1",
+    "--size",
+    "1920x1080",
+    "--quality",
+    "high",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}

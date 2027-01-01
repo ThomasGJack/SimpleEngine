@@ -1,0 +1,96 @@
+{
+ "titre": "Détail variable : essai de la caméra",
+ "versions": {
+  "avant": "901b5403eafe0e7996f12acb9baf1d3c723a0416",
+  "apres": "5b5a71893c2e09f7b19b34c60bb3ded15df3cf31"
+ },
+ "cibles": [
+  "client/banc_scene"
+ ],
+ "passages": 1,
+ "chiffres": {
+  "écart moyen (sur 255)": "écart au calcul complet : ([\\d.]+) sur",
+  "pire image (% des pixels)": "demi-seconde : au pire ([\\d.]+) %",
+  "d'une image à la suivante (%)": "image à la suivante ([\\d.]+) %"
+ },
+ "mesures": [
+  {
+   "nom": "camera-avant",
+   "version": "avant",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "camera",
+    "--seconds",
+    "10",
+    "--size",
+    "640x360"
+   ],
+   "delai": 1800
+  },
+  {
+   "nom": "camera-apres",
+   "version": "apres",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "camera",
+    "--seconds",
+    "10",
+    "--size",
+    "640x360"
+   ],
+   "delai": 1800,
+   "contre": "camera-avant"
+  },
+  {
+   "nom": "deux-calculs-complets",
+   "version": "apres",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "sway",
+    "--seconds",
+    "10",
+    "--size",
+    "640x360"
+   ],
+   "delai": 1800,
+   "contre": "camera-apres"
+  }
+ ],
+ "images": [
+  {
+   "nom": "camera-images-avant",
+   "version": "avant",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "camera",
+    "--seconds",
+    "10",
+    "--size",
+    "640x360",
+    "--png",
+    "{images}"
+   ],
+   "delai": 1800
+  },
+  {
+   "nom": "camera-images-apres",
+   "version": "apres",
+   "banc": "banc_scene",
+   "args": [
+    "--mode",
+    "camera",
+    "--seconds",
+    "10",
+    "--size",
+    "640x360",
+    "--png",
+    "{images}"
+   ],
+   "delai": 1800
+  }
+ ]
+}
