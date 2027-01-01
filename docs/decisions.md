@@ -4465,3 +4465,24 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Rémanence : ne recalculer que ce qui a changé (1er janvier 2027)
+
+Le rendu relisait, triait et comparait tous les objets à chaque image, même immobiles. Il garde maintenant ce qu'il en a déduit.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Liste des objets | `InstanceList` remplace `Vec<ModelInstance>` et note chaque place écrite. **Toute écriture passe par elle** ; un lecteur compare seulement les places notées depuis sa dernière lecture (`Unchanged`) | Comparer 200 000 objets coûte autant que les relire. Sans `Unchanged`, le rendu relit tout, comme avant. |
+| Preuve | En debug, chaque image est refaite en entier et comparée (`Steady::verify`) ; `tests/remanence.rs` compare deux rendus au pixel près sur une suite de changements | Un oubli de mise à jour se verrait par un objet figé, rare et difficile à reproduire. |
+| Objets remuants | Un objet qui a bougé depuis moins de 600 images reste hors du carré fusionné de son quartier | Avant, il défaisait le carré à chaque image : tout le quartier était redessiné objet par objet. Conséquence acceptée : au loin, le décor autour d'un objet mobile est la version fusionnée, celle qu'on voit quand rien ne bouge. |
+| Objet supprimé ou créé | Une suppression laisse une place vide (`ModelInstance::ABSENT`), une création reprend la sienne ; la liste est refaite quand il y a trop de places vides | Décaler la liste obligeait à tout relire. L'ordre de dessin ne change pas. |
+| Images intermédiaires | La copie rendue au tick suivant est rattrapée (`InstanceList::follow`) au lieu d'être recopiée ; seules les entités qui ont changé de place passent par une table (`Origins`) | La copie de 200 000 objets coûtait plus que leur lecture. |
+
+Mesures du 1er janvier dans un conteneur Linux à quatre cœurs, sans carte graphique, avant et après à la suite (`tamis --scene ville --objects 200000 --low --no-lueur`) ; celles du PC fixe restent à faire :
+
+| Ville de 200 000 objets | Avant | Après |
+|---|---|---|
+| Rien ne bouge, 320x180 : processeur par image | 12,28 ms | 2,86 ms |
+| dont carrés fusionnés, tri | 6,90 et 2,03 ms | 0,21 et 0,07 ms |
+| 500 objets en mouvement, 160x90 : processeur par image | 26,52 ms | 4,24 ms |
+| dont objets dessinés un par un | 170 449 | 15 904 |
