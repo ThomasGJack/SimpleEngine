@@ -23,24 +23,13 @@ const LONGEST_STEP: f32 = 10.0;
 const BLOCK: usize = 2048;
 
 /// Ce qu'une image lit d'un objet pour le trier. Ne dépend que de lui et de son modèle.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) struct Prepared {
     /// Clé de tri, avec le numéro du modèle à la place de son rang.
     key: u128,
     pub(super) sphere: Sphere,
     pub(super) aabb: Option<(Vec3, Vec3)>,
     morphs: bool,
-}
-
-impl Default for Prepared {
-    fn default() -> Self {
-        Self {
-            key: 0,
-            sphere: Sphere::unknown(),
-            aabb: None,
-            morphs: false,
-        }
-    }
 }
 
 impl Prepared {
