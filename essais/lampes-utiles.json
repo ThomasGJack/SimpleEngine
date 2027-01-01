@@ -1,0 +1,379 @@
+{
+ "titre": "Lampes utiles",
+ "versions": {
+  "avant": "9de544dbc4d1c69b5da6365d7aa2ace5744cd3ae",
+  "apres": "a3932f451d03eedf015e3f0eac60aa21c56c6829"
+ },
+ "cibles": [
+  "se_render/myriade",
+  "client/banc_ecart_lumiere",
+  "client/banc_jeu",
+  "client/ville_rp"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$"
+ },
+ "mesures": [
+  {
+   "nom": "mille-high-avant",
+   "version": "avant",
+   "banc": "myriade",
+   "args": [
+    "--lights",
+    "1000",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--moving",
+    "--png",
+    "{sortie}/mille-high-avant.png",
+    "--quality",
+    "high"
+   ]
+  },
+  {
+   "nom": "mille-high-apres",
+   "version": "apres",
+   "banc": "myriade",
+   "args": [
+    "--lights",
+    "1000",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--moving",
+    "--png",
+    "{sortie}/mille-high-apres.png",
+    "--quality",
+    "high"
+   ],
+   "contre": "mille-high-avant"
+  },
+  {
+   "nom": "mille-ultra-avant",
+   "version": "avant",
+   "banc": "myriade",
+   "args": [
+    "--lights",
+    "1000",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--moving",
+    "--png",
+    "{sortie}/mille-ultra-avant.png",
+    "--quality",
+    "ultra"
+   ]
+  },
+  {
+   "nom": "mille-ultra-apres",
+   "version": "apres",
+   "banc": "myriade",
+   "args": [
+    "--lights",
+    "1000",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--moving",
+    "--png",
+    "{sortie}/mille-ultra-apres.png",
+    "--quality",
+    "ultra"
+   ],
+   "contre": "mille-ultra-avant"
+  },
+  {
+   "nom": "mille-high-un-rayon",
+   "version": "apres",
+   "banc": "myriade",
+   "args": [
+    "--lights",
+    "1000",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--moving",
+    "--png",
+    "{sortie}/mille-high-un-rayon.png",
+    "--quality",
+    "high",
+    "--set",
+    "ray_tracing.ao_samples=1"
+   ],
+   "contre": "mille-high-avant"
+  },
+  {
+   "nom": "marche-avant",
+   "version": "avant",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "chiffres": {
+    "écart immobile": "\\| marche_de_nuit \\| ([\\d.]+) \\|",
+    "écart en mouvement": "\\| marche_de_nuit \\| [\\d.]+ \\| ([\\d.]+) \\|",
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$"
+   }
+  },
+  {
+   "nom": "marche-apres",
+   "version": "apres",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "contre": "marche-avant",
+   "chiffres": {
+    "écart immobile": "\\| marche_de_nuit \\| ([\\d.]+) \\|",
+    "écart en mouvement": "\\| marche_de_nuit \\| [\\d.]+ \\| ([\\d.]+) \\|",
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$"
+   }
+  },
+  {
+   "nom": "marche-un-rayon",
+   "version": "apres",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60",
+    "--set",
+    "{\"ray_tracing\":{\"ao_samples\":1}}"
+   ],
+   "contre": "marche-avant",
+   "chiffres": {
+    "écart immobile": "\\| marche_de_nuit \\| ([\\d.]+) \\|",
+    "écart en mouvement": "\\| marche_de_nuit \\| [\\d.]+ \\| ([\\d.]+) \\|",
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$"
+   }
+  },
+  {
+   "nom": "parking-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "parking-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "parking-un-rayon",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"ao_samples\":1}}"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "ville-avant",
+   "version": "avant",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-apres",
+   "version": "apres",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "contre": "ville-avant",
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  }
+ ],
+ "images": [
+  {
+   "nom": "marche-images-avant",
+   "version": "avant",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--samples",
+    "1024",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "marche-images-apres",
+   "version": "apres",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--samples",
+    "1024",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
