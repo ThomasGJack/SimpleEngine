@@ -13,9 +13,10 @@ const WORTH_IT: usize = 400;
 const PER_THREAD: usize = 200;
 
 /// Durée d'un tick (ms) qui occupe bien un fil : quelques centaines d'éclats de verre emmêlés
-/// coûtent dix fois plus que les mêmes corps posés à plat, leur nombre ne suffit pas.
+/// coûtent dix fois plus que les mêmes corps posés à plat, leur nombre ne suffit pas. Seize objets
+/// mous valent 3,5 ms sur un fil : sur 8 cœurs, 4 fils les calculent deux fois plus vite.
 #[cfg(not(target_arch = "wasm32"))]
-const MS_PER_THREAD: f32 = 3.0;
+const MS_PER_THREAD: f32 = 1.0;
 /// Part de chaque fil supplémentaire qui sert vraiment.
 #[cfg(not(target_arch = "wasm32"))]
 const YIELD: f32 = 0.6;
@@ -201,5 +202,22 @@ impl Workers {
         work: impl FnOnce() -> R,
     ) -> (R, usize) {
         (work(), 1)
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_few_costly_bodies_get_several_threads() {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        // Seize objets mous épars, puis le même tick une fois réparti.
+        assert_eq!(Workers::count(0, 16, 3.5), 4.min(cores));
+        assert_eq!(Workers::count(0, 16, 4.3), 4.min(cores));
+        // Un petit monde ne réveille personne, un monde endormi non plus.
+        assert_eq!(Workers::count(0, 16, 0.9), 1);
+        assert_eq!(Workers::count(0, 0, 50.0), 1);
+        assert_eq!(Workers::count(3, 16, 0.9), 3);
     }
 }
