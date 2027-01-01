@@ -8,6 +8,7 @@ use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
 use crate::three::panes::MOST_PANES;
+use crate::three::raytrace::Lit;
 
 /// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
 /// en part de la distance à la caméra.
@@ -161,6 +162,10 @@ impl Renderer3d {
                 self.start_spare();
             }
             self.plan_pipelines(gpu, &settings);
+        }
+        let notes = self.notes_shadows(&settings);
+        if let Some(rt) = self.rt.as_mut() {
+            rt.note_shadows(notes);
         }
         self.ensure_samples(&gpu.device, msaa);
         // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).
@@ -484,6 +489,7 @@ impl Renderer3d {
         if rt_shadows && self.rt.is_some() {
             self.drawn_panes = self.ready_panes(gpu, frame, &settings, !panes.is_empty());
         }
+        let mut shadow_rays = None;
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
             let cone = if rts.enabled {
                 (rts.shadow_softness.to_radians() * 0.5).tan()
@@ -550,6 +556,7 @@ impl Renderer3d {
                     0.0,
                 ]),
             );
+            shadow_rays = Some((cone, samples));
         }
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
         // Phase 84 : le second œil garde le résultat du premier ; la caméra d'un panneau, celui
@@ -883,6 +890,40 @@ impl Renderer3d {
             && culled.main.iter().any(|g| self.mirrors(g));
         if let Some(rt) = self.rt.as_mut() {
             rt.glass.prepare(gpu, mirrors.then_some(size));
+        }
+        if let Some(rt) = self.rt.as_mut() {
+            // Écran partagé, second œil : une seule mémoire ne suffit pas.
+            let kept = shadow_rays.filter(|_| {
+                rt.noted
+                    && frame.continuous
+                    && tlas_built
+                    && !self.borrows_light
+                    && frame.stereo.is_none()
+                    && self.split.1 <= 1
+            });
+            let rows = match kept {
+                Some((cone, samples)) => {
+                    let lit = Lit {
+                        scenery: [
+                            rt.tracer.rebuilds()[0],
+                            rt.tracer.revision(),
+                            rt.tracer.marked(),
+                        ],
+                        sun: Vec3::from_slice(&plan.uniform.sun_dir),
+                        cone,
+                        samples,
+                    };
+                    let lamps: Vec<_> = important_lights(frame.point_lights, frame.camera.position)
+                        .into_iter()
+                        .map(|(_, p)| (p.position, p.shape))
+                        .collect();
+                    (rt.memory).prepare(gpu, encoder, size, (main_view_proj, lit), &lamps)
+                }
+                None => rt.memory.rest(),
+            };
+            let at = (4 + WATER_ROWS + 8 * MOST_PANES) as u64 * 16;
+            gpu.queue
+                .write_buffer(&rt.shadow_params, at, bytemuck::cast_slice(&rows));
         }
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)
@@ -1272,6 +1313,8 @@ impl Renderer3d {
         );
         self.rt_stats.caustics = concentrated || (path_done && !caustics.is_empty());
         self.rt_stats.path_lighting = lit_by_rays.is_some();
+        self.rt_stats.shadow_memory =
+            self.rt_used && self.rt.as_ref().is_some_and(|rt| rt.memory.serves());
         self.rt_stats.path_fitted = lit_by_rays == Some(true);
         if self.light_waits(frame) {
             self.rt_stats.fallbacks.push(

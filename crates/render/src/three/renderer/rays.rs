@@ -5,7 +5,8 @@ use crate::three::caustics::CausticScreen;
 use crate::three::lamp::RayLamps;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
-    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, SunMaps,
+    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, ShadowMemory,
+    SunMaps,
 };
 use crate::three::reference::fitted::Fit;
 use crate::three::reference::hash_words;
@@ -27,6 +28,22 @@ pub(super) const MAILLE_RAY_KEY: u32 = 1 << 31;
 pub(super) struct MailleRays {
     pub(super) buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
     pub(super) color: [f32; 3],
+}
+
+/// Lit les réponses (`ShadowNote`) d'une image : voir [`Renderer3d::spared_shadow_rays`].
+fn spared(notes: &[[u32; 2]]) -> [f32; 3] {
+    let mut counts = [[0_u32; 2]; 3];
+    for &[_, word] in notes.iter().filter(|[_, word]| *word != 0) {
+        for (k, count) in counts.iter_mut().enumerate() {
+            let searched = match k {
+                0 => word & 3 != 3,
+                _ => word >> (10 * k - 5) & 31 != 31,
+            };
+            count[0] += u32::from(searched);
+            count[1] += u32::from(searched && word >> (28 + k) & 1 == 1);
+        }
+    }
+    counts.map(|[searched, spared]| spared as f32 / searched.max(1) as f32)
 }
 
 /// Un maillage d'un objet, tel que les rayons le voient. `source` : rang de l'objet.
@@ -122,6 +139,11 @@ pub(super) struct RtState {
     pub(super) caustics: Option<CausticScreen>,
     /// Phase 104 : uniforme des ombres RT douces.
     pub(super) shadow_params: wgpu::Buffer,
+    /// Réponses des rayons d'ombre gardées d'une image à l'autre, et leurs pipelines en place.
+    pub(super) memory: ShadowMemory,
+    pub(super) noted: bool,
+    /// La carte graphique sait tenir cette mémoire.
+    pub(super) can_note: bool,
     /// Phase 121 : reflets des vitres.
     pub(super) glass: GlassMirror,
     /// Dessin de la vitre la plus proche (statique, avec squelette).
@@ -129,6 +151,16 @@ pub(super) struct RtState {
 }
 
 impl RtState {
+    /// Choisit les pipelines qui tiennent la mémoire des ombres, ou les autres.
+    pub(super) fn note_shadows(&mut self, noted: bool) {
+        if self.noted != noted {
+            self.noted = noted;
+            self.pipelines.clear();
+            self.pane_pipelines.clear();
+            self.memory.forget();
+        }
+    }
+
     /// Pipelines des matières, avec ou sans le soleil renvoyé par les vitres.
     pub(super) fn sets(&self, panes: bool) -> &PbrSets {
         if panes {
@@ -341,7 +373,8 @@ impl Renderer3d {
     }
 
     /// Groupe 0 des pipelines à ombres RT (liaisons de la scène + TLAS).
-    pub(super) fn rt_scene_group(&self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
+    pub(super) fn rt_scene_group(&mut self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
+        let notes = (self.rt.as_mut()).map(|rt| rt.memory.binding(&gpu.device).clone())?;
         let rt = self.rt.as_ref()?;
         let (tlas, materials) = rt.tracer.scene()?;
         let inputs = self.group_inputs();
@@ -365,6 +398,10 @@ impl Renderer3d {
         entries.push(wgpu::BindGroupEntry {
             binding: RT_GLASS_BINDING,
             resource: wgpu::BindingResource::TextureView(rt.glass.seen()),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_SHADOW_NOTES_BINDING,
+            resource: notes.as_entire_binding(),
         });
         Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.scene3d_rt_group"),
@@ -764,6 +801,7 @@ impl Renderer3d {
             // Noté par `draw_frame`, qui sait si l'éclairage a été posé.
             path_lighting: false,
             path_fitted: false,
+            shadow_memory: false,
             caustics: false,
             path_tracing: path,
             denoise: (hybrid.is_some() || path) && rts.denoise,
@@ -793,6 +831,27 @@ impl Renderer3d {
     #[must_use]
     pub fn ray_tracing_stats(&self) -> &RayTracingStats {
         &self.rt_stats
+    }
+
+    /// Part des pixels à qui la mémoire des ombres a épargné leurs rayons à la dernière image, parmi
+    /// ceux qui en cherchaient : soleil, puis première et deuxième lampe. Attend la carte graphique :
+    /// pour les tests et les bancs.
+    #[must_use]
+    pub fn spared_shadow_rays(&self, gpu: &GpuContext) -> Option<[f32; 3]> {
+        let (notes, start, size) = self.rt.as_ref()?.memory.last()?;
+        let words = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.shadow_memory_read"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(notes, start, &words, 0, size);
+        gpu.queue.submit([encoder.finish()]);
+        words.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        let data = words.slice(..).get_mapped_range().ok()?;
+        Some(spared(bytemuck::cast_slice(&data)))
     }
 
     /// Phase 24 : vrai si la dernière image a utilisé les ombres ray tracées.

@@ -191,6 +191,13 @@ fn let_by(i: u32) -> vec3<f32> {
     return materials[i].through;
 }
 
+// Ces rayons n'ont pas de mémoire (`shadow_memory.wgsl`).
+fn still_clear() -> bool {
+    return false;
+}
+
+fn mover_stops() {}
+
 //#transmission
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {

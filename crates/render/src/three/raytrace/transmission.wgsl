@@ -6,6 +6,8 @@ fn material_of(hit: RayIntersection) -> u32 {
 // Phase 121 : part de chaque couleur laissée par les objets transparents entre un point et une
 // lampe : le verre teinte la lumière. Demande `meets_moving(origin, dir, t_max) -> bool` (le rayon peut
 // toucher `tlas_moving`), `tlas`, `tlas_moving` et `materials`.
+// Demande aussi `still_clear() -> bool` (le décor immobile laisse passer ce rayon, c'est déjà connu) et
+// `mover_stops()`, appelée quand ce qui bouge arrête le rayon.
 // Demande aussi `let_by(i) -> vec3<f32>`, part laissée par chaque face du matériau `i` vue droit devant.
 //
 // Part de chaque couleur laissée par la face touchée. `through` compte le reflet d'une face vue droit
@@ -57,6 +59,12 @@ fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     var through = vec3<f32>(1.0);
     var rq: ray_query;
     var turn = 0u;
+    if still_clear() {
+        if !moves {
+            return through;
+        }
+        turn = 1u;
+    }
     while turn < 6u {
         let ask = asked[turn >> 1u];
         if (turn & 1u) == 0u {
@@ -71,6 +79,9 @@ fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
             let hit = rayQueryGetCommittedIntersection(&rq);
             if hit.kind != RAY_QUERY_INTERSECTION_NONE {
                 if turn >= 2u || all(let_by(material_of(hit)) <= vec3<f32>(0.0)) {
+                    if (turn & 1u) == 1u {
+                        mover_stops();
+                    }
                     return vec3<f32>(0.0);
                 }
                 // Un objet transparent : les opaques, puis lui.

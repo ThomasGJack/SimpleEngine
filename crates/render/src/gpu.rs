@@ -305,7 +305,9 @@ fn ray_tracing_request(
     {
         return None;
     }
-    Some((available, experimental_features()))
+    // Mémoire des ombres : le shader des surfaces écrit, après le test de profondeur.
+    let early = adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST;
+    Some((available | early, experimental_features()))
 }
 
 /// Seul bloc `unsafe` de `se_render` (accord de Thomas du 2026-12-20, phase 24).

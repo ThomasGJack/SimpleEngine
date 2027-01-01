@@ -83,6 +83,8 @@ pub(super) struct Source {
     rays: bool,
     /// Soleil renvoyé par les vitres ; ne compte qu'avec `rays`.
     panes: bool,
+    /// Ombres gardées d'une image à l'autre ; ne compte qu'avec `rays`.
+    notes: bool,
     /// Relief creusé montré.
     relief: bool,
     msaa: u32,
@@ -120,6 +122,7 @@ impl Renderer3d {
                 && self.drawn_rays
                 && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows()),
             panes: self.drawn_panes,
+            notes: self.notes_shadows(settings),
             relief: settings.relief.enabled,
             msaa: if lit_by_rays {
                 1
@@ -127,6 +130,14 @@ impl Renderer3d {
                 self.post.msaa_for(settings.msaa)
             },
         }
+    }
+
+    /// Les pipelines à rayons tiennent la mémoire des ombres. Une découpe doit être faite avant la
+    /// scène (`depth_first`) : sa profondeur y est écrite avant que le shader ne la voie.
+    pub(super) fn notes_shadows(&self, settings: &PostSettings) -> bool {
+        self.rt.as_ref().is_some_and(|rt| rt.can_note)
+            && settings.ray_tracing.shadow_memory
+            && settings.culling.depth_first
     }
 
     /// Pipelines d'une famille : sans cartes, avec, avec un relief creusé, puis vivants.
@@ -207,6 +218,9 @@ impl Renderer3d {
 
     /// Prévoit tous les pipelines des matières pour `source`, sans les compiler.
     fn ensure_source(&mut self, gpu: &GpuContext, source: Source) {
+        if let Some(rt) = self.rt.as_mut() {
+            rt.note_shadows(source.notes);
+        }
         for kind in 0..6 {
             let (layers_and_style, detail, living) = (kind >= 3, kind % 3 > 0, kind % 3 == 2);
             let variant = PbrVariant {
@@ -381,6 +395,7 @@ impl Renderer3d {
         let source = Source {
             rays: false,
             panes: self.drawn_panes,
+            notes: self.notes_shadows(&frame.post),
             relief: frame.post.relief.enabled,
             msaa: 1,
         };
@@ -392,6 +407,7 @@ impl Renderer3d {
         let source = Source {
             rays: self.rt.is_some() && settings.ray_tracing.wants_shadows(),
             panes: self.drawn_panes,
+            notes: self.notes_shadows(settings),
             relief: settings.relief.enabled,
             msaa: self.post.msaa_for(settings.msaa),
         };

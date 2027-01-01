@@ -17,6 +17,7 @@
 mod glass;
 pub(crate) mod hybrid;
 mod light;
+mod shadow_memory;
 
 use std::collections::{HashMap, HashSet};
 
@@ -33,6 +34,9 @@ pub(crate) use hybrid::{
 #[cfg(test)]
 pub(crate) use light::light_filters_source;
 pub(crate) use light::{LightFilters, LightRequest, PathLight, SunMaps};
+pub(crate) use shadow_memory::{
+    Lit, MEMORY_ROWS, SHADOW_ENTRIES_WGSL, SHADOW_MEMORY_WGSL, ShadowMemory,
+};
 
 use super::keyed::KeyMap;
 use super::renderer::parallel::par_chunks;
@@ -147,6 +151,7 @@ pub(crate) struct RayTracer {
     material_buffer: Option<wgpu::Buffer>,
     /// Objets dont la lumière est lancée en photons ; vide après une écriture des matériaux.
     marks: Vec<(u32, u32)>,
+    marked: u64,
     /// Objets des TLAS, dans l'ordre de leurs numéros (phase 149, path tracing et ultra seulement).
     pub placed: Vec<TraceInstance>,
     /// Nombre d'instances des deux TLAS.
@@ -417,6 +422,7 @@ impl RayTracer {
             materials: Vec::new(),
             material_buffer: None,
             marks: Vec::new(),
+            marked: 0,
             placed: Vec::new(),
             instance_count: 0,
             sides: Sides::default(),
@@ -756,6 +762,12 @@ impl RayTracer {
             }
         }
         self.marks = marks;
+        self.marked += 1;
+    }
+
+    /// Change quand une lumière passe aux photons ou en revient.
+    pub fn marked(&self) -> u64 {
+        self.marked
     }
 
     /// Change quand un maillage est ajouté, remplacé ou déformé.

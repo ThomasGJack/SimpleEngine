@@ -926,7 +926,7 @@ impl Renderer3d {
         let mut current = 0;
         for (index, g) in groups.iter().enumerate() {
             // Un shader de matériau peut jeter des pixels.
-            if g.transparent || !g.opaque || g.shader.is_some() {
+            if g.transparent || g.shader.is_some() {
                 continue;
             }
             let Some(model) = self.models.get(g.model.0 as usize) else {
@@ -942,6 +942,11 @@ impl Renderer3d {
                     && !g.layers_and_style
                     && mesh.skin.is_none()
                     && mesh.morph.is_none();
+                // Un feuillage qui s'efface se découpe aussi : la scène ne jette aucun pixel qu'elle
+                // n'ait pas déjà jeté ici (`fs_detail_noted`).
+                if !g.opaque && !holes {
+                    continue;
+                }
                 // Peau, mèches et vêtements d'un personnage : mêmes sommets que dans la scène.
                 let solid = mesh.living || (mesh.opaque && mesh.opaque_texture);
                 let bones =

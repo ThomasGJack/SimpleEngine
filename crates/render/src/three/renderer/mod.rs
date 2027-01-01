@@ -827,6 +827,7 @@ impl Renderer3d {
         self.env_position = None;
         if let Some(rt) = self.rt.as_mut() {
             rt.hybrid.forget();
+            rt.memory.forget();
             if let Some(light) = rt.light.as_mut() {
                 light.forget();
             }

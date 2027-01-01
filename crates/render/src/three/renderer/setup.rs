@@ -5,6 +5,7 @@ use crate::three::brdf::FLESH_WGSL;
 use crate::three::caustics::{CausticScreen, WATER_ROWS};
 use crate::three::panes::MOST_PANES;
 use crate::three::pipelines::both;
+use crate::three::raytrace::{MEMORY_ROWS, ShadowMemory};
 
 /// Biais des cartes d'ombre.
 pub(super) const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
@@ -338,6 +339,16 @@ impl Renderer3d {
                         wgpu::TextureViewDimension::D2,
                     )
                 });
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: RT_SHADOW_NOTES_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                });
                 let rt_scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                     label: Some("se_render.scene3d_rt_layout"),
                     entries: &entries,
@@ -361,7 +372,9 @@ impl Renderer3d {
                 );
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("se_render.pbr_rt_shader"),
-                    source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
+                    source: wgpu::ShaderSource::Wgsl(
+                        noted_source(ShadowMemory::possible(device)).into(),
+                    ),
                 });
                 RtState {
                     tracer: RayTracer::new(device.clone(), support.vertex_return),
@@ -380,10 +393,13 @@ impl Renderer3d {
                     glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: (4 + WATER_ROWS + 8 * MOST_PANES) as u64 * 16,
+                        size: (4 + WATER_ROWS + 8 * MOST_PANES + MEMORY_ROWS) as u64 * 16,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),
+                    memory: ShadowMemory::default(),
+                    noted: false,
+                    can_note: ShadowMemory::possible(device),
                 }
             })
         };
@@ -394,7 +410,7 @@ impl Renderer3d {
                 &glass_pipeline_layout,
             );
             let mut base = PbrSets::new();
-            add_pbr_set(&mut base, device, layouts, (&shader, false), variant);
+            add_pbr_set(&mut base, device, layouts, (&shader, false, false), variant);
             (
                 base,
                 outline_set(device, &pipeline_layout, &shader, 1),
@@ -1049,7 +1065,7 @@ impl Renderer3d {
             &mut self.base,
             device,
             layouts,
-            (&self.base_module, false),
+            (&self.base_module, false, false),
             variant,
         );
         for custom in self.custom.values_mut() {
@@ -1057,14 +1073,20 @@ impl Renderer3d {
                 &mut custom.pipelines,
                 device,
                 layouts,
-                (&custom.module, false),
+                (&custom.module, false, false),
                 variant,
             );
         }
         if let Some(rt) = self.rt.as_mut() {
             let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
             for (sets, panes) in [(&mut rt.pipelines, false), (&mut rt.pane_pipelines, true)] {
-                add_pbr_set(sets, device, layouts, (&rt.module, panes), variant);
+                add_pbr_set(
+                    sets,
+                    device,
+                    layouts,
+                    (&rt.module, panes, rt.noted),
+                    variant,
+                );
             }
         }
     }

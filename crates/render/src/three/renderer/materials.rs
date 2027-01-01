@@ -233,6 +233,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
                 &include_str!("../raytrace/shadow_rt.wgsl")
                     .replacen("//#shade", crate::three::caustics::SHADE_WGSL, 1)
                     .replacen("//#panes", crate::three::panes::PANES_WGSL, 1)
+                    .replacen("//#memory", crate::three::raytrace::SHADOW_MEMORY_WGSL, 1)
                     .replacen(
                         "//#transmission",
                         crate::three::raytrace::TRANSMISSION_WGSL,
@@ -248,6 +249,16 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
             1,
         )
     }
+}
+
+/// Shader PBR à ombres par rayons, avec les entrées qui tiennent la mémoire des ombres si la
+/// carte graphique sait tester la profondeur avant elles (`noted`).
+pub(crate) fn noted_source(noted: bool) -> String {
+    let mut source = pbr_source(None, true);
+    if noted {
+        source.push_str(crate::three::raytrace::SHADOW_ENTRIES_WGSL);
+    }
+    source
 }
 
 /// Shader PBR du moteur avec la fonction `surface` donnée (ou celle par défaut).
@@ -274,12 +285,14 @@ const VEIL: &str = "se_render.veil";
 
 /// Ajoute à `sets` les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes)
 /// d'un shader pour une variante, vers les cibles HDR + normales. Sans effet s'ils y sont.
-/// `panes` : avec le soleil renvoyé par les vitres plates.
+/// `panes` : avec le soleil renvoyé par les vitres plates. `noted` : les objets opaques immobiles de
+/// forme tiennent la mémoire des ombres ; un shader qui jette un pixel sans que la profondeur d'abord
+/// dessinée le sache (couches, vivant) ne le peut pas.
 pub(super) fn add_pbr_set(
     sets: &mut PbrSets,
     device: &wgpu::Device,
     (layout, morph_layout, glass_layout): PbrLayouts<'_>,
-    (shader, panes): (&wgpu::ShaderModule, bool),
+    (shader, panes, noted): (&wgpu::ShaderModule, bool, bool),
     variant: PbrVariant,
 ) {
     if for_variant(sets, variant).is_some() {
@@ -301,7 +314,12 @@ pub(super) fn add_pbr_set(
             "vs_morph" => "vs_detail_morph",
             _ => "vs_detail_morph_skinned",
         };
+        let noted = noted
+            && matches!(vs, "vs_main" | "vs_detail")
+            && !(transparent || living || (detail && layers_and_style));
         let entry_point = Some(match (transparent, detail) {
+            (false, false) if noted => "fs_main_noted",
+            (false, true) if noted => "fs_detail_noted",
             _ if veil => "fs_veil",
             (true, false) => "fs_oit",
             (true, true) => "fs_oit_detail",
@@ -323,9 +341,12 @@ pub(super) fn add_pbr_set(
                 ("LIVING", f64::from(u8::from(living))),
                 ("RELIEF", f64::from(u8::from(relief))),
                 ("PANES", f64::from(u8::from(panes))),
+                ("REMEMBER", f64::from(u8::from(noted))),
             ];
+            // Les autres shaders ne connaissent pas la dernière.
+            let constants = &constants[..if noted { 6 } else { 5 }];
             let compilation_options = wgpu::PipelineCompilationOptions {
-                constants: &constants,
+                constants,
                 ..Default::default()
             };
             if transparent {
@@ -478,7 +499,7 @@ impl Renderer3d {
                 &mut pipelines,
                 &gpu.device,
                 layouts,
-                (&module, false),
+                (&module, false, false),
                 *variant,
             );
         }

@@ -5,7 +5,7 @@
 // temps lissent la pénombre. Deuxième ligne, x : écart d'un modèle simplifié à l'écran, en tangente ;
 // y : 1 si `tlas_moving` n'est pas vide, z : nombre de vitres. Les deux suivantes : boîte de ce qui bouge ; treize
 // lignes : eau dont la lumière est lancée en photons (`caustics/shade.wgsl`) ; puis quatre par vitre (`panes.wgsl`), et
-// quatre pour son faisceau (`pane_reaches`).
+// quatre pour son faisceau (`pane_reaches`) ; les six dernières : `shadow_memory.wgsl`.
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(31) var tlas_moving: acceleration_structure;
 struct HitMaterial {
@@ -22,7 +22,7 @@ struct HitMaterial {
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
 // Reflets des vitres (rgb) et distance de la vitre (a, 0 : aucun).
 @group(0) @binding(36) var glass_seen: texture_2d<f32>;
-@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 145>;
+@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 151>;
 
 // Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
 // parfois dessous : sans cet écart, un terrain lointain se couvre de points d'ombre. Il reste sous la
@@ -104,15 +104,22 @@ fn pane_reaches(i: u32, p: vec3<f32>) -> bool {
 
 //#panes
 
+//#memory
+
 //#transmission
 
 fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     photon_bit = 1u;
     let left = water_lets(origin, d, 2000.0);
     if left <= 0.0 {
+        forget_rays();
         return vec3<f32>(0.0);
     }
-    return left * light_past(origin, d, 2000.0);
+    let part = light_past(origin, d, 2000.0);
+    if REMEMBER {
+        ray_answered(part);
+    }
+    return left * part;
 }
 
 // Longueur (m) sautée au départ d'un rayon d'ombre, pour qu'une surface ne s'ombre pas elle-même.
@@ -129,6 +136,10 @@ fn shadow_start(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, footprint: mat2x3<f32>
 
 // `footprint` : dérivées de `p` à l'écran.
 fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footprint: mat2x3<f32>) -> vec3<f32> {
+    if begin_rays(NO_LAMP) == NOTE_DARK {
+        note_sun();
+        return vec3<f32>(0.0);
+    }
     let dir = -normalize(scene.light_dir.xyz);
     let origin = p + dir * shadow_start(p, n, n_dot_l, footprint) + n * lod_gap(p);
     let cone = rt_shadow_rows[0].x;
@@ -160,6 +171,8 @@ fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footpri
         }
         lit += rt_shadow_ray(start, d);
     }
+    note_sun();
+    known = 0u;
     return lit / f32(count);
 }
 
@@ -214,6 +227,13 @@ fn pane_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f3
 // Phase 121 : ombre d'une lampe, vers des points tirés sur sa surface : nette au contact, douce
 // au loin, selon la vraie taille de la lampe.
 fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, salt: u32) -> vec3<f32> {
+    let name = lamp_name(salt);
+    if name == NO_LAMP {
+        known = 0u;
+    } else if begin_rays(name) == NOTE_DARK {
+        note_lamp(name);
+        return vec3<f32>(0.0);
+    }
     let lamp = lamp_shape(shape);
     let gap = max(0.0015 * distance(p, scene.camera_pos.xyz), lod_gap(p));
     // Sur un visage, le départ s'écarte vers la lampe et non le long de la normale : il saute les
@@ -237,6 +257,8 @@ fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, sal
         let dist = length(to);
         lit += rt_lamp_ray(origin, to / dist, max(dist - 0.02, 0.002));
     }
+    note_lamp(name);
+    known = 0u;
     return lit / f32(count);
 }
 
@@ -244,9 +266,18 @@ fn rt_lamp_ray(origin: vec3<f32>, d: vec3<f32>, t_max: f32) -> vec3<f32> {
     photon_bit = 2u;
     let left = water_lets(origin, d, t_max);
     if left <= 0.0 {
+        forget_rays();
         return vec3<f32>(0.0);
     }
-    return left * lamp_past(origin, d, t_max);
+    // Le décor laisse passer la lampe : il ne reste à chercher que ce qui bouge.
+    if REMEMBER && known == NOTE_LIT && !meets_moving(origin, d, t_max) {
+        return vec3<f32>(left);
+    }
+    let part = lamp_past(origin, d, t_max);
+    if REMEMBER {
+        ray_answered(part);
+    }
+    return left * part;
 }
 
 fn traced_glass(p: vec2<i32>) -> vec4<f32> {
