@@ -4474,11 +4474,12 @@ Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombr
 |---|---|
 | Principe | Chaque pixel écrit la réponse de ses rayons (tous libres, tous arrêtés, ou mêlée) pour le soleil et ses deux lampes les plus fortes, sur 8 octets. L'image suivante retrouve le même point (matrice d'avant, profondeur comparée) et se passe de rayons si lui et ses huit voisins, jusqu'à deux pixels, disent la même chose depuis cinq images |
 | Ce qui est toujours lancé | Bords et pénombres, surfaces qui viennent d'apparaître, et la recherche de ce qui bouge (`tlas_moving`). Un carré de 8 x 8 pixels sur huit est revérifié à chaque image : une ombre fine ne peut pas rester perdue |
-| Quand le décor change | Seuls les points que l'objet ajouté ou retiré séparait du soleil, et les lampes dont la portée le touche, repartent de rien. Une lampe qui bouge change de numéro : sa mémoire est vide. Le soleil peut avancer d'un millième de radian par image |
+| Quand le décor change | Seuls les points que les objets ajoutés ou retirés séparaient du soleil, et les lampes dont la portée les touche, repartent de rien : huit boîtes au plus, les plus proches réunies. Une lampe qui bouge change de numéro : sa mémoire est vide. Le soleil peut avancer d'un millième de radian par image |
+| Décor lointain regroupé | Un carré fusionné qui remplace ses objets au même endroit (à 1 m près) ne compte pas comme un changement : il fait la même ombre. Sans cette règle, le parking de Dernier Virage repartait de rien à chaque image et n'épargnait aucun rayon ; avec elle, 31 % des pixels au soleil dès 160 x 90 |
 | Où l'écrire | Dans le shader des surfaces, sans passe de plus. Il lui faut le test de profondeur avant l'éclairage (`SHADER_EARLY_DEPTH_TEST`), que wgpu 30 ne donne qu'avec Vulkan : ailleurs, tous les rayons sont lancés, comme avant |
 | Exclus | Personnages animés, blend shapes, matières vivantes, couches et styles sur une matière à cartes, verre, shaders du jeu, écran partagé, réalité virtuelle, captures isolées et éclairage « ultra » |
 | Coût | 16 octets par pixel de mémoire vidéo (33 Mo en 1080p) |
-| Image | Écart moyen de 0,001 à 0,016 niveau sur 255 avec l'image où tous les rayons sont lancés, contre 0,07 à 0,31 entre deux tirages des mêmes rayons : il se perd dans le grain déjà présent |
-| Rayons épargnés (essais, 240 x 135) | 59 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
+| Image | Écart moyen de 0 à 0,016 niveau sur 255 avec l'image où tous les rayons sont lancés, contre 0,07 à 0,98 entre deux tirages des mêmes rayons : il se perd dans le grain déjà présent |
+| Rayons épargnés (essais, 240 x 135) | 52 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
 
 `Renderer3d::spared_shadow_rays` donne la part des pixels épargnés ; `{"ray_tracing":{"shadow_memory":false}}` relance tous les rayons pour comparer.

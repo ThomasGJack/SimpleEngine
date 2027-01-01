@@ -17,7 +17,7 @@ struct SurfaceNote {
     tag: u32,
 };
 
-const SURFACE_ROWS: u32 = 153u;
+const SURFACE_ROWS: u32 = 167u;
 // Écart relatif de lumière accepté entre un point et ses voisins quand la caméra bouge.
 const EVEN: f32 = 0.08;
 const SURFACE_OLDEST: u32 = 7u;
@@ -72,6 +72,8 @@ fn unpack_side(x: u32) -> vec3<f32> {
 // Une lampe a changé, ou quelque chose qui bouge passe entre elle et `p`.
 fn in_a_zone(p: vec3<f32>) -> bool {
     let count = u32(rt_shadow_rows[SURFACE_ROWS].y);
+    // Pas de sortie en cours de boucle, comme `scenery_changed`.
+    var crossed = false;
     for (var i = 0u; i < count; i++) {
         let thing = rt_shadow_rows[SURFACE_ROWS + 2u + 2u * i];
         let lamp = rt_shadow_rows[SURFACE_ROWS + 3u + 2u * i];
@@ -81,11 +83,9 @@ fn in_a_zone(p: vec3<f32>) -> bool {
         }
         let t = clamp(dot(thing.xyz - p, way) / max(dot(way, way), 1e-6), 0.0, 1.0);
         let gap = thing.xyz - p - way * t;
-        if dot(gap, gap) < thing.w * thing.w {
-            return true;
-        }
+        crossed = crossed || dot(gap, gap) < thing.w * thing.w;
     }
-    return false;
+    return crossed;
 }
 
 fn near_light(a: vec3<f32>, b: vec3<f32>) -> bool {
@@ -98,6 +98,7 @@ fn even_around(cell: vec2<i32>, here: SurfaceNote) -> bool {
     let size = vec2<i32>(rt_shadow_rows[MEMORY_ROWS].yz);
     let lamps = decode_light(here.lamps);
     let bounced = decode_light(here.bounced);
+    var even = true;
     for (var i = 0u; i < 4u; i++) {
         let s = select(-1, 1, (i & 1u) == 1u);
         let step = select(vec2<i32>(0, s), vec2<i32>(s, 0), i < 2u);
@@ -110,12 +111,10 @@ fn even_around(cell: vec2<i32>, here: SurfaceNote) -> bool {
         if shadow_notes[notes_start(false) + u32(at.y * size.x + at.x)].word == 0u {
             continue;
         }
-        if (there.tag >> 31u) == 0u || !near_light(lamps, decode_light(there.lamps))
-            || !near_light(bounced, decode_light(there.bounced)) {
-            return false;
-        }
+        even = even && (there.tag >> 31u) != 0u && near_light(lamps, decode_light(there.lamps))
+            && near_light(bounced, decode_light(there.bounced));
     }
-    return true;
+    return even;
 }
 
 // À appeler avant la lumière des lampes. `shine` : part du reflet dans ce que renvoie la matière.
