@@ -1,0 +1,445 @@
+{
+ "titre": "Ouverture, images compressées et ordre des triangles",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "b0ffeebba68b0b63354cb59ba04cb7abd0fb624c"
+ },
+ "cibles": [
+  "client/banc_jeu",
+  "editor/banc_ouverture",
+  "se_render/banc_modeles"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+  "mémoire vidéo des modèles (Mo)": "modèles : (\\d+) Mo sur"
+ },
+ "mesures": [
+  {
+   "nom": "modeles-sans-cache",
+   "version": "apres",
+   "banc": "banc_modeles",
+   "args": [
+    "demos/dernier-virage/assets"
+   ],
+   "carte": false,
+   "chiffres": {
+    "attente des modèles (ms)": "attente ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "modeles-avec-cache",
+   "version": "apres",
+   "banc": "banc_modeles",
+   "args": [
+    "demos/dernier-virage/assets",
+    "{source}/cache-essai"
+   ],
+   "carte": false,
+   "contre": "modeles-sans-cache",
+   "chiffres": {
+    "attente des modèles (ms)": "attente ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ouverture-virage-avant",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/dernier-virage",
+    "--bloquant"
+   ],
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-virage-neuf",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/dernier-virage",
+    "--neuf"
+   ],
+   "contre": "ouverture-virage-avant",
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-virage-apres",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/dernier-virage",
+    "--cache",
+    "{source}/cache-essai"
+   ],
+   "contre": "ouverture-virage-avant",
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-lac-avant",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/lac-de-montagne",
+    "--bloquant"
+   ],
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-lac-neuf",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/lac-de-montagne",
+    "--neuf"
+   ],
+   "contre": "ouverture-lac-avant",
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-lac-apres",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/lac-de-montagne",
+    "--cache",
+    "{source}/cache-essai"
+   ],
+   "contre": "ouverture-lac-avant",
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "jeu-virage-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "jeu-virage-triangles",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--beside",
+    "yes"
+   ],
+   "contre": "jeu-virage-avant"
+  },
+  {
+   "nom": "jeu-virage-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--cache",
+    "{source}/cache-essai"
+   ],
+   "contre": "jeu-virage-avant"
+  },
+  {
+   "nom": "jeu-lac-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "jeu-lac-triangles",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--beside",
+    "yes"
+   ],
+   "contre": "jeu-lac-avant"
+  },
+  {
+   "nom": "jeu-lac-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--cache",
+    "{source}/cache-essai"
+   ],
+   "contre": "jeu-lac-avant"
+  },
+  {
+   "nom": "jeu-piste-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/piste-essais",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "jeu-piste-triangles",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/piste-essais",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--beside",
+    "yes"
+   ],
+   "contre": "jeu-piste-avant"
+  },
+  {
+   "nom": "jeu-piste-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/piste-essais",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--cache",
+    "{source}/cache-essai"
+   ],
+   "contre": "jeu-piste-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "images-virage-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-virage-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--cache",
+    "{source}/cache-essai",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-lac-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-lac-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--cache",
+    "{source}/cache-essai",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-piste-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/piste-essais",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-piste-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/piste-essais",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--cache",
+    "{source}/cache-essai",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "film-avant",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/dernier-virage",
+    "--bloquant",
+    "--film",
+    "{sortie}/film-avant"
+   ]
+  },
+  {
+   "nom": "film-apres",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/dernier-virage",
+    "--cache",
+    "{source}/cache-essai",
+    "--film",
+    "{sortie}/film-apres"
+   ]
+  }
+ ]
+}
