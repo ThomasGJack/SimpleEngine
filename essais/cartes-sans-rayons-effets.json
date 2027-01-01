@@ -1,0 +1,384 @@
+{
+ "titre": "Cartes sans rayons : ce que coûte chaque effet en moyen",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92"
+ },
+ "cibles": [
+  "client/banc_jeu"
+ ],
+ "passages": 1,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+  "Lueur (ms)": "^\\s*([\\d.]+) ms\\s+Lueur",
+  "sonde de reflets (ms)": "^\\s*([\\d.]+) ms\\s+sonde de reflets",
+  "sondes GI (ms)": "^\\s*([\\d.]+) ms\\s+sondes GI",
+  "ombres (ms)": "^\\s*([\\d.]+) ms\\s+ombres\\s*$",
+  "nuages (ms)": "^\\s*([\\d.]+) ms\\s+nuages",
+  "éclairage écran (ms)": "^\\s*([\\d.]+) ms\\s+post : éclairage écran",
+  "exposition et bloom (ms)": "^\\s*([\\d.]+) ms\\s+post : exposition",
+  "composition (ms)": "^\\s*([\\d.]+) ms\\s+post : composition",
+  "brouillard (ms)": "^\\s*([\\d.]+) ms\\s+brouillard",
+  "passe tardive (ms)": "^\\s*([\\d.]+) ms\\s+passe tardive",
+  "Maille (ms)": "^\\s*([\\d.]+) ms\\s+Maille \\(",
+  "ombre des nuages (ms)": "^\\s*([\\d.]+) ms\\s+ombre des nuages"
+ },
+ "mesures": [
+  {
+   "nom": "lac-tout",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ]
+  },
+  {
+   "nom": "lac-sans-shadows",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"shadows\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "lac-sans-lueur",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"lueur\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "lac-sans-gi",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"gi\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "lac-sans-reflections",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"reflections\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "lac-sans-myriade",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"myriade\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "lac-sans-ssao",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ssao\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "lac-sans-contact-shadows",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"contact_shadows\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "lac-sans-bloom",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"bloom\":{\"enabled\":false}}"
+   ],
+   "contre": "lac-tout"
+  },
+  {
+   "nom": "parking-tout",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ]
+  },
+  {
+   "nom": "parking-sans-shadows",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"shadows\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-lueur",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"lueur\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-gi",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"gi\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-reflections",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"reflections\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-myriade",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"myriade\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-ssao",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ssao\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-contact-shadows",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"contact_shadows\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-bloom",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"bloom\":{\"enabled\":false}}"
+   ],
+   "contre": "parking-tout"
+  }
+ ],
+ "images": []
+}
