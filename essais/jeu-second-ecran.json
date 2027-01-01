@@ -1,0 +1,19 @@
+{
+ "titre": "Jeu sur un deuxième écran (essai à la main, rien à mesurer par la file)",
+ "versions": {
+  "apres": "e9158489e5626d552374411361108187b806788b"
+ },
+ "cibles": [
+  "editor:editor"
+ ],
+ "mesures": [
+  {
+   "nom": "a-la-main",
+   "version": "apres",
+   "banc": "editor",
+   "args": ["--help"],
+   "delai": 20,
+   "carte": false
+  }
+ ]
+}
