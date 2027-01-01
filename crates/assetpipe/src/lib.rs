@@ -6,6 +6,7 @@
 //! - [`glb`] : la même chose pour les textures d'un modèle `.glb` (phase 134) ;
 //! - [`relief`] : vrai creux d'une matière de `.glb`, par carte de hauteur ;
 //! - [`ids`] : fiches `.semeta`, déplacements, réparation des liens, réimport (phase 133) ;
+//! - [`folders`] : dossiers des assets, rangement automatique ;
 //! - [`import`] : PSD, FBX (Blender), Aseprite ;
 //! - [`optimize`] : le tout appliqué à une copie des assets avant l'archive `.sepak`.
 //!
@@ -14,6 +15,7 @@
 
 pub mod atlas;
 mod error;
+pub mod folders;
 pub mod glb;
 pub mod ids;
 pub mod import;

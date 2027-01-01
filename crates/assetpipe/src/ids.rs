@@ -15,9 +15,9 @@ use se_core::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::PipeError;
 use crate::import::{ImportedFile, SourceKind, import_file};
 use crate::refs::{bases, list_files, normalize};
+use crate::{PipeError, folders};
 
 /// Fichiers texte où un lien peut être réécrit.
 const TEXT_EXTENSIONS: &[&str] = &[
@@ -50,10 +50,12 @@ const TEXT_EXTENSIONS: &[&str] = &[
 ];
 /// Extension des projets, à côté du dossier des assets.
 const PROJECT_EXTENSION: &str = "seproj";
+/// Extensions d'un sprite et de ce que le moteur en exporte à côté.
+const SPRITE: &[&str] = &["sesprite", "png", "seanim"];
 /// Longueur maximale d'un chemin entre guillemets.
 const MAX_LITERAL: usize = 260;
 
-fn invalid(what: &str, reason: impl Into<String>) -> PipeError {
+pub(crate) fn invalid(what: &str, reason: impl Into<String>) -> PipeError {
     PipeError::Invalid {
         what: what.to_owned(),
         reason: reason.into(),
@@ -67,6 +69,10 @@ pub enum FileOp {
     Write(PathBuf, Option<Vec<u8>>),
     /// Déplace un fichier.
     Move(PathBuf, PathBuf),
+    /// Crée un dossier.
+    MakeDir(PathBuf),
+    /// Retire un dossier s'il est vide.
+    RemoveDir(PathBuf),
 }
 
 /// Liens réécrits dans un fichier.
@@ -126,6 +132,15 @@ impl FilePlan {
                         std::fs::create_dir_all(dir).map_err(|e| PipeError::io(dir, &e))?;
                     }
                     std::fs::rename(from, to).map_err(|e| PipeError::io(from, &e))?;
+                }
+                FileOp::MakeDir(dir) => {
+                    std::fs::create_dir_all(dir).map_err(|e| PipeError::io(dir, &e))?;
+                }
+                FileOp::RemoveDir(dir) => {
+                    let empty = std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
+                    if empty {
+                        std::fs::remove_dir(dir).map_err(|e| PipeError::io(dir, &e))?;
+                    }
                 }
             }
         }
@@ -237,7 +252,9 @@ impl Relinker<'_> {
                 .and_then(|i| i.resolve(path))
                 .map(|p| with_clip(p.to_owned()));
         }
-        if !is_tracked(path) {
+        // Un fichier sans fiche (kit, réglages…) n'a pas d'ancien chemin à suivre : son lien
+        // doit changer ici.
+        if !is_tracked(path) && !path.contains('.') {
             return None;
         }
         let old_dir = old_file.rsplit_once('/').map_or("", |(d, _)| d);
@@ -474,7 +491,7 @@ pub fn plan_sync(assets: &Path, clean: bool) -> Result<SyncReport, PipeError> {
 }
 
 /// Chemin relatif sûr et normalisé.
-fn clean_rel(rel: &str) -> Result<String, PipeError> {
+pub(crate) fn clean_rel(rel: &str) -> Result<String, PipeError> {
     let normal = Path::new(rel)
         .components()
         .all(|c| matches!(c, std::path::Component::Normal(_)));
@@ -490,19 +507,35 @@ fn clean_rel(rel: &str) -> Result<String, PipeError> {
 
 /// Déplace ou renomme des fichiers ou des dossiers : `(de, vers)`, relatifs aux assets. Les
 /// fiches et les fichiers liés (`x.sebrain.bin`, `x.seflow`) suivent, et tous les liens du
-/// projet sont réécrits.
+/// projet sont réécrits. Un `vers` fini par « / » est le dossier d'arrivée (« / » seul : la
+/// racine des assets). Un dossier part avec ses sous-dossiers, même vides.
 ///
 /// # Errors
 /// Source absente, destination existante, chemin refusé.
 pub fn plan_move(assets: &Path, pairs: &[(String, String)]) -> Result<FilePlan, PipeError> {
     let all: BTreeSet<String> = list_files(assets)?.into_iter().collect();
     let mut plan = FilePlan::default();
+    let (mut made, mut left) = (BTreeSet::new(), BTreeSet::new());
+    let mut beside = Vec::new();
     for (from, to) in pairs {
-        let into_dir = to.ends_with('/');
-        let (from, mut to) = (clean_rel(from)?, clean_rel(to)?);
-        if into_dir {
-            let name = from.rsplit_once('/').map_or(from.as_str(), |(_, n)| n);
-            to = format!("{to}/{name}");
+        let from = clean_rel(from)?;
+        let name = from.rsplit_once('/').map_or(from.as_str(), |(_, n)| n);
+        let to = match to.strip_suffix('/') {
+            Some("") => name.to_owned(),
+            Some(dir) => format!("{}/{name}", clean_rel(dir)?),
+            None => clean_rel(to)?,
+        };
+        if from == to {
+            continue;
+        }
+        folders::check_move(&from, &to)?;
+        let is_dir = assets.join(&from).is_dir();
+        if is_dir {
+            for dir in folders::tree(assets, &from) {
+                let rest = dir.strip_prefix(&from).unwrap_or_default();
+                made.insert(format!("{to}{rest}"));
+                left.insert(dir);
+            }
         }
         let prefix = format!("{from}/");
         let mut group: Vec<(String, String)> = all
@@ -521,6 +554,30 @@ pub fn plan_move(assets: &Path, pairs: &[(String, String)]) -> Result<FilePlan, 
                     group.push((f.clone(), format!("{to}{rest}")));
                 }
             }
+            // Un sprite et ses exports : `heros.sesprite`, `heros.png`, `heros.seanim`.
+            if let (Some((old, ext)), Some((new, _))) = (from.rsplit_once('.'), to.rsplit_once('.'))
+                && SPRITE.contains(&ext)
+                && all.contains(&format!("{old}.sesprite"))
+            {
+                for ext in SPRITE {
+                    let file = format!("{old}.{ext}");
+                    if all.contains(&file) {
+                        beside.push((file, format!("{new}.{ext}")));
+                    }
+                }
+            }
+            // Images calculées d'une matière : `brique.patine/` avec `brique.sepatine`.
+            if let (Some(old), Some(new)) =
+                (from.strip_suffix(".sepatine"), to.strip_suffix(".sepatine"))
+            {
+                let (old, new) = (format!("{old}.patine"), format!("{new}.patine"));
+                for f in &all {
+                    if let Some(rest) = f.strip_prefix(&old).filter(|r| r.starts_with('/')) {
+                        group.push((f.clone(), format!("{new}{rest}")));
+                        left.insert(old.clone());
+                    }
+                }
+            }
             if let (Some(old), Some(new)) = (from.strip_suffix(".luau"), to.strip_suffix(".luau")) {
                 let flow = format!("{old}.seflow");
                 if all.contains(&flow) {
@@ -528,7 +585,7 @@ pub fn plan_move(assets: &Path, pairs: &[(String, String)]) -> Result<FilePlan, 
                 }
             }
         }
-        if group.is_empty() {
+        if group.is_empty() && !is_dir {
             let name = from.rsplit_once('/').map_or(from.as_str(), |(_, n)| n);
             let near: Vec<&str> = all
                 .iter()
@@ -540,13 +597,17 @@ pub fn plan_move(assets: &Path, pairs: &[(String, String)]) -> Result<FilePlan, 
                 what: "asset à déplacer".to_owned(),
                 path: from,
                 hint: if near.is_empty() {
-                    "aucun fichier de ce nom (voir list_assets)".to_owned()
+                    "aucun fichier de ce nom (voir asset_folders)".to_owned()
                 } else {
                     format!("fichiers proches : {}", near.join(", "))
                 },
             });
         }
         plan.moves.extend(group);
+    }
+    // Une place demandée l'emporte sur celle du fichier d'à côté.
+    for (from, to) in beside {
+        plan.moves.entry(from).or_insert(to);
     }
     plan.moves.retain(|from, to| from != to);
     let mut targets = BTreeSet::new();
@@ -569,6 +630,20 @@ pub fn plan_move(assets: &Path, pairs: &[(String, String)]) -> Result<FilePlan, 
             ));
         }
     }
+    if let Some(taken) = made.iter().find(|d| assets.join(d).is_file()) {
+        return Err(invalid(taken, "un fichier porte déjà ce nom"));
+    }
+    // Écrits dans le plan, les dossiers créés ou vidés reviennent avec l'annulation.
+    made.extend(plan.moves.values().filter_map(|to| {
+        let (dir, _) = to.rsplit_once('/')?;
+        Some(dir.to_owned())
+    }));
+    plan.ops.extend(
+        made.iter()
+            .map(|d| assets.join(d))
+            .filter(|d| !d.exists())
+            .map(FileOp::MakeDir),
+    );
     let scan = scan_assets(assets).map_err(|e| invalid("fiches d'asset", e))?;
     let metas: BTreeMap<&str, &AssetMeta> = scan
         .assets
@@ -615,6 +690,13 @@ pub fn plan_move(assets: &Path, pairs: &[(String, String)]) -> Result<FilePlan, 
         .map(|a| (a.path.clone(), a.meta.clone()))
         .collect();
     plan.write_sheets(assets, sheets, &known)?;
+    // Le plus profond d'abord.
+    plan.ops.extend(
+        left.iter()
+            .rev()
+            .filter(|d| !made.contains(*d))
+            .map(|d| FileOp::RemoveDir(assets.join(d))),
+    );
     plan.links_map = moves;
     Ok(plan)
 }

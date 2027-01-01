@@ -227,6 +227,8 @@ pub struct EditorState {
     /// Sauvegarde automatique plus récente que la scène ouverte, proposée à la restauration.
     pub autosave_offer: Option<PathBuf>,
     scene_jumps: Vec<SceneJump>,
+    /// Dernier déplacement du fichier de la scène ouverte.
+    pub(crate) scene_trail: crate::folders::Trail,
     /// Projet ouvert (phase 108) ; `None` : aucun (écran d'accueil) ou simple dossier d'assets.
     pub project: Option<crate::project::OpenProject>,
     /// Augmente à chaque changement de projet : la fenêtre recrée alors son viewport.
@@ -467,6 +469,7 @@ impl EditorState {
             autosave_interval: AUTOSAVE_INTERVAL,
             autosave_offer: None,
             scene_jumps: Vec::new(),
+            scene_trail: crate::folders::Trail::default(),
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
@@ -539,7 +542,7 @@ impl EditorState {
     }
 
     /// Relit le `.seproj` : annuler ou rétablir peut l'avoir changé sur le disque.
-    fn reread_project(&mut self) {
+    pub(crate) fn reread_project(&mut self) {
         let Some(open) = &mut self.project else {
             return;
         };
@@ -556,6 +559,7 @@ impl EditorState {
             CommandSource::Editor,
         );
         self.follow_scene_jumps();
+        self.follow_moved_scene();
         self.reread_project();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("annulé : {}", out.summary));
@@ -570,6 +574,7 @@ impl EditorState {
             CommandSource::Editor,
         );
         self.follow_scene_jumps();
+        self.follow_moved_scene();
         self.reread_project();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("rétabli : {}", out.summary));
@@ -1034,7 +1039,7 @@ impl EditorState {
         self.history.state() != self.saved_state
     }
 
-    fn mark_saved(&mut self) {
+    pub(crate) fn mark_saved(&mut self) {
         self.saved_state = self.history.state();
         self.autosaved_revision = self.history.revision();
         self.last_autosave = Instant::now();
@@ -1671,6 +1676,7 @@ impl EditorState {
             self.live_leave();
         }
         let last = self.history.last_serial();
+        let saved = !self.has_unsaved_changes();
         let capturer = &mut self.capturer;
         let mut capture = |engine: &mut Engine, req: &ScreenshotRequest| {
             at_game_quality(engine, |engine| capturer.capture(engine, req))
@@ -1691,7 +1697,17 @@ impl EditorState {
         match tool.as_str() {
             "load_scene" if replaced => self.scene_replaced(target),
             "new_scene" if replaced => self.scene_replaced(None),
-            "undo" | "redo" => self.reread_project(),
+            "undo" | "redo" => {
+                self.follow_moved_scene();
+                self.reread_project();
+            }
+            "asset_move" | "asset_organize" if replaced => {
+                self.follow_moved_scene();
+                self.reread_project();
+                if saved {
+                    self.mark_saved();
+                }
+            }
             "save_scene" => {
                 let saved = self
                     .mcp_log
