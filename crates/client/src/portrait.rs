@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use glam::{Mat4, Vec3};
 use se_character::{Character, Figure, Portrait, PortraitAsk, PortraitZone};
 use se_render::{
-    Camera3d, CompareSettings, Frame3d, HairModel, HdrImage, ImageData, LivingLook, ModelData,
-    ModelInstance, Nature, OffscreenRenderer, PathTraceSettings, PointLight, PostSettings, Quality,
-    Tonemap,
+    Camera3d, CompareSettings, Frame3d, HairModel, HdrImage, ImageData, InstanceList, LivingLook,
+    ModelData, ModelInstance, Nature, OffscreenRenderer, PathTraceSettings, PointLight,
+    PostSettings, Quality, Tonemap,
 };
 
 use crate::character_view::{CharacterSlot, push_character, resolve_characters};
@@ -95,7 +95,7 @@ impl PortraitStudio {
     ) -> anyhow::Result<Sitter> {
         let catalog = se_character::Catalog::load(&self.asset_root)?;
         let mut data: Vec<ModelData> = Vec::new();
-        let (mut posed, mut looks) = (Vec::new(), Vec::new());
+        let (mut posed, mut looks) = (InstanceList::default(), Vec::new());
         let root = &self.asset_root;
         let mut load = |path: &str| {
             let model = ModelData::from_glb_file(se_core::asset_path(root, path))?;

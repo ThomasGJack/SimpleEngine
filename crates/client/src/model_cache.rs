@@ -17,7 +17,7 @@ use se_ecs::prelude::{Added, Changed, Or, Query, With, Without};
 use se_ecs::system::SystemState;
 use se_ecs::world::{World, WorldId};
 use se_ecs::{Animator, EntityId, Heat, Material3d, Model3d, Transform3d};
-use se_render::ModelInstance;
+use se_render::{InstanceList, ModelInstance};
 
 use crate::wear_view::WornLook;
 
@@ -65,7 +65,12 @@ pub(crate) struct ModelCache {
     ready: bool,
     /// La liste est prêtée à la scène en cours et peut être rendue.
     lent: bool,
-    instances: Vec<ModelInstance>,
+    instances: InstanceList,
+    /// Liste d'une image plus ancienne : la copier sur la dernière coûte bien moins qu'une copie
+    /// neuve ([`Self::copy_of`]).
+    spare: InstanceList,
+    /// Des copies sont demandées : `spare` sert.
+    copies: bool,
     entities: Vec<Entity>,
     /// Nombre de modèles de la liste (la scène ajoute d'autres instances après eux).
     len: usize,
@@ -143,7 +148,7 @@ impl ModelCache {
         alpha: f32,
         (hidden, origin): (Option<Entity>, DVec3),
         held: &HashMap<Entity, Transform3d>,
-    ) -> Option<(Vec<ModelInstance>, Vec<Entity>)> {
+    ) -> Option<(InstanceList, Vec<Entity>)> {
         let watch = match &mut self.watch {
             Some((id, watch)) if *id == world.id() => watch,
             slot => {
@@ -233,6 +238,10 @@ impl ModelCache {
                 self.moving.push(entity);
             }
         }
+        // Ce qui a bougé autrefois serait relu à chaque image.
+        if self.instances.touched().len() > self.len / 16 + 1024 {
+            self.instances.settle(self.len);
+        }
         self.lent = true;
         Some((
             std::mem::take(&mut self.instances),
@@ -251,7 +260,7 @@ impl ModelCache {
     }
 
     /// Mémoire de la liste précédente, vidée, pour en refaire une.
-    pub(crate) fn buffers(&mut self) -> (Vec<ModelInstance>, Vec<Entity>) {
+    pub(crate) fn buffers(&mut self) -> (InstanceList, Vec<Entity>) {
         self.instances.clear();
         self.entities.clear();
         (
@@ -268,6 +277,19 @@ impl ModelCache {
         self.lent = reusable;
     }
 
+    /// Copie de `list`, qui reste à l'écran.
+    pub(crate) fn copy_of(&mut self, list: &InstanceList) -> InstanceList {
+        self.copies = true;
+        let older = if self.spare.is_empty() && !self.ready {
+            &mut self.instances
+        } else {
+            &mut self.spare
+        };
+        let mut copy = std::mem::take(older);
+        copy.follow(list);
+        copy
+    }
+
     /// `true` si la liste de la révision `revision` est attendue.
     pub(crate) fn wants(&self, revision: u64) -> bool {
         !self.ready && self.lent && revision == self.revision
@@ -278,13 +300,19 @@ impl ModelCache {
     pub(crate) fn give_back(
         &mut self,
         revision: u64,
-        instances: Vec<ModelInstance>,
+        instances: InstanceList,
         entities: Vec<Entity>,
     ) {
         if self.ready {
+            if self.copies {
+                self.spare = instances;
+            }
             return;
         }
-        self.instances = instances;
+        let older = std::mem::replace(&mut self.instances, instances);
+        if self.copies && !older.is_empty() {
+            self.spare = older;
+        }
         self.entities = entities;
         if revision != self.revision {
             return;

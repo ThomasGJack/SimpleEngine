@@ -20,9 +20,9 @@ use glam::{DVec3, Vec2, Vec3};
 use se_core::blades::{BladeSpin, Blades};
 use se_ecs::SpriteFilter;
 use se_render::{
-    AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData, ModelData,
-    ModelId, ModelInstance, PostSettings, Quality, RenderError, Renderer3d, Sprite, SpriteRenderer,
-    TextureFilter, TextureId,
+    AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData,
+    InstanceList, ModelData, ModelId, ModelInstance, PostSettings, Quality, RenderError,
+    Renderer3d, Sprite, SpriteRenderer, TextureFilter, TextureId,
 };
 use se_ui::{TextureLoader, UiFlow, UiRenderer};
 use wasm_bindgen::JsCast;
@@ -248,7 +248,7 @@ pub struct Extra3d<'a> {
     pub gpu: &'a GpuContext,
     pub three: &'a mut Renderer3d,
     pub origin: DVec3,
-    pub instances: &'a mut Vec<ModelInstance>,
+    pub instances: &'a mut InstanceList,
     pub crowd: &'a mut Vec<se_render::CrowdAgent>,
 }
 

@@ -15,8 +15,8 @@ use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::{ClothPins, WindCloth};
 use se_render::{
-    GpuContext, ImageData, MaterialData, MeshData, ModelData, ModelId, ModelInstance, Renderer3d,
-    Skeleton, Vertex3d,
+    GpuContext, ImageData, InstanceList, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
+    Renderer3d, Skeleton, Vertex3d,
 };
 use se_wind::WindField;
 
@@ -351,7 +351,7 @@ impl FlagSystem {
         moment: &Moment,
         origin: DVec3,
         detail: &mut Detail,
-        out: &mut Vec<ModelInstance>,
+        out: &mut InstanceList,
     ) {
         let owner = std::ptr::from_ref::<Renderer3d>(renderer) as usize;
         let system = join(detail);
@@ -701,7 +701,7 @@ mod tests {
         let mut system = FlagSystem::default();
         let mut detail = Detail::default();
         for frame in 0..4 {
-            let mut shown = Vec::new();
+            let mut shown = InstanceList::default();
             let moment = Moment {
                 wind: None,
                 time: f64::from(frame) / 60.0,
@@ -752,7 +752,7 @@ mod tests {
             eyes: Vec::new(),
             capture: false,
         };
-        let (mut detail, mut shown) = (Detail::default(), Vec::new());
+        let (mut detail, mut shown) = (Detail::default(), InstanceList::default());
         system.simulate(
             gpu,
             three,

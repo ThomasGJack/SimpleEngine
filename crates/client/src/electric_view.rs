@@ -8,7 +8,9 @@ use se_ecs::query::{Or, With};
 use se_ecs::world::World;
 use se_ecs::{Bolt, BulbKind, Cable, Device, Electric, EntityId, Model3d, Power, Transform3d};
 use se_net::NetId;
-use se_render::{HEAT_POINTS, HeatLook, MaterialOverride, ModelId, ModelInstance, PointLight};
+use se_render::{
+    HEAT_POINTS, HeatLook, InstanceList, MaterialOverride, ModelId, ModelInstance, PointLight,
+};
 
 /// Morceaux dessinés pour un câble qui pend.
 const SAG: usize = 12;
@@ -139,8 +141,8 @@ pub(crate) fn wires_and_bolts(
     eye: Vec3,
     origin: DVec3,
     cube: ModelId,
-) -> (Vec<ModelInstance>, Vec<PointLight>) {
-    let mut instances = Vec::new();
+) -> (InstanceList, Vec<PointLight>) {
+    let mut instances = InstanceList::default();
     let mut lights = Vec::new();
     let mut query = world.query::<(Entity, &Cable, Option<&Power>)>();
     let cables: Vec<(Entity, Cable, Option<Power>)> = query
@@ -272,7 +274,7 @@ fn strike(
     bolt: &Bolt,
     seed: u64,
     cube: ModelId,
-    instances: &mut Vec<ModelInstance>,
+    instances: &mut InstanceList,
     lights: &mut Vec<PointLight>,
 ) {
     let whole = Bolt::default().seconds;

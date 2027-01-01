@@ -18,7 +18,7 @@ use se_ecs::{
     ToolKind, Transform3d,
 };
 use se_net::NetId;
-use se_render::{MaterialOverride, ModelId, ModelInstance, PartView, machine_model};
+use se_render::{InstanceList, MaterialOverride, ModelId, ModelInstance, PartView, machine_model};
 
 /// Une chaîne a ses maillons, un tuyau sa courbe, tant qu'on les voit de moins loin (m).
 const CLOSE: f32 = 40.0;
@@ -167,7 +167,7 @@ struct Shown {
 
 struct Brush<'a> {
     pieces: Pieces,
-    out: &'a mut Vec<ModelInstance>,
+    out: &'a mut InstanceList,
 }
 
 fn look(color: [f32; 3], metallic: f32, roughness: f32) -> MaterialOverride {
@@ -311,7 +311,7 @@ impl MachineViews {
         alpha: f32,
         pieces: Pieces,
         load: &mut dyn FnMut(&str) -> anyhow::Result<ModelId>,
-        out: &mut Vec<ModelInstance>,
+        out: &mut InstanceList,
         entities: &mut Vec<Entity>,
     ) -> anyhow::Result<Vec<Entity>> {
         let clock = clock(world, alpha);
@@ -443,7 +443,7 @@ fn body(
     shown: &Shown,
     scale: Vec3,
     models: &[(PartView, ModelId)],
-    out: &mut Vec<ModelInstance>,
+    out: &mut InstanceList,
 ) {
     let still = Mat4::from_scale_rotation_translation(scale, shown.turn, shown.at);
     let turned = |a: f64| still * Mat4::from_rotation_z(a.rem_euclid(std::f64::consts::TAU) as f32);
@@ -500,7 +500,7 @@ fn planets(
     shown: &Shown,
     (sun, ring, module): (u32, u32, f32),
     load: &mut dyn FnMut(&str) -> anyhow::Result<ModelId>,
-    out: &mut Vec<ModelInstance>,
+    out: &mut InstanceList,
 ) -> anyhow::Result<()> {
     let part = PartKind::Gear {
         teeth: (ring.saturating_sub(sun) / 2).max(6),

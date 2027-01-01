@@ -427,16 +427,22 @@ impl Steady {
         let known = std::mem::take(&mut self.base);
         let before = std::mem::take(&mut self.touched);
         let len = frame.instances.len();
-        let Some((base, touched)) = (frame.unchanged).and_then(|u| u.describes(frame.instances))
-        else {
+        let Some(unchanged) = frame.unchanged.filter(|u| u.describes(frame.instances)) else {
             return Changed::All;
         };
+        let (base, touched) = unchanged.state();
+        let since = unchanged.since(known).filter(|places| {
+            let count = before.len() + places.iter().map(|p| p.len()).sum::<usize>();
+            count < len / MOST_CHANGED + 64
+        });
         let was = self.prepared.len();
-        let changed = if known == base && before.len() + touched.len() < len / MOST_CHANGED + 64 {
-            let mut places: Vec<u32> = (before.into_iter().chain(touched.iter().copied()))
-                .chain(was.min(len) as u32..len as u32)
-                .filter(|i| (*i as usize) < len)
-                .collect();
+        let changed = if let Some(since) = since {
+            let mut places: Vec<u32> = (before
+                .into_iter()
+                .chain(since.into_iter().flatten().copied()))
+            .chain(was.min(len) as u32..len as u32)
+            .filter(|i| (*i as usize) < len)
+            .collect();
             let other: Vec<bool> = (self.models.iter().zip(models))
                 .map(|(seen, m)| !m.merged && !seen.same(&ModelSeen::of(m)))
                 .collect();

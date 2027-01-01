@@ -11,7 +11,9 @@ use se_ecs::change_detection::{DetectChanges, Ref, Tick};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{RopeKind, RopeLine, Transform3d};
-use se_render::{CABLE_LAY, LINK_PITCH, MaterialOverride, ModelId, ModelInstance, ROPE_LAY};
+use se_render::{
+    CABLE_LAY, InstanceList, LINK_PITCH, MaterialOverride, ModelId, ModelInstance, ROPE_LAY,
+};
 
 /// Une corde est toronnée tant qu'on la voit de moins loin que cela, en diamètres.
 const CLOSE: f32 = 260.0;
@@ -268,7 +270,7 @@ impl RopeViews {
         (eye, origin): (Vec3, DVec3),
         now: f64,
         models: Pieces,
-        out: &mut Vec<ModelInstance>,
+        out: &mut InstanceList,
     ) {
         self.round += 1;
         let mut query = world.query::<(Entity, Ref<RopeLine>, &Transform3d)>();

@@ -317,7 +317,7 @@ impl ClothSystem {
         gpu: &GpuContext,
         renderer: &mut Renderer3d,
         slots: &[CharacterSlot],
-        instances: &mut [se_render::ModelInstance],
+        instances: &mut se_render::InstanceList,
         palette: &[Mat4],
         (origin, dt, air): (DVec3, f32, Option<(&se_wind::WindField, f64)>),
     ) {

@@ -3135,7 +3135,10 @@ impl NetApp {
         let lag = self.clock.lag();
         let position = match &mut self.shown {
             Some(shown) if !lag.is_zero() => {
-                shown.advance(picture, overlay, self.drawn_at, goal);
+                let old = shown.advance(picture, overlay, self.drawn_at, goal);
+                if let Picture::Scene3d(old) = old {
+                    old.recycle(&mut self.models);
+                }
                 if at < self.last_drawn + self.pacing.interval(self.refresh) {
                     // Le fil de rendu s'en charge à l'heure de l'image suivante.
                     self.pacing.refresh(

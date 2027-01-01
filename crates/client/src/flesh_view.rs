@@ -21,7 +21,7 @@ use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_physics::{Physics3d, QueryFilter3d};
 use se_render::{
-    Camera3d, FleshCells, GpuContext, ModelId, ModelInstance, RenderError, Renderer3d,
+    Camera3d, FleshCells, GpuContext, InstanceList, ModelId, ModelInstance, RenderError, Renderer3d,
 };
 
 use crate::study_view::{Study, skin_look, skin_piece};
@@ -363,8 +363,11 @@ impl FleshView {
         (cameras, size, dt): (&[Camera3d], (u32, u32), f32),
     ) -> Result<()> {
         // La liste d'objets peut resservir d'une image à l'autre.
-        for instance in scene.instances.iter_mut().filter(|i| i.flesh.is_some()) {
-            instance.flesh = None;
+        let fleshy = (0..)
+            .zip(&scene.instances)
+            .filter(|(_, i)| i.flesh.is_some());
+        for k in fleshy.map(|(k, _)| k).collect::<Vec<usize>>() {
+            scene.instances[k].flesh = None;
         }
         let slots = slots(scene, world, renderer);
         let mut store = open(&self.store);
@@ -602,7 +605,7 @@ impl FleshFrame {
     /// mesurée depuis `origin`) et range les cellules à dessiner.
     pub(crate) fn advance(
         &mut self,
-        lists: &mut [&mut Vec<ModelInstance>],
+        lists: &mut [&mut InstanceList],
         palette: &[Mat4],
         origin: DVec3,
         dt: f32,
@@ -748,13 +751,13 @@ impl FleshFrame {
     }
 
     /// Objets de `list` sans ceux que les vues d'étude ont ajoutés.
-    pub(crate) fn own<'a>(&self, list: &'a [ModelInstance]) -> &'a [ModelInstance] {
-        &list[..list.len().saturating_sub(self.added)]
+    pub(crate) fn own(&self, list: &[ModelInstance]) -> usize {
+        list.len().saturating_sub(self.added)
     }
 }
 
 /// Ajoute à chaque liste les formes et la peau de la vue d'étude de `held`. Renvoie leur nombre.
-fn add_study(lists: &mut [&mut Vec<ModelInstance>], slot: &Slot, held: &Held) -> usize {
+fn add_study(lists: &mut [&mut InstanceList], slot: &Slot, held: &Held) -> usize {
     let mut added = 0;
     for list in lists.iter_mut() {
         let before = list.len();

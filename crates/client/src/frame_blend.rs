@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use se_ecs::entity::Entity;
 use se_render::{
-    Camera2d, Camera3d, CrowdAgent, FrameStatus, ModelInstance, RenderError, Sprite, WindowRenderer,
+    Camera2d, Camera3d, CrowdAgent, FrameStatus, InstanceList, RenderError, Sprite, WindowRenderer,
 };
 use se_render2d::{Renderer2d, Sprite2d};
 
@@ -105,10 +105,15 @@ type Turned = (usize, [Placement; 2], [f64; 2], Vec3, Vec3);
 impl Blend3d {
     /// `None` si la scène a changé d'objets entre les deux : l'image garde son état.
     pub(crate) fn new(
-        (a, objects_a, agents_a, cameras): (&Scene3d, &[ModelInstance], &[CrowdAgent], &[Camera3d]),
+        (a, (objects_a, len), agents_a, cameras): (
+            &Scene3d,
+            (&InstanceList, usize),
+            &[CrowdAgent],
+            &[Camera3d],
+        ),
         (b, agents_b): (&Scene3d, &[CrowdAgent]),
     ) -> Option<Self> {
-        if a.entities != b.entities || objects_a.len() != b.instances.len() {
+        if a.entities != b.entities || len != b.instances.len() {
             return None;
         }
         let mut objects = Vec::new();
@@ -118,7 +123,19 @@ impl Blend3d {
         let wheels = (a.wheels.iter())
             .filter_map(|w| Some(turn_between(w, *turning.get(&w.index)?, |m| *m)))
             .collect();
-        for (i, (x, y)) in objects_a.iter().zip(&b.instances).enumerate() {
+        let compared = objects_a.may_differ(&b.instances).map(|mut places| {
+            places.retain(|i| (*i as usize) < len);
+            places
+        });
+        let compared = compared.unwrap_or_else(|| {
+            moving_places(len, |i| {
+                let (x, y) = (&objects_a[i], &b.instances[i]);
+                x.transform != y.transform || x.pose.is_some()
+            })
+        });
+        for i in compared {
+            let i = i as usize;
+            let (x, y) = (&objects_a[i], &b.instances[i]);
             if turning.contains_key(&i) {
                 continue;
             }
@@ -169,7 +186,7 @@ impl Blend3d {
             .zip(&b.billboards)
             .enumerate()
             .filter(|(_, (x, y))| x.entity == y.entity)
-            .map(|(i, (x, y))| (objects_a.len() + i, x.position, y.position))
+            .map(|(i, (x, y))| (len + i, x.position, y.position))
             .collect();
         let lights = lamps_between(a, b, Vec3::ZERO);
         let cameras = cameras
@@ -206,15 +223,10 @@ impl Blend3d {
     /// Phase 122, jeu en réseau : de l'image montrée vers la suivante, dont la liste d'objets
     /// peut différer. Un objet nouveau apparaît à sa place ; un objet disparu n'est plus là.
     pub(crate) fn following(
-        (a, shown, agents_a, cameras_a): (
+        (a, shown, agents_a, cameras_a): (&Scene3d, &[InstanceList], &[CrowdAgent], &[Camera3d]),
+        (b, (objects_b, len_b), agents_b, cameras_b): (
             &Scene3d,
-            &[Vec<ModelInstance>],
-            &[CrowdAgent],
-            &[Camera3d],
-        ),
-        (b, objects_b, agents_b, cameras_b): (
-            &Scene3d,
-            &[ModelInstance],
+            (&InstanceList, usize),
             &[CrowdAgent],
             &[Camera3d],
         ),
@@ -227,16 +239,7 @@ impl Blend3d {
         };
         // État montré : les listes des vues, que `apply` déplace.
         let shown = shown.first().unwrap_or(&a.instances);
-        // Une entité peut avoir plusieurs instances (pièces d'un personnage) : on les suit
-        // dans leur ordre.
-        let mut before: HashMap<(Entity, u32), usize> = HashMap::with_capacity(a.entities.len());
-        let mut seen: HashMap<Entity, u32> = HashMap::new();
-        for (i, &entity) in a.entities.iter().enumerate() {
-            let rank = seen.entry(entity).or_default();
-            before.insert((entity, *rank), i);
-            *rank += 1;
-        }
-        seen.clear();
+        let origins = Origins::new(&a.entities, &b.entities);
         let mut objects = Vec::new();
         let mut exact = Vec::new();
         let mut poses = Vec::new();
@@ -244,17 +247,35 @@ impl Blend3d {
         let mut wheels = Vec::new();
         let mut palette = pairs(&b.joint_palette, &b.joint_palette);
         let mut morphs = pairs(&b.morph_weights, &b.morph_weights);
-        for (i, (&entity, y)) in b.entities.iter().zip(objects_b).enumerate() {
-            let rank = seen.entry(entity).or_default();
-            let key = (entity, *rank);
-            *rank += 1;
-            let Some(k) = before.get(&key) else {
+        // Même liste, mesurée du même point : seuls les objets changés sont comparés.
+        let compared = (a.entities == b.entities && shift == Vec3::ZERO)
+            .then(|| shown.may_differ(objects_b))
+            .flatten();
+        let count = len_b.min(b.entities.len());
+        let compared = compared.unwrap_or_else(|| {
+            moving_places(count, |i| {
+                let y = &objects_b[i];
+                let x = origins.of(i).and_then(|k| shown.get(k));
+                x.is_some_and(|x| {
+                    moved(&x.transform) != y.transform
+                        || y.pose.is_some()
+                        || y.joints.is_some()
+                        || y.morph_weights.is_some()
+                })
+            })
+        });
+        for i in compared {
+            let i = i as usize;
+            if i >= count {
+                continue;
+            }
+            let (Some(k), y) = (origins.of(i), &objects_b[i]) else {
                 continue;
             };
-            let Some(x) = shown.get(*k).filter(|x| x.model == y.model) else {
+            let Some(x) = shown.get(k).filter(|x| x.model == y.model) else {
                 continue;
             };
-            if let (Some(from), Some(to)) = (turned.get(k), turning.get(&i)) {
+            if let (Some(from), Some(to)) = (turned.get(&k), turning.get(&i)) {
                 wheels.push(turn_between(from, to, moved));
                 continue;
             }
@@ -309,7 +330,7 @@ impl Blend3d {
             .billboards
             .iter()
             .enumerate()
-            .filter_map(|(i, y)| Some((objects_b.len() + i, *sprites.get(&y.entity)?, y.position)))
+            .filter_map(|(i, y)| Some((len_b + i, *sprites.get(&y.entity)?, y.position)))
             .collect();
         let lights = lamps_between(a, b, shift);
         let cameras = if cameras_a.len() == cameras_b.len() {
@@ -337,7 +358,7 @@ impl Blend3d {
     }
 
     /// Remet dans `list` la place exacte des objets, telle que lue dans le monde.
-    pub(crate) fn put_back(&self, list: &mut [ModelInstance]) {
+    pub(crate) fn put_back(&self, list: &mut InstanceList) {
         for ((i, ..), exact) in self.objects.iter().zip(&self.exact) {
             if let Some(o) = list.get_mut(*i) {
                 o.transform = *exact;
@@ -352,7 +373,7 @@ impl Blend3d {
         scene: &mut Scene3d,
         agents: &mut [CrowdAgent],
         views: &mut [(se_render::ViewRect, Camera3d)],
-        instances: &mut [Vec<ModelInstance>],
+        instances: &mut [InstanceList],
     ) {
         for list in instances {
             for (i, a, b) in &self.objects {
@@ -410,6 +431,89 @@ impl Blend3d {
         }
         for ((_, camera), (a, b)) in views.iter_mut().zip(&self.cameras) {
             *camera = mix_camera(a, b, t);
+        }
+    }
+}
+
+/// Places de `0..count` qui remplissent `test`, dans l'ordre, lues sur tous les cœurs.
+fn moving_places(count: usize, test: impl Fn(usize) -> bool + Sync) -> Vec<u32> {
+    const PART: usize = 4096;
+    let parts: Vec<usize> = (0..count).step_by(PART).collect();
+    se_core::par_map(&parts, 1, |_, &start| {
+        let places = start..(start + PART).min(count);
+        places
+            .filter(|&i| test(i))
+            .map(|i| i as u32)
+            .collect::<Vec<_>>()
+    })
+    .concat()
+}
+
+/// D'où vient chaque objet de la liste `b` dans la liste `a` : la même entité, et le même rang
+/// parmi ses pièces. Une table ne sert que là où les deux listes diffèrent.
+struct Origins {
+    /// Objets semblables au début, puis place où commence la fin semblable de `b`.
+    start: usize,
+    end: usize,
+    /// Places de `a` moins places de `b`, à la fin.
+    shift: isize,
+    middle: HashMap<usize, usize>,
+}
+
+impl Origins {
+    fn new(a: &[Entity], b: &[Entity]) -> Self {
+        let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        let (rest_a, rest_b) = (&a[start..], &b[start..]);
+        let same = (rest_a.iter().rev().zip(rest_b.iter().rev()))
+            .take_while(|(x, y)| x == y)
+            .count();
+        let (mut end_a, mut end_b) = (a.len() - same, b.len() - same);
+        // Une entité a plusieurs pièces : si leur nombre change au milieu, leurs rangs changent
+        // aussi à la fin.
+        let mut counts: HashMap<Entity, i64> = HashMap::new();
+        for e in &a[start..end_a] {
+            *counts.entry(*e).or_default() += 1;
+        }
+        for e in &b[start..end_b] {
+            *counts.entry(*e).or_default() -= 1;
+        }
+        counts.retain(|_, n| *n != 0);
+        let bit = |e: &Entity| 1_u64 << (e.index_u32() % 64);
+        let bits = counts.keys().fold(0, |bits, e| bits | bit(e));
+        if (b[end_b..].iter()).any(|e| bits & bit(e) != 0 && counts.contains_key(e)) {
+            (end_a, end_b) = (a.len(), b.len());
+        }
+        let ranked = |list: &[Entity]| {
+            let mut seen: HashMap<Entity, u32> = HashMap::new();
+            let mut ranks = Vec::with_capacity(list.len());
+            for e in list {
+                let rank = seen.entry(*e).or_default();
+                ranks.push((*e, *rank));
+                *rank += 1;
+            }
+            ranks
+        };
+        let before: HashMap<(Entity, u32), usize> = (ranked(&a[start..end_a]).into_iter())
+            .zip(start..)
+            .collect();
+        let middle = (ranked(&b[start..end_b]).into_iter().zip(start..))
+            .filter_map(|(key, i)| Some((i, *before.get(&key)?)))
+            .collect();
+        Self {
+            start,
+            end: end_b,
+            shift: end_a as isize - end_b as isize,
+            middle,
+        }
+    }
+
+    fn of(&self, i: usize) -> Option<usize> {
+        if i < self.start {
+            Some(i)
+        } else if i >= self.end {
+            i.checked_add_signed(self.shift)
+        } else {
+            self.middle.get(&i).copied()
         }
     }
 }
@@ -636,15 +740,17 @@ impl Shown {
 
     /// Phase 122, jeu en réseau : `picture` est le nouvel état du monde, à la position `goal`.
     /// L'affichage y va depuis la position `drawn`, où l'image a été dessinée en dernier.
+    ///
+    /// Renvoie l'image qui était à l'écran : sa liste d'objets peut resservir.
     pub fn advance(
         &mut self,
         picture: Picture,
         overlay: Option<(Camera2d, Vec<Sprite>)>,
         drawn: f64,
         goal: f64,
-    ) {
+    ) -> Picture {
         let t = self.progress(drawn);
-        self.picture = match (&self.picture, picture) {
+        let picture = match (&self.picture, picture) {
             (Picture::Scene3d(old), Picture::Scene3d(mut new)) => {
                 new.follow(old);
                 Picture::Scene3d(new)
@@ -683,6 +789,7 @@ impl Shown {
         self.overlay = overlay;
         self.at = drawn;
         self.goal = Some(goal);
+        std::mem::replace(&mut self.picture, picture)
     }
 
     /// Avancement (0 à 1) vers l'état suivant à la position `at`.
@@ -844,7 +951,16 @@ mod tests {
         };
         let (mut shown, next, wanted) = (at(0.2), at(1.0), at(0.6));
         let cameras = [shown.camera.unwrap()];
-        let blend = Blend3d::new((&shown, &shown.instances, &[], &cameras), (&next, &[])).unwrap();
+        let blend = Blend3d::new(
+            (
+                &shown,
+                (&shown.instances, shown.instances.len()),
+                &[],
+                &cameras,
+            ),
+            (&next, &[]),
+        )
+        .unwrap();
         assert_eq!(blend.objects.len(), 1, "un seul objet bouge");
         let mut views = vec![(se_render::ViewRect::FULL, cameras[0])];
         let mut instances = vec![shown.instances.clone()];
@@ -865,7 +981,18 @@ mod tests {
         };
         let more =
             crate::view3d::collect_3d(&mut world, &registry, 1.0, &mut models, &mut load).unwrap();
-        assert!(Blend3d::new((&shown, &shown.instances, &[], &cameras), (&more, &[])).is_none());
+        assert!(
+            Blend3d::new(
+                (
+                    &shown,
+                    (&shown.instances, shown.instances.len()),
+                    &[],
+                    &cameras
+                ),
+                (&more, &[])
+            )
+            .is_none()
+        );
     }
 
     /// Jeu en réseau : la liste d'objets change d'un état à l'autre ; chacun repart de l'endroit
@@ -897,14 +1024,15 @@ mod tests {
         let mut next = read(&mut world);
         // La voiture a été dessinée en x = 2 (image intermédiaire).
         let mut drawn = vec![shown.instances.clone()];
-        for o in &mut drawn[0] {
+        for k in 0..drawn[0].len() {
+            let o = &mut drawn[0][k];
             if o.transform.w_axis.x < 5.0 {
                 o.transform.w_axis.x = 2.0;
             }
         }
         let blend = Blend3d::following(
             (&shown, &drawn, &[], &[]),
-            (&next, &next.instances, &[], &[]),
+            (&next, (&next.instances, next.instances.len()), &[], &[]),
         );
         let mut instances = vec![next.instances.clone()];
         let mut place = |t: f32| {
@@ -916,6 +1044,36 @@ mod tests {
         assert_eq!(place(0.0), [2.0, 5.0]);
         assert_eq!(place(0.5), [2.5, 5.0]);
         assert_eq!(place(1.0), [3.0, 5.0]);
+    }
+
+    /// Suivre les objets d'une liste à l'autre donne la même chose qu'une table complète.
+    #[test]
+    fn origins_are_those_of_a_full_table() {
+        let mut seed = 3_u32;
+        let mut draw = |n: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as usize % n
+        };
+        let entity = |k: usize| Entity::from_raw_u32(k as u32).unwrap();
+        for _ in 0..500 {
+            let mut a: Vec<Entity> = (0..20).map(|k| entity(k / (1 + k % 3))).collect();
+            let mut b = a.clone();
+            for _ in 0..draw(5) {
+                let list = if draw(2) == 0 { &mut a } else { &mut b };
+                let at = draw(list.len());
+                match draw(3) {
+                    0 => list.insert(at, entity(draw(25))),
+                    1 => drop(list.remove(at)),
+                    _ => list[at] = entity(draw(25)),
+                }
+            }
+            let origins = Origins::new(&a, &b);
+            for i in 0..b.len() {
+                let rank = b[..i].iter().filter(|e| **e == b[i]).count();
+                let same = (0..a.len()).filter(|k| a[*k] == b[i]);
+                assert_eq!(origins.of(i), same.into_iter().nth(rank), "{a:?} {b:?} {i}");
+            }
+        }
     }
 
     #[test]

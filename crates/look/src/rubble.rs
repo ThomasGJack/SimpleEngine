@@ -21,8 +21,8 @@ use se_ecs::world::World;
 use se_ecs::{Material3d, Model3d, Transform3d, local_origin};
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
-    GpuContext, MaterialData, MeshData, ModelData, ModelId, ModelInstance, RenderError, Renderer3d,
-    Vertex3d,
+    GpuContext, InstanceList, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
+    RenderError, Renderer3d, Vertex3d,
 };
 
 use crate::bench::{BenchView, Wanted, paints};
@@ -38,7 +38,7 @@ pub struct RubbleScene<'a> {
     /// Point du monde d'où l'image est mesurée.
     pub origin: DVec3,
     /// Modèles à dessiner.
-    pub instances: &'a mut Vec<ModelInstance>,
+    pub instances: &'a mut InstanceList,
     /// Entité de chaque modèle (même ordre que `instances`).
     pub entities: &'a mut Vec<Entity>,
     /// Shaders de matériau demandés : indice dans `instances`, chemin.

@@ -14,8 +14,8 @@ use se_render::grains::{GrainLaw, GrainMatter};
 
 use crate::grain_view::{Mover, Movers, Opened, Zone};
 use se_render::{
-    DetailVertex, GpuContext, ImageData, MaterialData, MaterialMaps, MeshData, ModelData, ModelId,
-    ModelInstance, Renderer3d, Skeleton, TextureMap, UvPlace, Vertex3d,
+    DetailVertex, GpuContext, ImageData, InstanceList, MaterialData, MaterialMaps, MeshData,
+    ModelData, ModelId, ModelInstance, Renderer3d, Skeleton, TextureMap, UvPlace, Vertex3d,
 };
 
 /// Côté d'un morceau (colonnes).
@@ -71,7 +71,7 @@ pub(crate) fn draw(
     (eye, origin): (Vec3, DVec3),
     (instant, alpha): (f64, f32),
     all: bool,
-    out: &mut Vec<ModelInstance>,
+    out: &mut InstanceList,
 ) {
     let mut query = world.query::<(Entity, &LooseGround, &Transform3d, Option<&GroundBed>)>();
     let none = query.iter(world).next().is_none();
@@ -166,7 +166,7 @@ impl LooseView {
         id: (usize, Entity),
         ground: &GroundBed,
         seen: &Seen<'_>,
-        out: &mut Vec<ModelInstance>,
+        out: &mut InstanceList,
     ) -> Result<()> {
         let (eye, origin, all) = (seen.eye, seen.origin, seen.all);
         let bed = &ground.bed;

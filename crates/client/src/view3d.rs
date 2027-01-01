@@ -17,8 +17,8 @@ use se_ecs::{
 };
 use se_render::{
     AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, GpuContext,
-    GrassPatch, ImageData, ModelData, ModelId, ModelInstance, OffscreenRenderer, PointLight,
-    PostSettings, Quality, ReflectionProbe, RenderError, Renderer3d, ScatterInstance,
+    GrassPatch, ImageData, InstanceList, ModelData, ModelId, ModelInstance, OffscreenRenderer,
+    PointLight, PostSettings, Quality, ReflectionProbe, RenderError, Renderer3d, ScatterInstance,
     ScatterSettings, Sky, WaterSurface, WindowRenderer,
 };
 use se_render2d::{Facing, billboard_matrix};
@@ -1257,7 +1257,7 @@ pub struct Scene3d {
     /// Soleil (celui par défaut si la scène n'a pas de `DirectionalLight`).
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
-    pub instances: Vec<ModelInstance>,
+    pub instances: InstanceList,
     /// Réglages de rendu de la scène (premier composant `RenderSettings` trouvé).
     pub settings: Option<RenderSettings>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
@@ -1877,9 +1877,9 @@ impl Scene3d {
     /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`. Sans sprite 2.5D, la
     /// liste n'est pas recopiée.
     #[must_use]
-    pub fn all_instances(&self, eye: Vec3) -> std::borrow::Cow<'_, [ModelInstance]> {
+    pub fn all_instances(&self, eye: Vec3) -> std::borrow::Cow<'_, InstanceList> {
         if self.billboards.is_empty() {
-            return self.instances.as_slice().into();
+            return std::borrow::Cow::Borrowed(&self.instances);
         }
         let mut out = self.instances.clone();
         out.extend(self.billboards.iter().map(|b| ModelInstance {
@@ -1893,7 +1893,7 @@ impl Scene3d {
             flesh: None,
             living: None,
         }));
-        out.into()
+        std::borrow::Cow::Owned(out)
     }
 }
 
@@ -1990,7 +1990,7 @@ impl Scene3d {
     pub(crate) fn view_instances(
         &self,
         views: &[(se_render::ViewRect, Camera3d)],
-    ) -> Vec<std::borrow::Cow<'_, [ModelInstance]>> {
+    ) -> Vec<std::borrow::Cow<'_, InstanceList>> {
         let shared = self.billboards.is_empty();
         views
             .iter()
@@ -2011,7 +2011,7 @@ impl Scene3d {
     pub(crate) fn frames<'a>(
         &'a self,
         views: &[(se_render::ViewRect, Camera3d)],
-        instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
+        instances: &'a [std::borrow::Cow<'a, InstanceList>],
         (agents, movers): (&'a [se_render::CrowdAgent], &'a [se_render::Mover]),
         panels: &'a [Vec<se_render::Panel3d>],
         settings: &FrameSettings,
@@ -2052,6 +2052,7 @@ impl Scene3d {
                         style: self.style,
                         upscaling: settings.upscaling,
                         origin: self.origin,
+                        unchanged: Some((&**instances).into()),
                         panels: panels.get(i).map_or(&[], Vec::as_slice),
                         ..se_render::Frame3d::new(*camera, instances)
                     }
@@ -2174,7 +2175,7 @@ where
         photo: None,
         views: Vec::new(),
         light: DirectionalLight::default(),
-        instances: Vec::new(),
+        instances: InstanceList::default(),
         settings: None,
         billboards: Vec::new(),
         animations: Vec::new(),
@@ -2490,6 +2491,7 @@ where
     if collected {
         // Un shader change l'image sans changer de composant.
         let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
+        scene.instances.settle(still);
         models.kept.remember(still, moving, reusable);
         models.trees.refresh();
     }
@@ -3283,7 +3285,7 @@ pub struct WindowFrame {
     views: Vec<(se_render::ViewRect, Camera3d)>,
     /// Une liste par vue, que les images intermédiaires déplacent ; une seule, prise à la
     /// scène, quand les vues partagent leurs objets.
-    instances: Vec<Vec<ModelInstance>>,
+    instances: Vec<InstanceList>,
     /// Écrans posés dans la scène, une liste par vue (phase 144).
     panels: Vec<Vec<se_render::Panel3d>>,
     settings: FrameSettings,
@@ -3299,14 +3301,14 @@ impl WindowFrame {
     /// Nombre d'objets et de personnages.
     #[must_use]
     pub fn object_count(&self) -> usize {
-        self.instances.first().map_or(0, Vec::len) + self.agents.len()
+        self.instances.first().map_or(0, |list| list.len()) + self.agents.len()
     }
 
     /// Objets de la scène, sans les sprites tournés vers la caméra.
-    fn objects(&self) -> &[ModelInstance] {
+    fn objects(&self) -> (&InstanceList, usize) {
         match self.instances.first() {
-            Some(list) if self.scene.billboards.is_empty() => self.scene.flesh.own(list),
-            _ => &self.scene.instances,
+            Some(list) if self.scene.billboards.is_empty() => (list, self.scene.flesh.own(list)),
+            _ => (&self.scene.instances, self.scene.instances.len()),
         }
     }
 
@@ -3331,12 +3333,17 @@ impl WindowFrame {
         if !models.kept.wants(self.scene.revision) {
             return;
         }
-        let mut list = self.objects().to_vec();
-        if self.scene.billboards.is_empty()
-            && let Some(blend) = &self.blend
-        {
-            blend.put_back(&mut list);
-        }
+        let list = match self.instances.first() {
+            Some(list) if self.scene.billboards.is_empty() => {
+                let mut list = models.kept.copy_of(list);
+                list.truncate(self.scene.flesh.own(&list));
+                if let Some(blend) = &self.blend {
+                    blend.put_back(&mut list);
+                }
+                list
+            }
+            _ => models.kept.copy_of(&self.scene.instances),
+        };
         models
             .kept
             .give_back(self.scene.revision, list, self.scene.entities.clone());
@@ -3347,7 +3354,7 @@ impl WindowFrame {
         let instances: Vec<_> = self
             .instances
             .iter()
-            .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
+            .map(|list| std::borrow::Cow::Borrowed(list))
             .collect();
         draw(&self.scene.frames(
             &self.views,
@@ -3494,7 +3501,7 @@ impl WindowFrame {
 
     /// Avance la chair jusqu'à l'image qui va être dessinée.
     fn move_flesh(&mut self, dt: f32) {
-        let mut lists: Vec<&mut Vec<ModelInstance>> = self.instances.iter_mut().collect();
+        let mut lists: Vec<&mut InstanceList> = self.instances.iter_mut().collect();
         let scene = &mut self.scene;
         let places = crate::flesh_view::Places::Between;
         scene

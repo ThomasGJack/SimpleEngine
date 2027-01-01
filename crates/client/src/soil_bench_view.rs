@@ -14,7 +14,7 @@ use se_ecs::{SoilBench, SoilKind, SoilTrial, Transform3d};
 use se_grains::Shape;
 use se_grains::bench::{Asked, SoilTest, ask, shown_time, trail};
 use se_render::grains::GrainView;
-use se_render::{GpuContext, ModelData, ModelId, ModelInstance, Renderer3d};
+use se_render::{GpuContext, InstanceList, ModelData, ModelId, ModelInstance, Renderer3d};
 
 use crate::loose_view::{PATCH, sample};
 use crate::soil_live::{SLOWEST, SoilLive, starts};
@@ -70,7 +70,7 @@ pub(crate) fn draw(
     renderer: &mut Renderer3d,
     (clock, origin): (f64, DVec3),
     capture: bool,
-    out: &mut Vec<ModelInstance>,
+    out: &mut InstanceList,
 ) {
     let mut query = world.query::<(Entity, &SoilBench, &Transform3d)>();
     let benches: Vec<(Entity, SoilBench, Transform3d)> =
@@ -152,7 +152,7 @@ impl SoilBenchView {
         bench: &SoilBench,
         place: &Transform3d,
         (clock, origin, capture, pace): (f64, DVec3, bool, f32),
-        out: &mut Vec<ModelInstance>,
+        out: &mut InstanceList,
     ) -> Result<()> {
         // Un réglage impossible est expliqué par l'inspecteur et les outils.
         let Ok(test) = SoilTest::of(bench) else {
@@ -266,7 +266,7 @@ impl SoilBenchView {
 }
 
 /// Le bac : un fond, et des parois basses autour d'une couche.
-fn tray(parts: &Parts, base: Mat4, size: Vec3, trial: SoilTrial, out: &mut Vec<ModelInstance>) {
+fn tray(parts: &Parts, base: Mat4, size: Vec3, trial: SoilTrial, out: &mut InstanceList) {
     let mut slab = |at: Vec3, size: Vec3| {
         let local = Mat4::from_scale_rotation_translation(size, Quat::IDENTITY, at);
         out.push(ModelInstance::new(parts.tray, base * local));
@@ -291,7 +291,7 @@ fn solids(
     base: Mat4,
     shapes: &[Shape],
     poses: &[(Vec3, Quat)],
-    out: &mut Vec<ModelInstance>,
+    out: &mut InstanceList,
 ) {
     let mut add = |model, at: Vec3, turn: Quat, size: Vec3| {
         let local = Mat4::from_scale_rotation_translation(size, turn, at);

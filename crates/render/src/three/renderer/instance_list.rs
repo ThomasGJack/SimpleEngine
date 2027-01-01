@@ -7,6 +7,7 @@
 
 use std::ops::{Deref, Index, IndexMut};
 use std::slice::SliceIndex;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::ModelInstance;
@@ -27,6 +28,8 @@ pub struct InstanceList {
     touched: Vec<u32>,
     /// Un bit par place notée dans `touched`.
     noted: Vec<u64>,
+    /// Référence d'avant [`Self::settle`], et ce qui en différait alors.
+    before: Option<(u64, Arc<[u32]>)>,
 }
 
 impl Default for InstanceList {
@@ -36,6 +39,7 @@ impl Default for InstanceList {
             base: fresh_base(),
             touched: Vec::new(),
             noted: Vec::new(),
+            before: None,
         }
     }
 }
@@ -53,9 +57,11 @@ impl InstanceList {
         }
     }
 
-    /// Le contenu actuel des `len` premières places devient la référence.
+    /// Le contenu actuel des `len` premières places devient la référence. Qui connaissait celle
+    /// d'avant sait encore ce qui en diffère.
     pub fn settle(&mut self, len: usize) {
-        self.base = fresh_base();
+        let touched = self.touched.as_slice().into();
+        self.before = Some((std::mem::replace(&mut self.base, fresh_base()), touched));
         self.touched.clear();
         self.noted.clear();
         for place in len..self.items.len() {
@@ -74,6 +80,47 @@ impl InstanceList {
     #[must_use]
     pub fn touched(&self) -> &[u32] {
         &self.touched
+    }
+
+    /// Devient une copie de `other`. Quand les deux ont la même référence, seules les places
+    /// changées sont recopiées.
+    pub fn follow(&mut self, other: &Self) {
+        let Some(places) = Unchanged::from(other).since(self.base) else {
+            self.clone_from(other);
+            return;
+        };
+        self.items.truncate(other.items.len());
+        let (shared, more) = other.items.split_at(self.items.len());
+        for &k in self.touched.iter().chain(places.into_iter().flatten()) {
+            let k = k as usize;
+            if let (Some(to), Some(from)) = (self.items.get_mut(k), shared.get(k)) {
+                *to = *from;
+            }
+        }
+        self.items.extend_from_slice(more);
+        self.base = other.base;
+        self.touched.clone_from(&other.touched);
+        self.noted.clone_from(&other.noted);
+        self.before.clone_from(&other.before);
+    }
+
+    /// Places communes aux deux listes où elles peuvent différer, triées ; `None` : aucune
+    /// référence commune, tout est à comparer.
+    #[must_use]
+    pub fn may_differ(&self, other: &Self) -> Option<Vec<u32>> {
+        let (mine, theirs) = (Unchanged::from(self), Unchanged::from(other));
+        let (places, rest) = match theirs.since(self.base) {
+            Some(places) => (places, mine.touched),
+            None => (mine.since(other.base)?, theirs.touched),
+        };
+        let shared = self.len().min(other.len());
+        let mut places: Vec<u32> = (places.into_iter().flatten().chain(rest))
+            .copied()
+            .filter(|k| (*k as usize) < shared)
+            .collect();
+        places.sort_unstable();
+        places.dedup();
+        Some(places)
     }
 
     /// Ajoute un objet à la fin.
@@ -106,8 +153,11 @@ impl InstanceList {
 
     /// Vide la liste en gardant sa mémoire.
     pub fn clear(&mut self) {
+        *self = Self {
+            items: std::mem::take(&mut self.items),
+            ..Self::default()
+        };
         self.items.clear();
-        self.settle(0);
     }
 
     /// Prévoit la place de `more` objets de plus.
@@ -171,6 +221,15 @@ impl<'a> IntoIterator for &'a InstanceList {
     }
 }
 
+impl IntoIterator for InstanceList {
+    type Item = ModelInstance;
+    type IntoIter = std::vec::IntoIter<ModelInstance>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter()
+    }
+}
+
 impl PartialEq for InstanceList {
     fn eq(&self, other: &Self) -> bool {
         self.items == other.items
@@ -184,6 +243,7 @@ pub struct Unchanged<'a> {
     of: &'a [ModelInstance],
     base: u64,
     touched: &'a [u32],
+    before: Option<(u64, &'a [u32])>,
 }
 
 impl<'a> From<&'a InstanceList> for Unchanged<'a> {
@@ -192,14 +252,32 @@ impl<'a> From<&'a InstanceList> for Unchanged<'a> {
             of: list,
             base: list.base,
             touched: &list.touched,
+            before: list
+                .before
+                .as_ref()
+                .map(|(base, touched)| (*base, &**touched)),
         }
     }
 }
 
 impl<'a> Unchanged<'a> {
-    /// Référence et places changées, si `instances` est bien la liste décrite.
-    pub(super) fn describes(&self, instances: &[ModelInstance]) -> Option<(u64, &'a [u32])> {
-        std::ptr::eq(self.of, instances).then_some((self.base, self.touched))
+    /// `instances` est bien la liste décrite.
+    pub(super) fn describes(&self, instances: &[ModelInstance]) -> bool {
+        std::ptr::eq(self.of, instances)
+    }
+
+    /// Référence et places qui en diffèrent.
+    pub(super) fn state(&self) -> (u64, &'a [u32]) {
+        (self.base, self.touched)
+    }
+
+    /// Places qui peuvent différer de la référence `known`, si elle est encore connue.
+    pub(super) fn since(&self, known: u64) -> Option<[&'a [u32]; 2]> {
+        match self.before {
+            _ if known == self.base => Some([self.touched, &[]]),
+            Some((base, earlier)) if known == base => Some([self.touched, earlier]),
+            _ => None,
+        }
     }
 }
 
@@ -240,10 +318,14 @@ mod tests {
                     }
                 }
             }
-            if a.base() == b.base() {
+            let mut copy = b.clone();
+            copy.follow(&a);
+            assert_eq!(copy, a, "étape {step}");
+            assert_eq!(copy.touched(), a.touched());
+            for places in [a.may_differ(&b), b.may_differ(&a)].into_iter().flatten() {
                 for (i, (p, q)) in a.iter().zip(&b).enumerate() {
-                    let noted = |l: &InstanceList| l.touched().contains(&(i as u32));
-                    assert!(p == q || noted(&a) || noted(&b), "étape {step}, place {i}");
+                    let noted = places.contains(&(i as u32));
+                    assert!(p == q || noted, "étape {step}, place {i}");
                 }
             }
         }
