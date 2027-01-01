@@ -18,6 +18,9 @@
 //! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 (phase 24) ;
 //! - `--still` (avec `--png`) : une image isolée, sans TAA (lumières visées = les plus fortes) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre) ;
+//! - `--frames N` (avec `--png`, défaut 24) : images calculées avant d'écrire la dernière ;
+//!   La seconde moitié donne aussi les temps de la carte graphique, passe par passe ;
+//! - `--moving` (avec `--png`) : la caméra avance pendant ces images, comme dans le jeu ;
 //! - `--set chemin=valeur` (répétable) : surcharge d'un réglage du préréglage, chemin JSON de
 //!   `PostSettings` (ex. `--set lueur.cascades=2 --set shadows.filter=\"pcf\"`), pour isoler
 //!   ce qui coûte entre deux préréglages ;
@@ -51,6 +54,8 @@ struct Options {
     fsr: Option<f32>,
     poles: bool,
     still: bool,
+    frames: u32,
+    moving: bool,
     overrides: Vec<(String, serde_json::Value)>,
     eye_height: f32,
     /// Réglages effectifs (préréglage + options), calculés une fois.
@@ -72,6 +77,8 @@ fn options() -> Result<Options> {
         fsr: None,
         poles: true,
         still: false,
+        frames: 24,
+        moving: false,
         overrides: Vec::new(),
         eye_height: 6.0,
         settings: PostSettings::default(),
@@ -94,6 +101,8 @@ fn options() -> Result<Options> {
             "--off" => o.off = true,
             "--no-poles" => o.poles = false,
             "--still" => o.still = true,
+            "--frames" => o.frames = args.next().context("--frames N")?.parse()?,
+            "--moving" => o.moving = true,
             "--set" => {
                 let text = args.next().context("--set chemin=valeur")?;
                 let (path, value) = text
@@ -116,7 +125,7 @@ fn options() -> Result<Options> {
             }
             other => bail!(
                 "option inconnue « {other} » ; options : --lights N, --quality Q, --rays N, --steps N, \
-                 --off, --no-poles, --still, --seconds S, --no-vsync, --sky, --size LxH, --fsr S, --png F, \
+                 --off, --no-poles, --still, --frames N, --moving, --seconds S, --no-vsync, --sky, --size LxH, --fsr S, --png F, \
                  --set chemin=valeur, --eye-height H"
             ),
         }
@@ -444,11 +453,40 @@ fn main() -> Result<()> {
         let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
         let instances = city(cube, o.poles);
         let lights = lights(o.lights);
-        // 24 images continues (caméra fixe) : le TAA a le temps de débruiter.
-        let mut image = r.render_3d(&frame(&o, &instances, &lights, 0.0, !o.still))?;
-        for _ in 0..if o.still { 0 } else { 23 } {
-            image = r.render_3d(&frame(&o, &instances, &lights, 0.0, true))?;
+        // Images continues : le TAA et le lissage des rayons ont le temps de débruiter. La
+        // dernière est toujours vue du même endroit, caméra en mouvement ou non.
+        let count = if o.still { 1 } else { o.frames.max(1) };
+        let mut image = None;
+        let (mut gpu_ms, mut passes) = (0.0, Vec::<(String, f64)>::new());
+        let timed = count / 2;
+        for k in 1..=count {
+            let t = if o.moving {
+                10.0 - (count - k) as f32 / 60.0
+            } else {
+                0.0
+            };
+            image = Some(r.render_3d(&frame(&o, &instances, &lights, t, !o.still))?);
+            if k <= count - timed {
+                continue;
+            }
+            let profile = r.renderer_3d()?.profile();
+            gpu_ms += f64::from(profile.gpu_ms);
+            for pass in &profile.passes {
+                match passes.iter_mut().find(|(n, _)| *n == pass.name) {
+                    Some(known) => known.1 += f64::from(pass.ms),
+                    None => passes.push((pass.name.clone(), f64::from(pass.ms))),
+                }
+            }
         }
+        if timed > 0 {
+            let n = f64::from(timed);
+            println!("{} : GPU {:.3} ms", o.quality.name(), gpu_ms / n);
+            passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (name, ms) in passes {
+                println!("  {:7.3} ms  {name}", ms / n);
+            }
+        }
+        let image = image.context("aucune image")?;
         std::fs::write(png, image.to_png()?)?;
         if let Ok(three) = r.renderer_3d() {
             println!("{:?}", three.myriade_stats());
