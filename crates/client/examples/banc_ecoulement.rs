@@ -5,6 +5,7 @@
 //! cargo run --release -p client --example banc_ecoulement -- [--liquids honey,water]
 //!     [--seconds 6] [--rate 15] [--quality ultra] [--size 1280x720] [--cells 40000]
 //!     [--png dossier] [--scene cascade|poses] [--dry yes] [--exact yes] [--beside 4]
+//!     [--afresh yes] [--turn 20]
 //!     [--check 3 [--only vingt]]
 //! ```
 //!
@@ -13,6 +14,8 @@
 //!
 //! `--beside` : fils réservés aux liquides (d'office : [`se_core::par_beside`]).
 //! `--dry yes` : le même décor sans liquide. `--exact yes` : calcul complet, tout au plus fin.
+//! `--afresh yes` : les liquides arrêtés recalculés à chaque image, au lieu de garder leur couleur.
+//! `--turn 20` : la caméra tourne autour du décor, en degrés par seconde.
 //!
 //! `--check 3` : le bilan de la phase 185, en trois passages : chaque scène sans puis avec ses
 //! liquides, et ce qu'ils ajoutent à l'image face à la limite visée. Seul `--seconds` y change encore
@@ -205,11 +208,13 @@ fn parse() -> Result<Options> {
             },
             "--dry" => o.dry = value == "yes",
             "--exact" => o.exact = value == "yes",
+            "--afresh" => o.afresh = value == "yes",
+            "--turn" => o.turn = value.parse()?,
             "--beside" => se_core::set_beside_threads(value.parse()?),
             "--only" => only = Some(value),
             "--check" => passes = Some(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene, --dry, --exact, --beside, --check, --only"
+                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene, --dry, --exact, --afresh, --turn, --beside, --check, --only"
             ),
         }
     }

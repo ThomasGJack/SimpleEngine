@@ -420,6 +420,8 @@ pub struct Renderer3d {
     level_change: level_change::LevelChange,
     /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
     split: (usize, usize),
+    /// Les liquides arrêtés gardent leur couleur d'une image à l'autre.
+    keeps_liquids: bool,
     /// Caméra d'un panneau en cours de dessin, dans une partie : elle est éclairée par ce que
     /// l'image principale a déjà calculé (Lueur, sondes), sans rien y changer.
     borrows_light: bool,
