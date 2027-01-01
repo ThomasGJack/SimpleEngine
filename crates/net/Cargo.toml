@@ -22,6 +22,9 @@ subtle.workspace = true
 se_lobby = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
 [features]
 # Serveur, client natif (UDP), lobby, configuration `.seserver`. Sans elle (client
 # navigateur `se_web`, phase 38) : protocole, codecs, compression, interpolation seulement.

@@ -426,6 +426,7 @@ pub fn request(document: &Document, values: &BTreeMap<String, f32>, assets: &Pat
 }
 
 fn work() {
+    se_threads::background();
     loop {
         let mut queue = lock(&QUEUE.0);
         while queue.jobs.is_empty() {

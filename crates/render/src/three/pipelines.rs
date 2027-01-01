@@ -130,6 +130,7 @@ pub(crate) fn on_few_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(native::spare_cores())
         .thread_name(|_| "shaders".to_owned())
+        .start_handler(|_| se_threads::background())
         .build();
     match pool {
         Ok(pool) => pool.install(work),
@@ -400,7 +401,10 @@ mod native {
                 // Sans fil disponible, chaque pipeline attendra sa première utilisation.
                 if let Ok(thread) = std::thread::Builder::new()
                     .name("shaders".to_owned())
-                    .spawn(move || hired.work(&stop))
+                    .spawn(move || {
+                        se_threads::background();
+                        hired.work(&stop);
+                    })
                 {
                     self.threads.push(thread);
                 }

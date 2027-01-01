@@ -60,6 +60,8 @@ pub use migrate::{
 };
 pub use missing::{MissingAssets, missing_asset_message, similar_assets};
 pub use ordering::{ParallelSystems, TickPlan};
+#[cfg(not(target_arch = "wasm32"))]
+pub use par::start_workers;
 pub use par::{
     chosen_worker_threads, par_aside, par_beside, par_fill, par_for_each_mut, par_join, par_map,
     par_map_with_help, set_beside_threads, set_worker_threads, worker_threads,

@@ -137,5 +137,6 @@ mod warmup;
 pub mod wear_view;
 mod wheel_view;
 pub mod wind_sound;
+pub mod window_rest;
 pub mod world_map;
 pub mod world_panels;

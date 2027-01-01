@@ -135,7 +135,10 @@ impl Preload {
             // Sans fil disponible, l'image et le son se liront à leur première utilisation.
             let _ = std::thread::Builder::new()
                 .name("images et sons".to_owned())
-                .spawn(move || work(&queue, &sender));
+                .spawn(move || {
+                    se_threads::background();
+                    work(&queue, &sender);
+                });
         }
         out
     }

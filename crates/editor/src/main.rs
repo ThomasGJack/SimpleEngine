@@ -26,6 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use client::window_rest::WindowRest;
 use editor::asset_watch::AssetWatch;
 use editor::gfx::{Gfx, WindowGfx};
 use editor::panels::{EditorUi, Tab, WindowRequest};
@@ -218,6 +219,9 @@ struct Detached {
     viewport_texture: Option<(egui::TextureId, u64)>,
 }
 
+/// Temps entre deux dessins de la vue quand personne ne voit l'éditeur.
+const HIDDEN_VIEW: Duration = Duration::from_millis(250);
+
 struct App {
     options: Options,
     state: EditorState,
@@ -232,6 +236,10 @@ struct App {
     /// Majuscule, Ctrl et Alt enfoncées.
     modifiers: winit::keyboard::ModifiersState,
     last: Instant,
+    /// Aucune fenêtre de l'éditeur ne se voit : il continue sans occuper la machine.
+    rest: WindowRest,
+    /// Dernier dessin de la vue.
+    view_drawn: Instant,
     started: Instant,
     /// Première image affichée : l'accueil peut se fermer.
     shown: bool,
@@ -631,7 +639,13 @@ impl App {
         }
     }
 
+    /// Personne ne voit l'éditeur : fenêtre réduite ou cachée, et aucun panneau détaché.
+    fn at_rest(&self) -> bool {
+        self.rest.resting() && self.detached.is_empty() && !self.state.tuning()
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        let resting = self.at_rest();
         let (Some(gfx), Some(viewport)) = (&mut self.gfx, &mut self.viewport) else {
             return;
         };
@@ -663,7 +677,12 @@ impl App {
         {
             gfx.gpu.health.force_loss(&gfx.gpu.device);
         }
-        let rendered = {
+        // Au repos, la vue se redessine rarement ; une capture demandée par une IA n'attend pas.
+        let view_wanted = !resting
+            || self.state.shots.busy()
+            || now.duration_since(self.view_drawn) >= HIDDEN_VIEW;
+        let rendered = if view_wanted {
+            self.view_drawn = now;
             let _s = profiler.scope("rendu");
             editor::shot::render_view(
                 viewport,
@@ -672,6 +691,8 @@ impl App {
                 &mut self.state,
                 self.ui.viewport_pixels,
             )
+        } else {
+            Ok(())
         };
         if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
@@ -821,6 +842,9 @@ impl ApplicationHandler for App {
         if known && self.for_game_only(&event) {
             return;
         }
+        if known {
+            self.rest.event(&event);
+        }
         let Some(gfx) = &mut self.gfx else { return };
         if id != gfx.main.window.id() {
             if let Some(index) = self.detached.iter().position(|d| d.gfx.window.id() == id) {
@@ -844,7 +868,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Resized(size) => gfx.main.resize(&gfx.gpu, size.width, size.height),
-            WindowEvent::RedrawRequested => self.frame(event_loop),
+            WindowEvent::RedrawRequested if !self.at_rest() => self.frame(event_loop),
             WindowEvent::KeyboardInput { event: key, .. } => self.key_event(key, wants_keyboard),
             WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
                 self.mouse_event(&event);
@@ -877,7 +901,21 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if let Some(gfx) = &self.gfx {
+            self.rest.update(&gfx.main.window, now);
+        }
+        if self.at_rest() {
+            if self.rest.due(now) {
+                self.frame(event_loop);
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.rest.wake_at(now)));
+            return;
+        }
+        if self.rest.woke() {
+            event_loop.set_control_flow(ControlFlow::Poll);
+        }
         if let Some(gfx) = &self.gfx {
             gfx.main.window.request_redraw();
         }
@@ -997,6 +1035,8 @@ fn run(options: Options) -> Result<()> {
         mouse_window: None,
         modifiers: winit::keyboard::ModifiersState::empty(),
         last: now,
+        rest: WindowRest::default(),
+        view_drawn: now,
         started: now,
         shown: false,
         error: None,

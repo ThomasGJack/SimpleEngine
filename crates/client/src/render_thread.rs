@@ -67,6 +67,7 @@ fn draw_until(
     gap: Duration,
     mut draw: impl FnMut(Instant) -> bool,
 ) -> Vec<Instant> {
+    se_threads::game();
     let mut shown = Vec::new();
     while !done.load(Ordering::Acquire) {
         let now = Instant::now();

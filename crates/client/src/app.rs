@@ -72,6 +72,7 @@ use crate::render_thread::DisplayClock;
 use crate::touch_view::Pointer;
 use crate::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use crate::view3d::{self, SceneModels};
+use crate::window_rest::WindowRest;
 use anyhow::{Context, Result, bail};
 use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
@@ -1344,6 +1345,8 @@ struct App {
     /// Phase 147 : le téléphone affiche une autre application.
     background: bool,
     frame_gap: FrameGap,
+    /// Fenêtre réduite ou cachée : la partie continue, sans dessin.
+    rest: WindowRest,
     /// Le joueur a repris sa souris avec Échap (un clic la rend au jeu).
     mouse_freed: bool,
     cursor: Option<Vec2>,
@@ -1515,6 +1518,7 @@ impl App {
             mouse_captured: false,
             background: false,
             frame_gap: FrameGap::new(),
+            rest: WindowRest::default(),
             mouse_freed: false,
             cursor: None,
             cursor_moved: false,
@@ -2557,12 +2561,62 @@ impl App {
         if !self.gpu_ready()? {
             return Ok(());
         }
+        if self.at_rest() {
+            self.shown = None;
+            if self.time_is_up() {
+                event_loop.exit();
+            }
+            return Ok(());
+        }
         let drawn = self.draw_window(event_loop, now, profiler);
         self.frame_gap.step_done("dessin", Instant::now());
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
         drawn
+    }
+
+    /// Un tour de boucle : la partie avance, puis l'image est dessinée si elle se voit.
+    fn turn(&mut self, event_loop: &ActiveEventLoop) {
+        self.frame_gap.frame_started(Instant::now());
+        if let Err(err) = self.redraw(event_loop) {
+            self.error = Some(err);
+            event_loop.exit();
+        }
+        self.frame_gap.frame_done(Instant::now());
+    }
+
+    /// Personne ne voit la fenêtre. Un chargement et le réglage automatique vont jusqu'au bout.
+    fn at_rest(&self) -> bool {
+        self.rest.resting() && !self.loading.covering() && !self.tuner.running()
+    }
+
+    /// Fenêtre réduite ou cachée : joue un tour sans dessin quand il est temps. `false` si la
+    /// fenêtre se voit.
+    fn rest_turn(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let now = Instant::now();
+        if self.background {
+            return false;
+        }
+        if let Some(window) = &self.window {
+            self.rest.update(window, now);
+        }
+        if !self.at_rest() {
+            if self.rest.woke() {
+                // Le temps passé sans dessin ne compte pas dans les images par seconde.
+                self.last_drawn = now;
+                self.last_shown = now;
+                self.clock = DisplayClock::default();
+                self.fps_window = now;
+                self.fps_frames = 0;
+            }
+            return false;
+        }
+        if self.rest.due(now) {
+            self.turn(event_loop);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.rest.wake_at(now)));
+        true
     }
 
     /// Vérifie la carte graphique ; `false` tant qu'elle redémarre.
@@ -2828,6 +2882,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.rest.event(&event);
         if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
             reader.window_event(window, &event);
         }
@@ -2946,14 +3001,7 @@ impl ApplicationHandler for App {
                 };
                 self.zoom(0.9_f32.powf(lines));
             }
-            WindowEvent::RedrawRequested => {
-                self.frame_gap.frame_started(Instant::now());
-                if let Err(err) = self.redraw(event_loop) {
-                    self.error = Some(err);
-                    event_loop.exit();
-                }
-                self.frame_gap.frame_done(Instant::now());
-            }
+            WindowEvent::RedrawRequested if !self.at_rest() => self.turn(event_loop),
             _ => {}
         }
     }
@@ -2976,6 +3024,9 @@ impl ApplicationHandler for App {
         }
         if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
+        }
+        if self.rest_turn(event_loop) {
+            return;
         }
         let pause = self.frame_gap.wait_until(Instant::now());
         // En arrière-plan, rien à dessiner : ne pas user la batterie.
@@ -3008,6 +3059,13 @@ impl ApplicationHandler for App {
             window.request_redraw();
         }
     }
+}
+
+/// Le fil du jeu et ceux qui l'aident passent avant les chargements.
+pub(crate) fn play_first() {
+    se_threads::game();
+    #[cfg(not(target_arch = "wasm32"))]
+    se_core::start_workers();
 }
 
 /// Le bouton « Retour » d'un téléphone fait ce que fait Échap : fermer un menu, ou le jeu.
@@ -3055,6 +3113,7 @@ fn run_with_window(
     let mut app = App::new(options, engine, mcp, (streamer, None), asset_server)?;
     app.launched = launched;
     app.start_loading(app.streamer.is_some());
+    play_first();
     event_loop.run_app_on_demand(&mut *app)?;
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");

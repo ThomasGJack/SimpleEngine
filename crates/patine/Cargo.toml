@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Patine : créateur de matières par graphe de nœuds (briques, bois, métal rouillé…), compatible avec les fichiers .ptex de Material Maker"
 
 [dependencies]
+se_threads.workspace = true
 bytemuck.workspace = true
 image.workspace = true
 # Déjà compilé par wgpu (même version) : lit le GLSL des nœuds et le vérifie sans carte graphique.

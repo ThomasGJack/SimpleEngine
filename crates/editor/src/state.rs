@@ -1442,6 +1442,12 @@ impl EditorState {
         }
     }
 
+    /// Le réglage automatique des graphismes mesure la carte graphique.
+    #[must_use]
+    pub fn tuning(&self) -> bool {
+        self.tuner.running()
+    }
+
     /// État du déploiement en cours ou du dernier (`None` si aucun).
     #[must_use]
     pub fn deploy_status(&self) -> Option<se_deploy::DeployStatus> {
