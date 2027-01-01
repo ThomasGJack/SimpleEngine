@@ -1,0 +1,249 @@
+{
+ "titre": "Lumière ultra : un cœur libre prend le pixel suivant",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "relais": "2d662807f590b76d09dc6199479c0033fce5093e",
+  "groupes": "a3c2abaf237d0a57adfa19895149cfe2f364d377"
+ },
+ "cibles": [
+  "client/banc_ecart_lumiere",
+  "client/banc_jeu"
+ ],
+ "passages": 3,
+ "mesures": [
+  {
+   "nom": "scenes-avant",
+   "version": "avant",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "verre,piece_fermee,rue_mouillee_nuit,exterieur_soleil,salle_lampes",
+    "--quality",
+    "ultra",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "1",
+    "--bounces",
+    "1",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "120"
+   ],
+   "chiffres": {
+    "verre : rayons (ms)": "\\| verre \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "verre : image (ms)": "^\\| verre \\|.* ([\\d.]+) \\|$",
+    "piece_fermee : rayons (ms)": "\\| piece_fermee \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "piece_fermee : image (ms)": "^\\| piece_fermee \\|.* ([\\d.]+) \\|$",
+    "rue_mouillee_nuit : rayons (ms)": "\\| rue_mouillee_nuit \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "rue_mouillee_nuit : image (ms)": "^\\| rue_mouillee_nuit \\|.* ([\\d.]+) \\|$",
+    "exterieur_soleil : rayons (ms)": "\\| exterieur_soleil \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "exterieur_soleil : image (ms)": "^\\| exterieur_soleil \\|.* ([\\d.]+) \\|$",
+    "salle_lampes : rayons (ms)": "\\| salle_lampes \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "salle_lampes : image (ms)": "^\\| salle_lampes \\|.* ([\\d.]+) \\|$"
+   }
+  },
+  {
+   "nom": "course-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "ultra",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "scenes-relais",
+   "version": "relais",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "verre,piece_fermee,rue_mouillee_nuit,exterieur_soleil,salle_lampes",
+    "--quality",
+    "ultra",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "1",
+    "--bounces",
+    "1",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "120"
+   ],
+   "chiffres": {
+    "verre : rayons (ms)": "\\| verre \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "verre : image (ms)": "^\\| verre \\|.* ([\\d.]+) \\|$",
+    "piece_fermee : rayons (ms)": "\\| piece_fermee \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "piece_fermee : image (ms)": "^\\| piece_fermee \\|.* ([\\d.]+) \\|$",
+    "rue_mouillee_nuit : rayons (ms)": "\\| rue_mouillee_nuit \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "rue_mouillee_nuit : image (ms)": "^\\| rue_mouillee_nuit \\|.* ([\\d.]+) \\|$",
+    "exterieur_soleil : rayons (ms)": "\\| exterieur_soleil \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "exterieur_soleil : image (ms)": "^\\| exterieur_soleil \\|.* ([\\d.]+) \\|$",
+    "salle_lampes : rayons (ms)": "\\| salle_lampes \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "salle_lampes : image (ms)": "^\\| salle_lampes \\|.* ([\\d.]+) \\|$"
+   },
+   "contre": "scenes-avant"
+  },
+  {
+   "nom": "course-relais",
+   "version": "relais",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "ultra",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms"
+   },
+   "contre": "course-avant"
+  },
+  {
+   "nom": "scenes-groupes",
+   "version": "groupes",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "verre,piece_fermee,rue_mouillee_nuit,exterieur_soleil,salle_lampes",
+    "--quality",
+    "ultra",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "1",
+    "--bounces",
+    "1",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "120"
+   ],
+   "chiffres": {
+    "verre : rayons (ms)": "\\| verre \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "verre : image (ms)": "^\\| verre \\|.* ([\\d.]+) \\|$",
+    "piece_fermee : rayons (ms)": "\\| piece_fermee \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "piece_fermee : image (ms)": "^\\| piece_fermee \\|.* ([\\d.]+) \\|$",
+    "rue_mouillee_nuit : rayons (ms)": "\\| rue_mouillee_nuit \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "rue_mouillee_nuit : image (ms)": "^\\| rue_mouillee_nuit \\|.* ([\\d.]+) \\|$",
+    "exterieur_soleil : rayons (ms)": "\\| exterieur_soleil \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "exterieur_soleil : image (ms)": "^\\| exterieur_soleil \\|.* ([\\d.]+) \\|$",
+    "salle_lampes : rayons (ms)": "\\| salle_lampes \\|(?:(?!\\n\\|)[\\s\\S])*?éclairage ultra : rayons\\s+([\\d.]+) ms",
+    "salle_lampes : image (ms)": "^\\| salle_lampes \\|.* ([\\d.]+) \\|$"
+   },
+   "contre": "scenes-avant"
+  },
+  {
+   "nom": "course-groupes",
+   "version": "groupes",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "ultra",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms"
+   },
+   "contre": "course-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "images-avant",
+   "version": "avant",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "verre,piece_fermee,rue_mouillee_nuit,exterieur_soleil,salle_lampes",
+    "--quality",
+    "ultra",
+    "--size",
+    "1280x720",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-relais",
+   "version": "relais",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "verre,piece_fermee,rue_mouillee_nuit,exterieur_soleil,salle_lampes",
+    "--quality",
+    "ultra",
+    "--size",
+    "1280x720",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-groupes",
+   "version": "groupes",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "verre,piece_fermee,rue_mouillee_nuit,exterieur_soleil,salle_lampes",
+    "--quality",
+    "ultra",
+    "--size",
+    "1280x720",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
