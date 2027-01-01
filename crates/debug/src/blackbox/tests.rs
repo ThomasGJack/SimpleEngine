@@ -64,6 +64,7 @@ fn a_game_is_measured_written_and_read_back() {
     b.start(Some(dir.clone()));
     b.set_gpu(
         "Carte d'essai",
+        true,
         Arc::new(|| {
             vec![Holder {
                 name: "textures".into(),
@@ -169,22 +170,6 @@ fn only_the_last_games_stay_on_disk() {
     assert!(names.contains(&"2020-01-01_00-00-29".to_owned()));
     assert!(dir.join("notes.txt").exists());
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn unnamed_memory_is_sorted_by_when_it_came() {
-    let mut u = Unnamed::default();
-    let mut mb = |rest: f64, compiling: bool| {
-        u.compiling = compiling;
-        u.split(rest).map(|(_, mb)| mb)
-    };
-    // Tout ce qui est là au premier relevé appartient à l'ouverture, compilations comprises.
-    assert_eq!(mb(500.0, true), [500.0, 0.0, 0.0]);
-    assert_eq!(mb(700.0, true), [500.0, 200.0, 0.0]);
-    assert_eq!(mb(750.0, false), [500.0, 200.0, 50.0]);
-    // Rendue, elle quitte l'inconnu, puis les compilations, puis l'ouverture.
-    assert_eq!(mb(600.0, false), [500.0, 100.0, 0.0]);
-    assert_eq!(mb(400.0, false), [400.0, 0.0, 0.0]);
 }
 
 #[test]

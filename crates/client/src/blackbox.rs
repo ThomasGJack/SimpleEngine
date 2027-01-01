@@ -64,9 +64,9 @@ pub struct Feed {
     size: Option<(u32, u32)>,
     quality: Option<String>,
     ticks: u64,
-    /// Programmes graphiques compilés : dernière image lue, puis total de la demi-seconde.
+    /// Programmes graphiques compilés : pour la dernière image lue, puis depuis le lancement.
     compiled: (u32, f32),
-    compiled_now: u32,
+    compiled_before: u32,
 }
 
 fn mb(bytes: u64) -> f64 {
@@ -76,8 +76,13 @@ fn mb(bytes: u64) -> f64 {
 }
 
 /// Les plus gros éléments, en Mo ; ceux qui ne pèsent rien sont tus.
+/// Les éléments de même nom (formes calculées, modèle posé sous plusieurs réglages) s'additionnent.
 fn largest(items: impl IntoIterator<Item = (String, u64)>) -> Vec<(String, f64)> {
-    let mut items: Vec<(String, u64)> = items.into_iter().filter(|(_, b)| *b >= 10_486).collect();
+    let mut sums: BTreeMap<String, u64> = BTreeMap::new();
+    for (name, bytes) in items {
+        *sums.entry(name).or_default() += bytes;
+    }
+    let mut items: Vec<(String, u64)> = sums.into_iter().filter(|(_, b)| *b >= 10_486).collect();
     items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     items.truncate(NAMED);
     (items.into_iter())
@@ -190,17 +195,11 @@ impl Feed {
                 scene: seen.scene.map(Path::to_path_buf),
                 ticks: self.ticks,
                 compiled: self.compiled,
+                compiled_before: self.compiled_before,
                 ..Self::default()
             };
         }
         self.note_events(world, &recorder, seen);
-        if let Some(p) = seen.three.map(Renderer3d::profile) {
-            let now = (p.pipelines_created, p.pipelines_ms);
-            // Une vue cachée garde le profil de sa dernière image : il ne compte qu'une fois.
-            if now != self.compiled {
-                self.compiled_now += now.0;
-            }
-        }
         let need = recorder.frame(&frame, seen.waited_ms, seen.images);
         if need.hitch {
             recorder.explain_hitch(self.hitch_causes(world, seen));
@@ -298,10 +297,13 @@ impl Feed {
             values.set(Metric::DrawCalls, f64::from(p.draw_calls));
             #[allow(clippy::cast_precision_loss)]
             values.set(Metric::Triangles, p.triangles as f64);
+            // Tous fils confondus : la plupart se compilent à côté du jeu.
+            let compiled = se_render::pipelines_compiled();
             values.set(
                 Metric::Pipelines,
-                f64::from(std::mem::take(&mut self.compiled_now)),
+                f64::from(compiled.wrapping_sub(self.compiled_before)),
             );
+            self.compiled_before = compiled;
             let mut passes: Vec<(String, f64)> = (p.passes.iter())
                 .filter(|pass| pass.ms >= 0.01)
                 .map(|pass| (pass.name.to_string(), round2(f64::from(pass.ms))))
@@ -439,11 +441,11 @@ pub fn watch_gpu(recorder: &BlackBox, gpu: &GpuContext) {
         // La mémoire se demande au pilote par gros blocs, remplis ensuite peu à peu.
         let spare = (report.total_reserved_bytes).saturating_sub(report.total_allocated_bytes);
         let mut held = video_holders(report.allocations.into_iter().map(|a| (a.name, a.size)));
-        held.extend(holder("réservé d'avance, libre", spare, Vec::new()));
+        held.extend(holder(se_debug::blackbox::SPARE_HOLDER, spare, Vec::new()));
         held.sort_by(|a, b| b.mb.total_cmp(&a.mb));
         held
     });
-    recorder.set_gpu(&gpu.adapter_name(), probe);
+    recorder.set_gpu(&gpu.adapter_name(), gpu.shares_memory(), probe);
 }
 
 #[cfg(test)]
@@ -454,6 +456,11 @@ mod tests {
     fn what_holds_memory_has_a_readable_name() {
         assert_eq!(short("/jeu/assets/models/a.glb"), "models/a.glb");
         assert_eq!(short(""), "forme calculée");
+        let (a, b) = (("a".to_owned(), 3 << 20), ("b".to_owned(), 2 << 20));
+        assert_eq!(
+            largest([a, b.clone(), b]),
+            [("b".to_owned(), 4.0), ("a".to_owned(), 3.0)]
+        );
         assert_eq!(short(r#"{"gear":{"teeth":85}}"#), "forme calculée (gear)");
     }
 

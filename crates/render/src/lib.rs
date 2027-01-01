@@ -83,6 +83,7 @@ pub use sprite::{Sprite, SpriteArc, SpriteRenderer};
 pub use texture::{ImageData, TextureId, Upload, decode_hdr_file};
 pub use three::builtin_shape;
 pub use three::grains;
+pub use three::pipelines_compiled;
 pub use three::rubble;
 pub use three::{
     AIR_HEAT_CAPACITY, AIR_TEMPERATURE, COARSEST_FINENESS, ENGINE_PER_LUX, FUEL_HEAT, FireSample,

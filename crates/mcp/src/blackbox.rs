@@ -98,7 +98,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "performance_memory",
-            description: "Ce qui remplit la RAM et la mémoire vidéo du jeu, du plus gros au plus petit, avec les plus gros éléments de chaque famille (modèles et textures par fichier, sons, objets du monde par composant, scripts, animations). `growth` : montées brusques de la mémoire et l'événement juste avant. « moteur et pilote graphique, à l'ouverture » : ce qu'occupait le moteur ouvert, hors contenu nommé. « shaders compilés par le pilote (estimation) » : apparu pendant une compilation. « non détaillé » : apparu depuis, sans que le moteur sache le nommer. En mémoire vidéo, « réservé d'avance, libre » est demandé au pilote et pas encore rempli. `programs: true` ajoute les autres programmes ouverts sur l'ordinateur, utile si la RAM est pleine sans que le moteur en soit la cause.",
+            description: "Ce qui remplit la RAM et la mémoire vidéo du jeu, du plus gros au plus petit, avec les plus gros éléments de chaque famille (modèles et textures par fichier, sons, objets du monde par composant, scripts, animations). `growth` : montées brusques de la mémoire et l'événement juste avant. « moteur et pilote graphique, à l'ouverture » : ce qu'occupait le moteur ouvert, hors contenu nommé. « non détaillé » : apparu depuis, sans que le moteur sache le nommer. En mémoire vidéo, « réservé d'avance, libre » est demandé au pilote et pas encore rempli. `shaders_compiled` : programmes graphiques compilés depuis l'ouverture, que le pilote garde en RAM sans dire combien. `programs: true` ajoute les autres programmes ouverts sur l'ordinateur, utile si la RAM est pleine sans que le moteur en soit la cause.",
             schema: object(
                 json!({
                     "recording": recording_prop(),
@@ -414,6 +414,9 @@ impl ToolContext<'_> {
         let growth: Vec<Value> = (memory_growth(&rec).into_iter().take(5))
             .map(|(when, mb, after)| json!({ "when": when, "mb": mb, "just_after": after }))
             .collect();
+        let shaders: f64 = (rec.moments.iter().take_while(|m| m.t <= content.t))
+            .filter_map(|m| m.values.get(Metric::Pipelines))
+            .sum();
         let hardware = &rec.header.hardware;
         let mut value = json!({
             "about": about(&which, &rec),
@@ -426,6 +429,7 @@ impl ToolContext<'_> {
                 "full_pct": get(Metric::RamPct),
                 "swap": get(Metric::SwapMb),
                 "filled_by": content.ram,
+                "shaders_compiled": shaders,
             },
             "video": {
                 "used": get(Metric::VramMb),
@@ -443,7 +447,7 @@ impl ToolContext<'_> {
             ![
                 blackbox::UNKNOWN_HOLDER,
                 blackbox::BASE_HOLDER,
-                blackbox::SHADER_HOLDER,
+                blackbox::SHARED_HOLDER,
             ]
             .contains(&h.name.as_str())
         });
