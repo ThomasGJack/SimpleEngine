@@ -485,6 +485,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("laboratoire d'essais", crate::lab::TOOLS),
     ("structures et effondrement", crate::structure::TOOLS),
     ("détail variable et budget de temps", crate::detail::TOOLS),
+    ("debug et performance", crate::blackbox::TOOLS),
     ("vent", crate::wind::TOOLS),
     ("vêtements et tissus", crate::clothes::TOOLS),
     ("espace", crate::space::TOOLS),

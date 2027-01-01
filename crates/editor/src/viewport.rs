@@ -157,6 +157,12 @@ impl Viewport {
         self.three.as_ref().map(|three| three.renderer.profile())
     }
 
+    /// Moteur 3D de la vue, si la scène est en 3D.
+    #[must_use]
+    pub fn renderer_3d(&self) -> Option<&Renderer3d> {
+        self.three.as_ref().map(|three| &three.renderer)
+    }
+
     /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
     #[must_use]
     pub fn gpu_frame_ms(&self) -> Option<f64> {

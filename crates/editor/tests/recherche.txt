@@ -127,3 +127,8 @@ rejouer une course fantôme|ghost car replay|trail_,replay_
 un combat de boss en équipe|raid boss with party|dungeon_,mmo_,party_
 lumière d'une torche|torch light|light,create_entity
 rendre un objet métallique|make an object look metallic|material,matter_apply,patine
+pourquoi mon jeu rame|why is my game slow|performance_report
+voir les fps au fil du temps|fps over time graph|performance_timeline
+qu'est-ce qui remplit la ram|what is using all the memory|performance_memory
+quel est mon processeur et ma carte graphique|computer hardware specs|get_hardware
+comparer les performances avant et après|compare performance before and after|performance_compare,perf_check

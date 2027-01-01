@@ -27,6 +27,7 @@ use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
+mod blackbox;
 mod blind;
 mod body;
 mod brain;
@@ -189,7 +190,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -203,6 +204,7 @@ impl Tab {
         Self::Brains,
         Self::Code,
         Self::Git,
+        Self::Profiler,
         Self::UiEditor,
         Self::Semis,
         Self::Patine,
