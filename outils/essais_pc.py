@@ -1,0 +1,472 @@
+"""Essais de vitesse sur le PC fixe : bancs compilés par GitHub, mesurés l'un après l'autre.
+
+Mode d'emploi : LISEZMOI.md. Bibliothèque standard seulement.
+"""
+
+import ctypes
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ICI = Path(__file__).resolve().parent.parent
+ESSAIS = ICI / "essais"
+DEPOT = os.environ.get("GITHUB_REPOSITORY", "ThomasGJack/SimpleEngine")
+RACINE = Path(os.environ.get("SE_BANCS", "E:/se-bancs"))
+# Chemin des sources dans les bancs compilés ; sur le PC, une jonction vers RACINE.
+LIEN = Path("C:/se-bancs")
+BRANCHE_RESULTATS = "chore/resultats-pc"
+COMPILATEURS = {"cargo.exe", "rustc.exe", "link.exe", "rust-lld.exe", "lld-link.exe", "cl.exe", "cargo-nextest.exe"}
+MEMOIRE_MIN = 5000  # MHz : 7001 en charge, 810 quand la carte se met au repos
+REPRISES = 2
+LIMITE_ENVOI = 40_000_000
+
+
+class Arret(Exception):
+    """La file s'arrête : PAUSE demandée, ou quelqu'un utilise le PC."""
+
+
+# --- Demandes ---------------------------------------------------------------------------------
+
+
+def lire(piste):
+    d = json.loads((ESSAIS / f"{piste}.json").read_text(encoding="utf-8"))
+    fautes = []
+    if not re.fullmatch(r"[a-z0-9-]{2,60}", piste):
+        fautes.append("nom du fichier : minuscules, chiffres et tirets")
+    versions = d.get("versions") or {}
+    if not versions:
+        fautes.append("« versions » vide")
+    for nom, sha in versions.items():
+        if not re.fullmatch(r"[a-z0-9-]+", nom) or not re.fullmatch(r"[0-9a-f]{40}", str(sha)):
+            fautes.append(f"version « {nom} » : commit complet de 40 caractères attendu")
+    cibles = d.get("cibles") or []
+    for c in cibles:
+        if not re.fullmatch(r"[\w-]+[/:][\w-]+", c):
+            fautes.append(f"cible « {c} » : paquet/exemple ou paquet:programme attendu")
+    if not cibles:
+        fautes.append("« cibles » vide")
+    if d.setdefault("profil", "release") not in ("release", "dist"):
+        fautes.append("profil : release ou dist")
+    if not re.fullmatch(r"[\w,/-]*", d.setdefault("features", "")):
+        fautes.append("features : noms séparés par des virgules")
+    connus = {re.split("[/:]", c)[1] for c in cibles}
+    noms = set()
+    for m in (d.get("mesures") or []) + (d.get("images") or []):
+        n = m.get("nom", "")
+        if not re.fullmatch(r"[a-z0-9-]+", n) or n in noms:
+            fautes.append(f"mesure « {n} » : nom absent, mal écrit ou en double")
+        noms.add(n)
+        if m.get("version") not in versions:
+            fautes.append(f"mesure « {n} » : version inconnue, versions : {', '.join(versions)}")
+        if m.get("banc") not in connus:
+            fautes.append(f"mesure « {n} » : banc inconnu, bancs : {', '.join(sorted(connus))}")
+        if not all(isinstance(a, str) for a in m.get("args", [])):
+            fautes.append(f"mesure « {n} » : args = liste de textes")
+    if not d.get("mesures"):
+        fautes.append("« mesures » vide")
+    for m in d.get("mesures") or []:
+        if "contre" in m and m["contre"] not in noms:
+            fautes.append(f"mesure « {m.get('nom')} » : « contre » inconnu")
+        for motif in {**d.get("chiffres", {}), **m.get("chiffres", {})}.values():
+            try:
+                if re.compile(motif).groups != 1:
+                    fautes.append(f"chiffre « {motif} » : un seul groupe entre parenthèses attendu")
+            except re.error as e:
+                fautes.append(f"chiffre « {motif} » : {e}")
+    if fautes:
+        raise ValueError(f"essais/{piste}.json : " + " ; ".join(fautes))
+    return d
+
+
+def cle(d, version):
+    quoi = json.dumps([sorted(d["cibles"]), d["features"], d["profil"]])
+    return f"{d['versions'][version][:12]}-{hashlib.sha256(quoi.encode()).hexdigest()[:8]}"
+
+
+def pistes():
+    return sorted(f.stem for f in ESSAIS.glob("*.json") if f.stem != "file")
+
+
+def api(chemin, brut=False):
+    r = urllib.request.Request(
+        chemin if chemin.startswith("http") else f"https://api.github.com/repos/{DEPOT}/{chemin}",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "essais-pc"},
+    )
+    # Jamais renvoyé au stockage vers lequel GitHub redirige.
+    r.add_unredirected_header("Authorization", f"Bearer {os.environ['GH_TOKEN']}")
+    with urllib.request.urlopen(r, timeout=120) as f:
+        return f.read() if brut else json.load(f)
+
+
+def artefact(c):
+    for a in api(f"actions/artifacts?name=banc-{c}&per_page=10")["artifacts"]:
+        if not a["expired"] and a["workflow_run"]["head_branch"] == "chore/essais-pc":
+            return a
+    return None
+
+
+def demandes():
+    vus = {}
+    for p in pistes():
+        try:
+            d = lire(p)
+        except (ValueError, OSError):
+            continue  # dit par « verifier »
+        for v, sha in d["versions"].items():
+            c = cle(d, v)
+            if c not in vus and not artefact(c):
+                vus[c] = {"piste": p, "version": v, "cle": c, "sha": sha, "dossier": sha[:12],
+                          "cibles": d["cibles"], "features": d["features"], "profil": d["profil"]}
+    print("bancs=" + json.dumps(list(vus.values())))
+
+
+def verifier():
+    rate = False
+    for p in pistes():
+        try:
+            lire(p)
+        except (ValueError, OSError) as e:
+            rate = True
+            print(f"::error::{e}")
+    sys.exit(rate)
+
+
+def compiler(sortie):
+    b = json.loads(os.environ["BANC"])
+    source, cible = os.environ["SOURCE"], Path(os.environ["CARGO_TARGET_DIR"]) / b["profil"]
+    paquets = {}
+    for c in b["cibles"]:
+        paquet, sorte, nom = re.fullmatch(r"([\w-]+)([/:])([\w-]+)", c).groups()
+        paquets.setdefault(paquet, []).extend(["--example" if sorte == "/" else "--bin", nom])
+    Path(sortie).mkdir(parents=True, exist_ok=True)
+    for paquet, quoi in paquets.items():
+        ligne = ["cargo", "build", "--locked", "--profile", b["profil"], "-p", paquet, *quoi]
+        if b["features"]:
+            ligne += ["--features", b["features"]]
+        print(" ".join(ligne), flush=True)
+        subprocess.run(ligne, cwd=source, check=True)
+        for sorte, nom in zip(quoi[::2], quoi[1::2]):
+            ou = cible / "examples" if sorte == "--example" else cible
+            shutil.copy2(ou / f"{nom}.exe", sortie)
+    for dll in [*cible.glob("*.dll"), *(cible / "examples").glob("*.dll")]:
+        shutil.copy2(dll, sortie)
+
+
+# --- Sur le PC --------------------------------------------------------------------------------
+
+
+def git(*args, ou=None, jeton=False):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    if jeton:
+        import base64
+
+        b = base64.b64encode(f"x-access-token:{os.environ['GH_TOKEN']}".encode()).decode()
+        env |= {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {b}",
+                "GIT_CONFIG_KEY_1": "credential.helper", "GIT_CONFIG_VALUE_1": ""}
+    r = subprocess.run(["git", *map(str, args)], cwd=ou, env=env, capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        raise RuntimeError(f"git {args[0]} : {r.stderr.strip()[-400:]}")
+    return r.stdout
+
+
+def source(sha):
+    """Sources et assets d'une version, au chemin gardé par les bancs."""
+    depot, ou = RACINE / "depot", RACINE / sha[:12]
+    if not depot.exists():
+        git("init", "-q", depot)
+        git("remote", "add", "origin", f"https://github.com/{DEPOT}", ou=depot)
+    if not (ou / "Cargo.toml").exists():
+        git("fetch", "-q", "--depth", "1", "origin", sha, ou=depot)
+        git("worktree", "prune", ou=depot)
+        git("worktree", "add", "-f", "--detach", ou, sha, ou=depot)
+    return LIEN / sha[:12] if os.name == "nt" else ou
+
+
+def programmes(c):
+    ou = RACINE / "programmes" / c
+    if not ou.exists():
+        a = artefact(c)
+        if a is None:
+            return None
+        provisoire = ou.with_name(c + ".part")
+        shutil.rmtree(provisoire, ignore_errors=True)
+        zipfile.ZipFile(io.BytesIO(api(a["archive_download_url"], brut=True))).extractall(provisoire)
+        provisoire.rename(ou)
+    return ou
+
+
+def actifs():
+    """Compilateurs en marche, et secondes depuis le dernier geste au clavier ou à la souris."""
+    if os.name != "nt":
+        return set(), 1e9
+    sortie = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace").stdout
+    noms = {ligne.split('","')[0].strip('"').lower() for ligne in sortie.splitlines()}
+
+    class Geste(ctypes.Structure):
+        _fields_ = [("taille", ctypes.c_uint), ("quand", ctypes.c_uint)]
+
+    g = Geste(ctypes.sizeof(Geste), 0)
+    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(g))
+    ctypes.windll.kernel32.GetTickCount.restype = ctypes.c_uint
+    return noms & COMPILATEURS, ((ctypes.windll.kernel32.GetTickCount() - g.quand) % 2**32) / 1000
+
+
+def pause_demandee():
+    # Un fichier essais/PAUSE poussé sur la branche arrête la file avant le passage suivant.
+    git("fetch", "-q", "--depth", "1", "origin", "chore/essais-pc", ou=RACINE / "depot")
+    return bool(git("ls-tree", "FETCH_HEAD", "essais/PAUSE", ou=RACINE / "depot").strip())
+
+
+def attendre_le_calme():
+    debut, dit = time.time(), ""
+    while True:
+        if pause_demandee():
+            raise Arret("PAUSE demandée (essais/PAUSE)")
+        compilateurs, repos = actifs()
+        if not compilateurs and repos > 120:
+            return
+        raison = ", ".join(sorted(compilateurs)) or "clavier ou souris utilisés"
+        if raison != dit:
+            print(f"  attente : {raison}")
+            dit = raison
+        if time.time() - debut > 3600:
+            raise Arret(f"PC occupé depuis une heure ({raison})")
+        time.sleep(30)
+
+
+def lancer(m, d, dossier, nom):
+    """Un passage. Rend (raison s'il est faussé, notes, chiffres lus, secondes)."""
+    sha = d["versions"][m["version"]]
+    ou = source(sha)
+    images = dossier / "images" / m["nom"]
+    valeurs = {"{images}": str(images), "{sortie}": str(dossier), "{source}": str(ou)}
+
+    def remplir(t):
+        for k, v in valeurs.items():
+            t = t.replace(k, v)
+        return t
+
+    exe = programmes(cle(d, m["version"])) / (m["banc"] + (".exe" if os.name == "nt" else ""))
+    if not exe.exists():
+        return "échec : programme absent (antivirus ?)", [], {}, 0
+    env = dict(os.environ, **{k: remplir(str(v)) for k, v in {**d.get("env", {}), **m.get("env", {})}.items()})
+    for secret in [k for k in env if k.startswith(("GH_", "GITHUB_", "ACTIONS_", "RUNNER_"))]:
+        del env[secret]
+    horloge = dossier / f"{nom}.carte.csv"
+    journal = dossier / f"{nom}.txt"
+    options = {"creationflags": 0x20} if os.name == "nt" else {}  # priorité normale
+    with open(horloge, "w") as h, open(journal, "w", encoding="utf-8") as j:
+        sonde = None
+        if shutil.which("nvidia-smi"):
+            sonde = subprocess.Popen(
+                ["nvidia-smi", "--query-gpu=clocks.mem,clocks.gr,utilization.gpu,memory.used,temperature.gpu,power.draw",
+                 "--format=csv,noheader,nounits", "-lms", "500"], stdout=h, stderr=subprocess.DEVNULL)
+        debut = time.time()
+        try:
+            code = subprocess.run([str(exe), *map(remplir, m.get("args", []))], cwd=ou, env=env, stdout=j,
+                                  stderr=subprocess.STDOUT, timeout=m.get("delai", 900), **options).returncode
+        except subprocess.TimeoutExpired:
+            code = "délai dépassé"
+        except OSError as e:
+            code = f"refusé par Windows : {e}"
+        finally:
+            if sonde:
+                sonde.kill()
+                sonde.wait()
+    duree = time.time() - debut
+    notes, raison = [], None
+    lignes = [[float(x) for x in re.findall(r"[\d.]+", ligne)] for ligne in horloge.read_text().splitlines()]
+    lignes = [x for x in lignes if len(x) == 6]
+    charge = [x for x in lignes[len(lignes) * 2 // 5:] if x[2] >= 30]
+    if charge:
+        memoire = statistics.median(x[0] for x in charge)
+        lents = sum(x[0] < MEMOIRE_MIN for x in charge) / len(charge)
+        notes.append(f"mémoire {memoire:.0f} MHz, cœur {statistics.median(x[1] for x in charge):.0f} MHz, "
+                     f"{max(x[4] for x in charge):.0f} °C")
+        if m.get("carte", True) and lents > 0.1:
+            raison = f"mémoire de la carte ralentie pendant {lents:.0%} du passage"
+    else:
+        notes.append("carte peu utilisée")
+    compilateurs, repos = actifs()
+    if compilateurs:
+        raison = "compilation pendant le passage"
+    elif repos < duree:
+        raison = "clavier ou souris utilisés"
+    if code != 0:
+        raison = f"échec : code {code}"
+    chiffres = {}
+    texte = journal.read_text(encoding="utf-8", errors="replace")
+    for quoi, motif in {**d.get("chiffres", {}), **m.get("chiffres", {})}.items():
+        lus = [float(x.replace(",", ".").replace(" ", "")) for x in re.findall(motif, texte, re.M)]
+        if lus:
+            chiffres[quoi] = statistics.median(lus)
+    if code == 0 and not chiffres and (d.get("chiffres") or m.get("chiffres")):
+        notes.append("aucun chiffre trouvé : motif à revoir")
+    return raison, notes, chiffres, duree
+
+
+def bilan(piste, d, passages, dossier, fini):
+    par_mesure = {}
+    for p in passages:
+        if p["passage"] > 0 and not p["fausse"]:
+            for quoi, x in p["chiffres"].items():
+                par_mesure.setdefault(p["mesure"], {}).setdefault(quoi, []).append(x)
+    resume = {"piste": piste, "titre": d.get("titre", ""), "versions": d["versions"], "etat": fini,
+              "mesures": {n: {q: {"mediane": statistics.median(v), "min": min(v), "max": max(v), "passages": len(v)}
+                              for q, v in qs.items()} for n, qs in par_mesure.items()},
+              "passages": passages}
+    (dossier / "chiffres.json").write_text(json.dumps(resume, indent=1, ensure_ascii=False), encoding="utf-8")
+    t = [f"# {d.get('titre', piste)}", "", f"État : {fini}. Médiane des passages valides, passage 0 (shaders) exclu.", "",
+         "| Mesure | Chiffre | Médiane | Min à max | Passages | Écart |", "|---|---|---|---|---|---|"]
+    for m in d["mesures"]:
+        qs = resume["mesures"].get(m["nom"])
+        if not qs:
+            t.append(f"| {m['nom']} | aucun passage valide lu | | | 0 | |")
+            continue
+        for q, v in qs.items():
+            ref = resume["mesures"].get(m.get("contre"), {}).get(q)
+            ecart = f"{(v['mediane'] / ref['mediane'] - 1) * 100:+.1f} % contre {m['contre']}" if ref and ref["mediane"] else ""
+            t.append(f"| {m['nom']} | {q} | {v['mediane']:g} | {v['min']:g} à {v['max']:g} | {v['passages']} | {ecart} |")
+    rates = [p for p in passages if p["fausse"]]
+    if rates:
+        t += ["", "Passages écartés :", *(f"- {p['mesure']} n° {p['passage']} : {p['fausse']}" for p in rates)]
+    (dossier / "resultats.md").write_text("\n".join(t) + "\n", encoding="utf-8")
+    return "\n".join(t)
+
+
+def mesurer(piste, dossier):
+    d = lire(piste)
+    dossier.mkdir(parents=True, exist_ok=True)
+    passages, fini, perdues = [], "interrompu", set()
+    try:
+        nombre = int(d.get("passages", 3))
+        for passage in range(nombre + 1):
+            # Ordre renversé un passage sur deux : une machine qui chauffe ne favorise personne.
+            for m in d["mesures"][:: -1 if passage % 2 else 1]:
+                if m["nom"] in perdues:
+                    continue
+                for essai in range(1 + (REPRISES if passage else 0)):
+                    attendre_le_calme()
+                    nom = f"{m['nom']}-{passage}" + (f"-reprise{essai}" if essai else "")
+                    raison, notes, chiffres, duree = lancer(m, d, dossier, nom)
+                    passages.append({"mesure": m["nom"], "passage": passage, "essai": essai, "fausse": raison,
+                                     "notes": notes, "chiffres": chiffres, "secondes": round(duree, 1)})
+                    print(f"  {nom} : {raison or 'bon'} ; {' ; '.join(notes)} ; {chiffres} ; {duree:.0f} s")
+                    if raison and raison.startswith("échec"):
+                        perdues.add(m["nom"])  # la rejouer donnerait la même erreur
+                    if not raison or m["nom"] in perdues:
+                        break
+        for m in d.get("images") or []:
+            attendre_le_calme()
+            (dossier / "images" / m["nom"]).mkdir(parents=True, exist_ok=True)
+            raison, *_ = lancer({**m, "carte": False}, d, dossier, f"images-{m['nom']}")
+            print(f"  images {m['nom']} : {raison or 'bon'}")
+        fini = "terminé"
+    finally:
+        print(bilan(piste, d, passages, dossier, fini))
+
+
+def envoyer(piste, dossier, lot):
+    """Chiffres et quelques images sur la branche des résultats ; tout le reste demeure sur le PC."""
+    ou = RACINE / "resultats"
+    if not ou.exists():
+        git("init", "-q", "-b", BRANCHE_RESULTATS, ou)
+        git("remote", "add", "origin", f"https://github.com/{DEPOT}", ou=ou)
+    if git("ls-remote", "--heads", "origin", BRANCHE_RESULTATS, ou=ou).strip():
+        git("fetch", "-q", "--depth", "1", "origin", BRANCHE_RESULTATS, ou=ou)
+        git("reset", "-q", "--hard", "FETCH_HEAD", ou=ou)
+    vers = ou / lot / piste
+    shutil.rmtree(vers, ignore_errors=True)
+    fichiers = [f for f in dossier.iterdir() if f.is_file()]
+    for groupe in sorted((dossier / "images").glob("*")):
+        toutes = sorted(f for f in groupe.rglob("*") if f.suffix in (".png", ".jpg", ".mp4"))
+        fichiers += toutes[:: max(1, len(toutes) // 3)][:3]
+    total = 0
+    for f in fichiers:
+        total += f.stat().st_size
+        if total > LIMITE_ENVOI:
+            break
+        (vers / f.relative_to(dossier)).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, vers / f.relative_to(dossier))
+    git("add", "-A", ou=ou)
+    git("-c", "user.name=ThomasGJack", "-c", "user.email=229807672+ThomasGJack@users.noreply.github.com",
+        "commit", "-q", "-m", f"Résultats : {piste}", ou=ou)
+    git("push", "-q", "origin", f"HEAD:{BRANCHE_RESULTATS}", ou=ou, jeton=True)
+
+
+def file():
+    demande = json.loads((ESSAIS / "file.json").read_text(encoding="utf-8"))
+    lot, reste = demande["lot"], list(demande["ordre"])
+    if not re.fullmatch(r"[a-z0-9-]+", lot):
+        sys.exit("file.json : « lot » en minuscules, chiffres et tirets")
+    (RACINE / "programmes").mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        if not LIEN.exists():
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(LIEN), str(RACINE)], check=True)
+        # Ni veille ni écran éteint tant que ce programme tourne ; rien n'est changé dans Windows.
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)
+    rate, debut = False, time.time()
+    while reste:
+        prete = None
+        for p in list(reste):
+            try:
+                d = lire(p)
+                if all(programmes(cle(d, v)) for v in d["versions"]):
+                    for sha in d["versions"].values():
+                        source(sha)
+                    prete = p
+                    break
+            except (ValueError, OSError, RuntimeError, urllib.error.URLError) as e:
+                print(f"::error::{p} écarté : {e}")
+                reste.remove(p)
+                rate = True
+        if prete is None:
+            if not reste:
+                break
+            if time.time() - debut > 7200:
+                print(f"::error::bancs jamais compilés : {', '.join(reste)}")
+                rate = True
+                break
+            print(f"bancs pas encore prêts : {', '.join(reste)}")
+            time.sleep(60)
+            continue
+        reste.remove(prete)
+        print(f"== {prete} ({time.strftime('%H:%M')})", flush=True)
+        dossier = RACINE / "sorties" / lot / prete
+        shutil.rmtree(dossier, ignore_errors=True)
+        try:
+            mesurer(prete, dossier)
+        except Arret as e:
+            print(f"::warning::file arrêtée : {e} ; pas mesurés : {', '.join([prete, *reste])}")
+            reste, rate = [], True
+        except Exception as e:  # une piste ratée n'arrête pas les autres
+            print(f"::error::{prete} : {type(e).__name__} {e}")
+            rate = True
+        if dossier.exists():
+            try:
+                envoyer(prete, dossier, lot)
+            except Exception as e:
+                print(f"::error::résultats de {prete} gardés dans {dossier}, envoi raté : {e}")
+                rate = True
+        debut = time.time()
+    sys.exit(rate)
+
+
+if __name__ == "__main__":
+    commande, *reste = sys.argv[1:]
+    if commande == "present":
+        print("present=" + ("oui" if artefact(reste[0]) else "non"))
+    else:
+        {"demandes": demandes, "verifier": verifier, "compiler": compiler, "file": file}[commande](*reste)

@@ -1,0 +1,29 @@
+# Mesure sur PC-THOMAS. Ne part que si essais/file.json change : c'est le feu vert de la file.
+name: Essais PC, mesures
+on:
+  push:
+    branches: [chore/essais-pc]
+    paths: ["essais/file.json"]
+permissions:
+  contents: write # branche des résultats
+  actions: read # bancs compilés
+concurrency:
+  group: mesures-pc-thomas
+  queue: max
+jobs:
+  mesurer:
+    runs-on: se-interne
+    timeout-minutes: 900
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mesurer la file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
+          PYTHONUNBUFFERED: "1"
+        run: |
+          py="$(command -v python || command -v py)" || { echo "::error::Python absent du PC"; exit 1; }
+          "$py" outils/essais_pc.py file

@@ -1,0 +1,96 @@
+# Compile les bancs d'essai sous Windows, sur les machines de GitHub. Rien ne tourne sur le PC fixe.
+name: Essais PC, compilation
+on:
+  push:
+    branches: [chore/essais-pc]
+    paths: ["essais/*.json", "outils/**", ".github/workflows/compiler.yml", "!essais/file.json"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  demandes:
+    runs-on: ubuntu-latest
+    outputs:
+      bancs: ${{ steps.liste.outputs.bancs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: liste
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 outils/essais_pc.py demandes >> "$GITHUB_OUTPUT"
+      - name: Demandes mal écrites
+        run: python3 outils/essais_pc.py verifier
+        if: ${{ !cancelled() }}
+  compiler:
+    needs: demandes
+    if: ${{ !cancelled() && needs.demandes.outputs.bancs != '' && needs.demandes.outputs.bancs != '[]' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        banc: ${{ fromJSON(needs.demandes.outputs.bancs) }}
+    name: ${{ matrix.banc.piste }} ${{ matrix.banc.version }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    concurrency:
+      group: banc-${{ matrix.banc.cle }}
+      queue: max
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: "1"
+      CLE: ${{ matrix.banc.cle }}
+      SHA: ${{ matrix.banc.sha }}
+      SOURCE: C:/se-bancs/${{ matrix.banc.dossier }}
+      CARGO_TARGET_DIR: C:/se-target
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - id: deja
+        run: python outils/essais_pc.py present "$CLE" >> "$GITHUB_OUTPUT"
+      # Même chemin que sur le PC : des bancs gardent celui de leurs assets à la compilation.
+      - name: Version à compiler
+        if: steps.deja.outputs.present != 'oui'
+        run: |
+          git init -q "$SOURCE"
+          git -C "$SOURCE" fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$SHA"
+          git -C "$SOURCE" checkout -q FETCH_HEAD
+          cp "$SOURCE/Cargo.lock" Cargo.lock.version
+          cd "$SOURCE" && rustup show active-toolchain
+      - uses: actions/cache/restore@v4
+        if: steps.deja.outputs.present != 'oui'
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/se-target
+          key: essais-v1-${{ matrix.banc.profil }}-${{ hashFiles('Cargo.lock.version') }}
+          restore-keys: essais-v1-${{ matrix.banc.profil }}-
+      - name: Compiler
+        if: steps.deja.outputs.present != 'oui'
+        env:
+          BANC: ${{ toJSON(matrix.banc) }}
+        run: python outils/essais_pc.py compiler paquet
+      - uses: actions/upload-artifact@v4
+        if: steps.deja.outputs.present != 'oui'
+        with:
+          name: banc-${{ matrix.banc.cle }}
+          path: paquet
+          retention-days: 7
+          overwrite: true
+      - name: Ne garder que les dépendances
+        if: steps.deja.outputs.present != 'oui' && steps.cache.outputs.cache-hit != 'true'
+        run: '"$SOURCE/scripts/ci-alleger-target.sh" /c/se-target'
+      - uses: actions/cache/save@v4
+        if: steps.deja.outputs.present != 'oui' && steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/se-target
+          key: essais-v1-${{ matrix.banc.profil }}-${{ hashFiles('Cargo.lock.version') }}

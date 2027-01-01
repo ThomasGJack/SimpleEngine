@@ -1,0 +1,39 @@
+# Essais de vitesse sur le PC fixe
+
+GitHub compile les bancs sous Windows, le PC fixe ne fait que mesurer. Cette branche ne se fusionne pas : elle
+ne contient que les demandes et l'outil.
+
+## Demander un essai
+
+1. Pousser sa branche, puis dans un dossier à part :
+   `git fetch origin chore/essais-pc && git worktree add /tmp/essais FETCH_HEAD`
+2. Écrire `essais/<piste>.json` sur le modèle de `essais/affichage-leger.json`.
+3. `python3 outils/essais_pc.py verifier`, commit, `git push origin HEAD:chore/essais-pc`
+   (refusé parce qu'un autre fil a poussé : `git pull --rebase origin chore/essais-pc`, puis repousser).
+
+La compilation part toute seule. **Ne pas toucher à `essais/file.json`** : ce fichier lance les mesures sur le PC,
+seul le fil « Accélérer les essais sur le PC fixe » le pousse.
+
+| Champ | Contenu |
+|---|---|
+| `versions` | nom et commit complet (40 caractères), déjà poussé. Le même « avant » que les autres évite une compilation |
+| `cibles` | `paquet/exemple` ou `paquet:programme` |
+| `profil`, `features` | `release` par défaut ou `dist` ; features séparées par des virgules |
+| `passages` | 3 par défaut, plus un passage 0 qui prépare les shaders et ne compte pas |
+| `chiffres` | nom et motif avec un groupe, lu dans la sortie du banc ; aussi possible dans une mesure |
+| `mesures` | `nom`, `version`, `banc`, `args`, et au choix `env`, `contre` (mesure de référence), `delai` (s), `carte: false` pour un banc du processeur |
+| `images` | comme `mesures`, une fois chacune ; `{images}` dans `args` = dossier où écrire les PNG |
+
+Plusieurs pistes peuvent partager une compilation : les fusionner dans une branche d'essai, un réglage par piste,
+et une mesure par réglage. Les bancs partent de la racine de leur version : `demos/…` marche.
+
+## Ce que fait la file
+
+Versions alternées, ordre renversé un passage sur deux, mémoire de la carte notée deux fois par seconde. Un
+passage est refait deux fois au plus si cette mémoire ralentit (moins de 5000 MHz), si une compilation tourne ou si
+quelqu'un touche au clavier. Rien ne démarre tant que le PC n'est pas au calme.
+
+Un fichier `essais/PAUSE` poussé ici arrête la file avant le passage suivant.
+
+Résultats : branche `chore/resultats-pc`, dossier `<lot>/<piste>/` (`resultats.md`, `chiffres.json`, sorties, trois
+images par série). Toutes les images restent sur le PC dans `E:\se-bancs\sorties`.

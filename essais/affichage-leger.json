@@ -1,0 +1,349 @@
+{
+ "titre": "Mémoire des ombres",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "6bde4cdf6316a071670fd6b171e35ee69def3c8b"
+ },
+ "cibles": [
+  "client/banc_jeu",
+  "client/ville_rp"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène"
+ },
+ "mesures": [
+  {
+   "nom": "lac-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "lac-sans",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ],
+   "contre": "lac-avant"
+  },
+  {
+   "nom": "lac-avec",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}"
+   ],
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "course-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "course-sans",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ],
+   "contre": "course-avant"
+  },
+  {
+   "nom": "course-avec",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}"
+   ],
+   "contre": "course-sans"
+  },
+  {
+   "nom": "parking-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "parking-sans",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "parking-avec",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}"
+   ],
+   "contre": "parking-sans"
+  },
+  {
+   "nom": "ville-avant",
+   "version": "avant",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-apres",
+   "version": "apres",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   },
+   "contre": "ville-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "lac-images-sans",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "lac-images-avec",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "course-images-sans",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "course-images-avec",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-sans",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-avec",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
