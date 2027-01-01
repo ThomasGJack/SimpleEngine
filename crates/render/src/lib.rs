@@ -20,6 +20,7 @@
 //! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
 //! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
+mod app_icon;
 pub mod blocks;
 mod cadence;
 mod camera;
@@ -46,6 +47,7 @@ mod texture;
 mod three;
 mod window;
 
+pub use app_icon::with_app_icon;
 pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;

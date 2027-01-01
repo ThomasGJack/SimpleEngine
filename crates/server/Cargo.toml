@@ -101,5 +101,9 @@ se_render.workspace = true
 # Phase 100 : entraînement du dictionnaire zstd (exemple train_net_dictionary).
 zstd = { workspace = true, features = ["zdict_builder"] }
 
+# Icône de l'exécutable Windows (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [lints]
 workspace = true

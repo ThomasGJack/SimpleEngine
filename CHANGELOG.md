@@ -264,6 +264,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Le logo SimpleEngine s'affiche enfin** en haut à gauche de la fenêtre et dans la barre des tâches, à la place de l'icône blanche de Windows : éditeur, jeux, launcher et fichiers `.exe`.
 - **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.
 - **Le testeur de jeux ne rend plus un rapport vide sur un ordinateur très chargé** : il garde toujours du temps pour vérifier les défauts qu'il a vus.

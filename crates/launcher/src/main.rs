@@ -161,7 +161,7 @@ struct App {
 
 impl App {
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        let attrs = Window::default_attributes()
+        let attrs = se_render::with_app_icon(Window::default_attributes())
             .with_title("SimpleEngine — Launcher")
             .with_inner_size(PhysicalSize::new(self.options.size.0, self.options.size.1));
         let window = Arc::new(event_loop.create_window(attrs)?);
