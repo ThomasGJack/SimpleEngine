@@ -57,6 +57,11 @@ impl Prepared {
         }
     }
 
+    /// Place vide de la liste.
+    fn absent(&self) -> bool {
+        (self.key >> 32) as u32 == ModelInstance::ABSENT.model.0
+    }
+
     /// Clé définitive : le rang de dessin du modèle remplace son numéro.
     pub(super) fn ranked(&self, models: &[GpuModel]) -> u128 {
         let model = (self.key >> 32) as u32;
@@ -354,6 +359,8 @@ pub(super) struct Steady {
     /// `info` et `cells` sont à jour.
     surveyed: bool,
     morphs: usize,
+    /// Places vides de la liste.
+    pub(super) absent: usize,
     pub(super) list: Sorted,
     /// Objets dont le carré a changé depuis le dernier choix des objets gardés.
     regrouped: Option<Vec<u32>>,
@@ -480,11 +487,14 @@ impl Steady {
             par_fill(&mut self.prepared, all.len(), |k| {
                 Prepared::new(&all[k], model(&all[k]))
             });
-            self.morphs = par_chunks(&self.prepared, |part, _| {
-                part.iter().filter(|p| p.morphs).count()
-            })
-            .into_iter()
-            .sum();
+            let count = |test: fn(&Prepared) -> bool| -> usize {
+                par_chunks(&self.prepared, |part, _| {
+                    part.iter().filter(|p| test(p)).count()
+                })
+                .into_iter()
+                .sum()
+            };
+            (self.morphs, self.absent) = (count(|p| p.morphs), count(Prepared::absent));
             self.list.valid = false;
             self.survey_cells(frame, None, models, hlod);
             return;
@@ -494,6 +504,7 @@ impl Steady {
             self.list.valid = false;
             for gone in self.prepared.get(all.len()..).unwrap_or_default() {
                 self.morphs -= usize::from(gone.morphs);
+                self.absent -= usize::from(gone.absent());
             }
             self.prepared.resize(all.len(), Prepared::default());
         }
@@ -505,6 +516,7 @@ impl Steady {
             let new = Prepared::new(&all[k], model(&all[k]));
             let old = std::mem::replace(&mut self.prepared[k], new);
             self.morphs = self.morphs + usize::from(new.morphs) - usize::from(old.morphs);
+            self.absent = self.absent + usize::from(new.absent()) - usize::from(old.absent());
             if old.key != new.key {
                 self.list.valid = false;
             }
@@ -646,14 +658,16 @@ impl Steady {
     pub(super) fn choose(&mut self, active: &[(i32, i32)]) -> bool {
         let regrouped = self.regrouped.replace(Vec::new());
         let before = std::mem::replace(&mut self.active, active.to_vec());
-        if active.is_empty() {
+        if active.is_empty() && self.absent == 0 {
             return self.list.kept.take().is_none();
         }
         let mut hidden = vec![false; self.cells.size.0 * self.cells.size.1];
         for cell in active {
             hidden[self.cells.slot(*cell)] = true;
         }
-        let keeps = |i: &Option<HlodInfo>| i.as_ref().is_none_or(|i| !hidden[self.cells.slot(i.0)]);
+        let keeps = |i: &Option<HlodInfo>| {
+            active.is_empty() || i.as_ref().is_none_or(|i| !hidden[self.cells.slot(i.0)])
+        };
         if active == before
             && self.list.valid
             && self.list.kept.is_some()
@@ -664,15 +678,18 @@ impl Steady {
                         .place_of
                         .get(k as usize)
                         .is_some_and(|p| *p != u32::MAX);
-                    (self.info.get(k as usize)).is_some_and(|i| keeps(i) == was)
+                    active.is_empty()
+                        || (self.info.get(k as usize)).is_some_and(|i| keeps(i) == was)
                 })
             })
         {
             return true;
         }
-        let kept = par_chunks(&self.info, |part, start| {
-            let kept = part.iter().enumerate().filter(|(_, i)| keeps(i));
-            kept.map(|(k, _)| (start + k) as u32).collect::<Vec<u32>>()
+        let kept = par_chunks(&self.prepared, |part, start| {
+            let kept = (start..)
+                .zip(part)
+                .filter(|(k, p)| !p.absent() && (active.is_empty() || keeps(&self.info[*k])));
+            kept.map(|(k, _)| k as u32).collect::<Vec<u32>>()
         })
         .concat();
         self.list.kept = Some(kept);

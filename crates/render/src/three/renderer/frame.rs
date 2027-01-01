@@ -104,6 +104,25 @@ impl ModelInstance {
         }
     }
 
+    /// Place vide d'une liste : rien n'est dessiné, et les objets suivants gardent leur place.
+    pub const ABSENT: Self = Self {
+        model: ModelId(u32::MAX),
+        transform: Mat4::IDENTITY,
+        tint: [1.0; 4],
+        pose: None,
+        joints: None,
+        material: None,
+        morph_weights: None,
+        flesh: None,
+        living: None,
+    };
+
+    /// Place vide ([`Self::ABSENT`]).
+    #[must_use]
+    pub fn is_absent(&self) -> bool {
+        self.model == Self::ABSENT.model
+    }
+
     /// Instance sans teinte, en pose de repos.
     #[must_use]
     pub fn new(model: ModelId, transform: Mat4) -> Self {

@@ -38,7 +38,7 @@ impl Renderer3d {
         };
         let same = steady.choose(&active);
         let merged = steady.list.kept.as_ref();
-        let merged = merged.map_or(0, |kept| frame.instances.len() - kept.len());
+        let merged = merged.map_or(0, |kept| frame.instances.len() - steady.absent - kept.len());
         self.steady = steady;
         let instances: Vec<ModelInstance> = active
             .iter()

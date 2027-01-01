@@ -137,6 +137,21 @@ impl InstanceList {
         self.items.get_mut(place)
     }
 
+    /// Met `instance` à `place` et décale d'un rang les objets de `place` jusqu'à `hole`, dont
+    /// l'objet est perdu. `hole` : après `place`, au plus la fin de la liste.
+    pub fn shift_in(&mut self, place: usize, hole: usize, instance: ModelInstance) {
+        if hole >= self.items.len() {
+            self.items.push(instance);
+        }
+        for k in place..=hole {
+            self.note(k);
+        }
+        if let Some(moved) = self.items.get_mut(place..=hole) {
+            moved.rotate_right(1);
+            moved[0] = instance;
+        }
+    }
+
     /// Échange deux objets.
     pub fn swap(&mut self, a: usize, b: usize) {
         if a != b {
@@ -304,7 +319,7 @@ mod tests {
         let mut b = a.clone();
         for step in 0..2000 {
             let (len, x) = (a.len(), 1000.0 + step as f32);
-            match draw(9) {
+            match draw(10) {
                 0 => a.push(object(x)),
                 1 => a.truncate(len - draw(3)),
                 2 => a.swap(draw(len), draw(len)),
@@ -312,6 +327,10 @@ mod tests {
                 4 => a.extend([object(x), object(x + 0.5)]),
                 5 if draw(20) == 0 => a.settle(len - draw(5)),
                 6 => b = a.clone(),
+                7 => {
+                    let (x, y) = (draw(len), draw(len + 1));
+                    a.shift_in(x.min(y), x.max(y), object(x as f32 + 0.25));
+                }
                 _ => {
                     if let Some(o) = a.get_mut(draw(len + 2)) {
                         *o = object(x);

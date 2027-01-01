@@ -86,6 +86,13 @@ fn reading_only_what_changed_gives_the_same_image() {
             24 => list.truncate(list.len() - 300),
             28 => list[3000] = dice.object(),
             32 => list.swap(40, 4000),
+            34 => {
+                for k in 0..30 {
+                    list[k * 50] = ModelInstance::ABSENT;
+                }
+            }
+            38 => list[100] = dice.object(),
+            40 => list.shift_in(5000, list.len(), dice.object()),
             36 => list.settle(list.len()),
             45 => {
                 for k in 0..600 {

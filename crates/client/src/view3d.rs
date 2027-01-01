@@ -8,6 +8,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use glam::{DVec3, Vec3};
 use se_core::interpolated_transform3d;
+use se_ecs::archetype::ArchetypeId;
 use se_ecs::change_detection::DetectChangesMut;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
@@ -1139,6 +1140,11 @@ impl SceneModels {
             .give_back(scene.revision, scene.instances, scene.entities);
     }
 
+    /// La liste de modèles n'aura plus de places vides.
+    pub(crate) fn refuse_holes(&mut self) {
+        self.kept.whole = true;
+    }
+
     /// Change chaque fois qu'un `Model3d` de la scène change ou bouge.
     #[must_use]
     pub fn model_revision(&self) -> u64 {
@@ -1342,6 +1348,8 @@ pub struct Scene3d {
     pub alpha: f32,
     /// Révision de la liste des modèles (voir [`crate::model_cache`]).
     pub(crate) revision: u64,
+    /// Des modèles de la liste gardée viennent d'apparaître ou de changer.
+    pub(crate) edited: bool,
 }
 
 /// Phase 124 : ensemble d'entités, un bit par indice : tester 200 000 objets par image doit
@@ -2218,6 +2226,7 @@ where
         instant: 0.0,
         alpha,
         revision: 0,
+        edited: false,
     };
     let step = world
         .get_resource::<se_core::FixedStep>()
@@ -2280,9 +2289,18 @@ where
         }
     }
     let mut moving = Vec::new();
-    (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
+    // Modèles relus seuls, le reste de la liste resservant.
+    let mut again = Vec::new();
+    (scene.instances, scene.entities) = match lent {
+        Some(lent) => {
+            again = lent.again;
+            (lent.instances, lent.entities)
+        }
+        None => models.kept.buffers(),
+    };
+    scene.edited = !again.is_empty();
     let mut order: Vec<((bool, u64, u32), u32)> = Vec::new();
-    let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
+    let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32, ArchetypeId)> = Vec::new();
     let mut extras: Vec<ModelExtras> = Vec::new();
     {
         type Row = (
@@ -2300,15 +2318,18 @@ where
             )>,
             Option<&'static se_ecs::CrowdLook>,
             Option<&'static crate::wear_view::WornLook>,
+            &'static se_ecs::archetype::Archetype,
         );
         let mut still = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
+        let mut single = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
         let mut animated = world.query_filtered::<Row, se_ecs::query::With<Animator>>();
         // Les modèles animés sont relus à chaque image, après la liste gardée des autres.
         let listed = collected.then(|| still.iter(world));
         let count = listed.as_ref().map_or(0, ExactSizeIterator::len);
         order.reserve(count);
         rows.reserve(count);
-        let listed = listed.into_iter().flatten();
+        let single = single.iter_many(world, &again).flatten();
+        let listed = listed.into_iter().flatten().chain(single);
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
@@ -2324,6 +2345,7 @@ where
             heat,
             look,
             worn,
+            archetype,
         ) in listed.chain(animated.iter(world))
         {
             if hidden == Some(entity) {
@@ -2398,7 +2420,7 @@ where
                 ),
                 rows.len() as u32,
             ));
-            rows.push((entity, id, transform, model.tint, extra));
+            rows.push((entity, id, transform, model.tint, extra, archetype.id()));
         }
     }
     let repaired: Vec<String> = (models.missing.names())
@@ -2416,6 +2438,14 @@ where
     order.sort_unstable_by_key(|o| o.0);
     let extra_time = alpha.clamp(0.0, 1.0) * step;
     let still = order.partition_point(|o| !o.0.0);
+    let ranks = order[..still]
+        .iter()
+        .map(|((_, order, index), _)| (*order, *index));
+    let ranks: Vec<crate::model_cache::Rank> = ranks.collect();
+    let archetypes: Vec<ArchetypeId> = (order[..still].iter())
+        .map(|(_, row)| rows[*row as usize].5)
+        .collect();
+    let mut lasting = !posed_alone;
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
     // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
@@ -2434,8 +2464,8 @@ where
         (models.watched_from.map(|p| p.as_dvec3() + origin)).or_else(|| scene_eye(world, alpha));
     se_anim::beast::step_beasts(world, &posed, watcher, scene.instant);
     let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
-    for (_, row) in order {
-        let (entity, id, transform, tint, extra) = rows[row as usize];
+    for (k, (_, row)) in order.into_iter().enumerate() {
+        let (entity, id, transform, tint, extra, archetype) = rows[row as usize];
         let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
         let mut matrix = transform.matrix();
         if extra.as_ref().is_some_and(|e| e.animator.is_some())
@@ -2462,37 +2492,45 @@ where
             Some((m, shader)) => (Some(m), shader),
             None => (None, None),
         };
-        if let Some(path) = shader {
-            scene.shader_requests.push((scene.instances.len(), path));
-        }
-        scene.instances.push(ModelInstance {
-            model: id,
-            transform: matrix,
+        let instance = ModelInstance {
             tint,
-            pose: None,
             joints,
             material,
-            morph_weights: None,
-            flesh: None,
-            living: None,
-        });
-        scene.entities.push(entity);
+            ..ModelInstance::new(id, matrix)
+        };
+        let place = if !collected && k < still {
+            let list = (&mut scene.instances, &mut scene.entities);
+            (models.kept).put(list, (ranks[k], entity, archetype), instance)
+        } else {
+            scene.instances.push(instance);
+            scene.entities.push(entity);
+            scene.instances.len() - 1
+        };
+        if let Some(path) = shader {
+            // Un shader change l'image sans changer de composant.
+            lasting &= k >= still;
+            scene.shader_requests.push((place, path));
+        }
         // Sans palette CPU, le GPU échantillonne l'`Animator`.
         if joints.is_none()
             && let Some((clip, time, speed, looping)) = extra.and_then(|e| e.animator)
         {
             // Temps interpolé entre deux ticks, comme les positions.
             let time = time + extra_time * speed;
-            scene
-                .animations
-                .push((scene.instances.len() - 1, clip, time, looping));
+            scene.animations.push((place, clip, time, looping));
         }
     }
     if collected {
-        // Un shader change l'image sans changer de composant.
-        let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
         scene.instances.settle(still);
-        models.kept.remember(still, moving, reusable);
+        models
+            .kept
+            .remember((still, ranks, archetypes), moving, lasting);
+        models.trees.refresh();
+    } else if scene.edited {
+        models.kept.follow_moving(moving);
+        if !lasting {
+            models.kept.expire();
+        }
         models.trees.refresh();
     }
     scene.revision = models.kept.revision();

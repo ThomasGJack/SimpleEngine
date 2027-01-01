@@ -1,7 +1,7 @@
 //! Phase 122 : images intermédiaires entre la dernière image dessinée et l'état du tick déjà
 //! calculé, sans relire le monde ECS (il est occupé par le tick en cours).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use se_ecs::entity::Entity;
@@ -450,70 +450,86 @@ fn moving_places(count: usize, test: impl Fn(usize) -> bool + Sync) -> Vec<u32> 
 }
 
 /// D'où vient chaque objet de la liste `b` dans la liste `a` : la même entité, et le même rang
-/// parmi ses pièces. Une table ne sert que là où les deux listes diffèrent.
+/// parmi ses pièces. Une table ne sert que pour les entités qui n'ont plus leur place.
 struct Origins {
     /// Objets semblables au début, puis place où commence la fin semblable de `b`.
     start: usize,
     end: usize,
     /// Places de `a` moins places de `b`, à la fin.
     shift: isize,
-    middle: HashMap<usize, usize>,
+    /// Places de `b` à chercher dans la table (un bit par place, à partir de `start`).
+    listed: Vec<u64>,
+    table: HashMap<usize, usize>,
 }
 
 impl Origins {
     fn new(a: &[Entity], b: &[Entity]) -> Self {
+        let hole = crate::model_cache::HOLE;
         let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
         let (rest_a, rest_b) = (&a[start..], &b[start..]);
         let same = (rest_a.iter().rev().zip(rest_b.iter().rev()))
             .take_while(|(x, y)| x == y)
             .count();
-        let (mut end_a, mut end_b) = (a.len() - same, b.len() - same);
-        // Une entité a plusieurs pièces : si leur nombre change au milieu, leurs rangs changent
-        // aussi à la fin.
-        let mut counts: HashMap<Entity, i64> = HashMap::new();
-        for e in &a[start..end_a] {
-            *counts.entry(*e).or_default() += 1;
-        }
-        for e in &b[start..end_b] {
-            *counts.entry(*e).or_default() -= 1;
-        }
-        counts.retain(|_, n| *n != 0);
-        let bit = |e: &Entity| 1_u64 << (e.index_u32() % 64);
-        let bits = counts.keys().fold(0, |bits, e| bits | bit(e));
-        if (b[end_b..].iter()).any(|e| bits & bit(e) != 0 && counts.contains_key(e)) {
-            (end_a, end_b) = (a.len(), b.len());
-        }
-        let ranked = |list: &[Entity]| {
-            let mut seen: HashMap<Entity, u32> = HashMap::new();
-            let mut ranks = Vec::with_capacity(list.len());
-            for e in list {
-                let rank = seen.entry(*e).or_default();
-                ranks.push((*e, *rank));
-                *rank += 1;
-            }
-            ranks
-        };
-        let before: HashMap<(Entity, u32), usize> = (ranked(&a[start..end_a]).into_iter())
-            .zip(start..)
-            .collect();
-        let middle = (ranked(&b[start..end_b]).into_iter().zip(start..))
-            .filter_map(|(key, i)| Some((i, *before.get(&key)?)))
-            .collect();
-        Self {
+        let (end_a, end_b) = (a.len() - same, b.len() - same);
+        let mut origins = Self {
             start,
             end: end_b,
             shift: end_a as isize - end_b as isize,
-            middle,
+            listed: Vec::new(),
+            table: HashMap::new(),
+        };
+        // Entités qui ont changé de place au milieu. Les autres y gardent la même des deux côtés.
+        let (middle_a, middle_b) = (&a[start..end_a], &b[start..end_b]);
+        let common = middle_a.len().min(middle_b.len());
+        let mut moved: HashSet<Entity> = HashSet::new();
+        for (x, y) in middle_a.iter().zip(middle_b).filter(|(x, y)| x != y) {
+            moved.extend([*x, *y]);
         }
+        moved.extend(&middle_a[common..]);
+        moved.extend(&middle_b[common..]);
+        if moved.is_empty() {
+            return origins;
+        }
+        // Une entité a plusieurs pièces : si leur nombre change au milieu, leurs rangs changent
+        // aussi à la fin. Toutes les pièces des entités déplacées passent donc par la table.
+        let bit = |e: &Entity| 1_u64 << (e.index_u32() % 64);
+        let bits = moved.iter().fold(0, |bits, e| bits | bit(e));
+        let ranked = |list: &[Entity]| {
+            let mut seen: HashMap<Entity, u32> = HashMap::new();
+            let mut ranks = Vec::new();
+            for (i, e) in list.iter().enumerate() {
+                if bits & bit(e) != 0 && moved.contains(e) {
+                    let rank = seen.entry(*e).or_default();
+                    ranks.push(((*e, *rank), start + i));
+                    *rank += 1;
+                }
+            }
+            ranks
+        };
+        let before: HashMap<(Entity, u32), usize> = (ranked(rest_a).into_iter())
+            .filter(|((e, _), _)| *e != hole)
+            .collect();
+        origins.listed = vec![0; rest_b.len().div_ceil(64)];
+        for (key, i) in ranked(rest_b) {
+            origins.listed[(i - start) / 64] |= 1 << ((i - start) % 64);
+            if let Some(from) = before.get(&key) {
+                origins.table.insert(i, *from);
+            }
+        }
+        origins
     }
 
     fn of(&self, i: usize) -> Option<usize> {
-        if i < self.start {
-            Some(i)
+        let Some(place) = i.checked_sub(self.start) else {
+            return Some(i);
+        };
+        let listed = self.listed.get(place / 64);
+        if listed.is_some_and(|bits| bits & (1 << (place % 64)) != 0) {
+            self.table.get(&i).copied()
         } else if i >= self.end {
             i.checked_add_signed(self.shift)
         } else {
-            self.middle.get(&i).copied()
+            Some(i)
         }
     }
 }

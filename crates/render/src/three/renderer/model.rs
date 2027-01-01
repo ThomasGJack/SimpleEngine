@@ -1814,7 +1814,10 @@ impl Renderer3d {
         let count = self.models.len();
         // En parallèle : ce seul parcours prenait plusieurs millisecondes pour 100 000 objets.
         let bad = par_chunks(instances, |part, _| {
-            (part.iter().map(|i| i.borrow().model.0)).find(|id| *id as usize >= count)
+            let mut models = part.iter().map(Borrow::borrow).filter(|i| !i.is_absent());
+            models
+                .find(|i| i.model.0 as usize >= count)
+                .map(|i| i.model.0)
         });
         if let Some(requested) = bad.into_iter().flatten().next() {
             return Err(RenderError::UnknownModel {

@@ -292,6 +292,8 @@ pub fn render_texture(
         three.draw(gpu, encoder, view, size, frame)?;
     }
     publish_lueur(world, gpu, three);
+    // Le choix à la souris lit une boîte par place.
+    models.refuse_holes();
     let revision = models.only_models(&scene).then(|| models.model_revision());
     drop(instances);
     let moved = revision.and_then(|_| models.moved_since(known));
