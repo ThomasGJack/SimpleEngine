@@ -112,6 +112,7 @@ mod bar;
 mod compat;
 mod engine_block;
 mod fields;
+mod folders;
 mod horn;
 mod mechanics;
 mod photo;
@@ -444,6 +445,8 @@ pub struct EditorUi {
     seen_said: u64,
     thumbs: Thumbs,
     assets_shown: assets::Shown,
+    /// Dossiers du panneau Fichiers.
+    folders: folders::Folders,
     field_edit: Option<fields::Pending>,
     prefab_seen: Option<prefab::Seen>,
     learn: learn::LearnPanel,
@@ -652,6 +655,7 @@ impl Default for EditorUi {
             seen_said: 0,
             thumbs: Thumbs::default(),
             assets_shown: assets::Shown::default(),
+            folders: folders::Folders::default(),
             field_edit: None,
             prefab_seen: None,
             learn: learn::LearnPanel::default(),
@@ -877,6 +881,7 @@ impl EditorUi {
         }
         self.compat_window(ui.ctx(), state);
         self.new_scene_window(ui.ctx(), state);
+        self.folder_windows(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state);
         if self.palette.open {
             let source = (state.outline().revision(), self.assets_cache.len());

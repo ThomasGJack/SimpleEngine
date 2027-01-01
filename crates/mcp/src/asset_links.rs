@@ -1,11 +1,13 @@
 //! Outils MCP des liens entre assets (phase 133) : `asset_info`, `asset_sync`, `asset_move`,
-//! `asset_import_settings`, `asset_reimport`.
+//! `asset_import_settings`, `asset_reimport`, et des dossiers : `asset_folders`,
+//! `asset_folder_create`, `asset_folder_delete`, `asset_organize`.
 //!
 //! Les fichiers et la scène ouverte changent dans un même lot de commandes : un seul
 //! `undo` remet tout en place.
 
 use std::path::Path;
 
+use se_assetpipe::folders::{list_folders, plan_create_folders, plan_remove_folder, plan_tidy};
 use se_assetpipe::ids::{
     FileOp, FilePlan, broken_links, outdated_sources, plan_import, plan_move, plan_settings,
     plan_sync, relink_value, sheet_of,
@@ -45,8 +47,51 @@ pub(crate) fn asset_link_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::OVERWRITE,
         },
         ToolDef {
+            name: "asset_folders",
+            description: "Dossiers du projet (images, sons, scripts, scènes, modèles…) avec leur nombre de fichiers, vides compris. `folder` : montre aussi les fichiers de ce dossier (« / » : la racine des assets). À lire avant de ranger avec asset_folder_create, asset_move ou asset_organize. Lecture seule.",
+            schema: object(
+                json!({ "folder": { "type": "string", "description": "Dossier dont lister les fichiers, relatif aux assets ; « / » pour la racine (défaut : aucun, seulement les dossiers)" } }),
+                &[],
+            ),
+            permission: Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "asset_folder_create",
+            description: "Crée un ou plusieurs dossiers dans les assets, parents compris : images, sons, scripts, scènes, modèles… `paths: [\"images/ennemis\", \"scripts/pnj\"]`. Un dossier qui existe déjà reste tel quel. Les scripts se rangent sous `scripts/`, les scènes sous `scenes/`. Remplir ensuite avec asset_move. Annulable.",
+            schema: object(
+                json!({ "paths": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "type": "string" }, "description": "Dossiers à créer, relatifs aux assets" } }),
+                &["paths"],
+            ),
+            permission: Scenes,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "asset_folder_delete",
+            description: "Supprime un dossier d'assets vide (`path`), avec ses sous-dossiers vides. Refusé s'il contient encore un fichier : aucun fichier n'est jamais perdu. Annulable.",
+            schema: object(
+                json!({ "path": { "type": "string", "description": "Dossier vide, relatif aux assets" } }),
+                &["path"],
+            ),
+            permission: Scenes,
+            hints: ToolHints::OVERWRITE,
+        },
+        ToolDef {
+            name: "asset_organize",
+            description: "Range le projet tout seul, sans casser de lien : les fichiers laissés à la racine des assets vont dans le dossier de leur genre (images, audio, models, scripts, scenes, prefabs), et un dossier de plus de 12 fichiers reçoit un sous-dossier par famille de noms (joueur_bleu, joueur_rouge → joueur/). Ce qui est déjà rangé ne bouge pas. `dry_run: true` montre le rangement d'abord. Pour un classement à soi (par niveau, par personnage), lire asset_folders puis appeler asset_move. Annulable en un seul undo.",
+            schema: object(
+                json!({
+                    "folder": { "type": "string", "description": "Ce dossier seul, sous-dossiers compris (défaut : tout le projet)" },
+                    "dry_run": { "type": "boolean", "description": "true : montre ce qui changerait sans rien déplacer (défaut : false)" }
+                }),
+                &[],
+            ),
+            permission: Scenes,
+            hints: ToolHints::CHANGE,
+        },
+        ToolDef {
             name: "asset_move",
-            description: "Déplace ou renomme un fichier ou un dossier d'assets sans casser de lien : `from` → `to` (finir `to` par « / » pour garder le nom), ou plusieurs avec `moves: [{\"from\", \"to\"}]`. Les scènes, prefabs, scripts et la scène ouverte sont réécrits. N'écrase jamais un fichier. Annulable en un seul undo.",
+            description: "Déplace ou renomme un fichier ou un dossier d'assets sans casser de lien : `from` → `to` (finir `to` par « / » pour garder le nom ; « / » seul : la racine), ou plusieurs d'un coup avec `moves: [{\"from\", \"to\"}]`, pour ranger par dossiers. Les dossiers d'arrivée sont créés. Les scènes, prefabs, scripts et la scène ouverte sont réécrits. N'écrase jamais un fichier. Annulable en un seul undo.",
             schema: object(
                 json!({
                     "from": { "type": "string" },
@@ -103,6 +148,12 @@ pub fn plan_command(engine: &mut Engine, label: &str, plan: FilePlan) -> Command
                 from: from.display().to_string(),
                 to: to.display().to_string(),
             },
+            FileOp::MakeDir(path) => Command::MakeFolder {
+                path: path.display().to_string(),
+            },
+            FileOp::RemoveDir(path) => Command::RemoveFolder {
+                path: path.display().to_string(),
+            },
         })
         .collect();
     if !plan.links_map.is_empty() {
@@ -149,6 +200,10 @@ impl ToolContext<'_> {
             "asset_info" => self.asset_info(args),
             "asset_sync" => self.asset_sync(client, args),
             "asset_move" => self.asset_move(client, args),
+            "asset_folders" => self.asset_folders(args),
+            "asset_folder_create" => self.asset_folder_create(client, args),
+            "asset_folder_delete" => self.asset_folder_delete(client, args),
+            "asset_organize" => self.asset_organize(client, args),
             "asset_import_settings" => self.asset_import_settings(client, args),
             "asset_reimport" => self.asset_reimport(client, args),
             _ => return None,
@@ -253,6 +308,100 @@ impl ToolContext<'_> {
         });
         if !dry {
             self.run_plan(client, "asset_move", plan)?;
+        }
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn asset_folders(&mut self, args: &Map<String, Value>) -> Out {
+        /// Assez pour décider d'un classement sans noyer la réponse.
+        const LIMIT: usize = 500;
+        let folders = list_folders(self.assets_root).map_err(|e| e.to_string())?;
+        let (root, inside) = folders
+            .split_first()
+            .ok_or("dossier des assets illisible")?;
+        let mut summary = format!(
+            "{} dossier(s), {} fichier(s) dont {} à la racine",
+            inside.len(),
+            root.total,
+            root.files
+        );
+        let mut value = json!({ "folders": inside });
+        if let Some(asked) = args.get("folder").and_then(Value::as_str) {
+            let asked = asked.trim_matches('/');
+            if !folders.iter().any(|f| f.path == asked) {
+                let known: Vec<&str> = inside.iter().map(|f| f.path.as_str()).collect();
+                return Err(format!(
+                    "dossier « {asked} » introuvable ; dossiers existants : {}",
+                    known.join(", ")
+                ));
+            }
+            let mut files = list_files(self.assets_root).map_err(|e| e.to_string())?;
+            files.retain(|f| f.rsplit_once('/').map_or("", |(dir, _)| dir) == asked);
+            summary = format!("« {asked}/ » : {} fichier(s)", files.len());
+            files.truncate(LIMIT);
+            value["files"] = json!(files);
+        }
+        value["summary"] = json!(summary);
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn asset_folder_create(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let paths: Vec<String> = args
+            .get("paths")
+            .and_then(Value::as_array)
+            .and_then(|list| {
+                let text = |v: &Value| v.as_str().map(str::to_owned);
+                list.iter().map(text).collect()
+            })
+            .filter(|list: &Vec<String>| !list.is_empty())
+            .ok_or("« paths » : liste de dossiers attendue, par exemple [\"images/ennemis\"]")?;
+        let plan = plan_create_folders(self.assets_root, &paths).map_err(|e| e.to_string())?;
+        let summary = format!(
+            "{} dossier(s) créé(s), {} déjà là",
+            plan.ops.len(),
+            paths.len() - plan.ops.len()
+        );
+        self.run_plan(client, "asset_folder_create", plan)?;
+        let value = json!({ "summary": summary, "folders": paths });
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn asset_folder_delete(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let path = arg_str(args, "path")?;
+        let plan = plan_remove_folder(self.assets_root, path).map_err(|e| e.to_string())?;
+        self.run_plan(client, "asset_folder_delete", plan)?;
+        let summary = format!("dossier « {path} » supprimé");
+        Ok((vec![json_text(&json!({ "summary": summary }))], summary))
+    }
+
+    fn asset_organize(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let folder = args.get("folder").and_then(Value::as_str).unwrap_or("");
+        let tidy = plan_tidy(self.assets_root, folder).map_err(|e| e.to_string())?;
+        let dry = args.get("dry_run").and_then(Value::as_bool) == Some(true);
+        let summary = if tidy.plan.moves.is_empty() {
+            "tout est déjà rangé".to_owned()
+        } else {
+            format!(
+                "{}{} fichier(s) rangé(s) dans {} dossier(s), {} lien(s) réécrit(s)",
+                if dry {
+                    "simulation, rien n'est écrit : "
+                } else {
+                    ""
+                },
+                tidy.plan.moves.len(),
+                tidy.folders.len(),
+                tidy.plan.links()
+            )
+        };
+        let value = json!({
+            "summary": summary,
+            "dry_run": dry,
+            "folders": tidy.folders,
+            "moved": tidy.plan.moves,
+            "relinked": tidy.plan.relinked,
+        });
+        if !dry {
+            self.run_plan(client, "asset_organize", tidy.plan)?;
         }
         Ok((vec![json_text(&value)], summary))
     }

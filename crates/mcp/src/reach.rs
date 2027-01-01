@@ -241,6 +241,15 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("create_project", "new game, start from template"),
     ("create_game", "whole game from a description"),
     ("import_asset", "import model, glb, image, sound file"),
+    (
+        "asset_folder",
+        "folders, directory, subfolder, project files, browse",
+    ),
+    (
+        "asset_organize",
+        "organize, tidy up, sort files into folders, clean project",
+    ),
+    ("asset_move", "move file, rename, folder, organize"),
     ("prefab_", "reusable object, blueprint, template"),
     (
         "build_game",

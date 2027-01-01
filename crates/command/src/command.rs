@@ -74,6 +74,16 @@ pub enum Command {
         /// Nouveau chemin.
         to: String,
     },
+    /// Crée un dossier, parents compris. Déjà là : rien ne change, et l'annulation le laisse.
+    MakeFolder {
+        /// Chemin du dossier (déjà résolu et vérifié par l'appelant).
+        path: String,
+    },
+    /// Retire un dossier s'il est vide ; un dossier qui contient quelque chose reste en place.
+    RemoveFolder {
+        /// Chemin du dossier (déjà résolu et vérifié par l'appelant).
+        path: String,
+    },
     /// Remet d'un bloc le lien et la position de plusieurs entités, sans rien recalculer
     /// (interne : annulation d'un changement qui a déplacé des entités attachées).
     RestorePlacement {
@@ -128,6 +138,8 @@ impl Command {
             Self::RemoveComponent { .. } => "remove_component",
             Self::WriteFile { .. } => "write_file",
             Self::MoveFile { .. } => "move_file",
+            Self::MakeFolder { .. } => "make_folder",
+            Self::RemoveFolder { .. } => "remove_folder",
             Self::RestorePlacement { .. } => "restore_placement",
             Self::Batch { .. } => "batch",
         }
@@ -155,6 +167,8 @@ impl Command {
             Self::RemoveComponent { id, name } => remove(world, registry, id, name),
             Self::WriteFile { path, contents } => write_file(path, contents),
             Self::MoveFile { from, to } => move_file(from, to),
+            Self::MakeFolder { path } => make_folder(path),
+            Self::RemoveFolder { path } => remove_folder(path),
             Self::RestorePlacement { label, places } => {
                 restore_placement(world, registry, label, places)
             }
@@ -675,6 +689,65 @@ fn move_file(from: String, to: String) -> Result<(CommandOutput, Command), Comma
     ))
 }
 
+/// Rien à annuler.
+fn nothing(label: &str) -> Command {
+    Command::Batch {
+        label: label.to_owned(),
+        commands: Vec::new(),
+    }
+}
+
+fn make_folder(path: String) -> Result<(CommandOutput, Command), CommandError> {
+    let dir = std::path::Path::new(&path);
+    let output = CommandOutput {
+        entity: None,
+        summary: format!("dossier « {path} » créé"),
+    };
+    if dir.is_dir() {
+        return Ok((output, nothing("dossier déjà là")));
+    }
+    // Les parents créés en chemin disparaissent aussi à l'annulation, le plus profond d'abord.
+    let created: Vec<Command> = dir
+        .ancestors()
+        .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
+        .map(|d| Command::RemoveFolder {
+            path: d.display().to_string(),
+        })
+        .collect();
+    std::fs::create_dir_all(dir)
+        .map_err(|e| CommandError::Io(format!("dossier « {path} » : {e}")))?;
+    let undo = match <[Command; 1]>::try_from(created) {
+        Ok([one]) => one,
+        Err(commands) => Command::Batch {
+            label: output.summary.clone(),
+            commands,
+        },
+    };
+    Ok((output, undo))
+}
+
+fn remove_folder(path: String) -> Result<(CommandOutput, Command), CommandError> {
+    let dir = std::path::Path::new(&path);
+    let empty = std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none());
+    if !empty {
+        return Ok((
+            CommandOutput {
+                entity: None,
+                summary: format!("dossier « {path} » gardé : il n'est pas vide"),
+            },
+            nothing("dossier gardé"),
+        ));
+    }
+    std::fs::remove_dir(dir).map_err(|e| CommandError::Io(format!("dossier « {path} » : {e}")))?;
+    Ok((
+        CommandOutput {
+            entity: None,
+            summary: format!("dossier « {path} » retiré"),
+        },
+        Command::MakeFolder { path },
+    ))
+}
+
 fn batch(
     world: &mut World,
     registry: &ComponentRegistry,
@@ -771,6 +844,33 @@ mod tests {
         assert!(!std::path::Path::new(&path).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn folders_undo_and_never_lose_a_file() {
+        let dir = std::env::temp_dir().join(format!("se_folder_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        let mut world = World::new();
+        let registry = ComponentRegistry::with_base_components();
+        let mut run = |c: Command| c.apply(&mut world, &registry).unwrap().1;
+        let undo = run(Command::MakeFolder { path: p("a/b") });
+        assert!(dir.join("a/b").is_dir());
+        let redo = run(undo);
+        assert!(!dir.join("a").exists());
+        let undo = run(redo);
+        assert!(dir.join("a/b").is_dir());
+        // Un fichier posé entre-temps : le dossier reste.
+        std::fs::write(p("a/b/f"), "f").unwrap();
+        run(undo);
+        assert!(dir.join("a/b/f").is_file());
+        // Créer un dossier déjà là puis annuler ne le retire pas.
+        std::fs::create_dir(dir.join("c")).unwrap();
+        let undo = run(Command::MakeFolder { path: p("c") });
+        run(undo);
+        assert!(dir.join("c").is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn move_file_undoes_and_never_overwrites() {
         let dir = std::env::temp_dir().join(format!("se_move_{}", std::process::id()));

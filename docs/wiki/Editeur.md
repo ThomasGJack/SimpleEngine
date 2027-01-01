@@ -32,7 +32,7 @@ Une **scène** est un niveau ou une carte. Elle contient des **entités** : un p
 | **Inspecteur** | Régler l'entité sélectionnée |
 | **Messages** | Lire les messages du moteur et des scripts, avec le fichier et la ligne des erreurs |
 | **Journal IA** | Relire chaque action de l'IA : outil, paramètres, résultat |
-| **Fichiers** | Chercher un meuble, un modèle, une image, un son ou un script, et le glisser dans la scène |
+| **Fichiers** | Ranger le projet en dossiers, chercher un meuble, un modèle, une image, un son ou un script, et le glisser dans la scène |
 | **Code** | Écrire les scripts, avec complétion (Ctrl+Espace), points d'arrêt et tests |
 | **Pixel art** | Dessiner des sprites : calques, animation, palette |
 | **Éditeur d'UI** | Composer les menus et l'affichage en jeu |
@@ -108,6 +108,23 @@ Les objets s'alignent sur une grille de 0,25 m et tournent par pas de 15°. Le m
 
 > [!TIP]
 > Une IA connectée fait la même chose. Essaie : « construis un studio meublé avec un lit, un salon et un bureau ». Elle utilise `search_assets` et `place_assets`, et **Ctrl+Z** annule son travail comme le tien.
+
+## Ranger les fichiers
+
+Le panneau **Fichiers** montre le projet dossier par dossier. Double-clique sur un dossier pour l'ouvrir ; le chemin en haut (« Projet › images › ennemis ») ramène en arrière. Les meubles et modèles du moteur sont dans le dossier **Prêts à poser**.
+
+- **Nouveau dossier** en crée un là où tu es, pour des images, des sons, des scripts ou des scènes.
+- Glisse un fichier ou un dossier sur un autre dossier, ou sur le chemin en haut, pour l'y ranger. Ctrl + clic en choisit plusieurs.
+- Clic droit : **Renommer…**, **Déplacer vers**, et **Supprimer le dossier** quand il est vide.
+- **Ranger** propose un dossier à chaque fichier : les fichiers en vrac vont avec ceux de leur genre, et un dossier de plus de douze fichiers se découpe par début de nom (`joueur_bleu`, `joueur_rouge` dans `joueur`). Tu vois le résultat avant de dire oui.
+
+Les scènes, les objets prêts à poser et les scripts suivent : un fichier déplacé reste utilisé partout. **Ctrl+Z** remet tout à sa place.
+
+Une recherche ou un genre (**Images**, **Sons**, **Scripts**…) montre tous les fichiers sous le dossier ouvert, sans avoir à les ouvrir un par un.
+
+Quelques fichiers restent où ils sont, parce que le moteur les cherche là : les réglages à la racine (`input.toml`…), les écrans de `ui`, les polices, les traductions et l'intérieur d'une ressource.
+
+Avec une IA : « range mon projet », « mets les sons des ennemis dans un dossier à part ».
 
 ## Régler un objet
 

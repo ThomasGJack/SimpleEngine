@@ -21,6 +21,8 @@ pub struct PixelPanel {
     new_size: [u32; 2],
     new_frames: usize,
     last_frame: Option<std::time::Instant>,
+    /// Dernier déplacement du sprite ouvert.
+    trail: crate::folders::Trail,
     /// Afficher l'onglet au prochain dessin (sprite ouvert depuis Assets).
     pub focus_tab: bool,
 }
@@ -36,6 +38,7 @@ impl Default for PixelPanel {
             new_size: [32, 32],
             new_frames: 4,
             last_frame: None,
+            trail: crate::folders::Trail::default(),
             focus_tab: false,
         }
     }
@@ -94,6 +97,12 @@ impl Viewer<'_> {
             .replace(std::time::Instant::now())
             .map_or(0.0, |t| t.elapsed().as_secs_f64());
         if let Some(ed) = self.ui_state.pixel.editor.as_mut() {
+            let open = ed.assets_root.join(&ed.path);
+            if let Some(now) = self.ui_state.pixel.trail.follow(&ed.assets_root, &open)
+                && let Ok(rel) = now.strip_prefix(&ed.assets_root)
+            {
+                ed.path = rel.to_string_lossy().replace('\\', "/");
+            }
             ed.reload_if_changed();
             if ed.playing {
                 ed.play_time += dt;
