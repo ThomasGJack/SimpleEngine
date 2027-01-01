@@ -893,6 +893,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
+ "embed-resource",
  "glam 0.34.3",
  "image 0.25.9",
  "js-sys",
@@ -1660,6 +1661,7 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "egui_dock",
+ "embed-resource",
  "glam 0.34.3",
  "image 0.25.9",
  "jiff",
@@ -3274,6 +3276,7 @@ name = "launcher"
 version = "0.2.3"
 dependencies = [
  "anyhow",
+ "embed-resource",
  "glam 0.34.3",
  "se_community",
  "se_core",
@@ -7517,6 +7520,7 @@ dependencies = [
  "client",
  "editor",
  "egui",
+ "embed-resource",
  "glam 0.34.3",
  "image 0.25.9",
  "renet2_netcode",

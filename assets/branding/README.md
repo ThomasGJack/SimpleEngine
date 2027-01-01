@@ -25,7 +25,7 @@ Police : **Chakra Petch** (Bold pour le nom, Medium pour le slogan), licence lib
 | Icône seule, fond transparent | `svg/icone.svg` (+ `icone_fond_clair`, `icone_mono_blanc`, `icone_mono_noir`) |
 | Icône d'application (tuile arrondie) | `svg/icone_tuile_arrondie.svg`, PNG de 16 à 1024 px dans `png/icone_tuile/` |
 | Icône carrée / ronde (Discord, avatar GitHub…) | `png/icone_carree/`, `png/icone_ronde/` |
-| Icône Windows de l'exécutable | `windows/simpleengine.ico` (16 à 256 px) |
+| Icône Windows de l'exécutable | `windows/simpleengine.ico` (16 à 256 px), intégrée aux programmes par `windows/simpleengine.rc` |
 | Tuiles Microsoft Store / MSIX | `windows/tuiles/` |
 | Icône macOS | `macos/simpleengine.icns` |
 | Icônes Linux (hicolor) | `linux/simpleengine_NxN.png` |

@@ -191,6 +191,26 @@ raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun 
 # --- Outils : servent pendant le build, absents des programmes livrés.
 
 [[brique]]
+nom = "client"
+categorie = "outil"
+raison = "Notre programme de jeu : icône du .exe, par `embed-resource` et le `rc.exe` de Microsoft."
+
+[[brique]]
+nom = "editor"
+categorie = "outil"
+raison = "Notre éditeur : icône du .exe, par `embed-resource` et le `rc.exe` de Microsoft."
+
+[[brique]]
+nom = "launcher"
+categorie = "outil"
+raison = "Notre launcher : icône du .exe, par `embed-resource` et le `rc.exe` de Microsoft."
+
+[[brique]]
+nom = "server"
+categorie = "outil"
+raison = "Notre serveur : icône du .exe, par `embed-resource` et le `rc.exe` de Microsoft."
+
+[[brique]]
 nom = "installer"
 categorie = "outil"
 raison = "Notre installeur : icône et propriétés du .exe, par `embed-resource` et le `rc.exe` de Microsoft."
@@ -198,7 +218,7 @@ raison = "Notre installeur : icône et propriétés du .exe, par `embed-resource
 [[brique]]
 nom = "vswhom-sys"
 categorie = "outil"
-raison = "Trouve `rc.exe` pour `embed-resource` (C++, build de l'installeur sous Windows)."
+raison = "Trouve `rc.exe` pour `embed-resource` (C++, build de nos programmes sous Windows)."
 
 # --- Rust : repérées par leur nom, leur champ `links` ou un fichier de test, mais le code est en Rust.
 

@@ -1597,7 +1597,7 @@ impl App {
         #[cfg(target_os = "wasi")]
         let mut attributes = page::window(title);
         #[cfg(not(target_os = "wasi"))]
-        let mut attributes = Window::default_attributes()
+        let mut attributes = se_render::with_app_icon(Window::default_attributes())
             .with_title(title)
             .with_inner_size(self.options.window_size.map_or_else(
                 || PhysicalSize::new(profile.width, profile.height),

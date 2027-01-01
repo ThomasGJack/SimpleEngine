@@ -1,0 +1,3 @@
+// Icône des exécutables Windows (explorateur, épingle de la barre des tâches).
+// Compilée par crates/{editor,client,launcher,server}/build.rs.
+1 ICON "simpleengine.ico"

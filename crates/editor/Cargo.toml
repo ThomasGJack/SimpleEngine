@@ -86,6 +86,10 @@ serde_json.workspace = true
 toml.workspace = true
 anyhow.workspace = true
 
+# Icône de l'exécutable Windows (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [lints]
 workspace = true
 

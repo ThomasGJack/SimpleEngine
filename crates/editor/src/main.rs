@@ -245,7 +245,7 @@ impl App {
         let window = Arc::new(
             event_loop
                 .create_window(
-                    Window::default_attributes()
+                    se_render::with_app_icon(Window::default_attributes())
                         .with_title(format!("{} — éditeur", se_core::ENGINE_NAME))
                         .with_inner_size(LogicalSize::new(1440.0, 860.0))
                         .with_visible(false),
@@ -741,7 +741,7 @@ fn open_detached(
     } else {
         LogicalSize::new(480.0, 640.0)
     };
-    let mut attributes = Window::default_attributes()
+    let mut attributes = se_render::with_app_icon(Window::default_attributes())
         .with_title(format!("{} — {}", se_core::ENGINE_NAME, tab.title()))
         .with_inner_size(size)
         .with_visible(false);
