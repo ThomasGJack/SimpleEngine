@@ -203,7 +203,7 @@ fn remove(
     for (i, instance) in instances.iter().enumerate() {
         if fates.get(i).is_none_or(|f| *f == Fate::Drawn) {
             places[i] = Some(out.len() as u32);
-            out.push(instance.clone());
+            out.push(*instance);
         }
     }
     movers.retain_mut(|m| match places.get(m.instance as usize) {

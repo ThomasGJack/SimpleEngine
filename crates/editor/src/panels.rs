@@ -1739,10 +1739,8 @@ impl Viewer<'_> {
             }
         }
         self.mode_badge(&painter, rect);
-        if playing {
-            if !watching {
-                self.mouse_hint(&painter, rect);
-            }
+        if playing && !watching {
+            self.mouse_hint(&painter, rect);
         }
         if !playing {
             self.drop_asset_ui(ui, &response, rect);
