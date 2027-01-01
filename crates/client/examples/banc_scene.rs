@@ -78,6 +78,8 @@ use winit::window::{Window, WindowId, WindowLevel};
 /// Images par seconde simulées, et images jouées avant de mesurer.
 const FPS: u32 = 60;
 const WARMUP: u32 = 60;
+/// Images de la caméra avant que le rendu ait son passé.
+const SETTLED: u32 = FPS / 2;
 /// Systèmes de la scène, et combien de chacun. La chair est celle des premiers personnages.
 const SYSTEMS: [(&str, u32); 7] = [
     ("personnages", 10),
@@ -1522,6 +1524,9 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     let mut last: [Option<ImageData>; 2] = [None, None];
     let images = o.seconds * FPS;
     let (mut worst, mut sum, mut jump) = ((0.0, 0.0, 0), 0.0, (0.0, 0.0, 0));
+    // Les premières images n'ont pas toutes le même passé (reflets, lumière reprise de l'image
+    // d'avant) : deux calculs identiques y diffèrent déjà. Elles ont leur propre ligne.
+    let (mut settled, mut settled_jump) = ((0.0, 0), (0.0, 0));
     for image in 0..images {
         let turn = f64::from(image) / f64::from(images) * std::f64::consts::TAU;
         let away = (0.5 - 0.5 * turn.cos()) as f32;
@@ -1537,11 +1542,17 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
         if seen > worst.1 {
             worst = (mean, seen, image);
         }
+        if image >= SETTLED && seen > settled.0 {
+            settled = (seen, image);
+        }
         // Un saut : le détail variable change plus d'une image à l'autre que le calcul complet.
         if let [Some(a), Some(b)] = &last {
             let more = gap(a.rgba(), now[0].rgba()).1 - gap(b.rgba(), now[1].rgba()).1;
             if more > jump.1 {
                 jump = (more, more, image);
+            }
+            if image >= SETTLED && more > settled_jump.0 {
+                settled_jump = (more, image);
             }
         }
         if let Some(dir) = o.png.as_ref().filter(|_| image % FPS == 0) {
@@ -1567,6 +1578,10 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     println!(
         "d'une image à la suivante : au plus {:.2} % des pixels changent de plus que dans le calcul complet, image {}",
         jump.1, jump.2
+    );
+    println!(
+        "passé la première demi-seconde : au pire {:.2} % des pixels, image {} ; d'une image à la suivante {:.2} %, image {}",
+        settled.0, settled.1, settled_jump.0, settled_jump.1
     );
     Ok(())
 }
