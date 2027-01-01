@@ -170,7 +170,8 @@ fn waiting(world: &World, turning: &Turning) -> DVec2 {
     let Some(actions) = actions.and_then(|a| a.player(turning.player).ok()) else {
         return DVec2::ZERO;
     };
-    let [left, right, up, down] = (turning.actions.each_ref()).map(|a| f64::from(actions.motion(a)));
+    let [left, right, up, down] =
+        (turning.actions.each_ref()).map(|a| f64::from(actions.motion(a)));
     DVec2::new(right - left, up - down)
 }
 
@@ -252,7 +253,12 @@ fn follow_scripts(world: &mut World) {
         .filter(|(.., player)| !player.is_some_and(|p| p.enabled))
         .map(|(entity, look, camera, now, before, _)| {
             let held = look.enabled && camera.target.is_none();
-            (entity, held.then(|| look.clone()), *now, before.map_or(*now, |b| b.0))
+            (
+                entity,
+                held.then(|| look.clone()),
+                *now,
+                before.map_or(*now, |b| b.0),
+            )
         })
         .collect();
     for (entity, look, now, before) in found {
@@ -313,7 +319,11 @@ impl LiveLook {
         if gesture.length() > TELLING {
             let done = gap(aims[1].look, before).dot(gesture) / gesture.length_squared();
             let agrees = (done - 1.0).abs() <= TRUST;
-            self.doubts = if agrees == self.trusted { 0 } else { self.doubts + 1 };
+            self.doubts = if agrees == self.trusted {
+                0
+            } else {
+                self.doubts + 1
+            };
             if self.doubts >= DOUBTS {
                 self.trusted = agrees;
                 self.doubts = 0;

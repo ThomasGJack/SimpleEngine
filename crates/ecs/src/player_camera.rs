@@ -106,7 +106,13 @@ impl PlayerCamera {
     /// Tangage le plus bas et le plus haut à pied (degrés), dans l'ordre et sans retournement.
     #[must_use]
     pub fn pitch_limits(&self) -> [f32; 2] {
-        let sane = |p: f32| if p.is_finite() { p.clamp(-88.0, 88.0) } else { 0.0 };
+        let sane = |p: f32| {
+            if p.is_finite() {
+                p.clamp(-88.0, 88.0)
+            } else {
+                0.0
+            }
+        };
         let [low, high] = self.pitch.map(sane);
         [low.min(high), high.max(low)]
     }

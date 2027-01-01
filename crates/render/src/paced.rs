@@ -8,6 +8,8 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::CreatedFrames;
+
 /// Images dont l'écart est gardé pour le bilan.
 const KEPT: usize = 240;
 /// Plus longue attente entre les deux images d'une paire : au-delà, le jeu rame trop pour que
@@ -15,21 +17,6 @@ const KEPT: usize = 240;
 const LONGEST: Duration = Duration::from_millis(50);
 /// Attente de la carte graphique avant de renoncer.
 const PATIENCE: Duration = Duration::from_secs(2);
-
-/// Bilan des images créées.
-#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
-pub struct CreatedFrames {
-    /// Images créées montrées depuis l'ouverture de la fenêtre.
-    pub created: u64,
-    /// Vraies images montrées avec elles.
-    pub real: u64,
-    /// Temps médian entre deux images montrées, créées comprises (ms).
-    pub step_ms: f32,
-    /// Irrégularité : écart médian au temps médian, en part de celui-ci (0 = parfait).
-    pub uneven: f32,
-    /// Attente de la vraie image, prête, pour laisser sa place à l'image créée (ms).
-    pub held_ms: f32,
-}
 
 /// Deux images prêtes à montrer, et ce qu'il faut pour les copier à l'écran.
 pub(crate) struct Pair {

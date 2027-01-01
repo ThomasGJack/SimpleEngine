@@ -48,7 +48,7 @@ mod texture;
 mod three;
 mod window;
 
-pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
+pub use cadence::{CadenceSummary, CreatedFrames, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
 pub use compare::{
@@ -65,8 +65,6 @@ pub use mirror::MirrorWindow;
 pub use offscreen::{
     MeterSettings, OffscreenRenderer, ReferenceImage, ReferenceReport, TextureCopy, read_texture,
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use paced::CreatedFrames;
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,

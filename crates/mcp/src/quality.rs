@@ -73,13 +73,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_frame_pacing",
-            description: "Rythme des images à l'écran : `fps_limit` (0 = aucune limite, sinon 10-1000 ; limiteur à échéances fixes, sans rafale), `present` vsync (pas de déchirure), fast (mailbox : pas de déchirure, moins de latence ; repli vsync) ou immediate (latence minimale, déchirure possible ; repli fast puis vsync), `frame_latency` 1-3 (images en attente d'affichage : 1 = latence minimale, 2 = défaut, 3 = débit maximal), `render_thread` (défaut true : pendant un tick long, le rendu continue sur son propre fil avec des images interpolées ; false : tout sur un fil). Seuls les champs donnés changent ; `present` à null revient au réglage du joueur. Résultat mesuré par get_render_profile (champ cadence : médiane, 99ᵉ centile, saccades). Annulable.",
+            description: "Rythme des images à l'écran : `fps_limit` (0 = aucune limite, sinon 10-1000 ; limiteur à échéances fixes, sans rafale), `present` vsync (pas de déchirure), fast (mailbox : pas de déchirure, moins de latence ; repli vsync) ou immediate (latence minimale, déchirure possible ; repli fast puis vsync), `frame_latency` 1-3 (images en attente d'affichage : 1 = latence minimale, 2 = défaut, 3 = débit maximal), `render_thread` (défaut true : pendant un tick long, le rendu continue sur son propre fil avec des images interpolées ; false : tout sur un fil), `created_frames` (défaut false : ajoute une image calculée entre deux vraies, à partir du mouvement ; plus fluide sur un écran rapide, mais le jeu répond environ une demi-image plus tard ; 3D en vue unique ; sans effet si le jeu suit déjà l'écran ; jamais comptée dans les FPS). Seuls les champs donnés changent ; `present` à null revient au réglage du joueur. Résultat mesuré par get_render_profile (champ cadence : médiane, 99ᵉ centile, saccades). Annulable.",
             schema: object(
                 json!({
                     "fps_limit": { "type": "number", "minimum": 0, "maximum": 1000 },
                     "present": { "type": ["string", "null"], "enum": ["vsync", "fast", "immediate", null] },
                     "frame_latency": { "type": "integer", "minimum": 1, "maximum": 3 },
-                    "render_thread": { "type": "boolean" }
+                    "render_thread": { "type": "boolean" },
+                    "created_frames": { "type": "boolean", "default": false }
                 }),
                 &[],
             ),
@@ -334,18 +335,23 @@ impl ToolContext<'_> {
                     || format!("argument « frame_latency » : 1, 2 ou 3 attendu, reçu {v}"),
                 )?),
             };
-        let thread = match args.get("render_thread") {
-            None | Some(Value::Null) => None,
-            Some(Value::Bool(on)) => Some(*on),
-            Some(v) => {
-                return Err(format!(
-                    "argument « render_thread » : true ou false attendu, reçu {v}"
-                ));
-            }
+        let switch = |name: &str| match args.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Bool(on)) => Ok(Some(*on)),
+            Some(v) => Err(format!(
+                "argument « {name} » : true ou false attendu, reçu {v}"
+            )),
         };
-        if fps.is_none() && present.is_none() && latency.is_none() && thread.is_none() {
+        let thread = switch("render_thread")?;
+        let created = switch("created_frames")?;
+        if fps.is_none()
+            && present.is_none()
+            && latency.is_none()
+            && thread.is_none()
+            && created.is_none()
+        {
             return Err(
-                "rien à changer : donner fps_limit, present, frame_latency et/ou render_thread"
+                "rien à changer : donner fps_limit, present, frame_latency, render_thread et/ou created_frames"
                     .to_owned(),
             );
         }
@@ -362,9 +368,12 @@ impl ToolContext<'_> {
             if let Some(on) = thread {
                 q.render_thread = on;
             }
+            if let Some(on) = created {
+                q.created_frames = on;
+            }
         })?;
         let summary = format!(
-            "présentation {}, {} image(s) en attente au plus, {}, rendu {}",
+            "présentation {}, {} image(s) en attente au plus, {}, rendu {}{}",
             q.present.map_or("du joueur", |p| p.name()),
             q.frame_latency,
             if q.fps_limit > 0.0 {
@@ -376,6 +385,11 @@ impl ToolContext<'_> {
                 "sur son propre fil"
             } else {
                 "sur le fil de la logique"
+            },
+            if q.created_frames {
+                ", une image créée entre deux vraies"
+            } else {
+                ""
             }
         );
         Ok((vec![json_text(&value)], summary))

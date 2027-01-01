@@ -18,6 +18,7 @@
 //!   --fps-limit N     limite d'images par seconde (0 = aucune ; phase 97)
 //!   --present MODE    vsync (défaut), fast (mailbox) ou immediate (phase 97)
 //!   --latency N       images en attente d'affichage au plus, 1 à 3 (défaut 2 ; phase 97)
+//!   --created-frames on|off   une image calculée entre deux vraies (défaut off)
 //!   --scripts DOSSIER scripts Luau (défaut : <assets>/scripts s'il existe), rechargés à chaud
 //!   --mcp             serveur MCP HTTP sur 127.0.0.1 (jeton dans la configuration)
 //!   --mcp-config F    configuration MCP (défaut : .simpleengine/mcp.toml, créée au besoin)
@@ -115,7 +116,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --tick-cos
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
                             --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
-                            --present, --latency, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish, \
+                            --present, --latency, --created-frames, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish, \
                             --vr, --vr-simulated, --no-vr, --vr-no-mirror, --vr-screenshot";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
@@ -315,7 +316,7 @@ impl Options {
                             )
                         })?);
                 }
-                "--fps-limit" | "--present" | "--latency" => {
+                "--fps-limit" | "--present" | "--latency" | "--created-frames" => {
                     let value = args.next();
                     options
                         .pacing
@@ -2795,7 +2796,12 @@ impl App {
                 self.fps = f64::from(self.fps_frames) / window.as_secs_f64();
                 self.fps_frames = 0;
                 self.fps_window = Instant::now();
-                say!("{:.1} FPS — tick {}", self.fps, self.engine.tick_count());
+                say!(
+                    "{:.1} FPS{} — tick {}",
+                    self.fps,
+                    self.pacing.created_note(self.fps),
+                    self.engine.tick_count()
+                );
                 if is_3d
                     && let Some(renderer) = &mut self.renderer
                     && let Ok(three) = renderer.renderer_3d()
@@ -3017,7 +3023,9 @@ impl ApplicationHandler for App {
             // Attendre l'écran ici, pas une fois l'image calculée : les gestes faits pendant
             // l'attente arrivent avant la demande de dessin et sont dans l'image.
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(renderer) = &mut self.renderer {
+            if crate::game_io::live_look()
+                && let Some(renderer) = &mut self.renderer
+            {
                 renderer.wait_surface();
             }
             window.request_redraw();

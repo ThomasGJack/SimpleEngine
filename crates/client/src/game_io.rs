@@ -97,6 +97,14 @@ pub struct GameIo {
     shown_sets: Option<(Vec<Binding>, bool)>,
 }
 
+/// La vue suit la souris à chaque image, entrées lues après l'attente de l'écran.
+/// `SE_LIVE_LOOK=off` rend l'ancien comportement, pour mesurer le gain sur une même version.
+#[must_use]
+pub fn live_look() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("SE_LIVE_LOOK").as_deref() != Ok("off"))
+}
+
 impl GameIo {
     /// Charge `input.toml` et `i18n/` s'ils existent, et installe les ressources des scripts.
     pub fn load(world: &mut World, assets: &Path) -> Self {
@@ -722,6 +730,9 @@ impl GameIo {
     /// lue par la logique comprise. Après [`Self::before_ticks`], ou pour montrer une image
     /// pendant un tick long.
     pub fn sample_look(&self, world: &mut World) {
+        if !live_look() {
+            return;
+        }
         let players = self.input.as_ref().map(|i| &i.players);
         se_camera::live::sample(world, self.look_clock(), |turning| {
             let Some(state) = players.and_then(|p| p.player(turning.player)) else {
@@ -738,6 +749,9 @@ impl GameIo {
     /// Tourne les caméras montrées vers le regard le plus récent, pour l'image à `alpha` entre
     /// les deux derniers ticks. `lag` : retard de l'affichage sur la logique.
     pub fn show_look(&self, world: &mut World, lag: Duration, alpha: f32) {
+        if !live_look() {
+            return;
+        }
         se_camera::live::show(world, self.look_clock(), lag.as_secs_f64(), alpha);
     }
 

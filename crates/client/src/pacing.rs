@@ -6,7 +6,7 @@
 //!
 //! Priorité des réglages : composant `AdvancedRendering` de la scène (outil MCP
 //! `set_frame_pacing`), puis options de la ligne de commande (`--fps-limit`, `--present`,
-//! `--latency`), puis réglage synchro verticale du joueur.
+//! `--latency`, `--created-frames`), puis réglage synchro verticale du joueur.
 
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,8 @@ pub struct PacingOptions {
     pub present: Option<PresentChoice>,
     /// Latence maximale (images en attente).
     pub latency: Option<u32>,
+    /// Une image créée entre deux vraies.
+    pub created_frames: bool,
 }
 
 impl PacingOptions {
@@ -59,6 +61,15 @@ impl PacingOptions {
                         .ok_or_else(|| format!("« --latency {v} » : 1, 2 ou 3 attendu"))?,
                 );
             }
+            "--created-frames" => {
+                self.created_frames = match need()? {
+                    "on" => true,
+                    "off" => false,
+                    v => {
+                        return Err(format!("« --created-frames {v} » : on ou off attendu"));
+                    }
+                };
+            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -74,6 +85,8 @@ pub struct PacingTarget {
     pub latency: u32,
     /// Limite de FPS (0 = aucune).
     pub fps_limit: f32,
+    /// Une image créée entre deux vraies.
+    pub created_frames: bool,
 }
 
 /// Réglages effectifs : scène, puis ligne de commande, puis synchro du joueur.
@@ -109,6 +122,50 @@ pub fn resolve(
         present,
         latency,
         fps_limit,
+        created_frames: options.created_frames || quality.is_some_and(|q| q.created_frames),
+    }
+}
+
+/// Une image créée ne sert que si le jeu va moins vite que l'écran : sinon elle prendrait la place
+/// d'une vraie.
+#[derive(Debug, Clone, Copy, Default)]
+struct Usefulness {
+    useful: bool,
+    /// Temps passé à penser le contraire (s).
+    doubt: f32,
+    /// Fois où arrêter était une erreur : on attend deux fois plus avant de réessayer.
+    mistakes: i32,
+}
+
+impl Usefulness {
+    /// `interval` : temps entre deux vraies images ; `load` : travail du processeur ou de la carte
+    /// graphique, le plus long, pour une vraie image ; `refresh` : temps entre deux
+    /// rafraîchissements de l'écran (ms).
+    fn update(&mut self, interval: f32, load: f32, refresh: f32) -> bool {
+        let says = if self.useful {
+            load >= refresh * 0.8
+        } else {
+            interval > refresh * 1.15
+        };
+        if says == self.useful {
+            self.doubt = 0.0;
+        } else {
+            self.doubt += (interval / 1000.0).min(0.1);
+            let patience = if self.useful {
+                2.0_f32.powi(self.mistakes)
+            } else {
+                1.0
+            };
+            if self.doubt >= patience {
+                // Le jeu n'a pas suivi l'écran sans les images créées.
+                if says {
+                    self.mistakes = (self.mistakes + 1).min(6);
+                }
+                self.useful = says;
+                self.doubt = 0.0;
+            }
+        }
+        self.useful
     }
 }
 
@@ -125,6 +182,13 @@ pub struct Pacing {
     render_thread: bool,
     /// Shaders compilés en pleine partie.
     late_pipelines: u32,
+    usefulness: Usefulness,
+    /// Fin de l'image précédente, et rafraîchissement de l'écran (ms).
+    last_real: Option<Instant>,
+    refresh_ms: Option<f32>,
+    /// Pourquoi aucune image n'est créée alors que le jeu en demande.
+    creation_error: Option<String>,
+    created: Option<se_render::CreatedFrames>,
 }
 
 impl Pacing {
@@ -141,6 +205,11 @@ impl Pacing {
             lag: Duration::ZERO,
             render_thread: true,
             late_pipelines: 0,
+            usefulness: Usefulness::default(),
+            last_real: None,
+            refresh_ms: None,
+            creation_error: None,
+            created: None,
         }
     }
 
@@ -154,6 +223,57 @@ impl Pacing {
     #[must_use]
     pub fn stats(&self) -> &FrameStats {
         &self.stats
+    }
+
+    /// Bilan des images créées, si le jeu en montre.
+    #[must_use]
+    pub fn created(&self) -> Option<se_render::CreatedFrames> {
+        self.created
+    }
+
+    /// « (+60 images créées) » à écrire après les vraies images par seconde ; vide s'il n'y en a pas.
+    #[must_use]
+    pub fn created_note(&self, fps: f64) -> String {
+        match &self.created {
+            Some(c) if c.created > 0 && c.real > 0 => format!(
+                " (+ {:.0} images créées)",
+                fps * (c.created as f64 / c.real as f64).min(1.0)
+            ),
+            _ => String::new(),
+        }
+    }
+
+    /// Crée des images entre les vraies, si le jeu le demande et que l'écran peut les montrer.
+    fn create_frames(&mut self, renderer: &mut WindowRenderer, wanted: bool, presented: bool) {
+        let now = Instant::now();
+        if self.refresh_ms.is_none() && wanted {
+            self.refresh_ms = renderer.refresh_ms();
+        }
+        if presented && let Some(last) = self.last_real.replace(now) {
+            let interval = now.duration_since(last).as_secs_f32() * 1000.0;
+            let busy = (interval - renderer.surface_wait_ms()).max(0.0);
+            let load = renderer
+                .gpu_frame_ms()
+                .map_or(f32::MAX, |gpu| (gpu as f32).max(busy));
+            match self.refresh_ms {
+                Some(refresh) => {
+                    self.usefulness.update(interval, load, refresh);
+                }
+                None => self.usefulness.useful = true,
+            }
+        }
+        let on = wanted && self.usefulness.useful;
+        // Un échec ne se reproduit pas à chaque image.
+        if !wanted {
+            self.creation_error = None;
+        }
+        if on != renderer.creates_frames()
+            && self.creation_error.is_none()
+            && let Err(e) = renderer.set_frame_creation(on)
+        {
+            self.creation_error = Some(e.to_string());
+        }
+        self.created = renderer.created_frames();
     }
 
     /// Phase 122 : `false` si la scène ou `SE_RENDER_THREAD=off` garde tout sur un fil.
@@ -181,8 +301,17 @@ impl Pacing {
     #[must_use]
     pub fn report(&self) -> String {
         let cadence = self.stats.summary();
+        let created = self.created.map_or_else(String::new, |c| {
+            format!(
+                " ; {} images créées en plus, une image montrée toutes les {:.1} ms (irrégularité {:.0} %), vraie image retenue {:.1} ms",
+                c.created,
+                c.step_ms,
+                c.uneven * 100.0,
+                c.held_ms
+            )
+        });
         format!(
-            "cadence : médiane {:.1} ms, 99e centile {:.1} ms, pire {:.1} ms, {} saccades ; {} images montrées pendant la logique, retard d'affichage {:.0} ms ; {} shaders compilés en cours de partie",
+            "cadence : médiane {:.1} ms, 99e centile {:.1} ms, pire {:.1} ms, {} saccades ; {} images montrées pendant la logique, retard d'affichage {:.0} ms ; {} shaders compilés en cours de partie{created}",
             cadence.p50_ms,
             cadence.p99_ms,
             cadence.max_ms,
@@ -245,6 +374,7 @@ impl Pacing {
         }
         renderer.set_present(target.present);
         renderer.set_frame_latency(target.latency);
+        self.create_frames(renderer, target.created_frames, presented);
         self.limiter.set_fps(target.fps_limit);
         if self.last_target.is_some_and(|t| t != target) {
             // Nouveau réglage : on mesure son effet seul.
@@ -279,6 +409,15 @@ impl Pacing {
                 );
                 map.insert("frame_latency".into(), serde_json::json!(latency));
                 map.insert(
+                    "created_frames".into(),
+                    serde_json::json!({
+                        "wanted": target.created_frames,
+                        "active": renderer.creates_frames(),
+                        "error": self.creation_error,
+                        "shown": self.created,
+                    }),
+                );
+                map.insert(
                     "render_thread".into(),
                     serde_json::json!({
                         "enabled": self.render_thread,
@@ -307,6 +446,7 @@ mod tests {
             fps_limit: 60.0,
             present: Some(PresentChoice::Fast),
             latency: Some(1),
+            created_frames: false,
         };
         let none = resolve(None, &PacingOptions::default(), true);
         assert_eq!(
@@ -314,7 +454,8 @@ mod tests {
             PacingTarget {
                 present: PresentChoice::Vsync,
                 latency: 2,
-                fps_limit: 0.0
+                fps_limit: 0.0,
+                created_frames: false,
             }
         );
         assert_eq!(
@@ -343,18 +484,51 @@ mod tests {
     }
 
     #[test]
+    fn created_images_stop_when_the_game_follows_the_screen() {
+        // Écran à 144 Hz, jeu à 60 images par seconde.
+        let mut choice = Usefulness::default();
+        assert!(!choice.update(16.7, 16.0, 6.9), "on attend une seconde");
+        for _ in 0..70 {
+            choice.update(16.7, 16.0, 6.9);
+        }
+        assert!(choice.useful);
+        // Une image lente ou rapide n'y change rien.
+        assert!(choice.update(8.0, 3.0, 6.9));
+        assert!(choice.update(16.7, 16.0, 6.9));
+        // Le jeu s'allège : il peut suivre l'écran tout seul.
+        let mut images = 0;
+        while choice.update(13.9, 4.0, 6.9) {
+            images += 1;
+            assert!(images < 400, "elles devraient s'arrêter");
+        }
+        for _ in 0..1000 {
+            assert!(!choice.update(6.9, 4.0, 6.9));
+        }
+        // Un jeu qui ne suit pas malgré un travail court ne fait pas clignoter le réglage.
+        let mut changes = 0;
+        for _ in 0..3600 {
+            let before = choice.useful;
+            changes += u32::from(choice.update(16.7, 4.0, 6.9) != before);
+        }
+        assert!(changes < 12, "{changes} changements en une minute");
+    }
+
+    #[test]
     fn command_line_flags_are_checked() {
         let mut o = PacingOptions::default();
         assert_eq!(o.parse_flag("--fps-limit", Some("120")), Ok(true));
         assert_eq!(o.parse_flag("--present", Some("fast")), Ok(true));
         assert_eq!(o.parse_flag("--latency", Some("1")), Ok(true));
+        assert_eq!(o.parse_flag("--created-frames", Some("on")), Ok(true));
+        assert!(o.parse_flag("--created-frames", Some("oui")).is_err());
         assert_eq!(o.parse_flag("--seconds", Some("3")), Ok(false));
         assert_eq!(
             o,
             PacingOptions {
                 fps_limit: 120.0,
                 present: Some(PresentChoice::Fast),
-                latency: Some(1)
+                latency: Some(1),
+                created_frames: true,
             }
         );
         assert!(o.parse_flag("--present", Some("turbo")).is_err());

@@ -73,13 +73,14 @@ impl WindowRecovery {
 /// Rendu de sprites dans une fenêtre.
 pub struct WindowRenderer {
     window: Arc<Window>,
-    /// Absente quand le système a repris la fenêtre (application Android en arrière-plan).
-    surface: Option<Arc<wgpu::Surface<'static>>>,
+    /// Image d'écran déjà obtenue par [`Self::wait_surface`]. Déclarée avant la surface, comme le
+    /// fil d'affichage : wgpu refuse de détruire une surface dont une image est encore tenue.
+    ready: Option<wgpu::CurrentSurfaceTexture>,
     /// Images créées entre deux vraies, si le jeu en demande.
     #[cfg(not(target_arch = "wasm32"))]
     creation: Option<Creation>,
-    /// Image d'écran déjà obtenue par [`Self::wait_surface`].
-    ready: Option<wgpu::CurrentSurfaceTexture>,
+    /// Absente quand le système a repris la fenêtre (application Android en arrière-plan).
+    surface: Option<Arc<wgpu::Surface<'static>>>,
     config: wgpu::SurfaceConfiguration,
     gpu: GpuContext,
     sprites: SpriteRenderer,
@@ -788,11 +789,29 @@ impl WindowRenderer {
         false
     }
 
+    /// Temps entre deux rafraîchissements de l'écran de la fenêtre, s'il est connu (ms).
+    #[must_use]
+    pub fn refresh_ms(&self) -> Option<f32> {
+        let rate = self.window.current_monitor()?.refresh_rate_millihertz()?;
+        (rate > 0).then(|| 1.0e6 / rate as f32)
+    }
+
     /// Bilan des images créées ; `None` si le jeu n'en demande pas.
-    #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn created_frames(&self) -> Option<crate::CreatedFrames> {
-        self.creation.as_ref().map(|c| c.presenter.report())
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.creation.as_ref().map(|c| c.presenter.report());
+        #[cfg(target_arch = "wasm32")]
+        None
+    }
+
+    /// Une page n'a qu'un fil et le navigateur décide de l'affichage : pas d'image créée.
+    ///
+    /// # Errors
+    /// Aucune.
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_frame_creation(&mut self, _on: bool) -> Result<(), RenderError> {
+        Ok(())
     }
 
     /// Une vraie image 3D et celle qui la précède, calculée avec la vraie d'avant.

@@ -45,7 +45,10 @@ fn game(settings: PlayerCamera) -> (Engine, Entity) {
 
 fn mouse(engine: &mut Engine, action: &str, degrees: f32) {
     let mut actions = engine.world.resource_mut::<ScriptActions>();
-    actions.player_mut(1).unwrap().record_motion(action, degrees);
+    actions
+        .player_mut(1)
+        .unwrap()
+        .record_motion(action, degrees);
 }
 
 fn tick(engine: &mut Engine) {
@@ -205,7 +208,11 @@ fn long_ticks_show_the_past_gesture_evenly() {
         if let Some(last) = last.replace(yaw)
             && frame > 10
         {
-            assert!((last - yaw - 1.0).abs() < 0.01, "image {frame} : {}", last - yaw);
+            assert!(
+                (last - yaw - 1.0).abs() < 0.01,
+                "image {frame} : {}",
+                last - yaw
+            );
         }
     }
 }

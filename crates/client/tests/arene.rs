@@ -143,12 +143,18 @@ fn the_view_follows_the_mouse_between_two_ticks() {
         .show_look(&mut game.engine.world, Duration::ZERO, 0.4);
     let seen = game.engine.world.get::<se_core::ShownPose>(camera);
     let seen = seen.unwrap().now;
-    assert!((seen.rotation.y - still.rotation.y).abs() > 20.0, "{seen:?}");
+    assert!(
+        (seen.rotation.y - still.rotation.y).abs() > 20.0,
+        "{seen:?}"
+    );
     assert_eq!(pose(&game), still);
     game.look_tick();
     let after = pose(&game);
     assert!((seen.position() - after.position()).length() < 2e-3);
-    assert!((seen.rotation - after.rotation).length() < 2e-2, "{seen:?} {after:?}");
+    assert!(
+        (seen.rotation - after.rotation).length() < 2e-2,
+        "{seen:?} {after:?}"
+    );
 }
 
 #[test]

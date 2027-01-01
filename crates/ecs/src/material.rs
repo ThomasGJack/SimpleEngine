@@ -862,6 +862,10 @@ pub struct AdvancedRendering {
     /// Phase 122 : le rendu continue sur son propre fil pendant un tick long (`true`).
     #[serde(default = "default_true")]
     pub render_thread: bool,
+    /// Ajoute une image calculée entre deux vraies (`false` par défaut) : mouvement plus fluide,
+    /// mais le jeu répond un peu moins vite. Ne compte pas dans les images par seconde.
+    #[serde(default)]
+    pub created_frames: bool,
     /// Phase 124 : sortie HDR (`off`, `auto`, `on`).
     #[serde(default)]
     pub hdr: HdrMode,
@@ -888,6 +892,7 @@ impl Default for AdvancedRendering {
             present: None,
             frame_latency: Self::default_latency(),
             render_thread: true,
+            created_frames: false,
             hdr: HdrMode::Off,
             hdr_paper_white: 0.0,
             hdr_peak: 0.0,
