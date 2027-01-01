@@ -76,6 +76,8 @@ pub(crate) struct SurfaceMemory {
     lamps: Vec<SurfaceLamp>,
     eye: Option<Vec3>,
     jitter: [f32; 2],
+    /// Boîtes des corps animés de l'image d'avant.
+    posed: Vec<Box3>,
 }
 
 impl SurfaceMemory {
@@ -85,16 +87,19 @@ impl SurfaceMemory {
         [[0.0; 4]; SURFACE_ROWS]
     }
 
-    /// Lignes d'uniforme de l'image. `moving` : ce qui bouge ; `changed` : ce que le décor vient de
+    /// Lignes d'uniforme de l'image. `stirred` : places quittées et
+    /// rejointes par ce qui a bougé ; `posed` : corps animés ; `changed` : ce que le décor vient de
     /// gagner ou de perdre ; `jitter` : décalage du TAA, en pixels.
     pub(crate) fn prepare(
         &mut self,
         (eye, jitter): (Vec3, [f32; 2]),
         lamps: Vec<SurfaceLamp>,
-        (moving, changed): (&[Box3], Option<Box3>),
+        ([stirred, posed], changed): ([&[Box3]; 2], &[Box3]),
     ) -> [[f32; 4]; SURFACE_ROWS] {
         let mut rows = [[0.0; 4]; SURFACE_ROWS];
-        let zones = zones(&self.lamps, &lamps, moving, changed);
+        let moving = [stirred, posed, &self.posed].concat();
+        let zones = zones(&self.lamps, &lamps, &moving, changed);
+        self.posed = posed.to_vec();
         let before = self.eye.replace(eye);
         let old = std::mem::replace(&mut self.jitter, jitter);
         self.lamps = lamps;
@@ -103,9 +108,12 @@ impl SurfaceMemory {
             return self.rest();
         }
         rows[0] = [
-            f32::from(u8::from(
-                std::env::var("SE_SURFACE").as_deref() != Ok("non"),
-            )),
+            // 2 : l'image d'avant a écrit sa lumière, elle peut être relue.
+            match (std::env::var("SE_SURFACE").as_deref(), before) {
+                (Ok("non"), _) => 0.0,
+                (_, Some(_)) => 2.0,
+                (_, None) => 1.0,
+            },
             zones.len() as f32,
             jitter[0] - old[0],
             jitter[1] - old[1],
@@ -129,16 +137,11 @@ fn trial() -> f32 {
 }
 
 /// Endroits dont la lumière a pu changer depuis l'image d'avant.
-fn zones(
-    old: &[SurfaceLamp],
-    new: &[SurfaceLamp],
-    moving: &[Box3],
-    changed: Option<Box3>,
-) -> Vec<Zone> {
+fn zones(old: &[SurfaceLamp], new: &[SurfaceLamp], moving: &[Box3], changed: &[Box3]) -> Vec<Zone> {
     let gone = old.iter().filter(|l| !new.contains(l));
     let mut zones: Vec<Zone> = gone.map(SurfaceLamp::whole).collect();
     for lamp in new {
-        if !old.contains(lamp) || changed.is_some_and(|b| lamp.touches(&b)) {
+        if !old.contains(lamp) || changed.iter().any(|b| lamp.touches(b)) {
             zones.push(lamp.whole());
         } else {
             zones.extend(lamp.behind(moving));
@@ -168,22 +171,22 @@ mod tests {
     #[test]
     fn nothing_to_redo_when_nothing_changes() {
         let lamps = [lamp(0.0, 1.0), lamp(20.0, 1.0)];
-        assert!(zones(&lamps, &lamps, &[cube(50.0)], None).is_empty());
+        assert!(zones(&lamps, &lamps, &[cube(50.0)], &[]).is_empty());
     }
 
     #[test]
     fn a_lamp_that_flickers_or_leaves_is_redone_over_its_reach() {
         let old = [lamp(0.0, 1.0), lamp(20.0, 1.0)];
         // Plus forte : l'ancienne et la nouvelle, au même endroit.
-        assert_eq!(zones(&old, &[lamp(0.0, 2.0), old[1]], &[], None).len(), 2);
-        let gone = zones(&old, &old[..1], &[], None);
+        assert_eq!(zones(&old, &[lamp(0.0, 2.0), old[1]], &[], &[]).len(), 2);
+        let gone = zones(&old, &old[..1], &[], &[]);
         assert_eq!(gone, [old[1].whole()]);
     }
 
     #[test]
     fn what_moves_only_troubles_the_lamps_near_it() {
         let lamps = [lamp(0.0, 1.0), lamp(20.0, 1.0)];
-        let found = zones(&lamps, &lamps, &[cube(1.0), cube(-2.0)], None);
+        let found = zones(&lamps, &lamps, &[cube(1.0), cube(-2.0)], &[]);
         assert_eq!(found.len(), 1);
         let [thing, light] = found[0];
         assert_eq!(light, [0.0, 3.0, 0.0, 5.0]);
@@ -195,7 +198,7 @@ mod tests {
     fn a_changed_scenery_redoes_the_lamps_it_touches() {
         let lamps = [lamp(0.0, 1.0), lamp(20.0, 1.0)];
         assert_eq!(
-            zones(&lamps, &lamps, &[], Some(cube(19.0))),
+            zones(&lamps, &lamps, &[], &[cube(19.0)]),
             [lamps[1].whole()]
         );
     }
@@ -205,8 +208,9 @@ mod tests {
         let mut memory = SurfaceMemory::default();
         let many = |light| (0..16).map(|k| lamp(k as f32, light)).collect::<Vec<_>>();
         let view = (Vec3::ZERO, [0.0; 2]);
-        memory.prepare(view, many(1.0), (&[], None));
-        assert!(memory.prepare(view, many(1.0), (&[], None))[0][0] > 0.5);
-        assert!(memory.prepare(view, many(2.0), (&[], None))[0][0] < 0.5);
+        // La première image, puis celle qui suit une coupure, écrivent sans relire.
+        let reads = [1.0, 1.0, 2.0, 2.0, 1.0]
+            .map(|light| memory.prepare(view, many(light), ([&[], &[]], &[]))[0][0]);
+        assert_eq!(reads, [1.0, 2.0, 0.0, 1.0, 0.0]);
     }
 }

@@ -473,12 +473,19 @@ impl Renderer3d {
             plan.uniform.set_pool_color(color);
         }
         if tlas_built && let Some(rt) = self.rt.as_mut() {
-            let marks = (rt.tracer.placed.iter().enumerate())
+            let (marks, places): (Vec<_>, Vec<_>) = (rt.tracer.placed.iter().enumerate())
                 .filter(|_| rt_shadows && !caustics.is_empty())
-                .map(|(k, p)| (k as u32, caustics.flags(p.source, p.mesh) / CASTS_SUN))
-                .filter(|(_, flags)| *flags != 0)
-                .collect();
-            rt.tracer.mark(gpu, marks);
+                .map(|(k, p)| {
+                    let flags = caustics.flags(p.source, p.mesh) / CASTS_SUN;
+                    let place = (flags != 0)
+                        .then(|| self.models.get(p.model as usize))
+                        .flatten()
+                        .map(|m| world_box(&p.transform, m.bounds));
+                    ((k as u32, flags), place)
+                })
+                .filter(|((_, flags), _)| *flags != 0)
+                .unzip();
+            rt.tracer.mark(gpu, marks, &places);
         }
         // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
         let panes = if rt_shadows && rts.enabled && rts.caustics && sun_shadows && !rt_light {
@@ -904,7 +911,6 @@ impl Renderer3d {
             let rows = match kept {
                 Some((cone, samples)) => {
                     let lit = Lit {
-                        marked: rt.tracer.marked(),
                         sun: Vec3::from_slice(&plan.uniform.sun_dir),
                         cone,
                         samples,
@@ -918,7 +924,7 @@ impl Renderer3d {
                         encoder,
                         size,
                         (main_view_proj, lit),
-                        (&lamps, rt.tracer.changed()),
+                        (&lamps, rt.tracer.changes()),
                         rts.surface_memory,
                     )
                 }
@@ -935,18 +941,19 @@ impl Renderer3d {
                     })
                     .collect();
                 // Les corps animés manquent aux rayons : leurs boules s'ajoutent.
-                let mut moving = rt.tracer.moving_boxes().to_vec();
                 let animated = order.iter().zip(&spheres).filter(|(i, _)| {
                     i.joints.is_some() || i.pose.is_some() || i.morph_weights.is_some()
                 });
-                moving.extend(animated.map(|(_, s)| {
-                    let reach = if s.radius < 0.0 { 1e9 } else { s.radius };
-                    (s.center - reach, s.center + reach)
-                }));
+                let posed: Vec<_> = animated
+                    .map(|(_, s)| {
+                        let reach = if s.radius < 0.0 { 1e9 } else { s.radius };
+                        (s.center - reach, s.center + reach)
+                    })
+                    .collect();
                 rt.surfaces.prepare(
                     (frame.camera.position, jitter_px),
                     lamps,
-                    (&moving, rt.tracer.changed()),
+                    ([rt.tracer.stirred(), &posed], rt.tracer.changes().boxes()),
                 )
             } else {
                 rt.surfaces.rest()
