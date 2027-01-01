@@ -4467,3 +4467,17 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Vue qui suit la souris sans attendre la logique (1er janvier 2027)
+
+La logique avance vingt fois par seconde et l'image montre un instant entre les deux derniers ticks : la vue avait donc un tick entier de retard sur la souris, 50 ms, quelle que soit la cadence d'images.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Ce qui est corrigé | L'orientation seule, juste avant de lire la scène ; la place de la caméra reste interpolée | Le regard ne dépend que du joueur, on sait d'avance ce que le tick suivant en fera. La place dépend des murs et de la physique. |
+| Où vit la correction | `ShownPose`, la pose montrée | La simulation ne change pas d'un bit : rejeu, sauvegardes et scripts lisent la même caméra. |
+| Redresser l'image finie (« reprojection tardive ») | Écarté | Elle décale une image déjà calculée : bords vides à remplir, reflets et arme faux. Recalculer la caméra avant le dessin donne une image exacte. |
+| Caméra d'un script | Composant `CameraLook`, à poser par l'auteur du jeu | Le moteur ne peut pas deviner quelles actions tournent une caméra. S'il se trompe trois ticks de suite, il cesse d'anticiper. |
+| Ticks longs | Le geste est montré avec le retard de l'affichage | Pendant un long tick, les images suivent un mouvement passé pour rester régulières ; un regard sans retard y avancerait par à-coups. |
+| Véhicule | Pas de correction | La caméra suit la voiture, pas la souris. |
+| Attente de l'écran | Avant de lire les entrées (`wait_surface`) | Attendre une fois l'image calculée montrait un geste plus vieux de toute l'attente. |

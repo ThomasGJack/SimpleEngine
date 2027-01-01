@@ -51,6 +51,15 @@ impl Game {
         assert_no_error(&self.engine);
     }
 
+    /// Un tick, regard immédiat compris.
+    fn look_tick(&mut self) {
+        self.io.before_ticks(&mut self.engine.world, TICK);
+        self.io.sample_look(&mut self.engine.world);
+        self.engine.run_ticks(1);
+        se_camera::live::settle(&mut self.engine.world);
+        assert_no_error(&self.engine);
+    }
+
     fn state(&mut self, player: u8) -> (Vec3, serde_json::Map<String, Value>) {
         let id = find(&mut self.engine, &format!("Joueur {player}"));
         let place = self.engine.world.get::<Transform3d>(id).unwrap();
@@ -108,6 +117,38 @@ fn assert_no_error(engine: &Engine) {
     if let Some(log) = host.logs.since(0).find(|l| l.level == LogLevel::Error) {
         panic!("{log}");
     }
+}
+
+/// Le script de l'exemple tourne sa caméra lui-même : avec `CameraLook`, l'image montre le geste
+/// du joueur sans attendre le tick, souris pas encore lue comprise.
+#[test]
+fn the_view_follows_the_mouse_between_two_ticks() {
+    let mut game = Game::new();
+    for _ in 0..3 {
+        game.look_tick();
+    }
+    let camera = find(&mut game.engine, "Caméra joueur 1");
+    let pose = |game: &Game| *game.engine.world.get::<Transform3d>(camera).unwrap();
+    let still = pose(&game);
+    let first = |game: &mut Game, right: f32| {
+        let players = game.io.players_mut().unwrap();
+        players.first_mut().move_mouse(right, 0.0);
+    };
+    first(&mut game, 200.0);
+    game.io
+        .before_ticks(&mut game.engine.world, Duration::from_millis(7));
+    first(&mut game, 100.0);
+    game.io.sample_look(&mut game.engine.world);
+    game.io
+        .show_look(&mut game.engine.world, Duration::ZERO, 0.4);
+    let seen = game.engine.world.get::<se_core::ShownPose>(camera);
+    let seen = seen.unwrap().now;
+    assert!((seen.rotation.y - still.rotation.y).abs() > 20.0, "{seen:?}");
+    assert_eq!(pose(&game), still);
+    game.look_tick();
+    let after = pose(&game);
+    assert!((seen.position() - after.position()).length() < 2e-3);
+    assert!((seen.rotation - after.rotation).length() < 2e-2, "{seen:?} {after:?}");
 }
 
 #[test]
