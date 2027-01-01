@@ -240,6 +240,19 @@ impl WindowGfx {
         self.egui_state.take_egui_input(&self.window)
     }
 
+    /// La fenêtre attend le rafraîchissement de son écran, ou non (une autre donne le rythme).
+    pub fn set_vsync(&mut self, gpu: &GpuContext, on: bool) {
+        let mode = if on {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&gpu.device, &self.config);
+        }
+    }
+
     /// Redimensionne la surface.
     pub fn resize(&mut self, gpu: &GpuContext, width: u32, height: u32) {
         if width == 0 || height == 0 {

@@ -9,6 +9,7 @@ use crate::fx::{self, Toast, ToastKind};
 use crate::game_mouse::FREE_KEY;
 use crate::icons::{self, Icon};
 use crate::palette::{GizmoTool, PaletteAction, TABS};
+use crate::play_place::PlayPlace;
 use crate::prefs::{Look, Prefs, ZOOM};
 use crate::quality;
 use crate::state::{EditorState, PlayMode, Severity};
@@ -73,9 +74,11 @@ impl EditorUi {
         theme::follow(ctx, &self.prefs);
         // Choisie ici, ou par l'IA.
         let quality = state.quality();
-        if self.prefs.quality != quality {
+        let play_place = state.play_place();
+        if self.prefs.quality != quality || self.prefs.play_place != play_place {
             let new = Prefs {
                 quality,
+                play_place,
                 ..self.prefs.clone()
             };
             self.change_prefs(ctx, state, new);
@@ -564,9 +567,15 @@ impl EditorUi {
         };
         let play = fx::primary_button(ui, Some(Icon::Play), label);
         tutorial::spotlight(ui.ctx(), state, Target::Play, &play);
-        if !playing && play.on_hover_text("Lancer le jeu ici même (F5)").clicked() {
+        let hint = match state.play_place() {
+            PlayPlace::Here => "Lancer le jeu ici même (F5)",
+            PlayPlace::Beside => "Lancer le jeu à côté de la scène (F5)",
+            PlayPlace::Window => "Lancer le jeu dans sa fenêtre (F5)",
+        };
+        if !playing && play.on_hover_text(hint).clicked() {
             self.play(state);
         }
+        self.play_place_menu(ui, state);
         ui.add_enabled_ui(playing, |ui| {
             if fx::icon_button(ui, Icon::Pause, "Pause").clicked() {
                 state.pause();

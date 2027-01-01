@@ -1,5 +1,6 @@
 //! Interface de l'éditeur : barre de menus, barre d'outils, panneaux ancrables, paramètres.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,7 @@ use crate::palette::{
     CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, SHOT, TABS,
 };
 use crate::placing::{AssetKind, matches};
+use crate::play_place::PlayPlace;
 use crate::prefs::Prefs;
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
 use crate::team_bugs::Spot;
@@ -83,6 +85,7 @@ mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
 pub use players::PlayersWindow;
+use playtest::Aim;
 pub use publish::PublishWindow;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
@@ -117,6 +120,7 @@ mod mechanics;
 mod photo;
 mod scene2d;
 pub use compat::CompatWindow;
+mod playtest;
 mod scene3d;
 pub mod team;
 pub mod team_bugs;
@@ -186,6 +190,8 @@ pub enum Tab {
     PhotoObject,
     /// Phase 217 : l'IA joue au jeu et liste ses défauts.
     Tester,
+    /// Le jeu en cours, hors de la scène : ouvert et fermé par l'éditeur, absent des menus.
+    Game,
 }
 
 impl Tab {
@@ -259,6 +265,7 @@ impl Tab {
             Self::Workshop => "Atelier",
             Self::Creatures => "Créatures",
             Self::Loading => "Chargement",
+            Self::Game => "Jeu",
             Self::PhotoObject => "Photo en objet",
             Self::Tester => "Testeur",
         }
@@ -403,6 +410,8 @@ struct TransformDrag {
     /// Entité et composant (`Transform` ou `Transform3d`) en cours de réglage.
     id: Option<(EntityId, &'static str)>,
     original: Option<Value>,
+    /// Champs touchés : pendant un essai, le jeu change aussi les autres.
+    touched: BTreeSet<String>,
 }
 
 /// Demande faite à la boucle de fenêtres (`main.rs`) : l'interface ne voit pas winit.
@@ -498,6 +507,10 @@ pub struct EditorUi {
     pub viewport_rect: egui::Rect,
     /// Le viewport a le focus clavier du jeu (survolé pendant la lecture, ou souris au jeu).
     pub game_focus: bool,
+    /// Place de l'image du jeu, en points de sa fenêtre.
+    pub game_rect: egui::Rect,
+    /// La souris est sur le jeu.
+    pub game_hovered: bool,
     /// À qui est la souris pendant la lecture.
     pub game_mouse: GameMouse,
     /// Captures d'écran (phase 220).
@@ -688,6 +701,8 @@ impl Default for EditorUi {
             tab_rects: Vec::new(),
             viewport_rect: egui::Rect::ZERO,
             game_focus: false,
+            game_rect: egui::Rect::ZERO,
+            game_hovered: false,
             game_mouse: GameMouse::default(),
             fps: 0.0,
             frame_times: std::collections::VecDeque::new(),
@@ -777,6 +792,7 @@ impl EditorUi {
         }
         self.tab_rects.clear();
         self.game_mouse.begin();
+        self.sync_game_tab(state);
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
             self.project_changed(state);
@@ -799,6 +815,11 @@ impl EditorUi {
             return;
         }
         self.shortcuts(ui, state, viewport);
+        if state.game_apart().is_some() {
+            // Redit par le panneau du jeu s'il est à l'écran.
+            self.game_focus = false;
+            self.game_hovered = false;
+        }
         egui::Panel::top("menubar")
             .frame(
                 egui::Frame::new()
@@ -881,6 +902,7 @@ impl EditorUi {
         self.new_scene_window(ui.ctx(), state);
         self.folder_windows(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state);
+        self.play_changes_window(ui.ctx(), state);
         if self.palette.open {
             let source = (state.outline().revision(), self.assets_cache.len());
             if self.palette_source != Some(source) {
@@ -908,6 +930,21 @@ impl EditorUi {
         self.shortcuts(ui, state, viewport);
         if tab == Tab::Viewport {
             self.shot_card(ui.ctx(), state);
+        }
+        if tab == Tab::Game {
+            // Rien que le jeu, comme chez un joueur.
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(Color32::BLACK))
+                .show(ui, |ui| {
+                    let mut viewer = Viewer {
+                        ui_state: self,
+                        state,
+                        viewport,
+                    };
+                    viewer.game_ui(ui);
+                });
+            self.current_window = None;
+            return;
         }
         egui::Panel::bottom("window_status")
             .frame(
@@ -1055,13 +1092,13 @@ impl EditorUi {
             PaletteAction::Detach(tab) => self.detach(tab),
             PaletteAction::Attach(tab) => self.attach(tab),
             PaletteAction::DetachActive => match self.current_window {
+                Some(Tab::Game) => state.set_play_place(PlayPlace::Beside),
                 Some(tab) => self.attach(tab),
-                None => {
-                    if let Some((_, tab)) = self.dock.find_active_focused() {
-                        let tab = *tab;
-                        self.detach(tab);
-                    }
-                }
+                None => match self.dock.find_active_focused().map(|(_, tab)| *tab) {
+                    Some(Tab::Game) => state.set_play_place(PlayPlace::Window),
+                    Some(tab) => self.detach(tab),
+                    None => {}
+                },
             },
             PaletteAction::MoveScreen(step) => {
                 self.window_requests.push(WindowRequest::MoveToScreen {
@@ -1303,7 +1340,10 @@ impl EditorUi {
             actions.retain(|a| !matches!(a, PaletteAction::Tool(_)));
             nudge = (0, 0);
         }
-        if state.mode() == PlayMode::Playing && self.game_focus {
+        if state.mode() == PlayMode::Playing
+            && self.game_focus
+            && self.current_window == self.game_window(state)
+        {
             // Les touches vont au jeu, sauf F5 / Maj+F5 (arrêt).
             if actions
                 .iter()
@@ -1335,7 +1375,7 @@ impl EditorUi {
                 state.selected = Some(ids[next]);
             }
         }
-        if nudge != (0, 0) && state.mode() != PlayMode::Playing {
+        if nudge != (0, 0) && !state.playing_in_scene() {
             self.nudge(state, nudge, fine);
         }
         let _ = viewport;
@@ -1385,7 +1425,12 @@ impl EditorUi {
         self.code.save_if_dirty(state);
         state.play();
         self.game_mouse.play();
-        self.focus_tab(Tab::Viewport);
+        if state.game_apart().is_some() {
+            self.sync_game_tab(state);
+            self.focus_tab(Tab::Game);
+        } else {
+            self.focus_tab(Tab::Viewport);
+        }
     }
 
     fn step(&mut self, state: &mut EditorState) {
@@ -1609,6 +1654,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Profiler => self.profiler_ui(ui),
             Tab::Fidelity => self.fidelity_ui(ui),
             Tab::Tester => self.tester_ui(ui),
+            Tab::Game => self.game_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
@@ -1697,46 +1743,18 @@ impl Viewer<'_> {
                 .corner_radius(theme::CONTROL_RADIUS)
                 .paint_at(ui, rect);
         }
-        let playing = self.state.mode() == PlayMode::Playing;
-        let mouse = &mut self.ui_state.game_mouse;
-        mouse.show();
-        let captured = mouse.captured();
-        // Un clic qui revient au jeu ne sert qu'à ça : il ne tire pas et n'appuie sur rien.
-        let was_waiting = mouse.waiting();
-        if playing && response.clicked() {
-            mouse.click();
-        }
-        self.ui_state.game_focus = playing && mouse.game_has_input(response.hovered());
-        if captured {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-            // Un champ de texte encore actif prendrait les touches du jeu.
-            ui.memory_mut(|m| {
-                if let Some(id) = m.focused() {
-                    m.surrender_focus(id);
-                }
-            });
-        }
-        self.state.game.size = self.ui_state.viewport_pixels;
-        let pointer = if captured || was_waiting {
-            None
+        let apart = self.state.game_apart().is_some();
+        let playing = self.state.playing_in_scene();
+        self.viewport.seen(response.hovered() || response.dragged());
+        let aim = if apart {
+            Aim::default()
         } else {
-            response.hover_pos()
+            self.game_input(ui, &response, rect)
         };
-        if playing && let Some(pos) = pointer {
-            let scale = ui.pixels_per_point();
-            let clicked = response.clicked();
-            let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
-            self.state.game.click |= clicked;
-            if clicked || moved {
-                let p = (pos - rect.min) * scale;
-                self.state.game.pointer = Some(glam::Vec2::new(p.x, p.y));
-            }
-        }
-        self.mode_badge(&painter, rect);
+        self.mode_badge(&painter, rect, apart);
         if playing {
             self.mouse_hint(&painter, rect);
-        }
-        if !playing {
+        } else {
             self.drop_asset_ui(ui, &response, rect);
         }
         if self.viewport.is_3d {
@@ -1792,40 +1810,8 @@ impl Viewer<'_> {
         self.travel_2d(ui, &response, rect);
         self.follow_glide(ui);
 
-        // Le point visé, pour les scripts (`input.mouse_position`).
-        let aimed = if captured {
-            Some(rect.center())
-        } else {
-            pointer
-        };
-        if playing && let Some(pos) = aimed {
-            let point = self.viewport.screen_to_world(rect, pos).to_array();
-            let world = &mut self.state.engine.world;
-            world.insert_resource(se_core::MousePoint(Some(point)));
-        }
-        // Phase 135 : pendant le jeu, un clic va aux scripts (`on_click`).
-        for button in self.ui_state.game_mouse.take_clicks() {
-            let center = self.viewport.screen_to_world(rect, rect.center());
-            if let Some(id) = self.viewport.pick(center) {
-                client::pick::send_click(&mut self.state.engine.world, id, button);
-            }
-        }
-        if playing
-            && !captured
-            && !was_waiting
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            for (button, name) in [
-                (egui::PointerButton::Primary, "left"),
-                (egui::PointerButton::Secondary, "right"),
-                (egui::PointerButton::Middle, "middle"),
-            ] {
-                if response.clicked_by(button)
-                    && let Some(id) = self.viewport.pick(self.viewport.screen_to_world(rect, pos))
-                {
-                    client::pick::send_click(&mut self.state.engine.world, id, name);
-                }
-            }
+        if !apart {
+            self.game_clicks(&response, rect, aim);
         }
         if !playing {
             if !travelling {
@@ -1885,8 +1871,8 @@ impl Viewer<'_> {
 
     /// État du jeu et outil, en haut à droite : le haut à gauche est la place habituelle du score.
     /// Pendant la partie, un cadre lumineux entoure la vue.
-    fn mode_badge(&mut self, painter: &egui::Painter, rect: egui::Rect) {
-        let playing = self.state.mode() == PlayMode::Playing;
+    fn mode_badge(&mut self, painter: &egui::Painter, rect: egui::Rect, apart: bool) {
+        let playing = self.state.playing_in_scene();
         let ctx = painter.ctx().clone();
         let live = ctx.animate_bool_with_time(
             egui::Id::unique("cadre_jeu"),
@@ -1895,6 +1881,8 @@ impl Viewer<'_> {
         );
         fx::live_frame(painter, rect, live);
         let (label, dot) = match self.state.mode() {
+            PlayMode::Playing if apart => (live_label("En direct", self.state), color::accent()),
+            PlayMode::Paused if apart => (live_label("En pause", self.state), color::warn()),
             PlayMode::Edit => (
                 format!(
                     "{} · {}",
@@ -2747,6 +2735,13 @@ impl Viewer<'_> {
         {
             drag.id = key;
             drag.original = Some(original);
+            drag.touched.clear();
+        }
+        if changed
+            && let (Ok(before), Ok(after)) =
+                (serde_json::to_value(&before), serde_json::to_value(&after))
+        {
+            changed_fields(&before, &after, "", &mut drag.touched);
         }
         if changed && let Some(mut live) = self.state.engine.world.get_mut::<T>(entity) {
             // Aperçu en direct ; la commande annulable est créée au relâchement.
@@ -2764,7 +2759,10 @@ impl Viewer<'_> {
             && let Some(original) = drag.original.take()
         {
             drag.id = None;
-            commit_component(self.state, id, component, original);
+            let touched = std::mem::take(&mut drag.touched);
+            commit_component(self.state, id, component, &original, &touched);
+        } else if drag.id == key && matches!(component, "Transform" | "Transform3d") {
+            self.state.hold(id);
         }
     }
 
@@ -3052,6 +3050,14 @@ fn badge(painter: &egui::Painter, right_top: egui::Pos2, text: &str, dot: Color3
     painter.galley(rect.min + egui::vec2(22.0, 5.0), galley, color::text());
 }
 
+/// « En direct · 2 changements » : ce que la personne a changé pendant que le jeu tourne.
+fn live_label(mode: &str, state: &EditorState) -> String {
+    match state.live_edit_count() {
+        0 => mode.to_owned(),
+        n => format!("{mode} · {}", se_command::count(n, "changement")),
+    }
+}
+
 /// Triangle d'une branche de l'arbre : vers la droite repliée, vers le bas dépliée.
 fn draw_fold_arrow(ui: &Ui, area: egui::Rect, folded: bool, hovered: bool) {
     let center = area.center();
@@ -3127,11 +3133,53 @@ fn draw_gizmo(painter: &egui::Painter, tool: GizmoTool, center: egui::Pos2, rota
 }
 
 /// Remplace la prévisualisation par une vraie commande annulable.
-fn commit_component(state: &mut EditorState, id: EntityId, component: &str, original: Value) {
+/// Chemins JSON (« /translation/0 ») des champs qui diffèrent entre `before` et `after`.
+fn changed_fields(before: &Value, after: &Value, path: &str, into: &mut BTreeSet<String>) {
+    let mut pairs: Vec<(String, &Value, &Value)> = Vec::new();
+    match (before, after) {
+        (Value::Object(b), Value::Object(a)) if b.len() == a.len() => {
+            for (key, after) in a {
+                let Some(before) = b.get(key) else {
+                    into.insert(path.to_owned());
+                    return;
+                };
+                let key = key.replace('~', "~0").replace('/', "~1");
+                pairs.push((key, before, after));
+            }
+        }
+        (Value::Array(b), Value::Array(a)) if b.len() == a.len() => {
+            let items = b.iter().zip(a).enumerate();
+            pairs.extend(items.map(|(i, (b, a))| (i.to_string(), b, a)));
+        }
+        _ if before != after => {
+            into.insert(path.to_owned());
+        }
+        _ => {}
+    }
+    for (key, before, after) in pairs {
+        changed_fields(before, after, &format!("{path}/{key}"), into);
+    }
+}
+
+fn commit_component(
+    state: &mut EditorState,
+    id: EntityId,
+    component: &str,
+    before: &Value,
+    touched: &BTreeSet<String>,
+) {
     let Some(e) = state.entity(id) else { return };
     let Ok(Some(current)) = state.engine.registry.get(&state.engine.world, e, component) else {
         return;
     };
+    // L'état d'avant le réglage : le jeu peut avoir changé les autres champs depuis.
+    let mut original = current.clone();
+    for path in touched {
+        match (original.pointer_mut(path), before.pointer(path)) {
+            (Some(field), Some(before)) => *field = before.clone(),
+            _ => original = before.clone(),
+        }
+    }
     if current == original {
         return;
     }
