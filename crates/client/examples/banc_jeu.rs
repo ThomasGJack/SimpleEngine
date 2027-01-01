@@ -385,6 +385,13 @@ fn main() -> Result<()> {
             cpu / n
         );
         println!("  {memory}");
+        let device = renderer.gpu().clone();
+        if let Some(spared) = renderer.renderer_3d()?.spared_shadow_rays(&device) {
+            let [sun, first, second] = spared.map(|share| share * 100.0);
+            println!(
+                "  pixels sans rayon d'ombre à la dernière image : soleil {sun:.0} %, lampes {first:.0} % et {second:.0} %"
+            );
+        }
         whole.sort_by(f64::total_cmp);
         println!(
             "  {:.2} ms de processeur pour une image courante (médiane, scène et dessin)",

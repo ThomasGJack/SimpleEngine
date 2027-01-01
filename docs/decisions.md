@@ -4465,3 +4465,20 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Mémoire des ombres (1er janvier 2027)
+
+Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombre (19 ms sur 33 à 35, RTX 5070 Ti, 1080p), presque tous vers un décor qui ne bouge pas. Or ce que le décor immobile laisse passer vers le soleil ou vers une lampe, depuis un point donné, ne change pas d'une image à l'autre.
+
+| Sujet | Décision |
+|---|---|
+| Principe | Chaque pixel écrit la réponse de ses rayons (tous libres, tous arrêtés, ou mêlée) pour le soleil et ses deux lampes les plus fortes, sur 8 octets. L'image suivante retrouve le même point (matrice d'avant, profondeur comparée) et se passe de rayons si lui et ses huit voisins, jusqu'à deux pixels, disent la même chose depuis cinq images |
+| Ce qui est toujours lancé | Bords et pénombres, surfaces qui viennent d'apparaître, et la recherche de ce qui bouge (`tlas_moving`). Un carré de 8 x 8 pixels sur huit est revérifié à chaque image : une ombre fine ne peut pas rester perdue |
+| Quand le décor change | Seuls les points que l'objet ajouté ou retiré séparait du soleil, et les lampes dont la portée le touche, repartent de rien. Une lampe qui bouge change de numéro : sa mémoire est vide. Le soleil peut avancer d'un millième de radian par image |
+| Où l'écrire | Dans le shader des surfaces, sans passe de plus. Il lui faut le test de profondeur avant l'éclairage (`SHADER_EARLY_DEPTH_TEST`), que wgpu 30 ne donne qu'avec Vulkan : ailleurs, tous les rayons sont lancés, comme avant |
+| Exclus | Personnages animés, blend shapes, matières vivantes, couches et styles sur une matière à cartes, verre, shaders du jeu, écran partagé, réalité virtuelle, captures isolées et éclairage « ultra » |
+| Coût | 16 octets par pixel de mémoire vidéo (33 Mo en 1080p) |
+| Image | Écart moyen de 0,001 à 0,016 niveau sur 255 avec l'image où tous les rayons sont lancés, contre 0,07 à 0,31 entre deux tirages des mêmes rayons : il se perd dans le grain déjà présent |
+| Rayons épargnés (essais, 240 x 135) | 59 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
+
+`Renderer3d::spared_shadow_rays` donne la part des pixels épargnés ; `{"ray_tracing":{"shadow_memory":false}}` relance tous les rayons pour comparer.
