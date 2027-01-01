@@ -12,6 +12,7 @@ concurrency:
   queue: max
 jobs:
   mesurer:
+    if: github.event_name == 'push' && github.repository == 'ThomasGJack/SimpleEngine'
     runs-on: se-interne
     timeout-minutes: 900
     defaults:

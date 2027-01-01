@@ -111,9 +111,26 @@ def api(chemin, brut=False):
 
 def artefact(c):
     for a in api(f"actions/artifacts?name=banc-{c}&per_page=10")["artifacts"]:
-        if not a["expired"] and a["workflow_run"]["head_branch"] == "chore/essais-pc":
+        r = a["workflow_run"]
+        # Dépôt public : un fork peut avoir une branche du même nom.
+        if not a["expired"] and r["head_branch"] == "chore/essais-pc" and r["head_repository_id"] == r["repository_id"]:
             return a
     return None
+
+
+def chez_nous(shas, ou):
+    """Commits présents dans une de nos branches. GitHub sert aussi, par leur numéro, ceux des forks."""
+    if not Path(ou).exists():
+        git("init", "-q", "--bare", ou)
+        git("fetch", "-q", "--filter=tree:0", f"https://github.com/{DEPOT}", "+refs/heads/*:refs/heads/*", ou=ou)
+    bons = set()
+    for sha in shas:
+        try:
+            if git("for-each-ref", "--count=1", "--contains", sha, "refs/heads", ou=ou).strip():
+                bons.add(sha)
+        except RuntimeError:
+            pass  # commit inconnu
+    return bons
 
 
 def demandes():
@@ -128,7 +145,11 @@ def demandes():
             if c not in vus and not artefact(c):
                 vus[c] = {"piste": p, "version": v, "cle": c, "sha": sha, "dossier": sha[:12],
                           "cibles": d["cibles"], "features": d["features"], "profil": d["profil"]}
-    print("bancs=" + json.dumps(list(vus.values())))
+    bons = chez_nous({b["sha"] for b in vus.values()}, "/tmp/branches.git")
+    for b in vus.values():
+        if b["sha"] not in bons:
+            print(f"::error::{b['piste']} : commit {b['sha']} absent de nos branches, pas compilé", file=sys.stderr)
+    print("bancs=" + json.dumps([b for b in vus.values() if b["sha"] in bons]))
 
 
 def verifier():

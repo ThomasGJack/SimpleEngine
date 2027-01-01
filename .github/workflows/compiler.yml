@@ -9,6 +9,7 @@ permissions:
   actions: read
 jobs:
   demandes:
+    if: github.event_name == 'push' && github.repository == 'ThomasGJack/SimpleEngine'
     runs-on: ubuntu-latest
     outputs:
       bancs: ${{ steps.liste.outputs.bancs }}
