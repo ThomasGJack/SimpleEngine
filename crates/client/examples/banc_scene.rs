@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
 //!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|sway|tick] [--budget 16.6] [--png dossier]
-//!     [--beside 4] [--repeat 8] [--present vsync|fast|immediate] [--latency 1|2|3]
+//!     [--beside 4] [--without tissus,chair] [--repeat 8] [--present vsync|fast|immediate] [--latency 1|2|3]
 //! ```
 //!
 //! `--repeat` : en mode `surge`, ne double que toute la scène, autant de fois. L'image la plus longue
@@ -15,6 +15,9 @@
 //! chaque image longue, le banc donne le travail et les pauses de la carte : un long travail accuse
 //! l'image (ou un autre programme qui prend la carte), une longue pause accuse ce qui l'alimente ou
 //! la montre.
+//!
+//! `--without` retire des systèmes en mode `camera` ou `sway` (`--without tissus,chair`), pour
+//! trouver d'où vient un écart.
 //!
 //! `--beside` réserve des fils aux liquides, calculés à côté du jeu (0 : ceux du jeu ;
 //! sans cette option, comme dans un jeu).
@@ -105,6 +108,8 @@ struct Options {
     mode: String,
     budget: Option<f32>,
     png: Option<PathBuf>,
+    /// Systèmes retirés de la scène (`camera` et `sway`), séparés par des virgules.
+    without: String,
     repeat: u32,
     present: PresentChoice,
     latency: u32,
@@ -118,6 +123,7 @@ fn parse() -> Result<Options> {
         mode: "cost".to_owned(),
         budget: None,
         png: None,
+        without: String::new(),
         repeat: 0,
         present: PresentChoice::Immediate,
         latency: 2,
@@ -142,6 +148,7 @@ fn parse() -> Result<Options> {
             "--mode" => o.mode = value,
             "--budget" => o.budget = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
+            "--without" => o.without = value,
             "--repeat" => o.repeat = value.parse()?,
             "--present" => {
                 o.present = PresentChoice::parse(&value)
@@ -150,7 +157,7 @@ fn parse() -> Result<Options> {
             "--latency" => o.latency = value.parse::<u32>()?.clamp(1, 3),
             "--beside" => se_core::set_beside_threads(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png, --beside, --repeat, --present, --latency"
+                "option « {other} » inconnue ; options : --size, --quality, --seconds, --mode, --budget, --png, --beside, --without, --repeat, --present, --latency"
             ),
         }
     }
@@ -239,9 +246,11 @@ fn fill(world: &mut World, from: &Counts, to: &Counts) -> Result<()> {
                 ..ActiveRagdoll::default()
             },
         ));
-        if i < flesh {
-            body.insert(Flesh::default());
-        }
+        // Sans composant, un corps humain a sa chair : il faut la cacher pour la retirer.
+        body.insert(Flesh {
+            shown: i < flesh,
+            ..Flesh::default()
+        });
     }
     let params =
         VehicleParams::RealCar(RealCarParams::preset("berline").map_err(anyhow::Error::msg)?);
@@ -1530,9 +1539,16 @@ fn gap(a: &[u8], b: &[u8]) -> (f64, f64) {
 }
 
 fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
-    let counts = SYSTEMS.map(|(_, n)| n);
+    let counts = SYSTEMS.map(|(name, n)| if o.without.contains(name) { 0 } else { n });
     let sway = o.mode == "sway";
     let mut games = [Game::new(o, &counts, sway)?, Game::new(o, &counts, true)?];
+    // Sans budget demandé, l'essai ne juge que les simulations : sur une carte lente, la qualité
+    // automatique baisserait l'image d'un seul des deux jeux.
+    if o.budget.is_none() {
+        for game in &mut games {
+            game.post.budget.enabled = false;
+        }
+    }
     if sway {
         nudge(&mut games[0].engine);
     }
@@ -1559,6 +1575,14 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
         }
         if image >= SETTLED && seen > settled.0 {
             settled = (seen, image);
+            // Le pire écart, à regarder : réécrit à chaque fois qu'il grandit.
+            if let Some(dir) = &o.png {
+                std::fs::create_dir_all(dir)?;
+                for (shot, name) in now.iter().zip(["pire-1", "pire-2"]) {
+                    std::fs::write(dir.join(format!("{name}.png")), shot.to_png()?)?;
+                }
+                println!("    image {image} : {seen:.2} % des pixels");
+            }
         }
         // Un saut : le détail variable change plus d'une image à l'autre que le calcul complet.
         if let [Some(a), Some(b)] = &last {

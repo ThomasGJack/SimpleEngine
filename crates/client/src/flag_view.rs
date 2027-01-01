@@ -33,6 +33,8 @@ const SETTLE_AT_ONCE: u32 = 6;
 const DRAFT: f32 = 0.4;
 /// Pli (m) que le maillage grossier d'un drapeau de 1,5 m ne montre pas.
 const FOLD: f32 = 0.05;
+/// Écart (pixels) annoncé par un drapeau qui demande le maillage le plus fin.
+const FINEST: f32 = 100.0;
 
 /// Instant affiché (s) quand le monde ne compte pas lui-même les ticks : client réseau.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
@@ -71,6 +73,9 @@ struct FlagState {
     /// Images de mise en place faites, puis images de calme.
     settled: u32,
     calm: u32,
+    /// Pas faits depuis que ni la hampe ni l'air ne bougent : les frottements de l'étoffe
+    /// finissent de l'arrêter.
+    still: u32,
     zone: ZoneId,
 }
 
@@ -246,6 +251,8 @@ struct Pull {
     air: Breeze,
     shift: Vec3,
     reset: bool,
+    /// Images depuis que ni la hampe ni l'air ne bougent.
+    quiet: u32,
 }
 
 fn play(loom: &mut GpuLoom, gpu: &GpuContext, pulls: &[Pull], steps: u32) {
@@ -257,7 +264,7 @@ fn play(loom: &mut GpuLoom, gpu: &GpuContext, pulls: &[Pull], steps: u32) {
             shift: p.shift,
             reset: p.reset,
             pull: 0.0,
-            quiet: 0,
+            quiet: p.quiet,
         })
         .collect();
     loom.frame(gpu, &drives, steps);
@@ -485,6 +492,7 @@ impl FlagSystem {
                             shift: Vec3::ZERO,
                             settled: 0,
                             calm: 0,
+                            still: 0,
                             zone: detail.zones_mut(system).add(),
                         };
                         self.states.insert(id, state);
@@ -505,10 +513,18 @@ impl FlagSystem {
             let size = glam::Vec2::from(cloth.size).length();
             let fold = FOLD * size / 1.8;
             let seen = (moment.eyes.iter()).map(|e| e.pixels(at, size, fold));
+            // Sans vent, il ne bouge que quelques secondes puis dort sans rien coûter : il se pose
+            // au plus fin, car ses plis resteront tels quels sous les yeux.
+            let blow = (moment.wind).map_or(Vec3::ZERO, |w| w.at(at.as_vec3()));
+            let settling = blow.length() < BREATH && state.velocity.length() < BREATH;
+            let error = match settling {
+                true => FINEST,
+                false => seen.reduce(f32::max).unwrap_or(FINEST),
+            };
             detail.zones_mut(system).set(
                 state.zone,
                 Need {
-                    error: seen.reduce(f32::max).unwrap_or(100.0),
+                    error,
                     work: if state.calm >= CALM { 0.01 } else { 1.0 },
                 },
             );
@@ -599,6 +615,7 @@ impl FlagState {
             air,
             shift: Vec3::ZERO,
             reset: first,
+            quiet: 0,
         }
     }
 
@@ -639,8 +656,9 @@ impl FlagState {
                 return None;
             }
             self.calm = if speed < STILL { self.calm + 1 } else { 0 };
+            self.still = self.still.saturating_add(steps);
         } else {
-            self.calm = 0;
+            (self.calm, self.still) = (0, 0);
             self.wind = blow;
         }
         self.bone = bone;
@@ -654,12 +672,15 @@ impl FlagState {
             air,
             shift,
             reset: false,
+            quiet: self.still.div_ceil(IMAGE),
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use se_detail::Eye;
+
     use super::*;
 
     /// Un budget de mémoire vidéo déjà plein n'empêche pas un tissu de flotter ; avant, sa
@@ -715,6 +736,51 @@ mod tests {
             assert_eq!(shown.len(), 1);
             assert_eq!(three.model_count(), count + 1);
         }
+    }
+
+    /// Sans vent, un drapeau s'endort en quelques secondes, avec les mêmes plis vu de près ou de
+    /// loin ; avant, il se balançait sans fin et ses plis dépendaient de la distance.
+    #[test]
+    fn a_flag_without_wind_falls_asleep_with_the_same_folds_near_and_far() {
+        let mut renderer = match se_render::OffscreenRenderer::new(64, 36) {
+            Ok(r) => r,
+            Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+                eprintln!("test GPU ignoré : {e}");
+                return;
+            }
+            Err(e) => panic!("GPU requis (SE_REQUIRE_GPU=1) : {e}"),
+        };
+        let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
+        let flag = Flag {
+            entity: Entity::PLACEHOLDER,
+            cloth: WindCloth::default(),
+            placement: Mat4::IDENTITY,
+        };
+        let count = se_cloth::living::sheet(flag.cloth.size, cells(flag.cloth.size))
+            .0
+            .len();
+        let mut play = |away: f64| {
+            let (mut system, mut detail) = (FlagSystem::default(), Detail::default());
+            for frame in 0..420 {
+                let moment = Moment {
+                    wind: None,
+                    time: f64::from(frame) / 60.0,
+                    eyes: vec![Eye::new(DVec3::Z * away, Vec3::NEG_Z, 1.0, 640.0, 360.0)],
+                    capture: false,
+                };
+                let (flags, at) = (std::slice::from_ref(&flag), DVec3::ZERO);
+                let mut shown = Vec::new();
+                system.simulate(gpu, three, flags, &moment, at, &mut detail, &mut shown);
+            }
+            assert!(system.states.values().all(|s| s.calm >= CALM), "à {away} m");
+            let found = system.positions(gpu, flag.entity).unwrap().unwrap();
+            found[..count].to_vec()
+        };
+        let (near, far) = (play(1.5), play(40.0));
+        let most = (near.iter().zip(&far))
+            .map(|(a, b)| a.distance(*b))
+            .fold(0.0, f32::max);
+        assert!(most < 1e-3, "plis écartés de {most} m");
     }
 
     /// Dix drapeaux posés d'un coup ne figent pas l'image : ils n'ont qu'une coupe.

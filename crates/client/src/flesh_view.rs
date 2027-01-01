@@ -29,6 +29,9 @@ use crate::view3d::Scene3d;
 
 /// Écart (m) entre une chair pressée et la peau au repos : l'erreur de ne rien calculer.
 const SQUASH: f32 = 0.04;
+/// La chair reste sous un quart de pixel d'écart : elle déplace tout le contour d'un corps, et un
+/// pixel entier se voit quand la caméra bouge (`banc_scene --mode camera`).
+const SHARPNESS: f32 = 4.0;
 /// Écart (m) à la chair la plus fine que 99 % de la peau ne dépasse pas, à chaque niveau de
 /// [`LEVELS`] (test `lighter_flesh_stays_close_to_the_finest`).
 const GAPS: [f32; 4] = [0.0075, 0.005, 0.003, 0.0];
@@ -555,7 +558,7 @@ fn prepare(
             zones.set(
                 *zone,
                 Need {
-                    error: seen.fold(0.0, f32::max),
+                    error: SHARPNESS * seen.fold(0.0, f32::max),
                     // Une nappe endormie garde sa forme sans rien coûter.
                     work: if held.flesh.awake(i) { 1.0 } else { 0.02 },
                 },

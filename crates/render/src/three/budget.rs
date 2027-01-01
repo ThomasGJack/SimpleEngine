@@ -312,10 +312,11 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
     }
     if level >= 4 {
         scale(s, 0.8);
-        s.shadows.cascades = s.shadows.cascades.min(2);
+        // À deux, l'ombre d'un petit objet à quelques mètres fondait presque entière.
+        s.shadows.cascades = s.shadows.cascades.min(3);
         s.shadows.point_shadows = false;
         s.culling.min_screen_px = (s.culling.min_screen_px * 2.0).max(3.0);
-        done.push("échelle -20 %, 2 cascades, petits objets écartés");
+        done.push("échelle -20 %, 3 cascades, petits objets écartés");
     }
     if level >= 5 {
         scale(s, 0.8);
@@ -325,8 +326,11 @@ pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
         }
         s.lueur.cascades = s.lueur.cascades.min(2);
         s.ray_tracing.bounce_light = false;
+        s.shadows.cascades = s.shadows.cascades.min(2);
         s.shadows.distance = s.shadows.distance.min(40.0);
-        done.push("échelle -20 %, sans MSAA ni TAA ni rebonds par pixel, ombres à 40 m");
+        done.push(
+            "échelle -20 %, sans MSAA ni TAA ni rebonds par pixel, 2 cascades, ombres à 40 m",
+        );
     }
     if level >= 6 {
         s.render_scale = min_scale.min(s.render_scale);
