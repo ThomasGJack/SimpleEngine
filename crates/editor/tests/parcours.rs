@@ -57,6 +57,7 @@ journeys! {
     composants => "composants",
     creer_annuler_retablir => "creer-annuler-retablir",
     deplacer_a_la_souris => "deplacer-a-la-souris",
+    dossiers => "dossiers",
     dupliquer_supprimer => "dupliquer-supprimer",
     erreur_de_script => "erreur-de-script",
     guide_creer_avec_une_ia => "guide-creer-avec-une-ia",

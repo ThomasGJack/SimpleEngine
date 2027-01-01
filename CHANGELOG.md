@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Des dossiers dans le panneau Fichiers.** Images, sons, scripts et scènes se rangent en dossiers au lieu de s'afficher en un seul bloc : créer, renommer, glisser un ou plusieurs fichiers, supprimer un dossier vide. Les scènes et les scripts suivent, et Ctrl+Z remet tout en place.
+- **« Range mon projet »** : le bouton **Ranger** ou l'outil MCP `asset_organize` met chaque fichier dans le bon dossier, avec un aperçu avant. L'IA crée aussi ses propres dossiers (`asset_folders`, `asset_folder_create`, `asset_folder_delete`) et y déplace des fichiers (`asset_move`).
 - **Un feu qui brûle comme un vrai (phase 191).** Hauteur des flammes, chaleur, vitesse de montée et battements suivent les lois mesurées en laboratoire, du feu de camp au feu de 300 kW, sans rien régler. « Allume un feu de camp et vérifie-le » : outil MCP `fire_check`, bouton **Comparer aux vrais feux** de l'éditeur, `heat.fire_profile` en Luau. Douze feux à la fois au lieu de huit.
 - **Le vent couche les flammes par le haut** : presque nul au ras du sol, il pousse la pointe plus que le pied.
 - **Les assistants IA trouvent mieux les outils du moteur.** `find_tools` comprend une demande en français ou en anglais et place le bon outil parmi les cinq premiers bien plus souvent, avec ses arguments pour l'appeler aussitôt. Chaque outil porte aussi des mots-clés anglais, que cherchent Claude Code et Codex.

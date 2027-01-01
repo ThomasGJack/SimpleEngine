@@ -269,3 +269,76 @@ fn ai_builds_a_mobile_package() {
     assert!(!h.assets.join("img/mur_n.ktx2").exists());
     let _ = std::fs::remove_dir_all(h.assets.parent().unwrap());
 }
+
+/// Une IA crée des dossiers, range le projet et revient en arrière : aucun lien ne casse.
+#[test]
+fn an_ai_sorts_the_project_into_folders() {
+    let mut h = Harness::new_in("dossiers");
+    for color in ["bleu", "rouge", "vert"] {
+        h.write(&format!("joueur_{color}.png"), color.as_bytes());
+    }
+    for n in 0..11 {
+        h.write(&format!("images/decor{n}.png"), &[n]);
+    }
+    h.write("saut.ogg", b"o");
+    h.write("scripts/garde.luau", b"local i = 'joueur_bleu.png'\n");
+    let scene = r#"{"version": 1, "entities": [{"components": {"Sprite": {"image": "joueur_bleu.png"}, "Script": {"path": "garde.luau"}}}]}"#;
+    h.write("scenes/main.sescene", scene.as_bytes());
+    let text = |h: &mut Harness, tool: &str, args: Value| {
+        let out = h
+            .call(tool, args)
+            .unwrap_or_else(|e| panic!("{tool} : {e}"));
+        let Some(ToolContent::Text(t)) = out.into_iter().next() else {
+            panic!("{tool} : pas de texte");
+        };
+        serde_json::from_str::<Value>(&t).unwrap()
+    };
+
+    let new = json!({ "paths": ["scripts/pnj", "audio/effets"] });
+    text(&mut h, "asset_folder_create", new.clone());
+    let again = text(&mut h, "asset_folder_create", new);
+    assert!(again["summary"].as_str().unwrap().starts_with("0 dossier"));
+    let seen = text(&mut h, "asset_folders", json!({ "folder": "/" }));
+    assert_eq!(seen["files"].as_array().unwrap().len(), 4, "{seen}");
+    let empty = json!({ "path": "scripts/pnj", "files": 0, "total": 0 });
+    assert!(
+        seen["folders"].as_array().unwrap().contains(&empty),
+        "{seen}"
+    );
+
+    let plan = text(&mut h, "asset_organize", json!({ "dry_run": true }));
+    assert_eq!(plan["folders"]["images/joueur"], 3, "{plan}");
+    assert!(h.assets.join("saut.ogg").is_file());
+    text(&mut h, "asset_organize", json!({}));
+    text(
+        &mut h,
+        "asset_move",
+        json!({ "moves": [
+            { "from": "audio/saut.ogg", "to": "audio/effets/" },
+            { "from": "scripts/garde.luau", "to": "scripts/pnj/" },
+        ] }),
+    );
+    let read = |h: &Harness, rel: &str| std::fs::read_to_string(h.assets.join(rel)).unwrap();
+    let sorted = read(&h, "scenes/main.sescene");
+    assert!(sorted.contains("images/joueur/joueur_bleu.png"), "{sorted}");
+    assert!(sorted.contains("pnj/garde.luau"), "{sorted}");
+    assert!(read(&h, "scripts/pnj/garde.luau").contains("images/joueur/joueur_bleu.png"));
+    assert!(h.assets.join("audio/effets/saut.ogg").is_file());
+    let links = text(&mut h, "asset_info", json!({}));
+    assert_eq!(links["broken_links"], json!([]), "{links}");
+    assert_eq!(
+        text(&mut h, "asset_organize", json!({}))["summary"],
+        "tout est déjà rangé"
+    );
+
+    let refused = h.call("asset_folder_delete", json!({ "path": "images" }));
+    assert!(refused.unwrap_err().contains("contient encore"));
+    for _ in 0..3 {
+        h.call("undo", json!({})).unwrap();
+    }
+    assert_eq!(read(&h, "scenes/main.sescene"), scene);
+    assert!(h.assets.join("saut.ogg").is_file());
+    for gone in ["scripts/pnj", "audio", "images/joueur"] {
+        assert!(!h.assets.join(gone).exists(), "{gone}");
+    }
+}

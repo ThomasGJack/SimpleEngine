@@ -83,7 +83,8 @@ Nouveau jeu : list_project_templates puis create_project (dans l'éditeur), ou c
 tech_guide couvre le ciel, la pluie, l'eau, la lumière, les voitures, les foules, les personnages, la nature, le feu, \
 la destruction, les matières, le son… : recette, réglages réalistes et coût mesuré. N'écris un script ou un shader que \
 pour ce que le moteur ne fait pas. describe_component donne les composants et leurs champs, script_api l'API des \
-scripts Luau. Repère Y vers le haut, 1 unité = 1 mètre. Les entités ont un ID stable, et `id` accepte aussi leur nom ; \
+scripts Luau. Range chaque fichier créé dans un dossier parlant (images/ennemis, scripts/pnj) ; asset_organize \
+trie un projet en désordre. Repère Y vers le haut, 1 unité = 1 mètre. Les entités ont un ID stable, et `id` accepte aussi leur nom ; \
 les composants de base sont Name (texte), Transform ({translation: [x, y], rotation, scale: [sx, sy]}), \
 Sprite ({image, size: [w, h], color: [r, g, b, a]}) et Script ({path}) ; en 3D, Transform3d, Model3d et Camera3d. \
 Une erreur dit ce qui manque et ce qui existe : la lire avant de réessayer. Réponds à la personne dans sa langue."

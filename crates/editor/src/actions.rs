@@ -648,6 +648,56 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["list_examples"]),
     },
     EditorAction {
+        label: "(double-clic) ouvrir un dossier",
+        place: "Fichiers",
+        mcp: tools(&["asset_folders"]),
+    },
+    EditorAction {
+        label: "Nouveau dossier",
+        place: "Fichiers",
+        mcp: tools(&["asset_folder_create"]),
+    },
+    EditorAction {
+        label: "Créer le dossier",
+        place: "Fichiers, fenêtre Créer un dossier",
+        mcp: tools(&["asset_folder_create"]),
+    },
+    EditorAction {
+        label: "Ranger",
+        place: "Fichiers",
+        mcp: tools(&["asset_organize"]),
+    },
+    EditorAction {
+        label: "Tout ranger",
+        place: "Fichiers, fenêtre Ranger les fichiers",
+        mcp: tools(&["asset_organize"]),
+    },
+    EditorAction {
+        label: "(glisser sur un dossier) Déplacer vers",
+        place: "Fichiers, clic droit",
+        mcp: tools(&["asset_move"]),
+    },
+    EditorAction {
+        label: "Ouvrir",
+        place: "Fichiers, clic droit sur un dossier",
+        mcp: tools(&["asset_folders"]),
+    },
+    EditorAction {
+        label: "Renommer",
+        place: "Fichiers, fenêtre Changer le nom",
+        mcp: tools(&["asset_move"]),
+    },
+    EditorAction {
+        label: "Renommer…",
+        place: "Fichiers, clic droit",
+        mcp: tools(&["asset_move"]),
+    },
+    EditorAction {
+        label: "Supprimer le dossier",
+        place: "Fichiers, clic droit",
+        mcp: tools(&["asset_folder_delete"]),
+    },
+    EditorAction {
         label: "Copier le chemin",
         place: "Fichiers, clic droit",
         mcp: tools(&["search_assets"]),

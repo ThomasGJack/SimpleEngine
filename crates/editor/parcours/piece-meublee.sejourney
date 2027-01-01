@@ -5,6 +5,7 @@
   "empty_scene": true,
   "steps": [
     {"click": "Fichiers"},
+    {"double_click": {"label": "Prêts à poser", "in": "Fichiers"}},
     {"drag": {"from": {"label": "Sol 4 × 4 m", "in": "Fichiers"}, "to": {"world": [0, 0, 0]}}},
     {"expect": {"entity": "sol", "entities": 1}},
     {"key": "Maj+F"},

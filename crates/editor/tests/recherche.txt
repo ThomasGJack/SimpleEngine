@@ -127,3 +127,6 @@ rejouer une course fantôme|ghost car replay|trail_,replay_
 un combat de boss en équipe|raid boss with party|dungeon_,mmo_,party_
 lumière d'une torche|torch light|light,create_entity
 rendre un objet métallique|make an object look metallic|material,matter_apply,patine
+créer un dossier pour les sons|create a folder for the sounds|asset_folder_create
+range tous mes fichiers dans des dossiers|organize my project files into folders|asset_organize,asset_move,asset_folder
+déplacer des images dans un autre dossier|move images to another folder|asset_move
