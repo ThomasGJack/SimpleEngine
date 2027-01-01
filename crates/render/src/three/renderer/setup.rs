@@ -3,6 +3,7 @@
 use super::*;
 use crate::three::brdf::FLESH_WGSL;
 use crate::three::caustics::{CausticScreen, WATER_ROWS};
+use crate::three::lamp_grid::LampGrid;
 use crate::three::panes::MOST_PANES;
 use crate::three::pipelines::both;
 
@@ -387,6 +388,7 @@ impl Renderer3d {
                     programs: TracePrograms::new(device, DEPTH_FORMAT),
                     sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
+                    lamp_grid: LampGrid::default(),
                     light: None,
                     caustics: None,
                     glass: crate::three::raytrace::GlassMirror::new(device),

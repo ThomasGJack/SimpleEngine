@@ -1319,7 +1319,8 @@ impl PostSettings {
                     ..base.culling
                 },
                 myriade: Myriade {
-                    shadow_rays: 4,
+                    // La lampe la plus forte du pixel, et une autre tirée au sort.
+                    shadow_rays: 2,
                     ray_steps: 32,
                     stochastic: true,
                     shadow_maps: 16,

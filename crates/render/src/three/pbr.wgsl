@@ -198,6 +198,8 @@ fn myriade_light(i: u32) -> MyriadeLight {
 }
 
 const MYRIADE_MAX_RAYS: u32 = 4u;
+// Part de la lumière ombrée sous laquelle les lampes sans rayon à elles n'en reçoivent pas.
+const MYRIADE_FAINT: f32 = 0.02;
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 
 // Caméra principale seulement (les captures de sondes gardent les 8 lumières de la phase 20).
@@ -988,8 +990,9 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
 }
 
 // Phase 71 : toutes les lumières de la grappe du pixel. Celles qui ont une ombre par rayon
-// partagent `rays` rayons : les plus fortes (sans TAA) ou tirées au sort selon leur
-// contribution (avec TAA, qui débruite) ; la visibilité moyenne s'applique au reste.
+// partagent `rays` rayons. Sans TAA : les plus fortes. Avec TAA, qui débruite : les plus fortes
+// aussi, sauf le dernier rayon, qui tire une lampe parmi toutes les autres et parle pour elles.
+// Tirer tous les rayons au sort visait souvent deux fois la même lampe, la plus forte.
 struct MyriadeShade {
     // Lumière sûre (sans ombre par rayon, ou lumières visées par les rayons du pixel).
     lit: vec3<f32>,
@@ -1020,6 +1023,9 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
     var pick_w: array<f32, 4>;
     // Plus forte lumière ombrée non visée (fondu au changement de lumière visée).
     var unpicked_w = 0.0;
+    // Rayons des lumières les plus fortes, et contribution de toutes les autres.
+    let sorted = select(rays, rays - 1u, stochastic && rays > 0u);
+    var left_w = 0.0;
     for (var k = 0u; k < count; k++) {
         let light = myriade_light(myriade_data[start + k]);
         let packed = u32(light.color_shadow.w + 0.5);
@@ -1034,54 +1040,45 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
         }
         shadowed += u;
         total_w += w;
-        if stochastic {
-            // Un réservoir par rayon : chaque lumière remplace le choix avec la probabilité
+        // Les lumières les plus fortes du pixel, triées ; celle qui n'y tient plus en sort.
+        var cur_pos = light.pos_range.xyz;
+        var cur_u = u;
+        var cur_w = w;
+        for (var r = 0u; r < sorted; r++) {
+            if cur_w > pick_w[r] {
+                let tp = pick_pos[r];
+                let tu = pick_u[r];
+                let tw = pick_w[r];
+                pick_pos[r] = cur_pos;
+                pick_u[r] = cur_u;
+                pick_w[r] = cur_w;
+                cur_pos = tp;
+                cur_u = tu;
+                cur_w = tw;
+            }
+        }
+        unpicked_w = max(unpicked_w, cur_w);
+        if stochastic && cur_w > 0.0 {
+            // Réservoir : chaque lumière restante remplace le choix avec la probabilité
             // w / somme des w (tirage proportionnel à la contribution).
-            for (var r = 0u; r < rays; r++) {
-                if myriade_rand(&seed) * total_w < w {
-                    pick_pos[r] = light.pos_range.xyz;
-                    pick_w[r] = 1.0;
-                }
+            left_w += cur_w;
+            if myriade_rand(&seed) * left_w < cur_w {
+                pick_pos[sorted] = cur_pos;
             }
-        } else {
-            // Les `rays` lumières les plus fortes du pixel, triées.
-            var cur_pos = light.pos_range.xyz;
-            var cur_u = u;
-            var cur_w = w;
-            for (var r = 0u; r < rays; r++) {
-                if cur_w > pick_w[r] {
-                    let tp = pick_pos[r];
-                    let tu = pick_u[r];
-                    let tw = pick_w[r];
-                    pick_pos[r] = cur_pos;
-                    pick_u[r] = cur_u;
-                    pick_w[r] = cur_w;
-                    cur_pos = tp;
-                    cur_u = tu;
-                    cur_w = tw;
-                }
-            }
-            unpicked_w = max(unpicked_w, cur_w);
         }
     }
     if total_w <= 0.0 {
         out.lit = direct;
         return out;
     }
-    var picked_u = vec3<f32>(0.0);
-    for (var r = 0u; r < rays; r++) {
-        if pick_w[r] > 0.0 {
-            picked_u += pick_u[r];
-        }
-    }
-    // Poids de chaque lumière visée dans la visibilité moyenne (contribution × fondu).
-    var pick_k: array<f32, 4>;
-    for (var r = 0u; r < rays; r++) {
-        pick_k[r] = select(0.0, 1.0, pick_w[r] > 0.0);
-    }
+    // Poids de chaque lumière visée dans la visibilité moyenne : sa contribution.
+    var pick_k = pick_w;
     if stochastic {
-        // Estimateur par ratio : la visibilité moyenne des lumières tirées au sort vaut pour
-        // toutes ; le TAA moyenne les tirages d'une image à l'autre.
+        // Les plus fortes parlent pour elles, la lumière tirée au sort pour toutes les autres ;
+        // le TAA moyenne les tirages d'une image à l'autre.
+        if left_w > MYRIADE_FAINT * total_w {
+            pick_k[sorted] = left_w;
+        }
         out.lit = direct;
         out.rest = shadowed;
     } else {
@@ -1092,9 +1089,11 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
         // la même force : sans ce fondu, le changement de lumière visée d'un pixel à
         // l'autre dessinait des disques à bord franc.
         var last = 0u;
+        var picked_u = vec3<f32>(0.0);
         for (var r = 0u; r < rays; r++) {
             if pick_w[r] > 0.0 {
                 last = r;
+                picked_u += pick_u[r];
             }
         }
         let keep = clamp((pick_w[last] - unpicked_w) / max(pick_w[last] * 0.5, 1e-6), 0.0, 1.0);
@@ -1104,9 +1103,6 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
         // Visibilité pondérée par la contribution de chaque lumière (et le fondu de la
         // dernière) : une moyenne simple sautait au changement de lumière visée et
         // dessinait des arcs de disques à bord franc.
-        for (var r = 0u; r < rays; r++) {
-            pick_k[r] *= pick_w[r];
-        }
         pick_k[last] *= keep;
     }
     if !trace {

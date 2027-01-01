@@ -24,7 +24,7 @@ struct Params {
     tune: vec4<f32>,
     // Taille du G-buffer (l, h), lampes, rayons par pixel multipliés (captures : image unique, sans historique).
     full: vec4<u32>,
-    // Boîte de ce qui bouge.
+    // Boîte de ce qui bouge ; `moving_lo.w` : première ligne de la grille des lampes (0 : sans grille).
     moving_lo: vec4<f32>,
     moving_hi: vec4<f32>,
 };
@@ -82,6 +82,12 @@ fn lamp_word(i: u32) -> f32 {
 }
 
 //#lamp
+
+fn lamp_grid_word(i: u32) -> f32 {
+    return lamps[u32(params.moving_lo.w) + i / 4u][i % 4u];
+}
+
+//#lamp_grid
 
 //#sky_lookup
 
@@ -299,7 +305,12 @@ struct Lit {
 // Une lampe tirée au hasard, en proportion de ce qu'elle apporte ; `light` compte pour toutes.
 fn lamp_drawn(p: vec3<f32>, n: vec3<f32>) -> Lit {
     var out: Lit;
-    let count = params.full.z;
+    // Les lampes dont la portée atteint ce point.
+    var list = LampList(0u, params.full.z);
+    if params.moving_lo.w > 0.0 {
+        list = lamps_near(p, params.full.z);
+    }
+    let count = list.count;
     if count == 0u {
         return out;
     }
@@ -309,10 +320,13 @@ fn lamp_drawn(p: vec3<f32>, n: vec3<f32>) -> Lit {
     var kept_weight = 0.0;
     var total = 0.0;
     for (var k = 0u; k < tries; k++) {
-        // Peu de lampes : toutes sont candidates.
+        // Peu de lampes : toutes sont candidates. Sinon, une par tranche de la liste.
         var i = k;
         if count > LAMP_CANDIDATES {
-            i = min(u32(rand() * f32(count)), count - 1u);
+            i = min(u32((f32(k) + rand()) * f32(count) / f32(tries)), count - 1u);
+        }
+        if list.first > 0u {
+            i = u32(lamp_grid_word(list.first + i));
         }
         let light = lamp_light(i, p, n);
         let weight = max(light.r, max(light.g, light.b));

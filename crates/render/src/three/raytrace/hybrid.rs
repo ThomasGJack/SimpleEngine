@@ -31,7 +31,7 @@ const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Écart entre deux tranches d'uniformes du débruitage (alignement des décalages dynamiques).
 const DENOISE_SLOT: u64 = 512;
 /// Lampes vues dans les reflets, les plus proches de la caméra.
-pub(crate) const MAX_LAMPS: usize = 256;
+pub(crate) const MAX_LAMPS: usize = 1024;
 /// Rugosité sous laquelle un reflet montre des détails : tracé à pleine résolution, même quand le
 /// reste est à mi-résolution.
 const SMOOTH: f32 = 0.4;
@@ -406,6 +406,7 @@ pub(crate) fn hybrid_source(vertex_return: bool) -> String {
         .replacen("//#smooth", &smooth_source(), 1)
         .replacen("//#bounce_max", &bounce_max_source(), 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
+        .replacen("//#lamp_grid", include_str!("../lamp_grid.wgsl"), 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#transmission", super::TRANSMISSION_WGSL, 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
@@ -858,6 +859,7 @@ impl HybridTracer {
         tune: [f32; 4],
         full: [u32; 4],
         (lo, hi): (Vec3, Vec3),
+        grid_at: u32,
     ) -> TraceParams {
         TraceParams {
             inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
@@ -874,7 +876,7 @@ impl HybridTracer {
             opts: [size.0, size.1, self.frame, flags],
             tune,
             full,
-            moving_lo: lo.extend(0.0).to_array(),
+            moving_lo: lo.extend(grid_at as f32).to_array(),
             moving_hi: hi.extend(0.0).to_array(),
         }
     }
@@ -1156,6 +1158,7 @@ impl HybridTracer {
             [0.0, 1.0, 0.0, f.lod_gap],
             [g.size.0, g.size.1, scene.lamps.count, rays],
             scene.tlas.moving_box,
+            scene.lamps.grid_at,
         );
         gpu.queue
             .write_buffer(&self.glass_params, 0, bytemuck::bytes_of(&params));
@@ -1235,6 +1238,7 @@ impl HybridTracer {
                 req.rays_multiplier.clamp(1, 32),
             ],
             scene.tlas.moving_box,
+            scene.lamps.grid_at,
         );
         gpu.queue
             .write_buffer(&self.stage.params, 0, bytemuck::bytes_of(&params));

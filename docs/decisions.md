@@ -4465,3 +4465,16 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Lampes utiles (1er janvier 2027)
+
+Détails et mesures : `docs/lumiere.md`, « Lampes utiles ».
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Lampes vues au bout d'un rayon | Une grille du monde (`lamp_grid`) donne la liste des lampes qui atteignent chaque endroit ; huit y sont tirées, réparties dans la liste | Tirées parmi toutes, neuf points sur dix n'en trouvaient aucune d'utile |
+| Arbre de lampes pour l'image directe | Écarté | Les grappes de Myriade ne laissent déjà que 8 à 9 lampes par pixel, dont 3 ou 4 éclairent vraiment : un arbre coûterait plus que ce qu'il évite. L'ultra en a déjà un pour ses rayons |
+| Case trop chargée | Au-delà de 126 lampes, elle renvoie à toutes | Aucune lampe n'est jamais oubliée, donc la lumière moyenne reste juste |
+| Rayons d'ombre tirés au sort | Le premier vise toujours la lampe la plus forte du pixel, le dernier tire parmi les autres | Deux tirages libres visaient 1,3 lampe différente en moyenne. Le grain des ombres est divisé par six pour le même nombre de rayons |
+| Lampes très faibles | Sans rayon si, ensemble, elles donnent moins de 2 % de la lumière du pixel (`MYRIADE_FAINT`) ; elles gardent alors la part d'ombre de la plus forte | Leur ombre ne se voit pas |
+| Rayons d'ombre en ultra | 2 au lieu de 4 | Avec la règle ci-dessus, deux suffisent |

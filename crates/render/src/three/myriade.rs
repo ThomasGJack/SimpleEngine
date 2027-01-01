@@ -224,11 +224,7 @@ impl ClusterBounds {
         let lo = Vec3::new(bx[0], by[0], -bz[1]);
         let hi = Vec3::new(bx[1], by[1], -bz[0]);
         let reach = (hi - lo).length() * 0.5 * 1.01 + 1e-3;
-        let to = (lo + hi) * 0.5 - c;
-        let along = to.dot(beam.axis);
-        let aside = (to - beam.axis * along).length();
-        let (sin, cos) = beam.half_angle;
-        along > -reach && aside * cos - along * sin <= reach
+        beam.reaches((lo + hi) * 0.5 - c, reach)
     }
 }
 
@@ -242,6 +238,15 @@ pub struct Beam {
 }
 
 impl Beam {
+    /// Le faisceau peut éclairer un point de la boule de rayon `reach` centrée à `to` de la lampe.
+    #[must_use]
+    pub fn reaches(&self, to: Vec3, reach: f32) -> bool {
+        let along = to.dot(self.axis);
+        let aside = (to - self.axis * along).length();
+        let (sin, cos) = self.half_angle;
+        along > -reach && aside * cos - along * sin <= reach
+    }
+
     /// Faisceau de la lampe de forme `shape` ; `None` si elle éclaire tout autour d'elle.
     #[must_use]
     pub fn of(shape: &LampShape) -> Option<Self> {

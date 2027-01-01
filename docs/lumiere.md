@@ -576,6 +576,24 @@ RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --bounces 32 --sampl
 
 **Défaut connu de la référence : pas d'étoiles.** L'image de référence de `rue_mouillee_nuit` ne dessine pas les étoiles que le jeu montre. L'écart du ciel de nuit y est donc surestimé, de la même façon pour toutes les versions. À corriger dans `reference/sky.wgsl`.
 
+### Lampes utiles (1er janvier 2027)
+
+Dans une ville de nuit de mille lampes, un endroit n'en reçoit que quelques-unes. L'image directe le savait déjà : les grappes de Myriade laissent 8 à 9 lampes par pixel. Les rayons de rebond et de reflet de la qualité haute, non : au bout de chaque rayon, huit lampes étaient tirées parmi toutes. Neuf points sur dix n'en trouvaient aucune d'utile, et le dixième comptait pour les autres : d'où du grain, et des taches claires sur les façades.
+
+- **Une grille du monde**, de 8 192 cases au plus, garde la liste des lampes dont la portée et le faisceau touchent chaque case (`lamp_grid.rs`, `lamps_near` dans `lamp_grid.wgsl`). Le rayon tire dans cette liste. Elle n'est refaite que si une lampe change : 0,05 ms de processeur pour 40 lampes, 0,42 ms pour 1 000.
+- **L'ombre de la lampe la plus forte** est suivie à chaque image ; un seul rayon est tiré parmi les autres.
+
+Écart à une image de 8 échantillons et 4 rayons par pixel, ville de mille lampes, qualité haute, 320 × 180, 24 images (niveaux de 0 à 255, rendu logiciel) :
+
+| Caméra | Avant, moyen | Après, moyen | Avant, quadratique | Après, quadratique |
+|---|---|---|---|---|
+| En mouvement | 7,70 | 3,19 | 11,55 | 5,60 |
+| Immobile | 5,38 | 1,76 | 8,68 | 3,24 |
+
+La lumière moyenne ne change pas : l'ancien calcul, avec huit échantillons, tombe à moins de 1 % de cette image.
+
+L'ultra choisissait déjà ses lampes avec un arbre ; seuls ses rayons d'ombre changent.
+
 ### Corps animés au soleil (27 décembre 2026)
 
 Les rayons de l'éclairage « ultra » ne contiennent ni les squelettes, ni les formes, ni les foules. Au moment de poser la lumière sur l'image (`fs_compose` de `raytrace/light.wgsl`), la part du soleil est retirée là où la carte d'ombre des seuls objets animés le cache. Ce retrait se fait après le débruitage : l'ombre n'a ni grain, ni retard.
