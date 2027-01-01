@@ -1621,587 +1621,625 @@ var<private> start_bounce: u32;
 var<private> start_pdf: f32;
 var<private> start_normal: vec3<f32>;
 
-fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
-    var origin = origin_in;
-    var dir = dir_in;
-    var through = vec3<f32>(1.0);
-    var radiance = vec3<f32>(0.0);
+// Chemin en cours. Gardé hors de la fonction : `cs_light` en avance un d'un pas à la fois, et passe
+// au pixel suivant dès que le sien est fini.
+struct Way {
+    eye: vec3<f32>,
+    // Direction de départ.
+    toward: vec3<f32>,
+    origin: vec3<f32>,
+    dir: vec3<f32>,
+    through: vec3<f32>,
+    radiance: vec3<f32>,
     // Densité du dernier tirage ; 0 : direction imposée (caméra, verre), sans autre tirage.
-    var last_pdf = start_pdf;
+    last_pdf: f32,
     // Position d'où part la direction tirée (les traversées d'alpha ne la changent pas).
-    var from_point = origin;
-    var from_normal = start_normal;
-    var bounce = start_bounce;
-    var crossings = 0u;
+    from_point: vec3<f32>,
+    from_normal: vec3<f32>,
+    bounce: u32,
+    crossings: u32,
     // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
-    var floor_roughness = 0.0;
+    floor_roughness: f32,
     // Longueur d'onde du chemin (µm), tirée au premier verre qui sépare les couleurs.
-    var wave = 0.0;
-    let max_bounces = params.scene.x;
+    wave: f32,
     // Lumière trouvée avant de quitter la première surface, et part diffuse de la suite.
-    var before = vec3<f32>(0.0);
-    var share = vec3<f32>(0.0);
-    var leaving = false;
-    first = First();
-    var deposits: array<Deposit, DEPOSITS>;
-    var deposit_count = 0u;
-    var answered = false;
-    var answer = vec3<f32>(0.0);
-    // Lumière du chemin en arrivant au premier rebond, et ce qu'il en revient à la caméra.
+    before: vec3<f32>,
+    share: vec3<f32>,
+    leaving: bool,
+    deposit_count: u32,
+    answered: bool,
+    answer: vec3<f32>,
     // Rebond qui attend de savoir ce qu'il trouve : part renvoyée par la surface d'où il part (0 : aucun).
-    var aim_gain = 0.0;
-    var bounce_before = vec3<f32>(0.0);
-    var bounce_through = vec3<f32>(1.0);
-    var awaiting = false;
-    var through_mirror = false;
+    aim_gain: f32,
+    // Lumière du chemin en arrivant au premier rebond, et ce qu'il en revient à la caméra.
+    bounce_before: vec3<f32>,
+    bounce_through: vec3<f32>,
+    awaiting: bool,
+    through_mirror: bool,
+    // Reflet d'une vitre vue par la caméra, suivi après ce qu'on voit au travers.
+    mirror_waits: bool,
+    mirror_origin: vec3<f32>,
+    mirror_dir: vec3<f32>,
+    mirror_through: vec3<f32>,
+};
+var<private> way: Way;
+var<private> deposits: array<Deposit, DEPOSITS>;
+
+fn start_path(origin: vec3<f32>, dir: vec3<f32>) {
+    way = Way();
+    way.eye = origin;
+    way.origin = origin;
+    way.toward = dir;
+    way.dir = dir;
+    way.through = vec3<f32>(1.0);
+    way.last_pdf = start_pdf;
+    way.from_point = origin;
+    way.from_normal = start_normal;
+    way.bounce = start_bounce;
+    way.bounce_through = vec3<f32>(1.0);
+    first = First();
     found.asked = false;
     found.usable = false;
-    // Reflet d'une vitre vue par la caméra, suivi après ce qu'on voit au travers.
-    var mirror_waits = false;
-    var mirror_origin = vec3<f32>(0.0);
-    var mirror_dir = vec3<f32>(0.0);
-    var mirror_through = vec3<f32>(0.0);
-    loop {
-        loop {
-            let hit = trace_ray(origin, dir, FAR, select(sight, MASK_ALL, first.seen));
-            if HAS_CAUSTICS {
-                let reach = select(FAR, hit.t, hit.found);
-                let meet = water_meet(origin, dir, reach);
-                through *= water_kept(origin + dir * min(1e-3, meet.t * 0.5), min(meet.t, 1000.0));
-                if meet.found {
-                    let ior = water_ior(meet.water);
-                    let eta = select(ior, 1.0 / ior, meet.inside);
-                    let f = fresnel_dielectric(clamp(-dot(dir, meet.normal), 0.0, 1.0), eta);
-                    var w: Point;
-                    w.position = origin + dir * meet.t;
-                    w.normal = meet.normal;
-                    w.geometric = meet.normal;
-                    if !meet.inside && floor_roughness <= 0.0 {
-                        // Éclat du soleil et des lampes, que ne touche aucun rayon.
-                        var shine = brdf_view(vec3<f32>(0.0), 0.0, 0.05, -dot(dir, meet.normal));
-                        let r0 = (ior - 1.0) / (ior + 1.0);
-                        shine.f0 = vec3<f32>(r0 * r0);
-                        shine.multi = vec3<f32>(0.0);
-                        shine.diffuse = vec3<f32>(0.0);
-                        radiance += through * direct_ideal(w, -dir, shine);
-                    }
-                    crossings += 1u;
-                    if crossings > MAX_CROSSINGS {
-                        break;
-                    }
-                    if rand() < f {
-                        dir = reflect(dir, meet.normal);
-                        origin = w.position + meet.normal * 2e-3;
-                    } else {
-                        dir = normalize(refract(dir, meet.normal, 1.0 / eta));
-                        origin = w.position - meet.normal * 2e-3;
-                    }
-                    last_pdf = 0.0;
-                    aim_gain = 0.0;
-                    continue;
-                }
-            }
-            if leaving {
-                first.reflected_t += select(FAR * 0.5, hit.t, hit.found);
-                // À travers une vitre, jusqu'au premier objet qui n'est pas en verre.
-                leaving = first.glass && hit.found;
-            }
-            // L'eau entre l'œil et ce qu'il voit est dessinée à part (`liquid.wgsl`).
-            if !HAS_CAUSTICS && HAS_WATER && bounce > 0u {
-                through *= water_fades(origin, dir, select(FAR, hit.t, hit.found));
-            }
-            if !HAS_CAUSTICS && HAS_WATER && bounce > 0u && !hit.found && crossings < MAX_CROSSINGS {
-                // Le ciel vu de sous l'eau : hors de son cercle, la surface est un miroir.
-                let out = water_leaves(origin, dir);
-                if out.t > 0.0 {
-                    crossings += 1u;
-                    if !out.refracts || rand() >= out.kept {
-                        origin += dir * out.t - vec3<f32>(0.0, 2e-3, 0.0);
-                        dir.y = -dir.y;
-                        last_pdf = 0.0;
-                        aim_gain = 0.0;
-                        continue;
-                    }
-                    dir = out.dir;
-                }
-            }
-            if !hit.found {
-                if HAS_AIMS && aim_gain > 0.0 {
-                    lobe_add(from_point, from_normal, dir, aim_gain, 0u, sky(dir));
-                }
-                if REUSE && awaiting {
-                    found.usable = true;
-                    found.sample.sky = true;
-                    found.sample.at = dir;
-                    bounce_before = radiance;
-                    bounce_through = through;
-                }
-                radiance += through * sky(dir);
-                break;
-            }
-            var s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
-            var lit_glass = false;
-            let v = -dir;
-            // Normale lissée tournée vers l'œil même sur la silhouette.
-            let facing = dot(s.normal, v);
-            if facing < 1e-3 {
-                s.normal = normalize(s.normal + v * (1e-3 - facing));
-            }
-            let veil = skip_alpha && !first.seen && !is_glass(s) && (instances[hit.instance].mesh.w & 17u) == 1u;
-            if HAS_CLEAR && (veil || (s.alpha < 1.0 && rand() >= s.alpha)) {
-                crossings += 1u;
-                awaiting = false;
-                if crossings > MAX_CROSSINGS {
-                    break;
-                }
-                origin = leave(s.position, -s.geometric);
-                // Le tirage de sources s'arrête aux surfaces transparentes : la lumière vue à
-                // travers elles n'a que ce chemin.
-                last_pdf = 0.0;
-                continue;
-            }
-            if HAS_GLOW && max(s.emission.r, max(s.emission.g, s.emission.b)) > 0.0 {
-                var weight = 1.0;
-                if last_pdf > 0.0 {
-                    let d = s.position - from_point;
-                    let light = emitter_pdf(hit.instance, s.area, dot(d, d), abs(dot(s.geometric, dir)), from_point, from_normal);
-                    weight = last_pdf / (last_pdf + light);
-                }
-                radiance += through * s.emission * weight;
-            }
-            if REUSE && awaiting {
-                awaiting = false;
-                if s.shading < 4u && s.roughness >= REUSE_ROUGHNESS {
-                    found.usable = true;
-                    found.sample.sky = false;
-                    found.sample.at = s.position;
-                    found.sample.normal = s.geometric;
-                    bounce_before = radiance;
-                    bounce_through = through;
-                }
-            }
-            let is_first = !first.seen;
-            if is_first {
-                first.seen = true;
-                first.glass = is_glass(s);
-                first.instance = hit.instance;
-                first.t = distance(s.position, origin_in);
-                first.normal = s.normal;
-                first.roughness = s.roughness;
-                first.direct = radiance;
-                before = radiance;
-                // Verre : tout ce qui est vu à travers ou dedans passe pour un reflet non teinté.
-                first.specular_albedo = vec3<f32>(f32(first.glass));
-                leaving = first.glass && s.roughness < 0.1;
-                if surface_only {
-                    let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
-                    if !first.glass {
-                        first.diffuse_albedo = m.diffuse_albedo;
-                        first.specular_albedo = m.specular_albedo;
-                    }
-                    break;
-                }
-            }
-            if s.shading == 5u {
-                break;
-            }
+}
 
-            leaving = leaving && is_glass(s);
-            if is_glass(s) {
-                // Verre : reflet ou réfraction selon Fresnel, sur une microfacette.
-                let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, floor_roughness), dot(s.normal, v));
-                let alpha = s.roughness * s.roughness;
-                let h = visible_normal(s.normal, v, alpha, vec2<f32>(rand(), rand()));
-                var ior = s.ior;
-                if HAS_CAUSTICS && casts_photons(hit.instance) {
-                    if wave <= 0.0 {
-                        wave = wave_of(rand());
-                        through *= wave_color(wave);
-                    }
-                    ior = glass_ior(s.ior, wave);
-                }
-                let eta = select(1.0 / ior, ior, s.front);
-                let f = fresnel_dielectric(clamp(dot(v, h), 0.0, 1.0), eta);
-                // Soleil et lampes dans le reflet de la face avant (jamais touchés par un rayon).
-                if s.front && bounce <= max_bounces {
-                    var g = m;
-                    let r0 = (s.ior - 1.0) / (s.ior + 1.0);
-                    // Après un rebond mat, ce reflet est une caustique : les photons la portent, ou
-                    // `pane_seen` devant une vitre plate, pour le soleil seulement.
-                    let caustic = floor_roughness > 0.0 && (HAS_CAUSTICS || bounce == 1u) && casts_photons(hit.instance);
-                    g.f0 = vec3<f32>(select(r0 * r0, 0.0, caustic));
-                    g.multi = vec3<f32>(0.0);
-                    // La part opaque du verre reçoit aussi le soleil : quelques centièmes seulement,
-                    // qui mouchetaient la vitre quand un chemin sur cinquante les trouvait.
-                    let body = brdf_view(s.base, 0.0, 1.0, dot(s.normal, v));
-                    g.diffuse = body.diffuse * ((1.0 - f) * s.opacity);
-                    g.diffuse_scale = body.diffuse_scale;
-                    g.relief = body.relief;
-                    if HAS_PANES && floor_roughness > 0.0 {
-                        sun_mirrored = 1.0 - pane_counted(s.position);
-                    }
-                    radiance += through * direct_ideal(s, v, g);
-                    sun_mirrored = 1.0;
-                }
-                crossings += 1u;
-                if crossings > MAX_CROSSINGS {
-                    break;
-                }
-                // Ce qu'on voit dans une vitre lisse est lu comme dans un miroir.
-                through_mirror = s.roughness < 0.15 && bounce == 0u && (is_first || through_mirror);
-                let side = spread2(DRAW_GLASS, min(crossings, 7u));
-                if is_first && f < 1.0 {
-                    // Vitre vue par la caméra : son reflet et la vue au travers sont suivis tous les
-                    // deux. Tirés au hasard, les rares reflets du ciel la mouchetaient.
-                    let l = reflect(dir, h);
-                    mirror_waits = dot(l, s.geometric) > 0.0;
-                    mirror_origin = leave(s.position, s.geometric);
-                    mirror_dir = l;
-                    mirror_through = through * f;
-                    through *= 1.0 - f;
-                } else if side.x < f {
-                    if leaving {
-                        // Reflet dans l'épaisseur du verre : la distance ne serait pas la bonne.
-                        leaving = false;
-                        first.reflected_t = 0.0;
-                    }
-                    dir = reflect(dir, h);
-                    aim_gain = 0.0;
-                    if dot(dir, s.geometric) <= 0.0 {
-                        break;
-                    }
-                    origin = leave(s.position, s.geometric);
-                    last_pdf = 0.0;
-                    continue;
-                }
-                if side.y >= s.opacity {
-                    var refracted = refract(dir, h, 1.0 / eta);
-                    if s.thin {
-                        // La seconde face, parallèle, rend au rayon sa direction.
-                        refracted = refract(refracted, s.normal, eta);
-                    }
-                    if dot(refracted, s.geometric) >= 0.0 {
-                        break;
-                    }
-                    if !s.thin {
-                        aim_gain = 0.0;
-                    }
-                    dir = normalize(refracted);
-                    through *= sqrt(s.base);
-                    origin = leave(s.position, -s.geometric);
-                    last_pdf = 0.0;
-                    continue;
-                }
-                // Part opaque du verre : diffus simple, déjà éclairé plus haut par ces sources.
-                lit_glass = s.front && bounce <= max_bounces;
-                if leaving {
-                    leaving = false;
-                    first.reflected_t = 0.0;
-                }
-                s.metallic = 0.0;
-                s.roughness = 1.0;
+// Un rayon et la surface qu'il touche. Faux quand le chemin s'arrête là.
+fn step_path() -> bool {
+    let hit = trace_ray(way.origin, way.dir, FAR, select(sight, MASK_ALL, first.seen));
+    if HAS_CAUSTICS {
+        let reach = select(FAR, hit.t, hit.found);
+        let meet = water_meet(way.origin, way.dir, reach);
+        way.through *= water_kept(way.origin + way.dir * min(1e-3, meet.t * 0.5), min(meet.t, 1000.0));
+        if meet.found {
+            let ior = water_ior(meet.water);
+            let eta = select(ior, 1.0 / ior, meet.inside);
+            let f = fresnel_dielectric(clamp(-dot(way.dir, meet.normal), 0.0, 1.0), eta);
+            var w: Point;
+            w.position = way.origin + way.dir * meet.t;
+            w.normal = meet.normal;
+            w.geometric = meet.normal;
+            if !meet.inside && way.floor_roughness <= 0.0 {
+                // Éclat du soleil et des lampes, que ne touche aucun rayon.
+                var shine = brdf_view(vec3<f32>(0.0), 0.0, 0.05, -dot(way.dir, meet.normal));
+                let r0 = (ior - 1.0) / (ior + 1.0);
+                shine.f0 = vec3<f32>(r0 * r0);
+                shine.multi = vec3<f32>(0.0);
+                shine.diffuse = vec3<f32>(0.0);
+                way.radiance += way.through * direct_ideal(w, -way.dir, shine);
             }
-
-            if bounce > max_bounces {
-                break;
+            way.crossings += 1u;
+            if way.crossings > MAX_CROSSINGS {
+                return false;
             }
-            if HAS_COATS && s.coat > 0.0 {
-                // Vernis : le chemin suit soit son reflet, soit la surface qu'il recouvre, chacun
-                // compté à l'inverse de sa probabilité.
-                let c = brdf_view(vec3<f32>(0.0), 0.0, s.coat_roughness, max(dot(s.smooth_normal, v), 1e-3));
-                let shine = c.specular_albedo.x * s.coat;
-                let pick = clamp(shine / (shine + (1.0 - shine) * max(luminance(s.base), 0.05)), 0.1, 0.9);
-                if rand() < pick {
-                    through *= s.coat / pick;
-                    s.base = vec3<f32>(0.0);
-                    s.metallic = 0.0;
-                    s.roughness = s.coat_roughness;
-                    s.normal = s.smooth_normal;
-                    s.nature = 0u;
-                } else {
-                    through *= (1.0 - shine) / (1.0 - pick);
-                }
+            if rand() < f {
+                way.dir = reflect(way.dir, meet.normal);
+                way.origin = w.position + meet.normal * 2e-3;
+            } else {
+                way.dir = normalize(refract(way.dir, meet.normal, 1.0 / eta));
+                way.origin = w.position - meet.normal * 2e-3;
             }
-            matte = false;
-            if HAS_LIVING && s.nature == LIVING_HAIR {
-                enter_fiber(s, v);
-            } else if HAS_LIVING && s.nature > 0u {
-                // Reflet de la surface, ou lumière qui entre, s'étale et ressort ailleurs : l'un des
-                // deux, compté à l'inverse de sa probabilité.
-                let surface_view = living_view(s.base, s.f0, s.roughness, dot(s.normal, v));
-                let shine = surface_view.specular_albedo.x;
-                let pick = clamp(shine / (shine + 0.8 * max(luminance(s.base), 0.05)), 0.15, 0.85);
-                if rand() < pick {
-                    through /= pick;
-                    s.base = vec3<f32>(0.0);
-                } else {
-                    through *= surface_view.diffuse_scale * PI / (1.0 - pick);
-                    if s.deep && !cached {
-                        through *= skin_walk(&s);
-                    } else {
-                        through *= s.base;
-                    }
-                    s.base = vec3<f32>(1.0);
-                    s.f0 = -1.0;
-                    s.normal = s.inner;
-                    matte = true;
-                }
+            way.last_pdf = 0.0;
+            way.aim_gain = 0.0;
+            return true;
+        }
+    }
+    if way.leaving {
+        first.reflected_t += select(FAR * 0.5, hit.t, hit.found);
+        // À travers une vitre, jusqu'au premier objet qui n'est pas en verre.
+        way.leaving = first.glass && hit.found;
+    }
+    // L'eau entre l'œil et ce qu'il voit est dessinée à part (`liquid.wgsl`).
+    if !HAS_CAUSTICS && HAS_WATER && way.bounce > 0u {
+        way.through *= water_fades(way.origin, way.dir, select(FAR, hit.t, hit.found));
+    }
+    if !HAS_CAUSTICS && HAS_WATER && way.bounce > 0u && !hit.found && way.crossings < MAX_CROSSINGS {
+        // Le ciel vu de sous l'eau : hors de son cercle, la surface est un miroir.
+        let out = water_leaves(way.origin, way.dir);
+        if out.t > 0.0 {
+            way.crossings += 1u;
+            if !out.refracts || rand() >= out.kept {
+                way.origin += way.dir * out.t - vec3<f32>(0.0, 2e-3, 0.0);
+                way.dir.y = -way.dir.y;
+                way.last_pdf = 0.0;
+                way.aim_gain = 0.0;
+                return true;
             }
-            var m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
-            if HAS_LIVING && s.nature > 0u && !on_fiber {
-                m = living_part(s, v);
-            }
-            if cached && bounce > 0u && !is_glass(s) && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
-                let size = cache_size(s.position) * CACHE_SIDED;
-                let side = CACHE_SIDES + cache_side(s.geometric, v);
-                let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
-                let gain = through * albedo;
-                // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
-                // éclaire directement ce qu'on voit, suit toujours son chemin : lu dans le cache, il
-                // rendait un mur jusqu'à 15 % trop clair et un autre 10 % trop sombre.
-                // Vu dans un reflet net, un point garde lui aussi son éclairage direct, calculé plus bas :
-                // lu ici, le bord des ombres reflétées était flou.
-                if bounce > 1u && !through_mirror && distance(s.position, from_point) > size * 1.5 {
-                    // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
-                    let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
-                    let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
-                    let at = cache_find(cache_place(near, s.geometric, size, side), false);
-                    if at != CACHE_NONE {
-                        let known = cache_read(at);
-                        if known.w >= CACHE_ENOUGH {
-                            // Le chemin qui continue tient la case à jour, sans ramener son grain.
-                            if !answered {
-                                answered = true;
-                                answer = radiance + gain * known.rgb;
-                            }
-                            if rand() >= CACHE_REFRESH {
-                                radiance += gain * known.rgb;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
-                    let at = cache_find(cache_place(s.position, s.geometric, size, side), true);
-                    if at != CACHE_NONE {
-                        deposits[deposit_count] = Deposit(at, radiance, gain);
-                        deposit_count += 1u;
-                    }
-                }
-            }
-            var ideal = m;
-            if m.roughness < floor_roughness {
-                ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
-                if HAS_LIVING && s.nature > 0u && !on_fiber {
-                    var wide = s;
-                    wide.roughness = floor_roughness;
-                    ideal = living_part(wide, v);
-                }
-            }
-            if lit_glass {
-                ideal.diffuse = vec3<f32>(0.0);
-            }
-            let split_here = is_first && !first.glass;
-            if split_here {
+            way.dir = out.dir;
+        }
+    }
+    if !hit.found {
+        if HAS_AIMS && way.aim_gain > 0.0 {
+            lobe_add(way.from_point, way.from_normal, way.dir, way.aim_gain, 0u, sky(way.dir));
+        }
+        if REUSE && way.awaiting {
+            found.usable = true;
+            found.sample.sky = true;
+            found.sample.at = way.dir;
+            way.bounce_before = way.radiance;
+            way.bounce_through = way.through;
+        }
+        way.radiance += way.through * sky(way.dir);
+        return false;
+    }
+    var s = surface_point(hit.instance, hit.triangle, hit.barycentrics, way.dir);
+    var lit_glass = false;
+    let v = -way.dir;
+    // Normale lissée tournée vers l'œil même sur la silhouette.
+    let facing = dot(s.normal, v);
+    if facing < 1e-3 {
+        s.normal = normalize(s.normal + v * (1e-3 - facing));
+    }
+    let veil = skip_alpha && !first.seen && !is_glass(s) && (instances[hit.instance].mesh.w & 17u) == 1u;
+    if HAS_CLEAR && (veil || (s.alpha < 1.0 && rand() >= s.alpha)) {
+        way.crossings += 1u;
+        way.awaiting = false;
+        if way.crossings > MAX_CROSSINGS {
+            return false;
+        }
+        way.origin = leave(s.position, -s.geometric);
+        // Le tirage de sources s'arrête aux surfaces transparentes : la lumière vue à
+        // travers elles n'a que ce chemin.
+        way.last_pdf = 0.0;
+        return true;
+    }
+    if HAS_GLOW && max(s.emission.r, max(s.emission.g, s.emission.b)) > 0.0 {
+        var weight = 1.0;
+        if way.last_pdf > 0.0 {
+            let d = s.position - way.from_point;
+            let light = emitter_pdf(hit.instance, s.area, dot(d, d), abs(dot(s.geometric, way.dir)), way.from_point, way.from_normal);
+            weight = way.last_pdf / (way.last_pdf + light);
+        }
+        way.radiance += way.through * s.emission * weight;
+    }
+    if REUSE && way.awaiting {
+        way.awaiting = false;
+        if s.shading < 4u && s.roughness >= REUSE_ROUGHNESS {
+            found.usable = true;
+            found.sample.sky = false;
+            found.sample.at = s.position;
+            found.sample.normal = s.geometric;
+            way.bounce_before = way.radiance;
+            way.bounce_through = way.through;
+        }
+    }
+    let is_first = !first.seen;
+    if is_first {
+        first.seen = true;
+        first.glass = is_glass(s);
+        first.instance = hit.instance;
+        first.t = distance(s.position, way.eye);
+        first.normal = s.normal;
+        first.roughness = s.roughness;
+        first.direct = way.radiance;
+        way.before = way.radiance;
+        // Verre : tout ce qui est vu à travers ou dedans passe pour un reflet non teinté.
+        first.specular_albedo = vec3<f32>(f32(first.glass));
+        way.leaving = first.glass && s.roughness < 0.1;
+        if surface_only {
+            let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
+            if !first.glass {
                 first.diffuse_albedo = m.diffuse_albedo;
                 first.specular_albedo = m.specular_albedo;
             }
-            let mirrored = through_mirror;
-            through_mirror = is_first && m.roughness < 0.15;
-            if HAS_AIMS {
-                lobes[0].part = 0.0;
-                lobes[1].part = 0.0;
-            }
-            let aims = HAS_AIMS && aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5
-                && !(HAS_LIVING && on_fiber);
-            if aims {
-                lobes[0] = lobe_find(s, 0u);
-                lobes[1] = lobe_find(s, 1u);
-            }
-            splitting = split_here;
-            let photons_seen = floor_roughness > 0.0 && (HAS_CAUSTICS || bounce == 1u);
-            var struck = vec3<f32>(0.0);
-            // Après un rebond mat, ce reflet est une caustique : les photons la portent.
-            if !(photons_seen && is_mirror(hit.instance, s)) {
-                struck = direct_ideal(s, v, ideal);
-            }
-            if !on_fiber {
-                struck += direct_emitters(s, v, m);
-            }
-            if HAS_CAUSTICS && !on_fiber {
-                struck += photon_light(s.position, s.geometric) * photon_albedo(m) / PI;
-            }
-            struck *= water_dims(s.position);
-            radiance += through * struck;
-            splitting = false;
-            if split_here {
-                // Noté avant de tirer la direction suivante : un chemin qui s'arrête faute de direction
-                // comptait deux fois cette lumière, et un métal mat était 6 % trop clair.
-                before = radiance;
-            }
-            if HAS_AIMS && aim_gain > 0.0 {
-                // Lumière que la surface touchée renvoie du premier coup.
-                lobe_add(from_point, from_normal, dir, aim_gain, 1u, struck);
-                aim_gain = 0.0;
-            }
-            if cached && mirrored && !is_glass(s) && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
-                // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien
-                // d'autre ne visite : leurs cases fines ne se remplissent jamais. Des cases larges ne
-                // gardent que la lumière qui rebondit, sans l'éclairage direct, calculé juste au-dessus.
-                var stop = false;
-                let gain = through * max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
-                var size = cache_size(s.position) * select(CACHE_WIDE, CACHE_PANE, bounce == 0u);
-                // Deux largeurs : la plus grande est connue dès les premières images et sert en
-                // attendant l'autre.
-                for (var level = 0u; level < 3u; level++) {
-                    if !answered {
-                        let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
-                        // Les cases sont lues avec un décalage au hasard, qui efface leurs bords. Décalée,
-                        // la lecture de la plus grande tombe souvent à côté de l'objet : le dernier tour
-                        // la reprend au point même.
-                        let aside = (shake - s.geometric * dot(shake, s.geometric)) * size;
-                        let near = s.position + aside * f32(level < 2u);
-                        let at = cache_find(cache_place(near, s.geometric, size, 1u), false);
-                        if at != CACHE_NONE {
-                            let known = cache_read(at);
-                            if known.w >= select(WIDE_ENOUGH, CACHE_SURE, level == 0u) {
-                                answered = true;
-                                answer = radiance + gain * known.rgb;
-                                // Sur la plus grande, le chemin continue toujours, pour remplir l'autre.
-                                if level == 0u && rand() >= CACHE_REFRESH {
-                                    stop = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if level < 2u && deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
-                        let own = cache_find(cache_place(s.position, s.geometric, size, 1u), true);
-                        if own != CACHE_NONE {
-                            deposits[deposit_count] = Deposit(own, radiance, gain);
-                            deposit_count += 1u;
-                        }
-                    }
-                    if level == 0u {
-                        size *= CACHE_WIDER;
-                    }
-                }
-                if stop {
-                    break;
-                }
-            }
-
-            // Direction suivante, tirée selon le matériau.
-            var l: vec3<f32>;
-            let choice = spread2(DRAW_LOBE, 0u);
-            let reflected = choice.x < specular_choice(m) && (!HAS_AIMS || choice.y >= lobes[0].part + lobes[1].part);
-            let aim = spread2(DRAW_DIRECTION, 0u);
-            if HAS_AIMS && choice.y < lobes[0].part + lobes[1].part {
-                l = lobe_direction(select(1u, 0u, choice.y < lobes[0].part), aim);
-                floor_roughness = CAUSTIC_ROUGHNESS;
-            } else if reflected {
-                l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness, aim));
-            } else {
-                l = cosine_direction(s.normal, aim);
-                floor_roughness = CAUSTIC_ROUGHNESS;
-            }
-            if m.roughness >= CAUSTIC_ROUGHNESS {
-                floor_roughness = CAUSTIC_ROUGHNESS;
-            }
-            var pdf: f32;
-            if HAS_LIVING && on_fiber {
-                // Un cheveu renvoie la lumière à sa façon : il ne vise pas la fenêtre.
-                l = fiber_sample(v);
-                pdf = fiber_pdf(v, l);
-            } else {
-                pdf = next_pdf(m, s.normal, v, l);
-            }
-            if pdf <= 0.0 {
-                break;
-            }
-            if split_here {
-                share = diffuse_share(m, s.normal, v, l);
-                leaving = reflected;
-                through_mirror = through_mirror && reflected;
-                if REUSE && reusing && m.roughness >= REUSE_ROUGHNESS {
-                    awaiting = true;
-                    found.asked = true;
-                    found.surface = s;
-                    found.material = m;
-                    found.view = v;
-                    found.pdf = pdf;
-                }
-            }
-            let gain = material_eval(m, s, v, l) / pdf;
-            if aims {
-                aim_gain = luminance(gain);
-            }
-            through *= gain;
-            let strongest = max(through.r, max(through.g, through.b));
-            if strongest <= 0.0 {
-                break;
-            }
-            // Roulette russe : les chemins faibles s'arrêtent, les autres compensent.
-            if bounce >= 3u {
-                let keep = clamp(strongest, 0.05, 0.98);
-                if rand() > keep {
-                    break;
-                }
-                through /= keep;
-            }
-            origin = fiber_leave(leave(s.position, s.geometric), s.position, l);
-            from_point = origin;
-            from_normal = s.geometric;
-            dir = l;
-            // Une fibre ne tire pas les surfaces lumineuses : elles comptent quand le rayon les touche.
-            last_pdf = select(pdf, 0.0, on_fiber);
-            on_fiber = false;
-            bounce += 1u;
-            spread_bounce = bounce;
+            return false;
         }
-        for (var i = 0u; i < deposit_count; i++) {
-            cache_add(deposits[i].at, (radiance - deposits[i].before) / deposits[i].through);
-        }
-        if answered {
-            // Le chemin n'a continué que pour tenir la case à jour.
-            radiance = answer;
-        }
-        if !HAS_GLASS || !mirror_waits {
-            break;
-        }
-        mirror_waits = false;
-        origin = mirror_origin;
-        dir = mirror_dir;
-        through = mirror_through;
-        last_pdf = 0.0;
-        floor_roughness = 0.0;
-        bounce = start_bounce;
-        crossings = 1u;
-        through_mirror = true;
-        awaiting = false;
-        deposit_count = 0u;
-        answered = false;
-        aim_gain = 0.0;
-        // Tirages sans lien avec ceux de l'autre chemin.
-        spread_seed = hash_u(spread_seed);
-        spread_bounce = 0u;
     }
+    if s.shading == 5u {
+        return false;
+    }
+
+    way.leaving = way.leaving && is_glass(s);
+    if is_glass(s) {
+        // Verre : reflet ou réfraction selon Fresnel, sur une microfacette.
+        let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, way.floor_roughness), dot(s.normal, v));
+        let alpha = s.roughness * s.roughness;
+        let h = visible_normal(s.normal, v, alpha, vec2<f32>(rand(), rand()));
+        var ior = s.ior;
+        if HAS_CAUSTICS && casts_photons(hit.instance) {
+            if way.wave <= 0.0 {
+                way.wave = wave_of(rand());
+                way.through *= wave_color(way.wave);
+            }
+            ior = glass_ior(s.ior, way.wave);
+        }
+        let eta = select(1.0 / ior, ior, s.front);
+        let f = fresnel_dielectric(clamp(dot(v, h), 0.0, 1.0), eta);
+        // Soleil et lampes dans le reflet de la face avant (jamais touchés par un rayon).
+        if s.front && way.bounce <= params.scene.x {
+            var g = m;
+            let r0 = (s.ior - 1.0) / (s.ior + 1.0);
+            // Après un rebond mat, ce reflet est une caustique : les photons la portent, ou
+            // `pane_seen` devant une vitre plate, pour le soleil seulement.
+            let caustic = way.floor_roughness > 0.0 && (HAS_CAUSTICS || way.bounce == 1u) && casts_photons(hit.instance);
+            g.f0 = vec3<f32>(select(r0 * r0, 0.0, caustic));
+            g.multi = vec3<f32>(0.0);
+            // La part opaque du verre reçoit aussi le soleil : quelques centièmes seulement,
+            // qui mouchetaient la vitre quand un chemin sur cinquante les trouvait.
+            let body = brdf_view(s.base, 0.0, 1.0, dot(s.normal, v));
+            g.diffuse = body.diffuse * ((1.0 - f) * s.opacity);
+            g.diffuse_scale = body.diffuse_scale;
+            g.relief = body.relief;
+            if HAS_PANES && way.floor_roughness > 0.0 {
+                sun_mirrored = 1.0 - pane_counted(s.position);
+            }
+            way.radiance += way.through * direct_ideal(s, v, g);
+            sun_mirrored = 1.0;
+        }
+        way.crossings += 1u;
+        if way.crossings > MAX_CROSSINGS {
+            return false;
+        }
+        // Ce qu'on voit dans une vitre lisse est lu comme dans un miroir.
+        way.through_mirror = s.roughness < 0.15 && way.bounce == 0u && (is_first || way.through_mirror);
+        let side = spread2(DRAW_GLASS, min(way.crossings, 7u));
+        if is_first && f < 1.0 {
+            // Vitre vue par la caméra : son reflet et la vue au travers sont suivis tous les
+            // deux. Tirés au hasard, les rares reflets du ciel la mouchetaient.
+            let l = reflect(way.dir, h);
+            way.mirror_waits = dot(l, s.geometric) > 0.0;
+            way.mirror_origin = leave(s.position, s.geometric);
+            way.mirror_dir = l;
+            way.mirror_through = way.through * f;
+            way.through *= 1.0 - f;
+        } else if side.x < f {
+            if way.leaving {
+                // Reflet dans l'épaisseur du verre : la distance ne serait pas la bonne.
+                way.leaving = false;
+                first.reflected_t = 0.0;
+            }
+            way.dir = reflect(way.dir, h);
+            way.aim_gain = 0.0;
+            if dot(way.dir, s.geometric) <= 0.0 {
+                return false;
+            }
+            way.origin = leave(s.position, s.geometric);
+            way.last_pdf = 0.0;
+            return true;
+        }
+        if side.y >= s.opacity {
+            var refracted = refract(way.dir, h, 1.0 / eta);
+            if s.thin {
+                // La seconde face, parallèle, rend au rayon sa direction.
+                refracted = refract(refracted, s.normal, eta);
+            }
+            if dot(refracted, s.geometric) >= 0.0 {
+                return false;
+            }
+            if !s.thin {
+                way.aim_gain = 0.0;
+            }
+            way.dir = normalize(refracted);
+            way.through *= sqrt(s.base);
+            way.origin = leave(s.position, -s.geometric);
+            way.last_pdf = 0.0;
+            return true;
+        }
+        // Part opaque du verre : diffus simple, déjà éclairé plus haut par ces sources.
+        lit_glass = s.front && way.bounce <= params.scene.x;
+        if way.leaving {
+            way.leaving = false;
+            first.reflected_t = 0.0;
+        }
+        s.metallic = 0.0;
+        s.roughness = 1.0;
+    }
+
+    if way.bounce > params.scene.x {
+        return false;
+    }
+    if HAS_COATS && s.coat > 0.0 {
+        // Vernis : le chemin suit soit son reflet, soit la surface qu'il recouvre, chacun
+        // compté à l'inverse de sa probabilité.
+        let c = brdf_view(vec3<f32>(0.0), 0.0, s.coat_roughness, max(dot(s.smooth_normal, v), 1e-3));
+        let shine = c.specular_albedo.x * s.coat;
+        let pick = clamp(shine / (shine + (1.0 - shine) * max(luminance(s.base), 0.05)), 0.1, 0.9);
+        if rand() < pick {
+            way.through *= s.coat / pick;
+            s.base = vec3<f32>(0.0);
+            s.metallic = 0.0;
+            s.roughness = s.coat_roughness;
+            s.normal = s.smooth_normal;
+            s.nature = 0u;
+        } else {
+            way.through *= (1.0 - shine) / (1.0 - pick);
+        }
+    }
+    matte = false;
+    if HAS_LIVING && s.nature == LIVING_HAIR {
+        enter_fiber(s, v);
+    } else if HAS_LIVING && s.nature > 0u {
+        // Reflet de la surface, ou lumière qui entre, s'étale et ressort ailleurs : l'un des
+        // deux, compté à l'inverse de sa probabilité.
+        let surface_view = living_view(s.base, s.f0, s.roughness, dot(s.normal, v));
+        let shine = surface_view.specular_albedo.x;
+        let pick = clamp(shine / (shine + 0.8 * max(luminance(s.base), 0.05)), 0.15, 0.85);
+        if rand() < pick {
+            way.through /= pick;
+            s.base = vec3<f32>(0.0);
+        } else {
+            way.through *= surface_view.diffuse_scale * PI / (1.0 - pick);
+            if s.deep && !cached {
+                way.through *= skin_walk(&s);
+            } else {
+                way.through *= s.base;
+            }
+            s.base = vec3<f32>(1.0);
+            s.f0 = -1.0;
+            s.normal = s.inner;
+            matte = true;
+        }
+    }
+    var m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
+    if HAS_LIVING && s.nature > 0u && !on_fiber {
+        m = living_part(s, v);
+    }
+    if cached && way.bounce > 0u && !is_glass(s) && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
+        let size = cache_size(s.position) * CACHE_SIDED;
+        let side = CACHE_SIDES + cache_side(s.geometric, v);
+        let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
+        let gain = way.through * albedo;
+        // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
+        // éclaire directement ce qu'on voit, suit toujours son chemin : lu dans le cache, il
+        // rendait un mur jusqu'à 15 % trop clair et un autre 10 % trop sombre.
+        // Vu dans un reflet net, un point garde lui aussi son éclairage direct, calculé plus bas :
+        // lu ici, le bord des ombres reflétées était flou.
+        if way.bounce > 1u && !way.through_mirror && distance(s.position, way.from_point) > size * 1.5 {
+            // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
+            let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
+            let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
+            let at = cache_find(cache_place(near, s.geometric, size, side), false);
+            if at != CACHE_NONE {
+                let known = cache_read(at);
+                if known.w >= CACHE_ENOUGH {
+                    // Le chemin qui continue tient la case à jour, sans ramener son grain.
+                    if !way.answered {
+                        way.answered = true;
+                        way.answer = way.radiance + gain * known.rgb;
+                    }
+                    if rand() >= CACHE_REFRESH {
+                        way.radiance += gain * known.rgb;
+                        return false;
+                    }
+                }
+            }
+        }
+        if way.deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
+            let at = cache_find(cache_place(s.position, s.geometric, size, side), true);
+            if at != CACHE_NONE {
+                deposits[way.deposit_count] = Deposit(at, way.radiance, gain);
+                way.deposit_count += 1u;
+            }
+        }
+    }
+    var ideal = m;
+    if m.roughness < way.floor_roughness {
+        ideal = brdf_view(s.base, s.metallic, way.floor_roughness, dot(s.normal, v));
+        if HAS_LIVING && s.nature > 0u && !on_fiber {
+            var wide = s;
+            wide.roughness = way.floor_roughness;
+            ideal = living_part(wide, v);
+        }
+    }
+    if lit_glass {
+        ideal.diffuse = vec3<f32>(0.0);
+    }
+    let split_here = is_first && !first.glass;
+    if split_here {
+        first.diffuse_albedo = m.diffuse_albedo;
+        first.specular_albedo = m.specular_albedo;
+    }
+    let mirrored = way.through_mirror;
+    way.through_mirror = is_first && m.roughness < 0.15;
+    if HAS_AIMS {
+        lobes[0].part = 0.0;
+        lobes[1].part = 0.0;
+    }
+    let aims = HAS_AIMS && aiming && way.bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5
+        && !(HAS_LIVING && on_fiber);
+    if aims {
+        lobes[0] = lobe_find(s, 0u);
+        lobes[1] = lobe_find(s, 1u);
+    }
+    splitting = split_here;
+    let photons_seen = way.floor_roughness > 0.0 && (HAS_CAUSTICS || way.bounce == 1u);
+    var struck = vec3<f32>(0.0);
+    // Après un rebond mat, ce reflet est une caustique : les photons la portent.
+    if !(photons_seen && is_mirror(hit.instance, s)) {
+        struck = direct_ideal(s, v, ideal);
+    }
+    if !on_fiber {
+        struck += direct_emitters(s, v, m);
+    }
+    if HAS_CAUSTICS && !on_fiber {
+        struck += photon_light(s.position, s.geometric) * photon_albedo(m) / PI;
+    }
+    struck *= water_dims(s.position);
+    way.radiance += way.through * struck;
+    splitting = false;
+    if split_here {
+        // Noté avant de tirer la direction suivante : un chemin qui s'arrête faute de direction
+        // comptait deux fois cette lumière, et un métal mat était 6 % trop clair.
+        way.before = way.radiance;
+    }
+    if HAS_AIMS && way.aim_gain > 0.0 {
+        // Lumière que la surface touchée renvoie du premier coup.
+        lobe_add(way.from_point, way.from_normal, way.dir, way.aim_gain, 1u, struck);
+        way.aim_gain = 0.0;
+    }
+    if cached && mirrored && !is_glass(s) && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
+        // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien
+        // d'autre ne visite : leurs cases fines ne se remplissent jamais. Des cases larges ne
+        // gardent que la lumière qui rebondit, sans l'éclairage direct, calculé juste au-dessus.
+        var stop = false;
+        let gain = way.through * max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
+        var size = cache_size(s.position) * select(CACHE_WIDE, CACHE_PANE, way.bounce == 0u);
+        // Deux largeurs : la plus grande est connue dès les premières images et sert en
+        // attendant l'autre.
+        for (var level = 0u; level < 3u; level++) {
+            if !way.answered {
+                let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
+                // Les cases sont lues avec un décalage au hasard, qui efface leurs bords. Décalée,
+                // la lecture de la plus grande tombe souvent à côté de l'objet : le dernier tour
+                // la reprend au point même.
+                let aside = (shake - s.geometric * dot(shake, s.geometric)) * size;
+                let near = s.position + aside * f32(level < 2u);
+                let at = cache_find(cache_place(near, s.geometric, size, 1u), false);
+                if at != CACHE_NONE {
+                    let known = cache_read(at);
+                    if known.w >= select(WIDE_ENOUGH, CACHE_SURE, level == 0u) {
+                        way.answered = true;
+                        way.answer = way.radiance + gain * known.rgb;
+                        // Sur la plus grande, le chemin continue toujours, pour remplir l'autre.
+                        if level == 0u && rand() >= CACHE_REFRESH {
+                            stop = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if level < 2u && way.deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
+                let own = cache_find(cache_place(s.position, s.geometric, size, 1u), true);
+                if own != CACHE_NONE {
+                    deposits[way.deposit_count] = Deposit(own, way.radiance, gain);
+                    way.deposit_count += 1u;
+                }
+            }
+            if level == 0u {
+                size *= CACHE_WIDER;
+            }
+        }
+        if stop {
+            return false;
+        }
+    }
+
+    // Direction suivante, tirée selon le matériau.
+    var l: vec3<f32>;
+    let choice = spread2(DRAW_LOBE, 0u);
+    let reflected = choice.x < specular_choice(m) && (!HAS_AIMS || choice.y >= lobes[0].part + lobes[1].part);
+    let aim = spread2(DRAW_DIRECTION, 0u);
+    if HAS_AIMS && choice.y < lobes[0].part + lobes[1].part {
+        l = lobe_direction(select(1u, 0u, choice.y < lobes[0].part), aim);
+        way.floor_roughness = CAUSTIC_ROUGHNESS;
+    } else if reflected {
+        l = reflect(way.dir, visible_normal(s.normal, v, m.roughness * m.roughness, aim));
+    } else {
+        l = cosine_direction(s.normal, aim);
+        way.floor_roughness = CAUSTIC_ROUGHNESS;
+    }
+    if m.roughness >= CAUSTIC_ROUGHNESS {
+        way.floor_roughness = CAUSTIC_ROUGHNESS;
+    }
+    var pdf: f32;
+    if HAS_LIVING && on_fiber {
+        // Un cheveu renvoie la lumière à sa façon : il ne vise pas la fenêtre.
+        l = fiber_sample(v);
+        pdf = fiber_pdf(v, l);
+    } else {
+        pdf = next_pdf(m, s.normal, v, l);
+    }
+    if pdf <= 0.0 {
+        return false;
+    }
+    if split_here {
+        way.share = diffuse_share(m, s.normal, v, l);
+        way.leaving = reflected;
+        way.through_mirror = way.through_mirror && reflected;
+        if REUSE && reusing && m.roughness >= REUSE_ROUGHNESS {
+            way.awaiting = true;
+            found.asked = true;
+            found.surface = s;
+            found.material = m;
+            found.view = v;
+            found.pdf = pdf;
+        }
+    }
+    let gain = material_eval(m, s, v, l) / pdf;
+    if aims {
+        way.aim_gain = luminance(gain);
+    }
+    way.through *= gain;
+    let strongest = max(way.through.r, max(way.through.g, way.through.b));
+    if strongest <= 0.0 {
+        return false;
+    }
+    // Roulette russe : les chemins faibles s'arrêtent, les autres compensent.
+    if way.bounce >= 3u {
+        let keep = clamp(strongest, 0.05, 0.98);
+        if rand() > keep {
+            return false;
+        }
+        way.through /= keep;
+    }
+    way.origin = fiber_leave(leave(s.position, s.geometric), s.position, l);
+    way.from_point = way.origin;
+    way.from_normal = s.geometric;
+    way.dir = l;
+    // Une fibre ne tire pas les surfaces lumineuses : elles comptent quand le rayon les touche.
+    way.last_pdf = select(pdf, 0.0, on_fiber);
+    on_fiber = false;
+    way.bounce += 1u;
+    spread_bounce = way.bounce;
+    return true;
+}
+
+// Range ce que le chemin a trouvé. Vrai s'il lui reste le reflet d'une vitre à suivre.
+fn close_path() -> bool {
+    for (var i = 0u; i < way.deposit_count; i++) {
+        cache_add(deposits[i].at, (way.radiance - deposits[i].before) / deposits[i].through);
+    }
+    if way.answered {
+        // Le chemin n'a continué que pour tenir la case à jour.
+        way.radiance = way.answer;
+    }
+    if !HAS_GLASS || !way.mirror_waits {
+        return false;
+    }
+    way.mirror_waits = false;
+    way.origin = way.mirror_origin;
+    way.dir = way.mirror_dir;
+    way.through = way.mirror_through;
+    way.last_pdf = 0.0;
+    way.floor_roughness = 0.0;
+    way.bounce = start_bounce;
+    way.crossings = 1u;
+    way.through_mirror = true;
+    way.awaiting = false;
+    way.deposit_count = 0u;
+    way.answered = false;
+    way.aim_gain = 0.0;
+    // Tirages sans lien avec ceux de l'autre chemin.
+    spread_seed = hash_u(spread_seed);
+    spread_bounce = 0u;
+    return true;
+}
+
+fn end_path() -> vec3<f32> {
     if first.seen {
-        var rest = radiance - before;
+        var rest = way.radiance - way.before;
         if found.usable {
-            let bounced = radiance - bounce_before;
-            found.sample.light = bounded(bounced / max(bounce_through, vec3<f32>(1e-6)));
+            let bounced = way.radiance - way.bounce_before;
+            found.sample.light = bounded(bounced / max(way.bounce_through, vec3<f32>(1e-6)));
             rest -= bounced;
         }
-        first.diffuse += rest * share;
-        let shine = rest * (1.0 - share);
+        first.diffuse += rest * way.share;
+        let shine = rest * (1.0 - way.share);
         first.specular += shine;
         if first.reflected_t > 0.0 {
             // Sans lumière, le point touché compte quand même un peu : un reflet noir a sa distance.
             first.reach += (luminance(shine) + 1e-4) * vec2<f32>(1.0, 1.0 / first.reflected_t);
         }
     }
-    return radiance;
+    return way.radiance;
+}
+
+fn path(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    start_path(origin, dir);
+    loop {
+        if !step_path() && !close_path() {
+            break;
+        }
+    }
+    return end_path();
 }
 
 // Point au hasard d'un diaphragme de surface π, le même que `iris` (`post/lens.wgsl`).
@@ -2375,40 +2413,43 @@ fn packed_color(c: vec3<f32>) -> u32 {
 //
 // Quand `cs_plan` en laisse de côté, les pixels viennent de la liste de `cs_surface`. Sinon, chaque
 // exécution s'occupe de deux pixels voisins, à éclairer d'abord : aucune ne reste sans travail.
+// Chaque exécution suit un chemin, et prend le pixel suivant du groupe dès que le sien est fini : sinon
+// les 32 attendaient ensemble le plus long chemin avant de changer de pixel.
 @compute @workgroup_size(4, 8)
-fn cs_light(
-    @builtin(global_invocation_id) id: vec3<u32>,
-    @builtin(workgroup_id) group: vec3<u32>,
-    @builtin(local_invocation_index) local: u32,
-) {
-    var pair: array<vec2<u32>, 2>;
-    var turns = vec2<u32>(0u);
-    if params.rays.y == 1u {
-        // Deux pixels par exécution ici aussi : avec un seul, une vue où presque tout est à
-        // éclairer coûtait un tiers de plus que sans liste.
-        let first_at = (group.x * LIST_ROWS + group.y) * LIST_GROUP + local * 2u;
-        let listed_count = atomicLoad(&reservoirs[3]);
-        for (var k = 0u; k < 2u; k++) {
-            if first_at + k < listed_count {
+fn cs_light(@builtin(workgroup_id) group: vec3<u32>) {
+    let listed_only = params.rays.y == 1u;
+    var first_at = 0u;
+    var count = 64u;
+    if listed_only {
+        first_at = (group.x * LIST_ROWS + group.y) * LIST_GROUP;
+        let all = atomicLoad(&reservoirs[3]);
+        count = min(max(all, first_at) - first_at, LIST_GROUP);
+    }
+    var busy = false;
+    loop {
+        if !busy {
+            let k = atomicAdd(&taken, 1u);
+            if k >= count {
+                break;
+            }
+            var p = group.xy * 8u + vec2<u32>(k % 8u, k / 8u);
+            if listed_only {
                 let word = atomicLoad(&reservoirs[LIST_HEAD + first_at + k]);
-                pair[k] = vec2<u32>(word & 0xffffu, word >> 16u);
-                turns[k] = turn_of(pair[k]);
-            } else {
-                // Hors de l'image : rien à faire.
-                pair[k] = params.size.xy;
+                p = vec2<u32>(word & 0xffffu, word >> 16u);
+            }
+            busy = all(p < params.size.xy);
+            if busy {
+                start_pixel(p, turn_of(p));
             }
         }
-    } else {
-        pair = array<vec2<u32>, 2>(vec2<u32>(id.x * 2u, id.y), vec2<u32>(id.x * 2u + 1u, id.y));
-        turns = vec2<u32>(turn_of(pair[0]), turn_of(pair[1]));
-    }
-    let swap = u32(turns.x == 0u && turns.y != 0u);
-    // Une boucle, et non deux appels : le pilote recopiait tout le calcul deux fois, et mettait
-    // deux fois plus de temps à le compiler.
-    for (var k = 0u; k < 2u; k++) {
-        light_pixel(pair[k ^ swap], turns[k ^ swap]);
+        if busy && !step_path() && !close_path() {
+            busy = !end_sample();
+        }
     }
 }
+
+// Pixels du groupe déjà pris.
+var<workgroup> taken: atomic<u32>;
 
 // Tous les combien d'images le pixel est éclairé ; 0 : pas à celle-ci.
 fn turn_of(p: vec2<u32>) -> u32 {
@@ -2433,7 +2474,7 @@ fn is_sky(p: vec2<u32>) -> bool {
 const LIST_HEAD: u32 = 4u;
 const LIST_ROWS: u32 = 8u;
 // Pixels de la liste par groupe de `cs_light`.
-const LIST_GROUP: u32 = 64u;
+const LIST_GROUP: u32 = 256u;
 
 // Pixels à éclairer d'un carré de 8 × 8, et leur place dans la liste.
 var<workgroup> listed: atomic<u32>;
@@ -2531,97 +2572,122 @@ fn cs_surface(
     textureStore(direct_out, p, direct);
 }
 
-fn light_pixel(id: vec2<u32>, turn: u32) {
-    if id.x >= params.size.x || id.y >= params.size.y {
-        return;
-    }
+// Pixel en cours.
+struct Pixel {
+    id: vec2<u32>,
+    turn: u32,
+    sample: u32,
+    fresh: bool,
+    uv: vec2<f32>,
+    center: First,
+    diffuse: vec3<f32>,
+    specular: vec3<f32>,
+    direct: vec3<f32>,
+    diffuse_albedo: vec3<f32>,
+    specular_albedo: vec3<f32>,
+    // Carrés des luminances : le débruitage en tire le grain.
+    moments: vec2<f32>,
+    reach: vec2<f32>,
+    same: f32,
+    sunny: f32,
+};
+var<private> pixel: Pixel;
+
+fn start_pixel(id: vec2<u32>, turn: u32) {
     skip_alpha = true;
-    let lit = turn > 0u;
-    surface_only = !lit;
+    surface_only = turn == 0u;
     sight = select(MASK_ALL, MASK_TRANSPARENT, is_sky(id));
     cached = params.cache.x > 0.5;
     aiming = cached && params.cache.x > 1.5;
     reusing = REUSE && params.prev_camera.w > 0.5;
-    let fresh = reusing && is_fresh(id);
-    let count = max(params.size.w, 1u);
-    var center: First;
-    var diffuse = vec3<f32>(0.0);
-    var specular = vec3<f32>(0.0);
-    var direct = vec3<f32>(0.0);
-    var diffuse_albedo = vec3<f32>(0.0);
-    var specular_albedo = vec3<f32>(0.0);
-    // Carrés des luminances : le débruitage en tire le grain.
-    var moments = vec2<f32>(0.0);
-    var reach = vec2<f32>(0.0);
-    var same = 0.0;
-    var sunny = 0.0;
-    for (var i = 0u; i < count; i++) {
-        sun_reaches = false;
-        seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
-        start_spread(id, params.size.z + i, turn);
-        // Le premier échantillon vise le centre du pixel, comme la scène tramée.
-        var at = vec2<f32>(0.5);
-        if i > 0u && params.misc.z > 0.5 {
-            at = vec2<f32>(rand(), rand());
-        }
-        let uv = (vec2<f32>(id) + at) / vec2<f32>(params.size.xy);
-        let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
-        let dir = normalize(far.xyz / far.w - params.camera.xyz);
-        let all_light = path(params.camera.xyz, dir);
-        if REUSE && reusing {
-            reuse_light(vec2<i32>(id), uv, dir, lit, fresh);
-        }
-        if !center.seen && first.seen {
-            // Image isolée : un objet qui ne couvre pas le centre du pixel compte aussi.
-            center = first;
-        }
-        if !center.seen && params.misc.z <= 0.5 {
-            break;
-        }
-        if first.seen && first.instance == center.instance {
-            same += 1.0;
-            sunny += f32(sun_reaches);
-            diffuse_albedo += first.diffuse_albedo;
-            specular_albedo += first.specular_albedo;
+    pixel = Pixel();
+    pixel.id = id;
+    pixel.turn = turn;
+    pixel.fresh = reusing && is_fresh(id);
+    start_sample();
+}
+
+fn start_sample() {
+    let id = pixel.id;
+    let i = pixel.sample;
+    sun_reaches = false;
+    seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
+    start_spread(id, params.size.z + i, pixel.turn);
+    // Le premier échantillon vise le centre du pixel, comme la scène tramée.
+    var at = vec2<f32>(0.5);
+    if i > 0u && params.misc.z > 0.5 {
+        at = vec2<f32>(rand(), rand());
+    }
+    pixel.uv = (vec2<f32>(id) + at) / vec2<f32>(params.size.xy);
+    let far = params.inv_view_proj * vec4<f32>(pixel.uv.x * 2.0 - 1.0, 1.0 - pixel.uv.y * 2.0, 1.0, 1.0);
+    start_path(params.camera.xyz, normalize(far.xyz / far.w - params.camera.xyz));
+}
+
+// Compte le chemin fini. Vrai s'il était le dernier du pixel, alors écrit.
+fn end_sample() -> bool {
+    let all_light = end_path();
+    if REUSE && reusing {
+        reuse_light(vec2<i32>(pixel.id), pixel.uv, way.toward, pixel.turn > 0u, pixel.fresh);
+    }
+    if !pixel.center.seen && first.seen {
+        // Image isolée : un objet qui ne couvre pas le centre du pixel compte aussi.
+        pixel.center = first;
+    }
+    if pixel.center.seen || params.misc.z > 0.5 {
+        if first.seen && first.instance == pixel.center.instance {
+            pixel.same += 1.0;
+            pixel.sunny += f32(sun_reaches);
+            pixel.diffuse_albedo += first.diffuse_albedo;
+            pixel.specular_albedo += first.specular_albedo;
             let d = bounded(first.diffuse / max(first.diffuse_albedo, vec3<f32>(1e-3)));
             let s = bounded(first.specular / max(first.specular_albedo, vec3<f32>(1e-3)));
-            diffuse += d;
-            specular += s;
-            moments += vec2<f32>(luminance(d), luminance(s)) * vec2<f32>(luminance(d), luminance(s));
-            direct += finite_or_zero(first.direct);
-            reach += max(finite_or_zero(vec3<f32>(first.reach, 0.0)), vec3<f32>(0.0)).xy;
+            pixel.diffuse += d;
+            pixel.specular += s;
+            pixel.moments += vec2<f32>(luminance(d), luminance(s)) * vec2<f32>(luminance(d), luminance(s));
+            pixel.direct += finite_or_zero(first.direct);
+            pixel.reach += max(finite_or_zero(vec3<f32>(first.reach, 0.0)), vec3<f32>(0.0)).xy;
         } else {
             // Autre surface dans le même pixel (bord d'un objet).
             // La lumière qu'elle émet n'est pas bornée : une ampoule lointaine garde son éclat.
             let own = finite_or_zero(first.direct);
-            direct += own + bounded(max(all_light - own, vec3<f32>(0.0)));
+            pixel.direct += own + bounded(max(all_light - own, vec3<f32>(0.0)));
+        }
+        pixel.sample += 1u;
+        if pixel.sample < max(params.size.w, 1u) {
+            start_sample();
+            return false;
         }
     }
-    let p = vec2<i32>(id);
-    if !center.seen {
+    write_pixel();
+    return true;
+}
+
+fn write_pixel() {
+    let p = vec2<i32>(pixel.id);
+    if !pixel.center.seen {
         textureStore(guide_out, p, vec4<u32>(0u));
         textureStore(diffuse_out, p, vec4<f32>(0.0));
         textureStore(specular_out, p, vec4<f32>(0.0));
         textureStore(direct_out, p, vec4<f32>(0.0));
         return;
     }
-    let part = same / f32(count);
+    let part = pixel.same / f32(max(params.size.w, 1u));
     // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
-    let approximate = !center.glass && (instances[center.instance].mesh.w & 36u) != 0u;
-    let mean_distance = select(0.0, reach.x / max(reach.y, reach.x * 1e-3), reach.x > 0.0);
+    let approximate = !pixel.center.glass && (instances[pixel.center.instance].mesh.w & 36u) != 0u;
+    let mean_distance = select(0.0, pixel.reach.x / max(pixel.reach.y, pixel.reach.x * 1e-3), pixel.reach.x > 0.0);
     // Rangé dans l'unité du jour ; `fs_compose` défait la division.
     let unit = 1.0 / daylight_scale();
-    let squares = moments * unit * unit / same;
-    textureStore(diffuse_out, p, vec4<f32>(diffuse * unit / same, select(-1.0, squares.x, lit)));
-    textureStore(specular_out, p, vec4<f32>(specular * unit / same, squares.y));
+    let squares = pixel.moments * unit * unit / pixel.same;
+    textureStore(diffuse_out, p, vec4<f32>(pixel.diffuse * unit / pixel.same, select(-1.0, squares.x, pixel.turn > 0u)));
+    textureStore(specular_out, p, vec4<f32>(pixel.specular * unit / pixel.same, squares.y));
     // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
     // centre (moins de 1). Négatif si le soleil atteint la surface.
     let packed = floor(min(mean_distance, 1000.0) * 64.0) + part * 0.99;
-    textureStore(direct_out, p, vec4<f32>(direct / f32(count), select(packed, -packed, sunny > 0.5 * same)));
+    textureStore(direct_out, p, vec4<f32>(pixel.direct / f32(max(params.size.w, 1u)), select(packed, -packed, pixel.sunny > 0.5 * pixel.same)));
     textureStore(guide_out, p, vec4<u32>(
-        octahedral(center.normal) | (u32(center.roughness * 255.0 + 0.5) << 24u),
-        bitcast<u32>(center.t),
-        packed_color(diffuse_albedo / same) | (select(1u, 3u, approximate) << 30u),
-        packed_color(specular_albedo / same) | (select(0u, 1u, center.glass) << 30u),
+        octahedral(pixel.center.normal) | (u32(pixel.center.roughness * 255.0 + 0.5) << 24u),
+        bitcast<u32>(pixel.center.t),
+        packed_color(pixel.diffuse_albedo / pixel.same) | (select(1u, 3u, approximate) << 30u),
+        packed_color(pixel.specular_albedo / pixel.same) | (select(0u, 1u, pixel.center.glass) << 30u),
     ));
 }
