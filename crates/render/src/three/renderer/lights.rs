@@ -1037,6 +1037,7 @@ impl Renderer3d {
             else {
                 return;
             };
+            let lod = views[v].lod;
             let (ids, casters): (Vec<u32>, Vec<Caster>) = (lists[v].0.iter())
                 .filter(|&&i| !is_veil(order[i as usize]))
                 .map(|&i| {
@@ -1046,7 +1047,18 @@ impl Renderer3d {
                     }
                     let signature = sig.finish();
                     let sphere = spheres[i as usize];
-                    (i, Caster { sphere, signature })
+                    let instance = order[i as usize];
+                    let model = models.get(instance.model.0 as usize);
+                    let weight = model.map_or(0.0, |m| {
+                        let level = m.level(lod.pick(m, &instance.transform, &sphere));
+                        level.iter().map(|m| m.index_count as f32 / 3.0).sum()
+                    });
+                    let caster = Caster {
+                        sphere,
+                        signature,
+                        weight,
+                    };
+                    (i, caster)
                 })
                 .unzip();
             let wait = if index >= plan.far_from {

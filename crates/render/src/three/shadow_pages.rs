@@ -20,9 +20,13 @@ pub(crate) const PAGE: u32 = 64;
 /// Morceaux dessinés au plus par cascade : au-delà, les plus proches sont réunis.
 pub(crate) const MAX_PIECES: usize = 16;
 /// Rectangles avant la coupe au bord de la texture (quatre morceaux au plus chacun).
-const MAX_RECTS: usize = 4;
-/// Une carte dont il faudrait redessiner plus que cette part des objets l'est en entier.
-const WHOLE_FROM: f32 = 0.7;
+const MAX_RECTS: usize = MAX_PIECES / 4;
+/// Rectangles gardés avant de compter ce que chacun fait redessiner.
+const ROUGH_RECTS: usize = 8;
+/// Ce que coûte un carré vidé et rempli, en triangles.
+const PAGE_COST: f32 = 200.0;
+/// Objets comptés au plus pour estimer le coût d'un rectangle.
+const SAMPLE: usize = 2048;
 
 /// Fenêtre d'une cascade sur la grille du monde vue du soleil.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,14 +87,16 @@ impl PageWindow {
         );
         let low = at.truncate() - Vec2::splat(radius);
         let near = [0, 1].map(|k| (low[k] / page + shift[k]).floor() as i32);
-        // En profondeur, la carte ne bouge que d'un rayon à la fois ; le recul est arrondi lui
-        // aussi, pour qu'un objet au bord de la scène ne change pas la matrice à chaque image.
-        let depth = f64::from(radius);
+        // Le recul est arrondi par paliers de 19 %, pour qu'un objet au bord de la scène ne change
+        // pas la matrice à chaque image ; en profondeur, la carte ne bouge que d'un huitième de
+        // ce recul à la fois.
+        let reach = (1.0 + cast.max(radius) / radius).log2();
+        let reach = ((reach * 4.0).ceil() * 0.25).exp2() * radius;
+        let step = (reach * 0.125).max(radius);
+        let depth = f64::from(step);
         let slice = ((f64::from(at.z) + far.z) / depth).round();
         let middle_z = (slice * depth - far.z) as f32;
-        // Par paliers de 19 %, plus un rayon pour l'arrondi de la tranche.
-        let reach = (1.0 + cast.max(radius) / radius).log2();
-        let back = (((reach * 4.0).ceil() * 0.25).exp2() + 1.0) * radius;
+        let back = reach + step * 0.5;
         let window = Self {
             turn,
             page,
@@ -113,7 +119,7 @@ impl PageWindow {
             -half,
             half,
             0.0,
-            back + 2.0 * radius,
+            back + radius + step * 0.5,
         );
         let view = Mat4::from_translation(-Vec3::new(middle.x, -middle.y, middle.z)) * light;
         (window, proj * view)
@@ -191,6 +197,8 @@ impl Rect {
 pub(crate) struct Caster {
     pub sphere: Sphere,
     pub signature: u64,
+    /// Triangles dessinés.
+    pub weight: f32,
 }
 
 /// Morceau d'une carte à redessiner.
@@ -304,8 +312,13 @@ impl PageMap {
                     || old.signatures[was[1] as usize * n + was[0] as usize] != signatures[i]
             })
             .collect();
-        let rects = gather(n, &stale);
-        if !rects.is_empty() && redraw == Redraw::Together {
+        let rough = gather(n, &stale);
+        if !rough.is_empty() && redraw == Redraw::Together {
+            return whole(known, signatures);
+        }
+        let count = Cost::new(casters, &touched);
+        let (rects, cost) = count.regroup(rough);
+        if cost >= count.of(&Rect::new([0, 0], [n as i32, n as i32])) {
             return whole(known, signatures);
         }
         let turned = [0, 1].map(|k| (first[k] - old.base[k]).rem_euclid(n as i64) as i32);
@@ -327,11 +340,6 @@ impl PageMap {
                         .collect(),
                 });
             }
-        }
-        let objects: usize = pieces.iter().map(|p| p.casters.len()).sum();
-        let all = touched.iter().flatten().count();
-        if !pieces.is_empty() && objects as f32 > WHOLE_FROM * all as f32 + 8.0 {
-            return whole(known, signatures);
         }
         old.first = first;
         old.view_proj = view_proj;
@@ -365,6 +373,56 @@ impl PageMap {
             view_proj: self.view_proj,
             turn: [0, 1].map(|k| (self.first[k] - self.base[k]).rem_euclid(n) as f32 / n as f32),
         })
+    }
+}
+
+/// Estime ce que coûte un rectangle : ses carrés, et les triangles des objets qui le touchent.
+struct Cost {
+    casters: Vec<(Rect, f32)>,
+}
+
+impl Cost {
+    fn new(casters: &[Caster], touched: &[Option<Rect>]) -> Self {
+        let every = casters.len().div_ceil(SAMPLE).max(1);
+        let casters = (casters.iter().zip(touched).step_by(every))
+            .filter_map(|(c, t)| Some(((*t)?, c.weight * every as f32)))
+            .collect();
+        Self { casters }
+    }
+
+    fn of(&self, rect: &Rect) -> f32 {
+        let drawn = self.casters.iter().filter(|(t, _)| t.meets(rect));
+        rect.area() as f32 * PAGE_COST + drawn.map(|(_, w)| w).sum::<f32>()
+    }
+
+    /// Réunit les rectangles tant que cela fait moins à dessiner : deux voisins font souvent
+    /// redessiner deux fois les mêmes objets. Rend aussi le coût total.
+    fn regroup(&self, mut rects: Vec<Rect>) -> (Vec<Rect>, f32) {
+        let mut costs: Vec<f32> = rects.iter().map(|r| self.of(r)).collect();
+        while rects.len() > 1 {
+            let mut best: Option<(f32, f32, usize, usize)> = None;
+            for i in 0..rects.len() {
+                for j in i + 1..rects.len() {
+                    let both = self.of(&rects[i].with(&rects[j]));
+                    let more = both - costs[i] - costs[j];
+                    if best.is_none_or(|(m, ..)| more < m) {
+                        best = Some((more, both, i, j));
+                    }
+                }
+            }
+            let Some((more, both, i, j)) = best else {
+                break;
+            };
+            if more > 0.0 && rects.len() <= MAX_RECTS {
+                break;
+            }
+            let other = rects.swap_remove(j);
+            costs.swap_remove(j);
+            rects[i] = rects[i].with(&other);
+            costs[i] = both;
+        }
+        let total = costs.iter().sum();
+        (rects, total)
     }
 }
 
@@ -425,7 +483,7 @@ fn gather(n: usize, stale: &[bool]) -> Vec<Rect> {
             }
         }
         let Some((waste, i, j)) = best else { break };
-        if waste > 0 && rects.len() <= MAX_RECTS {
+        if waste > 0 && rects.len() <= ROUGH_RECTS {
             break;
         }
         let other = rects.swap_remove(j);
@@ -525,6 +583,7 @@ mod tests {
                 radius: 0.5,
             },
             signature,
+            weight: 500.0,
         }
     }
 

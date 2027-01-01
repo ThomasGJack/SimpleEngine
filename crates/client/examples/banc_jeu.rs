@@ -288,6 +288,7 @@ fn main() -> Result<()> {
         let mut models = SceneModels::new(assets.clone());
         let mut passes: Vec<(String, f64)> = Vec::new();
         let (mut gpu, mut cpu, mut counts) = (0.0, 0.0, Value::Null);
+        let mut shadows = (0u64, 0.0f64);
         let mut whole: Vec<f64> = Vec::new();
         let (mut moved, mut memory) = ((0, 0), String::new());
         for frame in 0..o.warmup + o.frames {
@@ -376,6 +377,8 @@ fn main() -> Result<()> {
             if let Some(info) = engine.world.get_resource::<RenderInfo>() {
                 counts = info.profile.clone();
             }
+            shadows.0 += profile.shadow_triangles;
+            shadows.1 += f64::from(profile.shadow_sun_drawn);
         }
         let n = f64::from(o.frames);
         println!(
@@ -385,6 +388,11 @@ fn main() -> Result<()> {
             cpu / n
         );
         println!("  {memory}");
+        println!(
+            "  ombres : {:.0} triangles et {:.2} carte du soleil redessinés par image",
+            shadows.0 as f64 / n,
+            shadows.1 / n
+        );
         whole.sort_by(f64::total_cmp);
         println!(
             "  {:.2} ms de processeur pour une image courante (médiane, scène et dessin)",
