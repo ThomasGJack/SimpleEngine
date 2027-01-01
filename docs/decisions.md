@@ -4478,5 +4478,6 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
 | Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
 | Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Gain non mesuré sur la carte du PC fixe. |
+| Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
 | Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
 | Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |

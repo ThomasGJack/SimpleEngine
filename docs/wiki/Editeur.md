@@ -163,7 +163,7 @@ Le bouton avec deux écrans, à côté de « Jouer », choisit où le jeu s'affi
 - **À côté de la scène** : le jeu a son panneau **Jeu**, la scène reste visible et modifiable ;
 - **Dans sa fenêtre** : le jeu s'ouvre sur ton deuxième écran si tu en as un. **F11** le met en plein écran, et fermer la fenêtre arrête la partie. Sa place est retenue pour la fois suivante.
 
-Ce choix est gardé sur ton ordinateur. Le clavier va à la fenêtre ou au panneau où tu as cliqué.
+Ce choix est gardé sur ton ordinateur. Le clavier va à la fenêtre ou au panneau où tu as cliqué. Un jeu qui vise à la souris la prend quand tu cliques dans sa fenêtre.
 
 ### Changer le jeu pendant qu'il tourne
 

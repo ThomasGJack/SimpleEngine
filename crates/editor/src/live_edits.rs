@@ -195,7 +195,7 @@ impl EditorState {
         }
         self.history
             .done_since(self.live.since)
-            .filter(|d| editor_or_ai(d))
+            .filter(editor_or_ai)
             .count()
     }
 
@@ -230,7 +230,7 @@ impl EditorState {
         let done: Vec<AppliedCommand> = self
             .history
             .done_since(self.live.since)
-            .filter(|d| editor_or_ai(d))
+            .filter(editor_or_ai)
             .filter(|d| jump.is_none_or(|jump| d.serial < jump))
             .collect();
         let mut fold = Fold {

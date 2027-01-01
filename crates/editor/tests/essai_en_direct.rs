@@ -237,7 +237,7 @@ fn changes_follow_a_restarted_game_and_add_up() {
         "Règle",
         &json!({ "Script": { "path": "scripts/restart.luau" } }),
     );
-    let _ = state.save_scene();
+    state.save_scene();
     let before = state.id_by_name("Décor").unwrap();
     state.play();
     shift(&mut state, "Décor", DVec3::new(0.0, 0.0, 1.0));
