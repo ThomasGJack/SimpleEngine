@@ -161,11 +161,13 @@ struct App {
 
 impl App {
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        let attrs = Window::default_attributes()
+        let attrs = se_render::with_app_icon(Window::default_attributes())
             .with_title("SimpleEngine — Launcher")
-            .with_inner_size(PhysicalSize::new(self.options.size.0, self.options.size.1));
+            .with_inner_size(PhysicalSize::new(self.options.size.0, self.options.size.1))
+            .with_visible(false);
         let window = Arc::new(event_loop.create_window(attrs)?);
         let mut renderer = WindowRenderer::new(window.clone())?;
+        window.set_visible(true);
         renderer.sprites_mut().clear_color = CLEAR;
         self.view = Some(LauncherView::new(self.options.font()?));
         self.window = Some(window);

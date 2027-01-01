@@ -238,7 +238,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
 - **Les objets mous se calculent plus vite (phase 184).** De 9 à 19 % de temps en moins selon la scène, dans le conteneur : un contact qui ne pousse ni plus ni moins ne coûte plus rien, et la matière se calcule par paquets de nombres. Le résultat reste identique.
 - **Un jeu plein de plantes finit toujours de se charger.** Sur une machine très lente, tenir à jour les champs déjà plantés pouvait prendre tout le temps prévu, et les suivants n'arrivaient jamais : il en vient maintenant au moins un par image.
-- **Beaucoup d'objets mous à la fois : leurs contacts se partagent enfin entre les cœurs (phase 184).** Un seul cœur les calculait tous. Avec une matrice gardée plus longtemps et une résolution plus directe, un tas passe à 3,4 fois plus vite qu'avant la phase et des objets épars à 2,8 fois, sur quatre cœurs dans le conteneur.
+- **Beaucoup d'objets mous à la fois : leurs contacts se partagent enfin entre les cœurs (phase 184).** Un seul cœur les calculait tous. Avec une matrice gardée plus longtemps et une résolution plus directe, un tas passe à 3,4 fois plus vite qu'avant la phase et des objets épars à 2,4 fois, mesuré sur un PC de jeu avec tous ses cœurs.
 - **La qualité automatique réagit tout de suite à une charge qui saute (phase 184).** Quand l'image devient d'un coup nettement trop longue, elle baisse en quelques images d'autant de paliers qu'il faut, au lieu d'un palier par seconde et demie. Un chargement ou un shader compilé ne la trompe pas.
 - **Un objet mou qui se tasse sur place ne fait plus perdre d'image.** Avec les rayons matériels, sa forme changeait sans que la structure qui le contient soit refaite : la carte graphique refusait l'image entière.
 - **La qualité automatique tient mieux le temps visé (phase 184).** Elle compte la durée réelle de l'image, et plus seulement le travail de la carte graphique, et réagit en un huitième de seconde à une hausse modeste. Effet pas encore établi sur le PC fixe.
@@ -266,6 +266,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Le logo SimpleEngine s'affiche enfin** en haut à gauche de la fenêtre et dans la barre des tâches, à la place de l'icône blanche de Windows : éditeur, jeux, launcher et fichiers `.exe`.
 - **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.
 - **Le testeur de jeux ne rend plus un rapport vide sur un ordinateur très chargé** : il garde toujours du temps pour vérifier les défauts qu'il a vus.
