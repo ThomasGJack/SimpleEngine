@@ -172,6 +172,22 @@ fn only_the_last_games_stay_on_disk() {
 }
 
 #[test]
+fn unnamed_memory_is_sorted_by_when_it_came() {
+    let mut u = Unnamed::default();
+    let mut mb = |rest: f64, compiling: bool| {
+        u.compiling = compiling;
+        u.split(rest).map(|(_, mb)| mb)
+    };
+    // Tout ce qui est là au premier relevé appartient à l'ouverture, compilations comprises.
+    assert_eq!(mb(500.0, true), [500.0, 0.0, 0.0]);
+    assert_eq!(mb(700.0, true), [500.0, 200.0, 0.0]);
+    assert_eq!(mb(750.0, false), [500.0, 200.0, 50.0]);
+    // Rendue, elle quitte l'inconnu, puis les compilations, puis l'ouverture.
+    assert_eq!(mb(600.0, false), [500.0, 100.0, 0.0]);
+    assert_eq!(mb(400.0, false), [400.0, 0.0, 0.0]);
+}
+
+#[test]
 fn full_memory_is_named_with_what_fills_it() {
     let rec = Recording {
         moments: (0..40)

@@ -98,7 +98,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "performance_memory",
-            description: "Ce qui remplit la RAM et la mémoire vidéo du jeu, du plus gros au plus petit, avec les plus gros éléments de chaque famille (modèles et textures par fichier, sons, objets du monde par composant, scripts, animations). `growth` : montées brusques de la mémoire et l'événement juste avant. « moteur et pilote graphique, à l'ouverture » : ce qu'occupait le moteur ouvert, hors contenu nommé. « non détaillé » : apparu depuis, sans que le moteur sache le nommer. `programs: true` ajoute les autres programmes ouverts sur l'ordinateur, utile si la RAM est pleine sans que le moteur en soit la cause.",
+            description: "Ce qui remplit la RAM et la mémoire vidéo du jeu, du plus gros au plus petit, avec les plus gros éléments de chaque famille (modèles et textures par fichier, sons, objets du monde par composant, scripts, animations). `growth` : montées brusques de la mémoire et l'événement juste avant. « moteur et pilote graphique, à l'ouverture » : ce qu'occupait le moteur ouvert, hors contenu nommé. « shaders compilés par le pilote (estimation) » : apparu pendant une compilation. « non détaillé » : apparu depuis, sans que le moteur sache le nommer. En mémoire vidéo, « réservé d'avance, libre » est demandé au pilote et pas encore rempli. `programs: true` ajoute les autres programmes ouverts sur l'ordinateur, utile si la RAM est pleine sans que le moteur en soit la cause.",
             schema: object(
                 json!({
                     "recording": recording_prop(),
@@ -440,7 +440,12 @@ impl ToolContext<'_> {
             value["programs"] = json!(largest_programs(10));
         }
         let top = content.ram.iter().find(|h| {
-            ![blackbox::UNKNOWN_HOLDER, blackbox::BASE_HOLDER].contains(&h.name.as_str())
+            ![
+                blackbox::UNKNOWN_HOLDER,
+                blackbox::BASE_HOLDER,
+                blackbox::SHADER_HOLDER,
+            ]
+            .contains(&h.name.as_str())
         });
         let sentence = format!(
             "moteur : {} Mo de RAM{}",

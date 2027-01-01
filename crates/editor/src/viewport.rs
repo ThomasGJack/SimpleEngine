@@ -21,7 +21,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// Vue 3D : moteur 3D, modèles chargés et caméra libre.
 struct View3d {
-    renderer: Renderer3d,
+    renderer: Box<Renderer3d>,
     models: SceneModels,
     last_frame: std::time::Instant,
 }
@@ -463,7 +463,7 @@ impl Viewport {
         let three = match &mut self.three {
             Some(three) => three,
             slot => slot.insert(Box::new(View3d {
-                renderer: Renderer3d::new(gpu, FORMAT).map_err(|e| format!("vue 3D : {e}"))?,
+                renderer: Renderer3d::boxed(gpu, FORMAT).map_err(|e| format!("vue 3D : {e}"))?,
                 models: SceneModels::new(self.asset_root.clone()),
                 last_frame: std::time::Instant::now(),
             })),

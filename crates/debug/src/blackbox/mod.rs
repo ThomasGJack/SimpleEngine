@@ -78,6 +78,41 @@ pub const UNKNOWN_HOLDER: &str = "non détaillé";
 
 /// Nom donné à celle qu'il occupait déjà au premier relevé, avant de jouer.
 pub const BASE_HOLDER: &str = "moteur et pilote graphique, à l'ouverture";
+/// Nom donné à celle apparue pendant que le pilote compilait des programmes graphiques. Il ne dit
+/// pas combien il garde : c'est la montée de la mémoire non nommée à ce moment-là.
+pub const SHADER_HOLDER: &str = "shaders compilés par le pilote (estimation)";
+/// Nom donné à la mémoire vidéo que le moteur n'a pas demandée lui-même.
+pub const DRIVER_HOLDER: &str = "pilote graphique et affichage";
+
+/// Mémoire que le moteur ne sait pas nommer, rangée selon le moment où elle est apparue.
+#[derive(Default)]
+struct Unnamed {
+    /// Au premier relevé (Mo) : le moteur ouvert, avant de jouer.
+    base: Option<f64>,
+    /// Au relevé précédent (Mo).
+    last: f64,
+    /// Part apparue pendant une compilation de programmes graphiques (Mo).
+    shaders: f64,
+    /// Un programme graphique a été compilé depuis le relevé précédent.
+    compiling: bool,
+}
+
+impl Unnamed {
+    /// Partage `rest` (Mo) entre l'ouverture, les compilations et l'inconnu.
+    fn split(&mut self, rest: f64) -> [(&'static str, f64); 3] {
+        let base = self.base.get_or_insert(rest).min(rest);
+        if std::mem::take(&mut self.compiling) && self.last > 0.0 {
+            self.shaders += (rest - self.last).max(0.0);
+        }
+        self.last = rest;
+        self.shaders = self.shaders.min(rest - base);
+        [
+            (BASE_HOLDER, base),
+            (SHADER_HOLDER, self.shaders),
+            (UNKNOWN_HOLDER, rest - base - self.shaders),
+        ]
+    }
+}
 
 /// Images de la demi-seconde en cours.
 #[derive(Default)]
@@ -114,8 +149,7 @@ struct Inner {
     current: Current,
     usual_ms: f64,
     last_memory: Option<f64>,
-    /// Mémoire non nommée au premier relevé (Mo) : le moteur ouvert, avant de jouer.
-    base_mb: Option<f64>,
+    unnamed: Unnamed,
 }
 
 /// Boîte noire partagée (ressource du monde, lue par les outils MCP). Éteinte à la création.
@@ -315,6 +349,8 @@ impl Inner {
             self.write(Line::Hitch(hitch));
         }
         let program = values.get(Metric::RamProgramMb);
+        self.unnamed.compiling |= (values.get(Metric::Pipelines)).is_some_and(|n| n > 0.0);
+        let vram = values.get(Metric::VramMb);
         self.write(Line::Moment(Moment {
             t: round2(t),
             seconds: round2(t - start),
@@ -328,10 +364,9 @@ impl Inner {
         if let Some(mut ram) = facts.ram {
             self.last_memory = Some(t);
             let known: f64 = ram.iter().map(|h| h.mb).sum();
-            let rest = program.map_or(0.0, |p| p - known);
-            let rest = rest.max(0.0);
-            let base = self.base_mb.get_or_insert(rest).min(rest);
-            for (name, mb) in [(BASE_HOLDER, base), (UNKNOWN_HOLDER, rest - base)] {
+            // Sans la mémoire du programme, le point de départ attend le relevé suivant.
+            let parts = program.map(|p| self.unnamed.split((p - known).max(0.0)));
+            for (name, mb) in parts.into_iter().flatten() {
                 if mb >= 1.0 {
                     ram.push(Holder {
                         name: name.to_owned(),
@@ -341,6 +376,17 @@ impl Inner {
                 }
             }
             ram.sort_by(|a, b| b.mb.total_cmp(&a.mb));
+            // Ce que le programme occupe sur la carte sans passer par le moteur.
+            let listed: f64 = video.iter().map(|h| h.mb).sum();
+            let hidden = vram.map_or(0.0, |v| v - listed);
+            if listed > 0.0 && hidden >= 1.0 {
+                video.push(Holder {
+                    name: DRIVER_HOLDER.to_owned(),
+                    mb: round2(hidden),
+                    largest: Vec::new(),
+                });
+                video.sort_by(|a, b| b.mb.total_cmp(&a.mb));
+            }
             if let Some(worker) = &self.worker {
                 // Le prochain relevé aura la mémoire vidéo de maintenant.
                 worker.ask_video();

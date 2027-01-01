@@ -96,6 +96,9 @@ fn holder(name: &str, bytes: u64, items: Vec<(String, u64)>) -> Option<Holder> {
 /// Chemin court d'un fichier : à partir du dossier des assets. Une forme calculée par le moteur
 /// n'a pas de fichier : son origine est sa description (`{"gear":{…}}`).
 fn short(path: &str) -> String {
+    if path.is_empty() {
+        return "forme calculée".to_owned();
+    }
     if let Some(kind) = (path.strip_prefix("{\"")).and_then(|rest| rest.split('"').next()) {
         return format!("forme calculée ({kind})");
     }
@@ -430,12 +433,15 @@ fn video_holders(allocations: impl IntoIterator<Item = (String, u64)>) -> Vec<Ho
 pub fn watch_gpu(recorder: &BlackBox, gpu: &GpuContext) {
     let device = gpu.device.clone();
     let probe: VideoProbe = Arc::new(move || {
-        let report = device.generate_allocator_report();
-        video_holders(
-            (report.into_iter())
-                .flat_map(|r| r.allocations)
-                .map(|a| (a.name, a.size)),
-        )
+        let Some(report) = device.generate_allocator_report() else {
+            return Vec::new();
+        };
+        // La mémoire se demande au pilote par gros blocs, remplis ensuite peu à peu.
+        let spare = (report.total_reserved_bytes).saturating_sub(report.total_allocated_bytes);
+        let mut held = video_holders(report.allocations.into_iter().map(|a| (a.name, a.size)));
+        held.extend(holder("réservé d'avance, libre", spare, Vec::new()));
+        held.sort_by(|a, b| b.mb.total_cmp(&a.mb));
+        held
     });
     recorder.set_gpu(&gpu.adapter_name(), probe);
 }
@@ -447,6 +453,7 @@ mod tests {
     #[test]
     fn what_holds_memory_has_a_readable_name() {
         assert_eq!(short("/jeu/assets/models/a.glb"), "models/a.glb");
+        assert_eq!(short(""), "forme calculée");
         assert_eq!(short(r#"{"gear":{"teeth":85}}"#), "forme calculée (gear)");
     }
 
