@@ -193,9 +193,12 @@ impl Replicator<'_> {
             .is_some_and(|t| t.fine != Vec3::ZERO);
         let header = DELTA_HEADER_BYTES + if far { OWN_FINE_BYTES } else { 0 };
         let fixed = PACKET_OVERHEAD + header + control_len;
+        // Véhicule conduit : sans lui, l'état joint à chaque instantané ne sert à rien.
+        let driven = control.as_ref().map(|c| c.net_id);
         if optimized {
             // Phase 35 : les apparitions attendent leur tour (les plus proches d'abord) au
-            // lieu d'arriver toutes d'un coup ; seul le joueur local apparaît tout de suite.
+            // lieu d'arriver toutes d'un coup ; seuls le joueur local et le véhicule qu'il
+            // conduit apparaissent tout de suite.
             for net_id in entering.drain(..) {
                 if net_id == viewer_id {
                     viewer.pending.insert(0, net_id);
@@ -212,11 +215,12 @@ impl Replicator<'_> {
             };
             viewer.spawns.refill(
                 &mut viewer.budget,
+                self.tick_rate,
                 per_tick - fixed as f64,
                 share,
                 !viewer.pending.is_empty(),
             );
-            entering = self.pick_spawns(viewer_id, viewer, my_position, cell);
+            entering = self.pick_spawns(viewer_id, driven, viewer, my_position, cell);
         }
         // Phase 110 : une voiture apparaît avec ses roues et ses phares, dans le même lot.
         let entering = self.links.with_family(entering, |id| {
@@ -396,6 +400,7 @@ impl Replicator<'_> {
     fn pick_spawns(
         &self,
         viewer_id: u32,
+        driven: Option<u32>,
         viewer: &mut Viewer,
         my_position: Vec2,
         cell: Cell,
@@ -412,15 +417,16 @@ impl Replicator<'_> {
             let Some(t) = tracked.get(id).filter(|_| !known.contains_key(id)) else {
                 return false;
             };
-            let distance = if *id == viewer_id {
+            let distance = if *id == viewer_id || Some(*id) == driven {
                 -1.0
             } else if !t.in_view(cell, second, LEAVE_RADIUS) {
                 return false;
             } else if self.everywhere.contains(id) {
                 // Une voie ferrée sert à prédire le train qu'on conduit, un vaisseau porte
-                // la cabine où l'on marche : ils passent avant
-                // le décor, même si leur repère est loin.
-                0.0
+                // la cabine où l'on marche : ils passent avant le décor, même si leur repère
+                // est loin. Un conducteur les reçoit avec son véhicule : sans sa voie, son
+                // train se corrigerait à chaque instantané.
+                if driven.is_some() { -1.0 } else { 0.0 }
             } else {
                 t.position.distance(my_position)
             };
@@ -428,9 +434,9 @@ impl Replicator<'_> {
             true
         });
         let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
-        // Le joueur lui-même n'attend jamais.
-        let myself = usize::from(by_distance.iter().any(|(_, id)| *id == viewer_id));
-        let count = viewer.spawns.allowed().max(myself);
+        // Le joueur lui-même et le véhicule qu'il conduit n'attendent jamais.
+        let urgent = by_distance.iter().filter(|(d, _)| *d < 0.0).count();
+        let count = viewer.spawns.allowed().max(urgent);
         if by_distance.len() > count {
             by_distance.select_nth_unstable_by(count, order);
             by_distance.truncate(count);
