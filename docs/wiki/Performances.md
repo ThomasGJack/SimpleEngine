@@ -121,6 +121,19 @@ Mettre un serveur en ligne avec Docker prend 13 s quand l'image est déjà const
 
 **Dans une fenêtre de jeu,** la variable d'environnement `SE_FPS_OVERLAY=1` affiche les images par seconde.
 
+## Voir ce que le moteur ne dessine pas
+
+Le moteur ne dessine pas ce qui est derrière la caméra, caché derrière un mur ou trop petit pour se voir. Pour le voir de tes yeux, clique sur l'œil à droite de la vue 3D, ou choisis **Affichage > Montrer ce que le moteur dessine**. La caméra est figée, son champ apparaît en traits bleus, et tu te promènes autour :
+
+- en **rouge**, ce qui est hors du champ ;
+- en **jaune**, ce qui est caché derrière autre chose ;
+- en **violet**, ce qui est trop petit ;
+- **Retirés** enlève tout cela : il reste ce que le moteur dessine.
+
+La légende donne la part des triangles évités. Pendant une partie, **Suivre la caméra du jeu** montre le tri en direct. Avec une IA : « montre-moi ce que le moteur ne dessine pas » (outil `culling_show`).
+
+Les foules, l'herbe et les essaims ont leur propre tri, que cette vue ne colore pas.
+
 ## Régler les graphismes tout seul
 
 Demande à ton IA « fais tourner mon jeu à 60 images par seconde » (`auto_tune`), ou ouvre le menu de la qualité de l'image dans l'éditeur et choisis 30, 60 ou 120 images par seconde. Chez le joueur, le bouton **Régler pour mon PC** est dans les options graphiques, pour la limite d'images choisie.

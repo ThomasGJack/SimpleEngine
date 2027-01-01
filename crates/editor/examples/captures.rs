@@ -7,6 +7,8 @@
 //! `--film FICHIER` écrit à la place une visite animée, en images RGBA brutes à 30 par seconde
 //! (à donner à ffmpeg : `-f rawvideo -pix_fmt rgba -s 1440x900 -r 30`). `--promenade FICHIER`
 //! filme de même les déplacements dans la vue 3D, et affiche à quelle seconde commence chacun.
+//! `--tri FICHIER` filme « Ce que le moteur dessine » dans une ville générée, et enregistre une image
+//! par étape dans DOSSIER ; `--tri images` : les images seules.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -241,6 +243,98 @@ fn stroll(shots: &Shots, path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Le joueur de la ville filmée, à hauteur d'yeux : il regarde à `turn` radians du nord.
+fn player(editor: &mut HeadlessEditor, id: u64, (x, z): (f32, f32), turn: f32) -> Result<()> {
+    let target = [x + turn.sin() * 10.0, 1.9, z - turn.cos() * 10.0];
+    let place = serde_json::json!({
+        "id": id, "component": "Camera3d",
+        "value": { "fov": 65, "far": 600, "target": target }
+    });
+    let done = editor.state.run_tool("set_component", place);
+    done.map(|_| ()).map_err(|e| anyhow!(e))
+}
+
+/// « Ce que le moteur dessine » : une ville vue du joueur, puis d'au-dessus.
+fn sorting(shots: &Shots, path: &str) -> Result<()> {
+    let error = |e: String| anyhow!(e);
+    let mut editor = shots.open()?;
+    let state = &mut editor.state;
+    state
+        .create_project("Petite ville", &shots.dir, "collecte-3d")
+        .map_err(error)?;
+    state.new_scene();
+    // Le milieu d'une rue, entre deux rangées d'immeubles.
+    let spot = (-25.0_f32, 60.0_f32);
+    let tools = [
+        (
+            "set_render_quality",
+            serde_json::json!({ "quality": "low" }),
+        ),
+        (
+            "city_generate",
+            serde_json::json!({ "params": { "seed": 7, "size": [220, 220], "floors": [2, 5] } }),
+        ),
+        (
+            "create_entity",
+            serde_json::json!({
+                "name": "Joueur",
+                "components": {
+                    "Transform3d": { "translation": [spot.0, 1.7, spot.1] },
+                    "Camera3d": {}
+                }
+            }),
+        ),
+    ];
+    for (tool, args) in tools {
+        state.run_tool(tool, args).map_err(error)?;
+    }
+    let world = &mut state.engine.world;
+    let mut named = world.query::<(&se_command::EntityId, &se_ecs::Name)>();
+    let found = named.iter(world).find(|(_, n)| n.0 == "Joueur");
+    let id = found.context("pas de joueur")?.0.0;
+    player(&mut editor, id, spot, 0.0)?;
+    editor.viewport.orbit = None;
+    editor.frames(20).map_err(error)?;
+    editor.state.selected = None;
+    println!("vue : {:?}", editor.ui.viewport_rect);
+    let center = editor.ui.viewport_rect.center();
+    let file = if path == "images" { "/dev/null" } else { path };
+    let mut film = Film {
+        editor,
+        out: std::io::BufWriter::new(std::fs::File::create(file)?),
+        pointer: center,
+    };
+    let long = |count: u32| if path == "images" { 1 } else { count };
+    let orbit = |film: &mut Film, by: f32, count: u32| -> Result<()> {
+        for _ in 0..long(count) {
+            if let Some(orbit) = &mut film.editor.viewport.orbit {
+                orbit.yaw += by / long(count) as f32;
+            }
+            film.roll(1)?;
+        }
+        Ok(())
+    };
+    film.roll(long(40))?;
+    shots.save(&mut film.editor, "tri-1-joueur")?;
+    film.press("Montrer ce que le moteur dessine", 20)?;
+    orbit(&mut film, 1.2, 110)?;
+    shots.save(&mut film.editor, "tri-2-couleurs")?;
+    film.press("Retirés", 20)?;
+    orbit(&mut film, -1.2, 110)?;
+    shots.save(&mut film.editor, "tri-3-retires")?;
+    film.press("Suivre la caméra du jeu", 20)?;
+    for i in 0..long(150) {
+        let turn = (i + 1) as f32 / long(150) as f32 * std::f32::consts::TAU;
+        player(&mut film.editor, id, spot, turn)?;
+        film.roll(1)?;
+        if i == long(150) / 3 {
+            shots.save(&mut film.editor, "tri-4-suivi")?;
+        }
+    }
+    film.out.flush()?;
+    Ok(())
+}
+
 /// Bouton de la souris et touche maintenus.
 type Hold = (Option<egui::PointerButton>, Option<egui::Key>);
 
@@ -403,9 +497,10 @@ fn main() -> Result<()> {
     };
     std::fs::create_dir_all(&shots.out)?;
     std::fs::create_dir_all(&shots.dir)?;
-    let done = match (value("--film"), value("--promenade")) {
-        (Some(path), _) => film(&shots, path),
-        (_, Some(path)) => stroll(&shots, path),
+    let done = match (value("--film"), value("--promenade"), value("--tri")) {
+        (Some(path), ..) => film(&shots, path),
+        (_, Some(path), _) => stroll(&shots, path),
+        (.., Some(path)) => sorting(&shots, path),
         _ => run(&shots, &prefs),
     };
     let _ = std::fs::remove_dir_all(Path::new(&shots.dir));

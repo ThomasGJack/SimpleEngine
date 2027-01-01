@@ -4465,3 +4465,15 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Montrer ce que le moteur dessine (1er janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Le tri montré | Refait à part pour la caméra observée, avec la même grille, les mêmes seuils et le même test d'occlusion | L'image du jeu ne change pas et ne coûte rien de plus quand la vue est fermée. Un test compare le bilan aux compteurs de l'image. |
+| Deux présentations | « En couleurs » (rouge hors du champ, jaune caché, violet trop petit) et « Retirés » | La première explique pourquoi, la seconde montre ce qui reste. |
+| Caméra observée | Figée, ou celle du jeu suivie en direct | Figée pour regarder en détail, suivie pour voir la ville apparaître et disparaître. |
+| Pendant une partie | La souris est à la vue, le clavier reste au jeu, sauf si le jeu tient la souris | On peut conduire et regarder le tri en même temps. |
+| Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
+| Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
+| Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |

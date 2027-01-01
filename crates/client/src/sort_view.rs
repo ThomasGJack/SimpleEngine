@@ -17,7 +17,7 @@ use se_render::{
 /// Couleur (linéaire) des objets hors du champ.
 pub const OUTSIDE: [f32; 3] = [0.75, 0.05, 0.07];
 /// Couleur des objets cachés par d'autres.
-pub const HIDDEN: [f32; 3] = [0.95, 0.36, 0.02];
+pub const HIDDEN: [f32; 3] = [0.9, 0.48, 0.02];
 /// Couleur des objets trop petits.
 pub const SMALL: [f32; 3] = [0.42, 0.12, 0.85];
 /// Couleur de la caméra observée et de son champ.
@@ -44,7 +44,7 @@ pub enum Watched {
 /// Ce que deviennent les objets non dessinés.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Left {
-    /// Peints : rouge hors du champ, orange caché, violet trop petit.
+    /// Peints : rouge hors du champ, jaune caché, violet trop petit.
     #[default]
     Colored,
     /// Retirés : il ne reste que ce que la caméra observée fait dessiner.

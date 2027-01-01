@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Voir ce que le moteur ne dessine pas.** Le bouton en forme d'œil de la vue 3D fige la caméra et te laisse voler autour : ce qui est hors du champ est rouge, ce qui est caché derrière un mur est jaune, ce qui est trop petit est violet, ou tout cela disparaît. Une légende donne la part des triangles évités. Marche aussi pendant une partie, en suivant la caméra du jeu, et par l'outil MCP `culling_show`.
 - **Des dossiers dans le panneau Fichiers.** Images, sons, scripts et scènes se rangent en dossiers au lieu de s'afficher en un seul bloc : créer, renommer, glisser un ou plusieurs fichiers, supprimer un dossier vide. Les scènes et les scripts suivent, et Ctrl+Z remet tout en place.
 - **« Range mon projet »** : le bouton **Ranger** ou l'outil MCP `asset_organize` met chaque fichier dans le bon dossier, avec un aperçu avant. L'IA crée aussi ses propres dossiers (`asset_folders`, `asset_folder_create`, `asset_folder_delete`) et y déplace des fichiers (`asset_move`).
 - **Un feu qui brûle comme un vrai (phase 191).** Hauteur des flammes, chaleur, vitesse de montée et battements suivent les lois mesurées en laboratoire, du feu de camp au feu de 300 kW, sans rien régler. « Allume un feu de camp et vérifie-le » : outil MCP `fire_check`, bouton **Comparer aux vrais feux** de l'éditeur, `heat.fire_profile` en Luau. Douze feux à la fois au lieu de huit.
