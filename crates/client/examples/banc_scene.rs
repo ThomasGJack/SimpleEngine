@@ -884,23 +884,19 @@ impl Live {
 
     /// Durée à l'écran (ms) de chaque image suivie par la carte : sans synchronisation verticale,
     /// une image se montre quand la carte la finit. Le processeur, lui, remet parfois deux images
-    /// coup sur coup puis attend, sans que l'écran le voie. `last` : fin de l'image d'avant.
+    /// coup sur coup puis attend, sans que l'écran le voie. Rend celles de `before`, puis les
+    /// suivantes ; la première d'entre elles compte depuis la fin de la dernière de `before`.
     /// Une image non suivie allonge la suivante : l'écart n'est jamais caché.
-    fn on_screen(&self, mut last: Option<f64>) -> Vec<f64> {
-        let mut times = Vec::new();
-        for card in self.notes.iter().filter_map(|n| self.cards.get(&n.image)) {
-            if let Some(last) = last {
-                times.push(card.end_ms - last);
+    fn on_screen(&self, before: &[Note]) -> [Vec<f64>; 2] {
+        let mut last: Option<f64> = None;
+        [before, &self.notes].map(|notes| {
+            let mut times = Vec::new();
+            for card in notes.iter().filter_map(|n| self.cards.get(&n.image)) {
+                times.extend(last.map(|last| card.end_ms - last));
+                last = Some(card.end_ms);
             }
-            last = Some(card.end_ms);
-        }
-        times
-    }
-
-    /// Fin sur la carte (ms) de la dernière image suivie.
-    fn last_end(&self) -> Option<f64> {
-        let mut cards = self.notes.iter().rev();
-        cards.find_map(|n| Some(self.cards.get(&n.image)?.end_ms))
+            times
+        })
     }
 
     fn card(&self, i: usize) -> String {
@@ -1137,8 +1133,8 @@ struct Surge {
     cases: std::vec::IntoIter<(&'static str, Counts)>,
     case: Option<(&'static str, Counts)>,
     before: Vec<f64>,
-    /// Les mêmes images à l'écran, et la fin de la dernière sur la carte.
-    shown_before: (Vec<f64>, Option<f64>),
+    /// Ce que le rendu dit des mêmes images : la carte finit les dernières après le double.
+    notes_before: Vec<Note>,
     /// Temps mis à ajouter les objets, compris dans l'image qui suit.
     added: Duration,
     /// Mode `image` : ce que le rendu dit de chaque image.
@@ -1228,7 +1224,7 @@ impl Surge {
             cases: cases.into_iter(),
             case: None,
             before: Vec::new(),
-            shown_before: (Vec::new(), None),
+            notes_before: Vec::new(),
             added: Duration::ZERO,
             profile: (options.mode == "image").then(Profile::default),
             options,
@@ -1322,11 +1318,10 @@ impl Surge {
             }
             Stage::Before(since) if since.elapsed() >= length => {
                 self.before = std::mem::take(&mut live.times);
-                self.shown_before = (live.on_screen(None), live.last_end());
+                self.notes_before = std::mem::take(&mut live.notes);
                 live.moments.clear();
                 live.parts.clear();
                 live.leads.clear();
-                live.notes.clear();
                 match self.case {
                     Some((_, to)) => {
                         live.beside = 0;
@@ -1346,15 +1341,18 @@ impl Surge {
             Stage::After(since) if since.elapsed() >= length => {
                 if let (Some((name, _)), Some(budget)) = (self.case, self.budget) {
                     report(name, f64::from(budget), &self.before, &live.times);
-                    let (before, last) = &self.shown_before;
-                    let shown = live.on_screen(*last);
+                    let [before, shown] = live.on_screen(&self.notes_before);
                     println!(
                         "{:<12} {} images suivies sur la carte, sur {}",
                         "",
                         shown.len(),
                         live.times.len()
                     );
-                    report("  à l'écran", f64::from(budget), before, &shown);
+                    report("  à l'écran", f64::from(budget), &before, &shown);
+                    let longest = shown.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1));
+                    if let Some((i, ms)) = longest {
+                        println!("{:<12} la plus longue à l'écran : n° {i}, {ms:.2} ms", "");
+                    }
                     let long = |moment: Moment| {
                         let images = live.times.iter().zip(&live.moments);
                         let of = images.filter(|(_, m)| **m == moment);
