@@ -17,5 +17,5 @@ accesskit_consumer = "0.39.3"
 atspi-common = { version = "0.13", path = "../atspi-common", default-features = false }
 phf = { version = "0.14.0", features = ["macros"] }
 serde = "1.0"
-zbus = { version = "6.10", default-features = false }
+zbus = { version = "6.12", default-features = false }
 

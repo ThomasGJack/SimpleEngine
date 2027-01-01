@@ -19,5 +19,5 @@ async-channel = "2.1.1"
 atspi = { package = "atspi-common", version = "0.13", path = "../atspi-common" }
 futures-util = "0.3.27"
 serde = "1.0"
-zbus = { version = "6.10", default-features = false, features = ["default-rt", "proxy", "service"] }
+zbus = { version = "6.12", default-features = false, features = ["default-rt", "proxy", "service"] }
 
