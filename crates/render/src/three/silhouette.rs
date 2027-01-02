@@ -28,7 +28,6 @@ const CAUTION: f32 = 2.0;
 pub(super) fn is_solid(model: &ModelData, mesh: &MeshData) -> bool {
     mesh.skin.is_empty()
         && mesh.morph_targets.is_empty()
-        && mesh.bend().is_none()
         && model.materials.get(mesh.material).is_some_and(|m| {
             m.maps.nature == Nature::None
                 && !m.maps.see_through()

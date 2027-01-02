@@ -199,6 +199,8 @@ pub(crate) struct Caster {
     pub signature: u64,
     /// Triangles dessinés.
     pub weight: f32,
+    /// Rangé par cases ([`super::cells`]) : un morceau n'en dessine que sa part.
+    pub split: bool,
 }
 
 /// Morceau d'une carte à redessiner.
@@ -316,7 +318,7 @@ impl PageMap {
         if !rough.is_empty() && redraw == Redraw::Together {
             return whole(known, signatures);
         }
-        let count = Cost::new(casters, &touched);
+        let count = Cost::new(window.page, casters, &touched);
         let (rects, cost) = count.regroup(rough);
         if cost >= count.of(&Rect::new([0, 0], [n as i32, n as i32])) {
             return whole(known, signatures);
@@ -378,21 +380,28 @@ impl PageMap {
 
 /// Estime ce que coûte un rectangle : ses carrés, et les triangles des objets qui le touchent.
 struct Cost {
-    casters: Vec<(Rect, f32)>,
+    /// Carrés touchés, triangles, et triangles par carré pour un objet rangé par cases.
+    casters: Vec<(Rect, f32, Option<f32>)>,
 }
 
 impl Cost {
-    fn new(casters: &[Caster], touched: &[Option<Rect>]) -> Self {
+    fn new(page: f32, casters: &[Caster], touched: &[Option<Rect>]) -> Self {
         let every = casters.len().div_ceil(SAMPLE).max(1);
         let casters = (casters.iter().zip(touched).step_by(every))
-            .filter_map(|(c, t)| Some(((*t)?, c.weight * every as f32)))
+            .filter_map(|(c, t)| {
+                let weight = c.weight * every as f32;
+                let side = (c.sphere.radius * 2.0 / page).max(1.0);
+                Some(((*t)?, weight, c.split.then(|| weight / (side * side))))
+            })
             .collect();
         Self { casters }
     }
 
     fn of(&self, rect: &Rect) -> f32 {
-        let drawn = self.casters.iter().filter(|(t, _)| t.meets(rect));
-        rect.area() as f32 * PAGE_COST + drawn.map(|(_, w)| w).sum::<f32>()
+        let area = rect.area() as f32;
+        let drawn = self.casters.iter().filter(|(t, ..)| t.meets(rect));
+        let drawn = drawn.map(|(_, all, each)| each.map_or(*all, |each| all.min(each * area)));
+        area * PAGE_COST + drawn.sum::<f32>()
     }
 
     /// Réunit les rectangles tant que cela fait moins à dessiner : deux voisins font souvent
@@ -584,6 +593,7 @@ mod tests {
             },
             signature,
             weight: 500.0,
+            split: false,
         }
     }
 

@@ -57,7 +57,8 @@ impl Renderer3d {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
-            for mesh in model.level(g.lod).iter().filter(|m| !m.see_through) {
+            let meshes = model.level(g.lod).iter().enumerate();
+            for (index, mesh) in meshes.filter(|(_, m)| !m.see_through) {
                 // Une matière découpée n'a sa vraie forme que si sa texture est lue.
                 if mesh.cut && !materials {
                     if let (Some([plain, skinned]), Some(material), Some(detail)) = (
@@ -95,6 +96,14 @@ impl Renderer3d {
                     pass.set_bind_group(1, material, &[]);
                 }
                 pass.set_vertex_buffer(0, mesh.vertices.all());
+                let parts = g.parts.iter().find(|(i, _)| *i == index);
+                if let (Some((_, parts)), Some((_, sorted))) = (parts, &mesh.cells) {
+                    pass.set_index_buffer(sorted.slice(..), wgpu::IndexFormat::Uint32);
+                    for part in parts {
+                        pass.draw_indexed(part.clone(), 0, g.range.clone());
+                    }
+                    continue;
+                }
                 pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
             }

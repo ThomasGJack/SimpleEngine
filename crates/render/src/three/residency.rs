@@ -35,6 +35,8 @@ pub struct ModelNeed {
     pub visible: bool,
     /// Demi-diamètre maximal à l'écran (pixels) parmi ses instances vues ou proches.
     pub pixels: f32,
+    /// Pixels d'écran que couvre un mètre du modèle, au plus près de la caméra.
+    pub per_meter: f32,
 }
 
 /// Action décidée par le planificateur.
@@ -64,8 +66,9 @@ struct Slot {
     mesh_bytes: u64,
     /// Octets de toutes les textures, par niveau (indice = niveau).
     tex_bytes: Vec<u64>,
-    /// Plus grand côté de texture au niveau 0 (0 = pas de texture).
-    tex_side: u32,
+    /// Pixels d'image par mètre du modèle au niveau 0, pour son image la plus fine (0 = pas de
+    /// texture).
+    density: f32,
     /// Niveau résident ; `None` = déchargé.
     resident: Option<u8>,
     /// Dernière fois (s) où le modèle était vu ou proche.
@@ -89,14 +92,13 @@ impl Slot {
         self.tex_bytes.len().saturating_sub(1) as u8
     }
 
-    /// Niveau de texture voulu pour `pixels` de demi-diamètre à l'écran : une texture
-    /// garde au moins deux texels par pixel couvert.
-    fn wanted_level(&self, pixels: f32) -> u8 {
-        if self.tex_side == 0 || self.tex_bytes.len() <= 1 {
+    /// Niveau de texture voulu pour `per_meter` pixels d'écran par mètre : le plus réduit qui
+    /// garde au moins un pixel d'image par pixel d'écran.
+    fn wanted_level(&self, per_meter: f32) -> u8 {
+        if self.density <= 0.0 || self.tex_bytes.len() <= 1 {
             return 0;
         }
-        let needed = (pixels.max(1.0) * 4.0).max(MIN_STREAMED_SIDE as f32);
-        let ratio = self.tex_side as f32 / needed;
+        let ratio = self.density / per_meter.max(1e-3);
         let level = if ratio > 1.0 {
             ratio.log2().floor()
         } else {
@@ -130,6 +132,8 @@ pub struct StreamingStats {
     pub peak_mb: f32,
     /// Ce qu'occuperaient tous les modèles à pleine résolution, en Mo.
     pub full_mb: f32,
+    /// Ce que l'écran peut montrer des modèles vus ou proches, en Mo.
+    pub useful_mb: f32,
     /// Modèles suivis.
     pub models: u32,
     /// Modèles en mémoire vidéo.
@@ -170,7 +174,7 @@ impl ResidencyPlanner {
     /// `tex_bytes[l]` = octets de ses textures au niveau `l` (au moins un élément).
     pub fn add(
         &mut self,
-        (mesh_bytes, tex_bytes, tex_side): (u64, Vec<u64>, u32),
+        (mesh_bytes, tex_bytes, density): (u64, Vec<u64>, f32),
         pinned: bool,
         resident: bool,
     ) -> u32 {
@@ -183,7 +187,7 @@ impl ResidencyPlanner {
             pinned,
             mesh_bytes,
             tex_bytes,
-            tex_side,
+            density,
             resident: (resident || pinned).then_some(0),
             last_seen: f64::NEG_INFINITY,
             coarsened_at: f64::NEG_INFINITY,
@@ -246,6 +250,7 @@ impl ResidencyPlanner {
                 Some(old) => ModelNeed {
                     visible: old.visible || need.visible,
                     pixels: old.pixels.max(need.pixels),
+                    per_meter: old.per_meter.max(need.per_meter),
                 },
                 None => need,
             });
@@ -301,7 +306,7 @@ impl ResidencyPlanner {
             .enumerate()
             .filter_map(|(i, s)| {
                 let need = s.need?;
-                let target = s.wanted_level(need.pixels);
+                let target = s.wanted_level(need.per_meter);
                 let missing = match s.resident {
                     None => true,
                     Some(l) => l > target && now - s.coarsened_at >= SETTLE_SECONDS,
@@ -389,6 +394,10 @@ impl ResidencyPlanner {
             budget_mb: limits.budget as f32 / MB,
             resident_mb: total as f32 / MB,
             full_mb: self.slots.iter().map(|s| s.bytes_at(Some(0))).sum::<u64>() as f32 / MB,
+            useful_mb: (self.slots.iter())
+                .filter_map(|s| Some(s.bytes_at(Some(s.wanted_level(s.need?.per_meter)))))
+                .sum::<u64>() as f32
+                / MB,
             models: self.slots.len() as u32,
             uploaded_mb: uploaded as f32 / MB,
             over_budget,
@@ -399,7 +408,7 @@ impl ResidencyPlanner {
                 Some(l) => {
                     stats.resident_models += 1;
                     if let Some(need) = s.need
-                        && *l > s.wanted_level(need.pixels)
+                        && *l > s.wanted_level(need.per_meter)
                     {
                         stats.degraded_models += 1;
                     }
@@ -445,7 +454,7 @@ impl ResidencyPlanner {
                     candidates.push((0, s.last_seen, i as u32, None));
                 }
                 Some(need) => {
-                    let target = s.wanted_level(need.pixels);
+                    let target = s.wanted_level(need.per_meter);
                     if l < target {
                         // Plus fin que nécessaire : réduire sans perte visible.
                         candidates.push((1, f64::from(need.pixels), i as u32, Some(target)));
@@ -594,6 +603,7 @@ mod tests {
         ModelNeed {
             visible: true,
             pixels,
+            per_meter: pixels * 4.0,
         }
     }
 
@@ -601,7 +611,7 @@ mod tests {
     fn planner(n: usize) -> ResidencyPlanner {
         let mut p = ResidencyPlanner::default();
         for _ in 0..n {
-            p.add((100, vec![400, 100, 25], 256), false, true);
+            p.add((100, vec![400, 100, 25], 256.0), false, true);
         }
         p
     }
@@ -724,8 +734,8 @@ mod tests {
     fn a_visible_model_always_shows_even_when_nothing_fits() {
         // Onze modèles vus de 200 octets à leur taille à l'écran, et un douzième jamais vu.
         let mut p = planner(10);
-        p.add((1000, vec![400, 100, 25], 256), false, true);
-        p.add((100, vec![400, 100, 25], 256), false, false);
+        p.add((1000, vec![400, 100, 25], 256.0), false, true);
+        p.add((100, vec![400, 100, 25], 256.0), false, false);
         let mut now = 10.0;
         for turn in 0..10 {
             for model in (0..10).chain([11]) {
@@ -769,8 +779,8 @@ mod tests {
     fn wanted_level_follows_screen_size() {
         let p = planner(1);
         let s = &p.slots[0];
-        assert_eq!(s.wanted_level(1000.0), 0);
-        assert_eq!(s.wanted_level(32.0), 1); // 256 / 128 = 2 → niveau 1
+        assert_eq!(s.wanted_level(4000.0), 0);
+        assert_eq!(s.wanted_level(128.0), 1); // 256 / 128 = 2 → niveau 1
         assert_eq!(s.wanted_level(1.0), 2); // plafonné au dernier niveau
     }
 

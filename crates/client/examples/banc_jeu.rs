@@ -383,10 +383,12 @@ fn main() -> Result<()> {
             }
             if frame + 1 == o.warmup + o.frames {
                 memory = format!(
-                    "modèles : {:.0} Mo sur {:.0} Mo permis, {:.0} Mo pour tout garder ; {} envois et {} retraits pendant la mesure",
+                    "modèles : {:.0} Mo sur {:.0} Mo permis, {:.0} Mo pour tout garder, {:.0} Mo utiles à cette vue, {} modèles flous ; {} envois et {} retraits pendant la mesure",
                     streaming.resident_mb,
                     streaming.budget_mb,
                     streaming.full_mb,
+                    streaming.useful_mb,
+                    streaming.degraded_models,
                     streaming.loads_total - moved.0,
                     streaming.evictions_total - moved.1
                 );

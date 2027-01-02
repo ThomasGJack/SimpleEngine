@@ -4,6 +4,9 @@ use std::sync::OnceLock;
 
 use super::*;
 
+/// Marge sur la finesse demandée aux textures.
+const EDGE: f32 = 1.5;
+
 /// Mémoire d'un modèle chargé.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelMemory {
@@ -59,6 +62,7 @@ impl Renderer3d {
                 *image = image.light();
             }
             ModelSource {
+                fineness: Fineness::of(model),
                 pyramids: data.images.iter().map(|_| OnceLock::new()).collect(),
                 owned: (data.images.iter())
                     .map(|i| self.shared_images.count(i))
@@ -66,26 +70,22 @@ impl Renderer3d {
                 data,
             }
         });
-        let side = model
-            .images
-            .iter()
-            .map(|i| i.width().max(i.height()))
-            .max()
-            .unwrap_or(0);
+        let density = source.as_ref().map_or(0.0, |s| s.fineness.density);
         let tex = match &source {
             Some(src) => src.texture_bytes(features),
             None => vec![image_bytes(&model.images, &MapUses::new(model), features)],
         };
         let pinned = source.is_none();
         self.residency
-            .add((mesh_bytes(model), tex, side), pinned, resident);
+            .add((mesh_bytes(model), tex, density), pinned, resident);
         self.sources.push(source);
     }
 
     /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU.
     pub(super) fn track_pinned(&mut self, features: wgpu::Features, model: &ModelData) {
         let tex = vec![image_bytes(&model.images, &MapUses::new(model), features)];
-        self.residency.add((mesh_bytes(model), tex, 0), true, true);
+        self.residency
+            .add((mesh_bytes(model), tex, 0.0), true, true);
         self.sources.push(None);
     }
 
@@ -103,6 +103,23 @@ impl Renderer3d {
             let d = (s.center.distance(eye) - s.radius).max(0.05);
             focal * s.radius.max(0.0) / d
         };
+        let models = &self.models;
+        // Bords de l'image, réglage d'échelle et lissage demandent un peu plus que le centre.
+        let sharp = focal * EDGE;
+        let per_meter = |instance: &ModelInstance, s: &Sphere| {
+            let m = &instance.transform;
+            let mut d = s.center.distance(eye) - s.radius;
+            // Un décor long a une grande sphère : sa boîte dit mieux s'il est proche.
+            if d < s.radius
+                && let Some(model) = models.get(instance.model.0 as usize)
+                && model.skeleton.is_none()
+            {
+                let (lo, hi) = world_box(m, model.bounds);
+                d = d.max(eye.clamp(lo, hi).distance(eye));
+            }
+            let scale = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate().length());
+            sharp * scale.into_iter().fold(0.0, f32::max) / d.max(0.05)
+        };
         for &i in visible {
             let (Some(instance), Some(sphere)) = (order.get(i as usize), spheres.get(i as usize))
             else {
@@ -113,6 +130,7 @@ impl Renderer3d {
                 ModelNeed {
                     visible: true,
                     pixels: pixels(sphere),
+                    per_meter: per_meter(instance, sphere),
                 },
             );
         }
@@ -126,6 +144,7 @@ impl Renderer3d {
                         ModelNeed {
                             visible: false,
                             pixels: pixels(sphere),
+                            per_meter: per_meter(instance, sphere),
                         },
                     );
                 }
@@ -246,7 +265,7 @@ impl Renderer3d {
                     |i| {
                         // Sans niveau réduit, les images suivantes se calculent à l'envoi.
                         (source.pyramids.get(i).and_then(OnceLock::get))
-                            .and_then(|p| p.get(level as usize..))
+                            .and_then(|p| p.get(source.fineness.level(i, level) as usize..))
                             .map_or_else(Vec::new, <[ImageData]>::to_vec)
                     },
                 )?;

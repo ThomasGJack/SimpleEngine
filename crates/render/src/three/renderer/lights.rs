@@ -1049,18 +1049,16 @@ impl Renderer3d {
                     let sphere = spheres[i as usize];
                     let instance = order[i as usize];
                     let model = models.get(instance.model.0 as usize);
-                    let weight = model.map_or(0.0, |m| {
-                        let level = m.level(lod.pick(
-                            m,
-                            (&instance.transform, &sphere),
-                            !draw_key(instance).0,
-                        ));
-                        level.iter().map(|m| m.index_count as f32 / 3.0).sum()
+                    let solid = !draw_key(instance).0;
+                    let level = model.map_or(&[][..], |m| {
+                        m.level(lod.pick(m, (&instance.transform, &sphere), solid))
                     });
+                    let weight = level.iter().map(|m| m.index_count as f32 / 3.0).sum();
                     let caster = Caster {
                         sphere,
                         signature,
                         weight,
+                        split: level.iter().any(|m| m.cells.is_some()),
                     };
                     (i, caster)
                 })

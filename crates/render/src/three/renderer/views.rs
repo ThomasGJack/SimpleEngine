@@ -23,6 +23,8 @@ pub(super) struct DrawGroup {
     /// Niveau de détail (0 = modèle complet, phase 92).
     pub(super) lod: u8,
     pub(super) range: std::ops::Range<u32>,
+    /// Maillages rangés par cases : ce que la vue en touche (rang du maillage, indices).
+    pub(super) parts: Vec<(usize, Vec<std::ops::Range<u32>>)>,
 }
 
 /// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
@@ -341,6 +343,7 @@ pub(super) fn groups_of(
                     opaque,
                     lod,
                     range: index..index + 1,
+                    parts: Vec::new(),
                 });
                 last_key = Some(key);
             }

@@ -38,12 +38,14 @@ use glam::{DVec3, Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period, image_time};
+use crate::three::cells::Cells;
 use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
 };
+use crate::three::fineness::Fineness;
 use crate::three::grains::{
     GrainFrame, GrainMatter, GrainPool, GrainRenderer, GrainRoom, GrainView,
 };
@@ -127,7 +129,7 @@ use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
 use model::*;
-pub use model::{MAX_MORPH_TARGETS, ModelPrep};
+pub use model::{MAX_MORPH_TARGETS, ModelPrep, PartDetail};
 pub(crate) use model::{MaterialUniform, upload_rgba_format};
 pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;

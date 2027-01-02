@@ -208,6 +208,8 @@ pub(super) struct GpuMesh {
     pub(super) vertices: Span,
     pub(super) indices: Span,
     pub(super) index_count: u32,
+    /// Grand maillage : ses cases, et ses indices rangés par case (ombres et sondes).
+    pub(super) cells: Option<(Cells, wgpu::Buffer)>,
     pub(super) material: usize,
     pub(super) skin: Option<wgpu::Buffer>,
     /// Tangentes et couleurs des sommets ; `None` : matière simple.
@@ -526,6 +528,26 @@ impl ModelPrep {
     }
 }
 
+/// Niveaux de détail et formes d'ombre d'une pièce ([`Renderer3d::load_part_model`]). Vide par
+/// défaut : toujours dessinée entière.
+#[derive(Default)]
+pub struct PartDetail {
+    lods: Vec<LodLevel>,
+    shapes: Vec<LodLevel>,
+}
+
+impl PartDetail {
+    /// Long pour un grand modèle : à calculer hors de l'image.
+    #[must_use]
+    pub fn new(model: &ModelData) -> Self {
+        let lods = build_lods(model, LodBuild::default());
+        Self {
+            shapes: silhouettes(model, &lods),
+            lods,
+        }
+    }
+}
+
 /// Sorte de modèle envoyé au GPU.
 pub(super) enum UploadKind {
     /// Modèle chargé par le jeu, avec sa préparation si elle est déjà faite.
@@ -536,7 +558,7 @@ pub(super) enum UploadKind {
     Dynamic(Option<ModelId>),
     /// Pièce d'un objet découpé, avec ses niveaux de détail déjà calculés, et le modèle
     /// dynamique dont elle prend les matériaux.
-    Part(Vec<LodLevel>, Option<ModelId>),
+    Part(PartDetail, Option<ModelId>),
     /// Chevelure (phase 193), dans l'emplacement donné s'il y en a un.
     Hair(Vec<LodLevel>, Option<ModelId>),
     /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
@@ -633,6 +655,8 @@ pub(super) struct PoseCache {
 /// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
 pub(super) struct ModelSource {
     pub(super) data: ModelData,
+    /// Niveau de chaque image pour un niveau du modèle.
+    pub(super) fineness: Fineness,
     /// Calculées la première fois que la mémoire vidéo manque.
     pub(super) pyramids: Vec<OnceLock<Arc<Vec<ImageData>>>>,
     /// Images dont la mémoire vidéo compte avec ce modèle, et non avec un autre.
@@ -647,7 +671,7 @@ impl ModelSource {
         Some(slot.get_or_init(|| shared.pyramid(image)))
     }
 
-    /// Image `index` au niveau `level` (le plus petit disponible au-delà).
+    /// Image `index` quand le modèle est au niveau `level` (la plus petite disponible au-delà).
     pub(super) fn image(
         &self,
         index: usize,
@@ -655,6 +679,7 @@ impl ModelSource {
         shared: &SharedImages,
     ) -> Option<&ImageData> {
         let base = self.data.images.get(index)?;
+        let level = self.fineness.level(index, level);
         if level == 0 {
             return Some(base);
         }
@@ -674,20 +699,28 @@ impl ModelSource {
                 continue;
             }
             let Some(&role) = uses.first.get(i) else {
-                roles.push((image.level_bytes(features, false), false));
+                roles.push((i, image.level_bytes(features, false), false));
                 continue;
             };
             let more = uses.more.iter().filter(|u| u.0 == i).map(|u| u.1);
             for role in std::iter::once(role).chain(more) {
-                roles.push((image.level_bytes(features, role == MapRole::Normal), true));
+                roles.push((
+                    i,
+                    image.level_bytes(features, role == MapRole::Normal),
+                    true,
+                ));
             }
         }
         // Toutes les images comptent, même celles d'un autre : les niveaux voulus en dépendent.
-        let count = self.data.images.iter();
-        let count = count.map(|i| i.level_bytes(features, false).len()).max();
+        let behind = |i: usize| usize::from(self.fineness.behind.get(i).copied().unwrap_or(0));
+        let count = self.data.images.iter().enumerate();
+        let count = count
+            .map(|(i, d)| d.level_bytes(features, false).len() + behind(i))
+            .max();
         (0..count.unwrap_or(1))
             .map(|level| {
-                let bytes = roles.iter().map(|(levels, mapped)| {
+                let bytes = roles.iter().map(|(image, levels, mapped)| {
+                    let level = level.saturating_sub(behind(*image));
                     let bytes = levels.get(level).or(levels.last()).copied().unwrap_or(0);
                     // Un tiers de plus pour les images réduites.
                     if *mapped { bytes * 4 / 3 } else { bytes }
@@ -1079,9 +1112,20 @@ impl RaySurfaces {
                 ..MaterialOverride::default()
             })
         });
+        // Une feuille bouge au vent et une découpe lit sa texture : dessinées entières.
+        let still = maps.nature == Nature::None && !see_through && !cut;
+        let cells = still.then(|| Cells::of(mesh)).flatten();
         GpuMesh {
             vertices,
             indices,
+            cells: cells.map(|(cells, indices)| {
+                let sorted = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.mesh_cells"),
+                    contents: bytemuck::cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+                (cells, sorted)
+            }),
             index_count: mesh.indices.len() as u32,
             material: mesh.material,
             skin: None,
@@ -1428,7 +1472,7 @@ impl Renderer3d {
 
     /// Pièce d'un objet découpé qui ne changera plus (roue, caisse) : comme
     /// [`Self::load_dynamic_model`] ou [`Self::load_dynamic_model_like`], avec ses niveaux de
-    /// détail `lods`, que [`crate::build_lods`] calcule sur un autre fil.
+    /// détail, que [`PartDetail::new`] calcule sur un autre fil.
     ///
     /// # Errors
     /// Voir [`Self::load_dynamic_model_like`].
@@ -1436,10 +1480,10 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         model: &ModelData,
-        lods: Vec<LodLevel>,
+        detail: PartDetail,
         like: Option<ModelId>,
     ) -> Result<ModelId, RenderError> {
-        self.upload_model(gpu, model, UploadKind::Part(lods, like))
+        self.upload_model(gpu, model, UploadKind::Part(detail, like))
     }
 
     /// Chevelure ou barbe (phase 193) ; `slot` : ancienne chevelure qui ne sert plus, remplacée.
@@ -1484,8 +1528,9 @@ impl Renderer3d {
                 prep = ready;
                 (None, None, Vec::new(), None)
             }
-            UploadKind::Part(lods, _) => {
-                levels = lods;
+            UploadKind::Part(detail, _) => {
+                levels = detail.lods;
+                shapes = detail.shapes;
                 (None, None, Vec::new(), None)
             }
             UploadKind::Hair(lods, slot) => {
@@ -1756,7 +1801,9 @@ impl Renderer3d {
         if let Some(rt) = self.rt.as_mut() {
             rt.tracer.remove_mesh((id.0, mesh));
         }
-        Some(&model.meshes.get(mesh)?.vertices.buffer)
+        let mesh = model.meshes.get_mut(mesh)?;
+        mesh.cells = None;
+        Some(&mesh.vertices.buffer)
     }
 
     /// Remplace les sommets du maillage `mesh` du modèle `id` (même nombre de sommets).
@@ -1807,6 +1854,9 @@ impl Renderer3d {
         if let Some(model) = self.models.get_mut(id.0 as usize) {
             model.revision = model.revision.wrapping_add(1);
             model.reshaped = true;
+            if let Some(mesh) = model.meshes.get_mut(mesh) {
+                mesh.cells = None;
+            }
             model.shapes.clear();
         }
         if let Some(rt) = self.rt.as_mut() {

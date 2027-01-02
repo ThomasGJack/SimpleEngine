@@ -442,7 +442,20 @@ impl Renderer3d {
                     start
                 }
             };
-            let groups = groups_of(order, keys, (list, lods), start);
+            let mut groups = groups_of(order, keys, (list, lods), start);
+            if v.kind != ViewKind::Main {
+                for g in groups.iter_mut().filter(|g| g.range.len() == 1) {
+                    let first = list.get((g.range.start - start) as usize);
+                    if let (Some(&i), Some(model)) = (first, self.models.get(g.model.0 as usize)) {
+                        let at = order[i as usize].transform;
+                        g.parts = (model.level(g.lod).iter().enumerate())
+                            .filter_map(|(k, m)| {
+                                Some((k, m.cells.as_ref()?.0.seen(&v.frustum, at)))
+                            })
+                            .collect();
+                    }
+                }
+            }
             if v.kind == ViewKind::Main {
                 profile.main_lod = lods.iter().filter(|&&l| l > 0).count() as u32;
             }
@@ -487,8 +500,12 @@ impl Renderer3d {
                     profile.shadow_culled += counts.outside + counts.small;
                     for g in &groups {
                         if let Some(model) = self.models.get(g.model.0 as usize) {
-                            let one: u64 = (model.level(g.lod).iter())
-                                .map(|m| u64::from(m.index_count / 3))
+                            let part = |k| g.parts.iter().find(|(i, _)| *i == k);
+                            let one: u64 = (model.level(g.lod).iter().enumerate())
+                                .map(|(k, m)| match part(k) {
+                                    Some((_, p)) => p.iter().map(|r| r.len() as u64 / 3).sum(),
+                                    None => u64::from(m.index_count / 3),
+                                })
                                 .sum();
                             profile.shadow_triangles += one * g.range.len() as u64;
                         }

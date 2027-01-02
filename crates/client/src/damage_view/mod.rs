@@ -26,8 +26,8 @@ use se_ecs::prelude::With;
 use se_ecs::world::World;
 use se_ecs::{EntityId, Model3d, Transform3d};
 use se_render::{
-    EmitterKind, GpuContext, LightProfileId, LodBuild, LodLevel, MaterialOverride, ModelData,
-    ModelId, ModelInstance, ParticleParams, ParticleSystem, Renderer3d, ShadingModel, build_lods,
+    EmitterKind, GpuContext, LightProfileId, MaterialOverride, ModelData, ModelId, ModelInstance,
+    PartDetail, ParticleParams, ParticleSystem, Renderer3d, ShadingModel,
 };
 use se_vehicle::damage::details::axles;
 use se_vehicle::damage::step::{WHEEL_TURN, body_box};
@@ -130,7 +130,7 @@ pub(crate) struct Seen<'a> {
 }
 
 /// Formes d'une voiture et leurs niveaux de détail.
-type Shapes = Vec<(Slot, ModelData, Vec<LodLevel>)>;
+type Shapes = Vec<(Slot, ModelData, PartDetail)>;
 /// Formes pliées d'une épave.
 type Folded = Vec<(Slot, ModelData)>;
 
@@ -253,8 +253,8 @@ fn open(path: &str, file: &Path) -> Option<(Arc<CarModel>, Shapes)> {
     let car = Arc::new(CarModel::new(data, layout, axles)?.with_rig(rig));
     let whole = (car.whole().into_iter())
         .map(|(slot, data)| {
-            let lods = build_lods(&data, LodBuild::default());
-            (slot, data, lods)
+            let detail = PartDetail::new(&data);
+            (slot, data, detail)
         })
         .collect();
     Some((car, whole))
@@ -429,8 +429,8 @@ impl CarViews {
                 Ok(Some(Some((car, shapes)))) => {
                     let mut whole = Vec::new();
                     let mut paint = None;
-                    for (slot, data, lods) in shapes {
-                        let Ok(id) = three.load_part_model(gpu, &data, lods, paint) else {
+                    for (slot, data, detail) in shapes {
+                        let Ok(id) = three.load_part_model(gpu, &data, detail, paint) else {
                             break;
                         };
                         paint.get_or_insert(id);
@@ -483,7 +483,8 @@ impl CarViews {
                 Ok(Some(wheels)) => {
                     let mut ids = [None; 4];
                     for (i, rim, data) in wheels {
-                        let id = three.load_part_model(gpu, &data, Vec::new(), Some(*paint));
+                        let id =
+                            three.load_part_model(gpu, &data, PartDetail::default(), Some(*paint));
                         ids[i] = id.ok().map(|id| (id, rim));
                     }
                     *soft = Soft::Ready(ids);
@@ -1030,8 +1031,11 @@ impl CarViews {
         if let Some(shown) = &shown {
             if self.ball.is_none() {
                 let ball = ModelData::builtin("@sphere");
-                self.ball =
-                    ball.and_then(|b| gpu.1.load_part_model(gpu.0, &b, Vec::new(), None).ok());
+                self.ball = ball.and_then(|b| {
+                    gpu.1
+                        .load_part_model(gpu.0, &b, PartDetail::default(), None)
+                        .ok()
+                });
             }
             let ball = self.ball;
             self.works.draw(
@@ -1069,7 +1073,11 @@ impl CarViews {
         }
         if self.ball.is_none() {
             let ball = ModelData::builtin("@sphere");
-            self.ball = ball.and_then(|b| three.load_part_model(gpu, &b, Vec::new(), None).ok());
+            self.ball = ball.and_then(|b| {
+                three
+                    .load_part_model(gpu, &b, PartDetail::default(), None)
+                    .ok()
+            });
         }
         let (Some(model), Some(base)) = (self.ball, scene.instances.get(row.place).copied()) else {
             return;
