@@ -36,12 +36,13 @@ pub fn pipelines_compiled() -> u32 {
     ALL.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn timed<T>(create: impl FnOnce() -> T) -> T {
+fn timed<T>(label: Option<&str>, create: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     #[cfg(not(target_arch = "wasm32"))]
     let _place = native::PLACES.take();
     let out = create();
     let ms = start.elapsed().as_secs_f32() * 1000.0;
+    println!("shader {} {ms:.0} ms", label.unwrap_or("-"));
     ALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     CREATED.with(|c| {
         let (count, total) = c.get();
@@ -96,7 +97,7 @@ pub(crate) fn render(
         cache: kept.as_ref().or(desc.cache),
         ..desc.clone()
     };
-    timed(|| device.create_render_pipeline(&desc))
+    timed(desc.label, || device.create_render_pipeline(&desc))
 }
 
 /// Crée un pipeline de calcul.
@@ -110,7 +111,7 @@ pub(crate) fn compute(
         cache: kept.as_ref().or(desc.cache),
         ..desc.clone()
     };
-    timed(|| device.create_compute_pipeline(&desc))
+    timed(desc.label, || device.create_compute_pipeline(&desc))
 }
 
 /// Exécute `a` et `b` en même temps si un cœur est libre. Le pilote compile sur le fil qui crée le
