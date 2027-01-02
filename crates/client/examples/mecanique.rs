@@ -11,7 +11,7 @@
 //! `plan.json` est une liste de vues : `{"name": "boite", "car": "propulsion" ou un .glb, "rpm":
 //! 900, "gear": 3, "gas": 0.2, "kmh": 40, "steer": 0, "equipment": {…}, "mechanics": {…}, "eye":
 //! [x, y, z], "at": [x, y, z], "fov": 35, "seconds": 1, "film": 0}`. `film` : nombre d'images
-//! écrites à la suite, à 30 par seconde ; pendant le film, l'œil tourne de `orbit` degrés autour de
+//! écrites à la suite, à 60 par seconde ; pendant le film, l'œil tourne de `orbit` degrés autour de
 //! `at`, et `open` écarte peu à peu les pièces. `engine` : moteur décrit d'une phrase, posé dans la
 //! voiture, ou montré seul avec `"alone": true` (phase 219).
 
@@ -310,11 +310,13 @@ impl Studio {
                 now.mechanics.exploded = done;
             }
             look(&mut engine.world, camera, &now);
-            drive(&mut engine.world, car, &now)?;
+            if !shot.alone {
+                drive(&mut engine.world, car, &now)?;
+            }
             self.frame(
                 &mut engine,
                 &mut models,
-                end + f64::from(i) / 30.0,
+                end + f64::from(i) / 60.0,
                 Some(&out),
             )?;
         }

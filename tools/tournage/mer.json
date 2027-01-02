@@ -1,0 +1,1 @@
+{"root":"tmp","ops":[{"tool":"set_render_quality","args":{"quality":"high"}},{"tool":"set_time_of_day","args":{"hour":15,"day_length":0}},{"tool":"sea_create","args":{"wind":15,"beach":true}},{"step":150},{"warm":12,"eye":[45,5,0],"look":[0,1,0]},{"film":"mer_a","frames":180,"size":[1080,1920],"cam":[[0,[17,2.0,0],[0,1.1,-4]],[1,[14,1.9,2],[0,1.1,3]]]}]}

@@ -1,0 +1,1 @@
+{"root":"demos/voiture-reference/assets","scene":"scenes/mur.sescene","ops":[{"tool":"set_render_quality","args":{"quality":"high"}},{"tool":"query_entities","args":{"with":["Vehicle"]},"as":"car","ptr":"/entities/0/id"},{"slow":48},{"film":"choc","frames":230,"size":[1296,1080],"slow":true,"cam":[[0,[5.2,1.5,-8.6],[0,0.7,-9.6]],[1,[4.2,1.35,-10.0],[0,0.65,-9.9]]]}]}

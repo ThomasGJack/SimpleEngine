@@ -698,6 +698,28 @@ pub(crate) fn engine_of_scene(scene: PathBuf, assets: PathBuf) -> Result<Engine>
     })
 }
 
+/// Moteur complet pour un tournage image par image : `hz` ticks par seconde, comme le client lancé
+/// avec `--assets`, `--scripts` et `--resources`.
+///
+/// # Errors
+/// Scène illisible ou dossier absent.
+pub fn film_engine(
+    scene: PathBuf,
+    assets: PathBuf,
+    scripts: Option<PathBuf>,
+    resources: Option<PathBuf>,
+    hz: f64,
+) -> Result<Engine> {
+    build_engine(&Options {
+        scene,
+        assets: Some(assets),
+        scripts,
+        resources,
+        tick_rate: hz,
+        ..Options::default()
+    })
+}
+
 fn build_engine(options: &Options) -> Result<Engine> {
     let mut engine = Engine::new(options.tick_rate)?;
     if options.tick_cost > 0.0 {
