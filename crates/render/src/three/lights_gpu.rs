@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11680);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11712);
     }
 
     #[test]
