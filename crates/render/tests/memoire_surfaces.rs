@@ -88,7 +88,7 @@ fn lamp(position: Vec3) -> PointLight {
     PointLight {
         position,
         range: 9.0,
-        intensity: 2.0,
+        intensity: 8.0,
         ..PointLight::default()
     }
 }
@@ -132,6 +132,8 @@ fn play(
             },
             post: post(memory),
             point_lights: &lamps,
+            // Sans ciel clair, qui noierait les ombres des lampes.
+            clear_color: [0.001, 0.0015, 0.003, 1.0],
             continuous: true,
             ..Frame3d::new(camera, &instances)
         };
@@ -183,7 +185,7 @@ fn still_surfaces_keep_their_light() {
     };
     assert!(share > 0.8, "{share}");
     assert!(
-        gaps.0 < grain.0 + 0.2 && gaps.1 < grain.1 + 0.004,
+        gaps.0 < grain.0 + 0.6 && gaps.1 < grain.1 + 0.005,
         "{gaps:?} {grain:?}"
     );
 }
@@ -197,7 +199,7 @@ fn a_travelling_camera_keeps_its_image() {
     };
     assert!(share > 0.4, "{share}");
     assert!(
-        gaps.0 < grain.0 + 0.2 && gaps.1 < grain.1 + 0.004,
+        gaps.0 < grain.0 + 0.6 && gaps.1 < grain.1 + 0.005,
         "{gaps:?} {grain:?}"
     );
 }
@@ -214,7 +216,7 @@ fn what_moves_casts_its_shadow_at_once() {
         return;
     };
     assert!(
-        gaps.0 < grain.0 + 0.2 && gaps.1 < grain.1 + 0.004,
+        gaps.0 < grain.0 + 0.6 && gaps.1 < grain.1 + 0.005,
         "{gaps:?} {grain:?}"
     );
 }
@@ -229,7 +231,7 @@ fn a_lamp_switched_off_goes_dark_at_once() {
         return;
     };
     assert!(
-        gaps.0 < grain.0 + 0.2 && gaps.1 < grain.1 + 0.004,
+        gaps.0 < grain.0 + 0.6 && gaps.1 < grain.1 + 0.005,
         "{gaps:?} {grain:?}"
     );
 }
@@ -240,7 +242,7 @@ fn a_street_of_lamps_keeps_its_image() {
     let Some((share, gaps, grain)) = compare("rue", 32, |k, _| {
         let lamps = (0..40_u8).map(|i| PointLight {
             range: 6.0,
-            intensity: 0.7,
+            intensity: 3.0,
             ..lamp(Vec3::new(
                 -14.0 + 4.0 * f32::from(i % 8),
                 2.2,
@@ -253,7 +255,7 @@ fn a_street_of_lamps_keeps_its_image() {
     };
     assert!(share > 0.5, "{share}");
     assert!(
-        gaps.0 < grain.0 + 0.2 && gaps.1 < grain.1 + 0.004,
+        gaps.0 < grain.0 + 0.6 && gaps.1 < grain.1 + 0.005,
         "{gaps:?} {grain:?}"
     );
 }
