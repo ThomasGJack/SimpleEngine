@@ -127,8 +127,12 @@ ne change. Seule la 3D est concernée, avec la feature `grouped-solver`.
   aiguillage ; les îlots avec corps mous, articulations réduites ou cônes restent à Rapier.
 - `src/dynamics/rigid_body_components.rs` : axe des corps ronds, trouvé avec leur masse.
 
+- `src/dynamics/joint/generic_joint.rs` : `staged`, une articulation dont le groupe reste à Rapier (muscles des
+  ragdolls et des créatures, réglés avec lui).
+
 Avec ce solveur, la collision continue (`src/dynamics/ccd/`) passe les paires déjà en contact ce pas-ci :
-leur écart est tenu pendant tout le pas. Les maillages, les formes composées et les capteurs restent balayés.
+leur écart est tenu pendant tout le pas. Les corps laissés à Rapier restent surveillés comme d'habitude
+(`RigidBodyCcd::contacts_held`). Les maillages, les formes composées et les capteurs restent balayés.
 
 Pour les deux solveurs, sans changer un résultat : les paires retirées libèrent leurs contacts sur tous les
 fils (`release`), et les listes de paires demandent leur mémoire à l'avance (`register_pairs`,

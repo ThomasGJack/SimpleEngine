@@ -66,6 +66,21 @@ impl PresentChoice {
     }
 }
 
+/// Bilan des images créées.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct CreatedFrames {
+    /// Images créées montrées depuis l'ouverture de la fenêtre.
+    pub created: u64,
+    /// Vraies images montrées avec elles.
+    pub real: u64,
+    /// Temps médian entre deux images montrées, créées comprises (ms).
+    pub step_ms: f32,
+    /// Irrégularité : écart médian au temps médian, en part de celui-ci (0 = parfait).
+    pub uneven: f32,
+    /// Attente de la vraie image, prête, pour laisser sa place à l'image créée (ms).
+    pub held_ms: f32,
+}
+
 /// Marge avant l'échéance où le limiteur arrête de dormir et attend activement (le
 /// sommeil du système peut déborder d'une à deux millisecondes, surtout sous Windows).
 const SPIN_MARGIN: Duration = Duration::from_micros(1500);

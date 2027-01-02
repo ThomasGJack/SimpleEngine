@@ -16,7 +16,9 @@ use se_destruction::{
 };
 use se_ecs::entity::Entity;
 use se_ecs::{Heat, Transform3d};
-use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d, SolverKind};
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, Physics3d, Physics3dConfig, RigidBody3d, SolverKind,
+};
 use serde_json::json;
 
 fn engine() -> Engine {
@@ -469,7 +471,12 @@ fn still_moving(shift: u64, solver: SolverKind) -> (usize, usize) {
     for name in ["poteau A1 étage 0", "poteau A2 étage 0"] {
         run(&mut e, &mut h, Command::DeleteEntity { id: id(name) });
     }
-    e.run_ticks(800);
+    for _ in 0..800 {
+        e.run_ticks(1);
+        // Ses éclats sont emmêlés mais peu nombreux : sans choix, l'immeuble reste à Rapier.
+        let own = e.world.resource::<Physics3d>().stats().own_solver;
+        assert!(!own || solver == SolverKind::Simple, "{solver:?}");
+    }
     let mut q = e.world.query::<&RubbleShards>();
     let loose: Vec<_> = q.iter(&e.world).flat_map(|s| &s.loose).collect();
     for s in loose.iter().filter(|s| !s.resting) {
@@ -486,7 +493,7 @@ fn still_moving(shift: u64, solver: SolverKind) -> (usize, usize) {
 /// au 32, un éclat basculait sans fin d'un coin à l'autre.
 #[test]
 fn every_heap_of_rubble_comes_to_rest() {
-    for solver in [SolverKind::Rapier, SolverKind::Simple] {
+    for solver in [SolverKind::Auto, SolverKind::Simple] {
         let seen: Vec<_> = std::thread::scope(|scope| {
             let runs: Vec<_> = [1, 2, 5, 11, 19, 32]
                 .map(|shift| scope.spawn(move || still_moving(shift, solver)))

@@ -150,6 +150,8 @@ pub struct CameraRig {
     /// Écart à l'ancienne vue, en cours de résorption : position, lacet, tangage, temps restant.
     blend: Option<(Vec3, f32, f32, f32)>,
     shown: Option<(DVec3, Vec3)>,
+    /// À pied : point autour duquel le regard tourne.
+    center: Option<DVec3>,
 }
 
 fn sane(value: f32, fallback: f32) -> f32 {
@@ -313,6 +315,13 @@ impl CameraRig {
         };
     }
 
+    /// À pied, hors vue d'accident : point autour duquel la caméra tourne, lacet et tangage
+    /// (degrés) du dernier calcul.
+    #[must_use]
+    pub fn turning(&self) -> Option<(DVec3, [f32; 2])> {
+        Some((self.center?, [self.yaw, self.pitch]))
+    }
+
     /// Avance de `dt` secondes et rend la pose.
     pub fn step(
         &mut self,
@@ -362,6 +371,7 @@ impl CameraRig {
                 * options.sensitivity
                 * if options.invert_y { -1.0 } else { 1.0 },
         };
+        self.center = None;
         let mut pose = match subject.kind {
             SubjectKind::Foot { stature } => {
                 self.on_foot(settings, subject, stature, before, turn, dt, margin, sight)
@@ -424,8 +434,8 @@ impl CameraRig {
     ) -> CameraPose {
         self.boost = 0.0;
         self.yaw = wrap(self.yaw - look.right);
-        let [low, high] = settings.pitch.map(|p| sane(p, 0.0).clamp(-88.0, 88.0));
-        self.pitch = (self.pitch + look.up).clamp(low.min(high), high.max(low));
+        let [low, high] = settings.pitch_limits();
+        self.pitch = (self.pitch + look.up).clamp(low, high);
         let moved = before.map_or(Vec3::ZERO, |b| (subject.position - b.position).as_vec3());
         self.lag = follow3(
             self.lag,
@@ -440,8 +450,10 @@ impl CameraRig {
         if first_person {
             // Collée au corps à l'horizontale ; seules les marches sont adoucies.
             let up = Vec3::Y * (sane(settings.eye_height, 1.66) * stature + self.lag.y);
+            let eye = subject.position + up.as_dvec3();
+            self.center = Some(eye);
             return CameraPose {
-                eye: subject.position + up.as_dvec3(),
+                eye,
                 rotation: look_rotation(direction),
                 fov: sane(settings.first_person_fov, 62.0),
                 near: 0.05,
@@ -452,6 +464,7 @@ impl CameraRig {
         }
         let head = subject.position
             + (self.lag + Vec3::Y * sane(settings.height, 1.55) * stature).as_dvec3();
+        self.center = Some(head);
         let right = ahead(self.yaw).cross(Vec3::Y);
         let aside = right * sane(settings.shoulder, 0.0).clamp(-3.0, 3.0);
         let pivot = match aside.try_normalize() {
