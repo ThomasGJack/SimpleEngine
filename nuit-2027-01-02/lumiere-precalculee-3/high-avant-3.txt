@@ -1,0 +1,101 @@
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |
+|---|---|---|---|---|---|
+  piece_fenetre : référence (5.6 s)
+  piece_fenetre : caméra immobile et deux trajets (13.9 s)
+  piece_fenetre : temps par passe (15.1 s)
+| piece_fenetre | 0.107 | 0.114 | 0.019 | 0.62 | 3.35 |
+    Lueur (GI dynamique)                                  0.390 ms
+    attente du CPU (Lueur soumis en avance)               0.333 ms
+    brouillard et pluie                                   0.044 ms
+    nuages (Voûte)                                        0.159 ms
+    ombres                                                0.023 ms
+    post : TAA                                            0.134 ms
+    post : composition, AA et sortie                      0.033 ms
+    post : exposition et bloom                            0.044 ms
+    post : éclairage écran (AO, SSR, contact)             0.177 ms
+    profondeur d'abord                                    0.010 ms
+    pré-passe et occlusion (Hi-Z)                         0.066 ms
+    rayons : lissage                                      0.327 ms
+    rayons : tracé                                        1.227 ms
+    reflets nets : lissage                                0.118 ms
+    reflets nets : tracé                                  0.095 ms
+    scène (opaques, ciel, foules)                         0.527 ms
+    sonde de reflets                                      0.031 ms
+  piece_fermee : référence (9.5 s)
+  piece_fermee : caméra immobile et deux trajets (10.5 s)
+  piece_fermee : temps par passe (11.7 s)
+| piece_fermee | 0.141 | 0.145 | 0.026 | 0.71 | 3.30 |
+    Lueur (GI dynamique)                                  0.473 ms
+    attente du CPU (Lueur soumis en avance)               0.147 ms
+    ombres                                                0.019 ms
+    post : TAA                                            0.134 ms
+    post : composition, AA et sortie                      0.033 ms
+    post : exposition et bloom                            0.044 ms
+    post : éclairage écran (AO, SSR, contact)             0.177 ms
+    profondeur d'abord                                    0.013 ms
+    pré-passe et occlusion (Hi-Z)                         0.070 ms
+    rayons : lissage                                      0.327 ms
+    rayons : tracé                                        1.236 ms
+    reflets nets : lissage                                0.119 ms
+    reflets nets : tracé                                  0.095 ms
+    scène (opaques, ciel, foules)                         0.567 ms
+    sonde de reflets                                      0.040 ms
+  salle_lampes : référence (13.3 s)
+  salle_lampes : caméra immobile et deux trajets (15.3 s)
+  salle_lampes : temps par passe (16.8 s)
+| salle_lampes | 0.115 | 0.116 | 0.017 | 0.86 | 6.47 |
+    Lueur (GI dynamique)                                  0.615 ms
+    attente du CPU (Lueur soumis en avance)               0.122 ms
+    ombres                                                0.019 ms
+    post : TAA                                            0.135 ms
+    post : composition, AA et sortie                      0.033 ms
+    post : exposition et bloom                            0.044 ms
+    post : éclairage écran (AO, SSR, contact)             0.177 ms
+    profondeur d'abord                                    0.014 ms
+    pré-passe et occlusion (Hi-Z)                         0.068 ms
+    rayons : lissage                                      0.329 ms
+    rayons : tracé                                        2.514 ms
+    reflets nets : lissage                                0.216 ms
+    reflets nets : tracé                                  0.513 ms
+    scène (opaques, ciel, foules)                         1.778 ms
+    sonde de reflets                                      0.051 ms
+  exterieur_soleil : référence (5.4 s)
+  exterieur_soleil : caméra immobile et deux trajets (6.4 s)
+  exterieur_soleil : temps par passe (7.5 s)
+| exterieur_soleil | 0.061 | 0.061 | 0.013 | 0.72 | 3.39 |
+    Lueur (GI dynamique)                                  0.484 ms
+    attente du CPU (Lueur soumis en avance)               0.402 ms
+    brouillard et pluie                                   0.046 ms
+    caustiques : lissage                                  0.047 ms
+    caustiques : photons                                  0.208 ms
+    nuages (Voûte)                                        0.209 ms
+    ombres                                                0.041 ms
+    post : TAA                                            0.135 ms
+    post : composition, AA et sortie                      0.035 ms
+    post : exposition et bloom                            0.056 ms
+    post : éclairage écran (AO, SSR, contact)             0.142 ms
+    profondeur d'abord                                    0.417 ms
+    pré-passe et occlusion (Hi-Z)                         0.071 ms
+    rayons : lissage                                      0.266 ms
+    rayons : tracé                                        0.558 ms
+    reflets nets : lissage                                0.136 ms
+    reflets nets : tracé                                  0.104 ms
+    scène (opaques, ciel, foules)                         0.444 ms
+    sonde de reflets                                      0.046 ms
+  piece_reference_jour : référence (3.5 s)
+  piece_reference_jour : caméra immobile et deux trajets (55.1 s)
+  piece_reference_jour : temps par passe (56.4 s)
+| piece_reference_jour | 0.097 | 0.123 | 0.110 | 4.00 | 4.39 |
+    attente du CPU (Lueur soumis en avance)               0.450 ms
+    caustiques : lissage                                  0.043 ms
+    caustiques : photons                                  0.041 ms
+    post : TAA                                            0.135 ms
+    post : composition, AA et sortie                      0.024 ms
+    profondeur d'abord                                    0.019 ms
+    pré-passe et occlusion (Hi-Z)                         0.079 ms
+    scène (opaques, ciel, foules)                         0.189 ms
+    éclairage ultra : choix des pixels                    0.102 ms
+    éclairage ultra : débruitage                          1.437 ms
+    éclairage ultra : rayons                              2.331 ms
+    éclairage ultra : écriture                            0.115 ms
