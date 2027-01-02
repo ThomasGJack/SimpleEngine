@@ -4,7 +4,7 @@
  "versions": {
   "apres": "8c6a40957119b13a15beda0830ac3d84e9f403d2"
  },
- "etat": "interrompu (essai en cours)",
+ "etat": "terminé",
  "mesures": {
   "medium-sans": {
    "piece_fenetre : image (ms)": {
