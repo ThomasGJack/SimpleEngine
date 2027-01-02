@@ -131,6 +131,9 @@ pub(crate) struct LoadingScreen {
     accepted: bool,
     /// Un script a demandé l'écran.
     held: bool,
+    /// Dernière demande d'un script, ou dernière étape du moteur encore en cours (s de ce
+    /// chargement).
+    heard: f64,
     /// Le jeu tourne derrière l'écran jusqu'à ce tick, pour que les scripts annoncent leurs
     /// étapes.
     ticks_until: u64,
@@ -187,6 +190,7 @@ impl LoadingScreen {
             warmup: Warmup::default(),
             accepted: false,
             held: false,
+            heard: 0.0,
             ticks_until: 0,
             frozen: false,
             online: false,
@@ -387,6 +391,7 @@ impl LoadingScreen {
         self.drawn = None;
         (self.painted, self.longest) = Default::default();
         self.since_begin = 0.0;
+        self.heard = 0.0;
         self.accepted = false;
         self.preload = None;
         self.preloaded = false;
@@ -607,6 +612,9 @@ impl LoadingScreen {
     fn obey_scripts(&mut self, world: &mut World, loading: &mut Loading) -> Option<Answer> {
         let orders = std::mem::take(&mut world.get_resource_mut::<LoadingOrders>()?.0);
         let mut answer = None;
+        if !orders.is_empty() {
+            self.heard = loading.elapsed();
+        }
         for order in orders {
             match order {
                 LoadingOrder::Show => self.held = true,
@@ -711,6 +719,33 @@ impl LoadingScreen {
         Ok(())
     }
 
+    /// Un script a demandé l'écran et ne le retire plus : sans issue, le joueur resterait devant.
+    fn forgotten(&mut self, loading: &Loading) -> bool {
+        let busy = self.download.is_some()
+            || self.online
+            || !self.preloaded
+            || loading.steps().iter().any(|s| s.state != StepState::Done);
+        if busy || self.frozen {
+            self.heard = loading.elapsed();
+        }
+        self.held && loading.elapsed() - self.heard >= STUCK_AFTER
+    }
+
+    /// Le joueur commence sans attendre les scripts.
+    fn stop_waiting(&mut self, loading: &mut Loading) {
+        self.accepted = true;
+        self.held = false;
+        let left: Vec<String> = loading
+            .steps()
+            .iter()
+            .filter(|s| s.custom && s.state != StepState::Done)
+            .map(|s| s.id.clone())
+            .collect();
+        for id in left {
+            loading.finish(&id);
+        }
+    }
+
     /// Tout est là, ou il manque quelque chose.
     fn check_end(&mut self, stage: &mut Stage<'_>, loading: &mut Loading) {
         if let Some(step) = loading.stuck(STUCK_AFTER)
@@ -722,6 +757,20 @@ impl LoadingScreen {
                 detail: format!(
                     "l'étape « {} » n'a pas avancé depuis {STUCK_AFTER:.0} s : le script doit appeler loading.step ou loading.finish",
                     step.id
+                ),
+                can_continue: true,
+                can_menu: can_menu(&stage.engine.world),
+            };
+            self.messages.push(failure.detail.clone());
+            loading.fail(failure);
+            return;
+        }
+        if self.forgotten(loading) {
+            let failure = Failure {
+                step: steps::PREPARE.to_owned(),
+                kind: FailureKind::Stuck,
+                detail: format!(
+                    "l'écran demandé par loading.show() attend depuis {STUCK_AFTER:.0} s : le script doit appeler loading.hide()"
                 ),
                 can_continue: true,
                 can_menu: can_menu(&stage.engine.world),
@@ -774,6 +823,7 @@ impl LoadingScreen {
             }
             (Answer::Retry, Some(failure)) => {
                 loading.resume();
+                self.heard = loading.elapsed();
                 match failure.kind {
                     FailureKind::Missing { .. } => {
                         if loading.step(steps::ENGINE).is_some() {
@@ -810,16 +860,7 @@ impl LoadingScreen {
             }
             (Answer::Continue, Some(failure)) if failure.can_continue => {
                 loading.resume();
-                self.accepted = true;
-                let left: Vec<String> = loading
-                    .steps()
-                    .iter()
-                    .filter(|s| s.custom && s.state != StepState::Done)
-                    .map(|s| s.id.clone())
-                    .collect();
-                for id in left {
-                    loading.finish(&id);
-                }
+                self.stop_waiting(loading);
                 Turn::Wait
             }
             (Answer::Menu, Some(failure)) if failure.can_menu => {
@@ -1208,5 +1249,35 @@ mod tests {
         assert!(screen.waits_for_ticks(&engine, &loading));
         loading.finish("monde");
         assert!(!screen.waits_for_ticks(&engine, &loading));
+    }
+
+    /// Un script qui montre l'écran puis s'arrête sur une erreur ne bloque pas le joueur.
+    #[test]
+    fn a_forgotten_screen_lets_the_player_in() {
+        let mut engine = Engine::new(20.0).unwrap();
+        let assets = std::env::temp_dir();
+        let mut screen = LoadingScreen::new(&engine.world, &assets, "essai", None).unwrap();
+        screen.launch(&mut engine, "essai.sescene", None);
+        screen.preloaded = true;
+        let mut loading = engine.world.remove_resource::<Loading>().unwrap();
+        let order = |engine: &mut Engine, order: LoadingOrder| {
+            let mut orders = engine.world.get_resource_or_init::<LoadingOrders>();
+            orders.0.push(order);
+        };
+        order(&mut engine, LoadingOrder::Show);
+        screen.obey_scripts(&mut engine.world, &mut loading);
+        loading.tick(STUCK_AFTER - 1.0);
+        assert!(!screen.forgotten(&loading));
+        // Le script donne encore des nouvelles : il travaille.
+        order(&mut engine, LoadingOrder::Show);
+        screen.obey_scripts(&mut engine.world, &mut loading);
+        loading.tick(STUCK_AFTER - 1.0);
+        assert!(!screen.forgotten(&loading));
+        loading.tick(2.0);
+        assert!(screen.forgotten(&loading));
+
+        loading.custom("monde", None);
+        screen.stop_waiting(&mut loading);
+        assert!(!screen.held && loading.all_done());
     }
 }

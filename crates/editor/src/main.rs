@@ -355,8 +355,9 @@ impl App {
             .retain(|d| self.ui.os_windows.contains(&d.tab));
         let Some(gfx) = &mut self.gfx else { return };
         // Deux fenêtres qui attendent chacune leur écran se ralentiraient l'une l'autre : le jeu
-        // seul donne le rythme.
-        let game = self.ui.os_windows.contains(&Tab::Game);
+        // seul donne le rythme. Réduit, il n'en donne plus : l'éditeur tournerait à vide, à fond.
+        let game = (self.detached.iter())
+            .any(|d| d.tab == Tab::Game && d.gfx.window.is_minimized() != Some(true));
         gfx.main.set_vsync(&gfx.gpu, !game);
         let missing: Vec<Tab> = self
             .ui
