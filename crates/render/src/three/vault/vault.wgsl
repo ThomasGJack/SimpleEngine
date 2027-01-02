@@ -113,6 +113,41 @@ struct Ray {
 // Aucun nuage : tout ce qui est derrière passe.
 const NOTHING: Ray = Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0, 0.0, 0.0, 0.0));
 
+// Rayon qui n'est pas lancé, et pixel que rien n'a encore rempli. Assez loin de toute part possible
+// pour qu'un mélange avec un voisin se voie encore.
+const UNKNOWN: vec4<f32> = vec4<f32>(0.0, 0.0, 0.0, -1000.0);
+
+fn known(c: vec4<f32>) -> bool {
+    return c.a > -0.01;
+}
+
+// Le rayon `at` est-il lancé ? Toujours s'il sert à un pixel visible : un pixel lit les rayons
+// jusqu'à trois places de lui, et seize lectures lissées couvrent un carré de huit. Sinon le décor
+// cache ce ciel : une image sur huit suffit à le garder prêt pour quand il se découvrira. Ici,
+// `ray_color` porte `hidden.wgsl`.
+fn useful(at: vec2<f32>) -> bool {
+    if vault.before_eye.w < 0.5 || (at.x + 3.0 * at.y + vault.before_eye.w) % 8.0 < 0.5 {
+        return true;
+    }
+    var open = 0.0;
+    if vault.eye.w > 0.5 {
+        // Un reflet : l'eau vue au même endroit de l'écran le montre, ou celle d'à côté, dont les
+        // vagues dévient le regard.
+        let here = ((at + 0.5) / vault.sizes.zw - 0.5) * vault.water.y + 0.5;
+        let step = 1.0 / vec2<f32>(textureDimensions(ray_color));
+        for (var k = 0; k < 25; k++) {
+            let off = vec2<f32>(f32(k % 5), f32(k / 5)) - 2.0;
+            open += textureSampleLevel(ray_color, smooth_edge, here + off * step, 0.0).r;
+        }
+        return open > 0.0;
+    }
+    for (var k = 0; k < 16; k++) {
+        let off = vec2<f32>(f32(k % 4), f32(k / 4)) * 2.0 - 2.0;
+        open += textureSampleLevel(ray_color, smooth_edge, (at + off) / vault.sizes.zw, 0.0).r;
+    }
+    return open > 0.0;
+}
+
 // Nuages vus par le centre du pixel `at` de la couche.
 fn trace(at: vec2<f32>) -> Ray {
     let uv = (at + 0.5) / vault.sizes.xy;
@@ -169,6 +204,9 @@ fn fs_dome(in: Full) -> @location(0) vec4<f32> {
 fn fs_rays(in: Full) -> Ray {
     // Les rayons d'un reflet peuvent être rangés sous ceux du ciel.
     let at = floor(in.clip.xy) - vec2<f32>(0.0, vault.travel.w);
+    if !useful(at) {
+        return Ray(UNKNOWN, vec4<f32>(0.0));
+    }
     return trace(at * vault.block.z + vault.block.xy);
 }
 
@@ -199,8 +237,11 @@ fn fs_lit(in: Full) -> @location(0) vec4<f32> {
         let off = ray - place;
         let w = exp(-1.2 * dot(off, off));
         let here = clamp(vec2<i32>(ray), vec2<i32>(0), last);
-        flash += w * textureLoad(ray_far, here, 0).yzw;
-        covered += w * (1.0 - textureLoad(ray_color, here, 0).a);
+        let clear = textureLoad(ray_color, here, 0);
+        if known(clear) {
+            flash += w * textureLoad(ray_far, here, 0).yzw;
+            covered += w * (1.0 - clear.a);
+        }
     }
     let light = flash / max(covered, 0.02);
     return vec4<f32>(c.rgb + light * clamp(1.0 - c.a, 0.0, 1.0), c.a);
@@ -250,10 +291,11 @@ fn sharp_layer(uv: vec2<f32>) -> vec4<f32> {
     let t12 = (center + w2 / w12) / size;
     let t3 = (center + 2.0) / size;
     var sum = textureSampleLevel(layer, smooth_edge, t12, 0.0) * (w12.x * w12.y);
-    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t12.x, t0.y), 0.0) * (w12.x * w0.y);
-    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t0.x, t12.y), 0.0) * (w0.x * w12.y);
-    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t3.x, t12.y), 0.0) * (w3.x * w12.y);
-    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t12.x, t3.y), 0.0) * (w12.x * w3.y);
+    let up = textureSampleLevel(layer, smooth_edge, vec2<f32>(t12.x, t0.y), 0.0);
+    let left = textureSampleLevel(layer, smooth_edge, vec2<f32>(t0.x, t12.y), 0.0);
+    let right = textureSampleLevel(layer, smooth_edge, vec2<f32>(t3.x, t12.y), 0.0);
+    let down = textureSampleLevel(layer, smooth_edge, vec2<f32>(t12.x, t3.y), 0.0);
+    sum += up * (w12.x * w0.y) + left * (w0.x * w12.y) + right * (w3.x * w12.y) + down * (w12.x * w3.y);
     let total = w12.x * w12.y + w12.x * w0.y + w0.x * w12.y + w3.x * w12.y + w12.x * w3.y;
     // Sans dépassement : un bord net laisserait des points sombres autour de lui.
     let first = vec2<i32>(center - 0.5);
@@ -262,6 +304,10 @@ fn sharp_layer(uv: vec2<f32>) -> vec4<f32> {
     let b = textureLoad(layer, clamp(first + vec2<i32>(1, 0), vec2<i32>(0), last), 0);
     let c = textureLoad(layer, clamp(first + vec2<i32>(0, 1), vec2<i32>(0), last), 0);
     let d = textureLoad(layer, clamp(first + vec2<i32>(1, 1), vec2<i32>(0), last), 0);
+    // Du ciel caché à l'image d'avant : les seuls pixels connus autour du point, ou aucun.
+    if !(known(up) && known(left) && known(right) && known(down)) {
+        return textureSampleLevel(layer, smooth_edge, uv, 0.0);
+    }
     return clamp(sum / total, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
 }
 
@@ -285,6 +331,9 @@ fn fs_around(in: Full) -> Around {
         for (var x = -1; x <= 1; x++) {
             let q = clamp(here + vec2<i32>(x, y), vec2<i32>(0), last);
             let c = textureLoad(ray_color, q, 0);
+            if !known(c) {
+                continue;
+            }
             low = min(low, c);
             high = max(high, c);
             let w = 1.001 - c.a;
@@ -294,7 +343,21 @@ fn fs_around(in: Full) -> Around {
     }
     // Ce qui a trop changé pour être le même nuage est ramené aux valeurs des rayons voisins.
     let slack = (high - low) * 0.5 + 0.02 * abs(high) + 0.002;
+    if weight == 0.0 {
+        // Aucun rayon lancé ici : la distance d'un nuage ordinaire, au loin.
+        return Around(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(8.0, 0.0, 0.0, 0.0));
+    }
     return Around(low - slack, high + slack, vec4<f32>(far / weight, 0.0, 0.0, 0.0));
+}
+
+// Pixel sans image d'avant. Une vague peut montrer un reflet que l'on croyait caché : sans rayon, il
+// commence par un ciel sans nuage.
+fn first(fresh: vec4<f32>, here: vec2<i32>) -> vec4<f32> {
+    if known(fresh) || vault.eye.w < 0.5 {
+        return fresh;
+    }
+    let own = textureLoad(ray_color, here, 0);
+    return select(NOTHING.color, own, known(own));
 }
 
 // Ici, les liaisons 1, 2 et 4 (`air_r`, `air_m`, `ray_far`) portent les trois images de `Around` :
@@ -317,10 +380,19 @@ fn fs_blend(in: Full) -> @location(0) vec4<f32> {
     let old_uv = vec2<f32>(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
     let margin = 0.5 / vault.sizes.xy;
     if clip.w <= 0.0 || any(old_uv < margin) || any(old_uv > 1.0 - margin) {
-        return fresh;
+        return first(fresh, here);
     }
-    let old = clamp(sharp_layer(old_uv), textureLoad(air_r, here, 0), textureLoad(air_m, here, 0));
+    let kept = sharp_layer(old_uv);
+    if !known(kept) {
+        return first(fresh, here);
+    }
     let mine = all(abs(ray_at - nearest) < vec2<f32>(0.01));
+    if !known(fresh) {
+        // Ciel caché : repris tel quel, sauf là où son rayon vient d'être lancé.
+        let own = textureLoad(ray_color, here, 0);
+        return mix(kept, own, select(0.0, vault.block.w, mine && known(own)));
+    }
+    let old = clamp(kept, textureLoad(air_r, here, 0), textureLoad(air_m, here, 0));
     return mix(old, fresh, select(0.0, vault.block.w, mine));
 }
 

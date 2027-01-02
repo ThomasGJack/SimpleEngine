@@ -29,7 +29,7 @@ const GROUND_CELL: f32 = 0.25;
 
 /// La scène locale vue par un joueur VR.
 pub struct LocalVr {
-    pub app: App,
+    pub app: Box<App>,
     /// Corps du joueur dans la scène (retiré en quittant).
     body: Entity,
     grabs: XrServer,
@@ -50,7 +50,7 @@ fn ground(world: &World, from: Vec3) -> f32 {
 }
 
 impl LocalVr {
-    pub fn new(mut app: App) -> Self {
+    pub fn new(mut app: Box<App>) -> Self {
         let mut yaw = 0.0;
         let world = &mut app.engine.world;
         let camera = world
@@ -115,7 +115,7 @@ impl LocalVr {
     }
 
     /// Rend la scène sans le joueur, avec sa caméra d'origine (avant une sauvegarde).
-    pub fn close(self) -> App {
+    pub fn close(self) -> Box<App> {
         let mut app = self.app;
         let world = &mut app.engine.world;
         let held: Vec<Entity> = world

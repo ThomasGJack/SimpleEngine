@@ -4483,3 +4483,38 @@ Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombr
 | Rayons épargnés (essais, 240 x 135) | 52 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
 
 `Renderer3d::spared_shadow_rays` donne la part des pixels épargnés ; `{"ray_tracing":{"shadow_memory":false}}` relance tous les rayons pour comparer.
+
+## Feuillages cachés écartés avant l'éclairage (2 janvier 2027)
+
+La profondeur des objets opaques est déjà dessinée en premier (`Culling::depth_first`) pour n'éclairer que ce qui se voit. Mais un shader qui découpe ses pixels (`discard` : feuillage, grillage) et écrit la profondeur oblige la carte à l'exécuter avant de savoir si le pixel est caché : la forêt derrière un mur était éclairée en entier.
+
+| Sujet | Décision |
+|---|---|
+| Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
+| Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
+| Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
+| Image | Identique au bit près sur PC-THOMAS (six images 1080p du parking, en « bas » et « moyen »), et dans `crates/render/tests/profondeur.rs` |
+
+Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des ombres coupée en « haut » :
+
+| Scène | Bas | Moyen | Haut |
+|---|---|---|---|
+| Parking de Dernier Virage | 6,74 puis 4,24 ms (-37 %, un seul passage valide) | 12,28 puis 8,33 ms (-32 %) | 30,18 puis 19,19 ms (-36 %) |
+| Course de Dernier Virage | 1,32 puis 1,16 ms (-13 %) | 4,03 puis 3,65 ms (-9 %) | non mesuré : mémoire de la carte ralentie |
+| Lac de montagne sans ses modèles (ciel et eau seuls) | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
+
+Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
+
+## Ciel caché par le décor (2 janvier 2027)
+
+Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du ciel, mais la Voûte en calculait tous les nuages.
+
+| Sujet | Décision |
+|---|---|
+| Principe | La Voûte passe après la profondeur des objets opaques (`Culling::depth_first`). Une petite passe (`hidden.wgsl`) note, pour chaque rayon de la couche, si un pixel du ciel se voit ; un rayon qui ne sert à aucun pixel visible n'est lancé qu'une image sur huit |
+| Pourquoi pas jamais | Essayé : image identique à l'arrêt et en tournant, mais flou de 0,8 niveau en moyenne sur les nuages qui se découvrent quand on passe à 30 m/s devant des immeubles. Avec une image sur huit, l'écart tombe à 0,18 niveau, perdu dans l'écart de 1 niveau que la reprise a déjà avec le calcul complet |
+| Marge | Trois rayons autour de ce qui se voit : tout ce qu'un pixel visible peut lire est exact |
+| Ciel reflété dans l'eau | Même règle : une image de 32 x 18 points dit où l'on voit peut-être de l'eau (décor plus bas que l'eau la plus haute), avec deux points de marge pour les vagues. Un reflet n'est jamais laissé vide : sans image d'avant, il commence par un ciel sans nuage. Mer agitée, rivières et liquides qui coulent : tout le reflet est calculé, comme avant |
+| Ce qui reste calculé en entier | La première image, et le ciel derrière ce que la pré-passe ne dessine pas (terrain volumique, foules, herbe) |
+| Mesure | Passe nommée « profondeur d'abord » à part de « scène » dans le profil ; le gain reste à mesurer sur PC-THOMAS (essai `ciel-cache`) |

@@ -104,6 +104,8 @@ impl Renderer3d {
                 settings,
                 view: 0,
                 mirror: Mirror::None,
+                level: None,
+                depth: None,
             },
         );
         self.vault.draw_alone(gpu, encoder, groups, target);

@@ -33,6 +33,8 @@ use crate::{Camera3d, GpuContext};
 
 /// Table de l'air : angle avec le soleil, hauteur du regard.
 const AIR_SIZE: (u32, u32) = (96, 128);
+/// Petite image de l'écran qui dit où l'on voit de l'eau (`fs_flooded`).
+const FLOOD_SIZE: (u32, u32) = (32, 18);
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Distance d'un nuage, et lumière des éclairs.
 const FAR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -92,6 +94,7 @@ struct VaultUniform {
     inv_view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
     anchor: [f32; 4],
+    water: [f32; 4],
 }
 
 /// Ce que l'image montre du ciel, vu par la Voûte.
@@ -109,6 +112,11 @@ pub(crate) struct VaultInput<'a> {
     pub view: usize,
     /// De l'eau est à l'écran : le ciel qu'elle reflète est préparé aussi.
     pub mirror: Mirror,
+    /// Hauteur de l'eau la plus haute, vagues comprises ; `None` si elle n'a pas de niveau.
+    pub level: Option<f32>,
+    /// Profondeur du décor déjà dessinée, et ses échantillons par pixel : le ciel qu'elle cache
+    /// n'est pas calculé. `None` : tout le ciel l'est.
+    pub depth: Option<(&'a wgpu::TextureView, u32)>,
 }
 
 /// Ce que les liquides lisent de la Voûte : uniforme de la couche des reflets, table de l'air,
@@ -262,6 +270,8 @@ struct View {
     around: [wgpu::TextureView; 3],
     /// Par couche écrite : groupe des rayons, de leurs voisins, de la reprise et de l'écran.
     groups: [[wgpu::BindGroup; 4]; 2],
+    /// Rayons dont le ciel se voit, ou eau qui se voit pour un reflet (`hidden.wgsl`).
+    open: wgpu::TextureView,
     /// Groupe de la mesure des rebonds, qui ne lit pas son résultat.
     plain: wgpu::BindGroup,
     /// Les groupes lisent la mesure des rebonds.
@@ -294,6 +304,14 @@ impl View {
             _ => (&self.layers[self.current], &self.groups[self.current][3]),
         }
     }
+}
+
+/// Recherche du ciel que le décor cache, pour un nombre d'échantillons par pixel.
+struct Hidden {
+    samples: u32,
+    layout: wgpu::BindGroupLayout,
+    pipeline: RenderPipeline,
+    flooded: RenderPipeline,
 }
 
 /// Nuages devant le décor, à demi-taille.
@@ -339,6 +357,7 @@ pub(crate) struct Vault {
     /// Ciel simple, ciel vivant.
     pipelines: [Option<Pipelines>; 2],
     over: Option<OverPipelines>,
+    hidden: Vec<Hidden>,
     views: Vec<Option<View>>,
     /// Ciel reflété, par point de vue ; `None` sans eau à l'écran.
     mirrors: Vec<Option<View>>,
@@ -589,6 +608,7 @@ impl Vault {
             air_key: None,
             pipelines: [None, None],
             over: None,
+            hidden: Vec::new(),
             views: Vec::new(),
             mirrors: Vec::new(),
             domes: Vec::new(),
@@ -604,6 +624,7 @@ impl Vault {
 
     /// Crée au besoin les pipelines d'une sorte de ciel, pour `samples` échantillons à l'écran.
     pub(crate) fn wake(&mut self, device: &wgpu::Device, living: bool, samples: u32) {
+        self.wake_hidden(device, samples);
         let layout = &self.pipeline_layout;
         let set = self.pipelines[usize::from(living)].get_or_insert_with(|| {
             let shader = module(device, "se_render.vault", source(living, ""));
@@ -665,6 +686,106 @@ impl Vault {
                 samples,
             );
             set.sky.push((samples, pipeline));
+        }
+    }
+
+    /// Crée au besoin la recherche du ciel caché, pour `samples` échantillons à l'écran.
+    fn wake_hidden(&mut self, device: &wgpu::Device, samples: u32) {
+        if self.hidden.iter().any(|h| h.samples == samples) {
+            return;
+        }
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.vault_hidden_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: samples > 1,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let (kind, count) = if samples > 1 {
+            ("texture_depth_multisampled_2d", samples)
+        } else {
+            ("texture_depth_2d", 1)
+        };
+        let source = include_str!("hidden.wgsl")
+            .replace(": DEPTH;", &format!(": {kind};"))
+            .replace("< SAMPLES;", &format!("< {count};"))
+            .replace("FLOOD_WIDTH", &FLOOD_SIZE.0.to_string())
+            .replace("FLOOD_HEIGHT", &FLOOD_SIZE.1.to_string());
+        let shader = module(device, "se_render.vault_hidden", source);
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.vault_hidden"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let [pipeline, flooded] = ["fs_hidden", "fs_flooded"].map(|entry| {
+            let formats = [wgpu::TextureFormat::R8Unorm];
+            full_screen(device, &pipeline_layout, (&shader, entry), &formats)
+        });
+        self.hidden.push(Hidden {
+            samples,
+            layout,
+            pipeline,
+            flooded,
+        });
+    }
+
+    /// Cherche les rayons dont le ciel se voit derrière le décor déjà dessiné dans `depth`, et, avec
+    /// `mirrored`, où se voit l'eau.
+    fn find_open(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        (depth, samples): (&wgpu::TextureView, u32),
+        (view, mirrored): (usize, bool),
+    ) {
+        let (Some(hidden), Some(Some(own))) = (
+            self.hidden.iter().find(|h| h.samples == samples),
+            self.views.get(view),
+        ) else {
+            return;
+        };
+        let mirror = (self.mirrors.get(view)).and_then(|m| m.as_ref().filter(|_| mirrored));
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.vault_hidden"),
+            layout: &hidden.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: own.uniform.as_entire_binding(),
+                },
+            ],
+        });
+        let flooded = mirror.map(|m| (&m.open, &hidden.flooded));
+        for (open, pipeline) in [Some((&own.open, &hidden.pipeline)), flooded]
+            .into_iter()
+            .flatten()
+        {
+            let mut pass = pass(encoder, "se_render.vault_hidden", [open]);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
         }
     }
 
@@ -815,13 +936,19 @@ impl Vault {
             target(device, "se_render.vault_far", ray_size, FAR),
         ];
         let around = [(); 3].map(|()| target(device, "se_render.vault_around", ray_size, COLOR));
+        let open = target(
+            device,
+            "se_render.vault_open",
+            if mirror { FLOOD_SIZE } else { ray_size },
+            wgpu::TextureFormat::R8Unorm,
+        );
         let uniform = uniform_buffer(device);
         let own = (&uniform, &self.sampler);
         let [r, m] = &self.air;
         let groups = [0, 1].map(|k: usize| {
             let (new, old) = (&layers[k], &layers[1 - k]);
             [
-                [r, m, &self.dummy, &self.dummy, old],
+                [r, m, &open, &self.dummy, old],
                 [r, m, &rays[0], &rays[1], old],
                 [&around[0], &around[1], &rays[0], &around[2], old],
                 [r, m, &rays[0], &rays[1], new],
@@ -847,6 +974,7 @@ impl Vault {
             rays,
             around,
             groups,
+            open,
             plain,
             bounced: ratio.is_some(),
             current: 0,
@@ -895,6 +1023,14 @@ impl Vault {
             });
             self.start(gpu, input, true, below.unwrap_or(0))
         };
+        if let (Some(depth), true) = (input.depth, shown.is_some()) {
+            self.find_open(
+                &gpu.device,
+                encoder,
+                depth,
+                (input.view, mirrored.is_some()),
+            );
+        }
         let together = shown.is_some_and(|s| s.follows) && mirrored.is_some_and(|s| s.follows);
         if together {
             self.trace_together(&gpu.device, encoder, shared, input);
@@ -1084,9 +1220,16 @@ impl Vault {
         view.current = 1 - view.current;
         view.count = view.count.wrapping_add(1);
         let (x, y) = turn(view.count, view.block);
+        let lake = input.mirror == Mirror::Still && input.level.is_some();
+        // Le tour se décale à chaque tour des blocs : tous les pixels d'un bloc finissent refaits.
+        let hides = if input.depth.is_some() && (!mirror || lake) {
+            (1 + (view.count + view.count / (view.block * view.block)) % 8) as f32
+        } else {
+            0.0
+        };
         let uniform = VaultUniform {
             before_view_proj: before.view_proj.to_cols_array_2d(),
-            before_eye: before.eye.extend(0.0).to_array(),
+            before_eye: before.eye.extend(hides).to_array(),
             travel: travel
                 .unwrap_or_default()
                 .extend(if travel.is_some() { below as f32 } else { 0.0 })
@@ -1114,6 +1257,7 @@ impl Vault {
                     .extend(1.0)
                     .to_array()
             }),
+            water: [input.level.unwrap_or(0.0), input.mirror.field(), 0.0, 0.0],
         };
         gpu.queue
             .write_buffer(&view.uniform, 0, bytemuck::bytes_of(&uniform));
