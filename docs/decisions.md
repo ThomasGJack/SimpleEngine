@@ -4465,3 +4465,17 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Cordes en tas et câbles cassés (2 janvier 2027)
+
+Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le jeu dès qu'une corde tombait en tas ou qu'un câble de grue cassait.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Travail d'un sous-pas | Borné à un million de produits de blocs ; au-delà, trois passages par pas et plus aucun pas refait | Un tas n'a pas d'équilibre à trouver. La borne est comptée, pas chronométrée : même résultat sur toutes les machines. |
+| Contacts d'un tas | Au-delà de 800, un seul par couple de bouts de corde de quatre rayons, six au plus autour d'un brin | Il n'y a pas la place pour plus. Les nœuds restent sous ce nombre et ne changent pas. |
+| Tas posé | S'endort quand son milieu n'a pas bougé de 5 cm en 1,5 s, même si des brins s'agitent encore | L'agitation vient du calcul, pas du mouvement. Une vraie secousse le réveille. |
+| Corde trop étirée | Casse d'après la place de ses points, au double de l'allongement de rupture | Un pas loin de l'équilibre ne dit pas la vraie tension, et la rupture attendait un pas juste qui ne venait jamais. |
+| Corde incassable trop étirée | Tire trois fois le poids de son objet, pas plus | Sa raideur entière lançait l'objet à des centaines de mètres par seconde. |
+| Vitesse donnée par une corde | 150 m/s au plus | Au-dessus de ce que fouette un câble d'acier qui casse. |
+| Sol sec et plat au bord de la mer | Une vague s'y éteint en 8 m, contre 200 m sur une plage en pente | Rien ne fait redescendre l'eau : elle s'étale. |

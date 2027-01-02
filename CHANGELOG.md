@@ -269,6 +269,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Une corde lâchée en tas ne fige plus le jeu.** Une seule image pouvait demander plus de deux minutes de calcul ; le tas se pose maintenant, s'arrête, et ne coûte plus rien. Serrer un nœud demande deux fois moins de calcul.
+- **Un câble étiré bien au-delà de sa rupture casse tout de suite.** Déplacer à la main un objet pendu, ou poser une grue trop haut, pouvait lancer les objets à l'infini et bloquer l'éditeur. Une corde incassable ramène son objet sans le lancer.
+- **La houle ne traverse plus une île plate** posée au niveau de la mer : des plaques d'eau sombre passaient sur le sol.
+- **Un personnage ou un animal dont le modèle a une jambe écrasée** ne fait plus planter le calcul de sa marche.
 - **Le logo SimpleEngine s'affiche enfin** en haut à gauche de la fenêtre et dans la barre des tâches, à la place de l'icône blanche de Windows : éditeur, jeux, launcher et fichiers `.exe`.
 - **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.
