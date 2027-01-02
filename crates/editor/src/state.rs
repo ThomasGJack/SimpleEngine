@@ -108,7 +108,7 @@ pub(crate) type SavedEntity = (EntityId, Option<u64>, SerializedComponents);
 /// Copie de la scène prise au lancement de la lecture, restaurée à l'arrêt.
 #[derive(Debug)]
 pub(crate) struct PlaySnapshot {
-    entities: Vec<SavedEntity>,
+    pub(crate) entities: Vec<SavedEntity>,
     /// Horloge du jeu au lancement.
     tick: u64,
     /// Prochain numéro d'entité au lancement.
@@ -152,6 +152,8 @@ pub struct EditorState {
     /// Lecture / pause (partagé avec les outils MCP `run`, `pause`, `step`).
     pub run: RunState,
     pub(crate) snapshot: Option<PlaySnapshot>,
+    /// Ce qui est changé pendant que le jeu tourne.
+    pub(crate) live: crate::live_edits::LiveEdits,
     /// Graine imposée aux tirages au hasard de chaque partie, pour qu'elles soient identiques
     /// (essais). `None` : une autre à chaque fois.
     pub play_seed: Option<u64>,
@@ -237,6 +239,8 @@ pub struct EditorState {
     pub recent_file: PathBuf,
     /// Qualité de l'image de l'éditeur ; `None` : pas encore lue dans les préférences.
     pub(crate) quality: Option<crate::quality::PreviewQuality>,
+    /// Où le jeu se lance ; `None` : pas encore lu dans les préférences.
+    pub(crate) play_place: Option<crate::play_place::PlayPlace>,
     /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
     pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
@@ -435,6 +439,7 @@ impl EditorState {
             history: CommandHistory::default(),
             run: RunState { paused: true },
             snapshot: None,
+            live: crate::live_edits::LiveEdits::default(),
             play_seed: None,
             selected: None,
             others: crate::selection::Others::default(),
@@ -474,6 +479,7 @@ impl EditorState {
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
             quality: None,
+            play_place: None,
             projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
             guide: None,
@@ -958,6 +964,12 @@ impl EditorState {
         self.mark_saved();
     }
 
+    /// Premier changement de scène par une commande depuis `serial`.
+    pub(crate) fn first_scene_jump(&self, since: u64) -> Option<u64> {
+        let jumps = self.scene_jumps.iter().filter(|j| !j.undone);
+        jumps.map(|j| j.serial).filter(|s| *s >= since).min()
+    }
+
     /// Après une annulation ou un rétablissement : le fichier ouvert suit la scène affichée.
     pub(crate) fn follow_scene_jumps(&mut self) {
         let mut path = None;
@@ -1272,6 +1284,7 @@ impl EditorState {
     /// Mémorise la scène (une seule fois par lecture) pour que Stop la restaure.
     pub(crate) fn remember_scene(&mut self) {
         if self.snapshot.is_none() {
+            self.begin_live_edits();
             self.take_snapshot();
             let unsaved = (self.scene_path.is_none() || self.has_unsaved_changes())
                 .then(|| se_core::scene_to_string(&mut self.engine.world, &self.engine.registry))
@@ -1326,6 +1339,7 @@ impl EditorState {
         self.game_io.before_ticks(&mut self.engine.world, elapsed);
         self.engine.run_ticks(n);
         self.game_io.after_ticks(&mut self.engine.world);
+        self.follow_live_edits();
         self.flush_game_messages();
     }
 
@@ -1339,6 +1353,7 @@ impl EditorState {
     /// Arrête la simulation et restaure la scène d'avant la lecture.
     pub fn stop(&mut self) {
         self.run.paused = true;
+        let changes = self.collect_changes();
         let Some(mut snapshot) = self.snapshot.take() else {
             return;
         };
@@ -1386,6 +1401,7 @@ impl EditorState {
         if snapshot.was_saved {
             self.mark_saved();
         }
+        self.end_live_edits(changes);
         self.say(Severity::Info, "simulation arrêtée, scène restaurée");
     }
 
@@ -1412,6 +1428,7 @@ impl EditorState {
             self.engine
                 .advance(se_access::game_time(&self.engine.world, elapsed));
             self.game_io.after_ticks(&mut self.engine.world);
+            self.follow_live_edits();
             self.game_screens();
         }
         // Quelle que soit la façon dont la pause a été demandée (bouton, raccourci, IA).

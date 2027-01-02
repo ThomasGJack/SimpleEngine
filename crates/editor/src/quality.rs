@@ -128,8 +128,12 @@ impl EditorState {
 
     /// Donne au rendu la qualité du moment : celle de la scène, ou celle de l'essai.
     pub(crate) fn follow_quality(&mut self) {
+        self.quality_of(self.mode() != PlayMode::Edit);
+    }
+
+    /// Qualité de la prochaine image : l'essai (`playing`), ou la scène.
+    pub(crate) fn quality_of(&mut self, playing: bool) {
         let chosen = self.quality();
-        let playing = self.mode() != PlayMode::Edit;
         let quality = if playing { chosen.play } else { chosen.scene };
         let world = &mut self.engine.world;
         // Phase 175 : la scène se construit avec la qualité du projet, pas celle de la machine.
