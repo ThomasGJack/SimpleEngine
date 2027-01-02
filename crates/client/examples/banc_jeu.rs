@@ -15,7 +15,7 @@
 //! l'eau et le ciel continuent) : la ligne « modèles » dit alors si la mémoire vidéo tient la
 //! scène, ou si des modèles y entrent et en sortent sans fin. `--png` enregistre huit images réparties sur le parcours : lancer deux fois et
 //! les comparer montre ce qu'un changement du moteur a fait à l'image. `--beside yes` charge les
-//! modèles comme une fenêtre (triangles rangés) ; `--cache` y ajoute le cache des assets préparés
+//! modèles comme une fenêtre (préparés à côté) ; `--cache` y ajoute le cache des assets préparés
 //! (images compressées), rempli avant la mesure.
 
 use std::path::PathBuf;

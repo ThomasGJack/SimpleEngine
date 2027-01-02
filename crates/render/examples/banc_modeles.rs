@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use se_render::{ModelData, ModelPrep, images_to_lighten, order_triangles, set_prepared_cache_dir};
+use se_render::{ModelData, ModelPrep, images_to_lighten, set_prepared_cache_dir};
 
 fn find(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -42,7 +42,7 @@ struct Measured {
 
 fn measure(file: &Path) -> Option<Measured> {
     let start = Instant::now();
-    let mut model = match ModelData::from_glb_file(file) {
+    let model = match ModelData::from_glb_file(file) {
         Ok(model) => model.joined(),
         Err(e) => {
             eprintln!("{e}");
@@ -51,8 +51,7 @@ fn measure(file: &Path) -> Option<Measured> {
     };
     let read = ms(start);
     let start = Instant::now();
-    let mut prep = ModelPrep::new(&model);
-    order_triangles(&mut model, &mut prep);
+    let prep = ModelPrep::new(&model);
     Some(Measured {
         file: file.to_path_buf(),
         read,

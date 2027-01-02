@@ -494,3 +494,54 @@ fn bikes_and_boats_are_heard_too() {
         assert!(highest.iter().all(|h| *h > 0.6), "{sentence} : {highest:?}");
     }
 }
+
+/// Refaire la route avant d'enregistrer la scène ne lui retire pas celle qu'elle demande encore.
+#[test]
+fn a_rebuilt_road_keeps_the_one_of_the_saved_scene() {
+    use se_race::scene::{MODEL_DIR, Rebuild, read_track, rebuild_commands};
+    let root = std::env::temp_dir().join(format!("se_race_saved_{}", std::process::id()));
+    let project = build_project(&Brief::from_text("une course de 1 km")).unwrap();
+    for (path, bytes) in project.files.iter().chain(&project.scene.files) {
+        let full = root.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, bytes).unwrap();
+    }
+    let kept_by_hand = root.join(MODEL_DIR).join("circuit_maison.glb");
+    std::fs::write(&kept_by_hand, b"glTF").unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    se_race::install(&mut engine).unwrap();
+    engine.load_scene(root.join(SCENE_FILE)).unwrap();
+    let track = read_track(&mut engine.world).unwrap();
+    let mut game = track.game.clone();
+    game.seed += 1;
+    let mut rebuild = || {
+        let (mut erased, mut made) = (Vec::new(), 0);
+        for command in rebuild_commands(
+            &mut engine.world,
+            &game,
+            &track.nodes,
+            Rebuild::All,
+            &|rel| root.join(rel),
+        )
+        .unwrap()
+        {
+            if let se_command::Command::WriteFile { path, contents } = command {
+                if contents.is_some() {
+                    made += 1;
+                } else {
+                    erased.push(std::path::PathBuf::from(path));
+                }
+            }
+        }
+        (erased, made)
+    };
+    let (erased, made) = rebuild();
+    assert_eq!(erased, Vec::<std::path::PathBuf>::new());
+    assert!(made >= 2, "{made}");
+    // Une fois la scène enregistrée avec la nouvelle route, l'ancienne s'en va.
+    std::fs::write(root.join(SCENE_FILE), "{}").unwrap();
+    let (erased, _) = rebuild();
+    assert_eq!(erased.len(), 2, "{erased:?}");
+    assert!(!erased.contains(&kept_by_hand));
+    std::fs::remove_dir_all(root).unwrap();
+}

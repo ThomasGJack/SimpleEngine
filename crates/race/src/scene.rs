@@ -4,6 +4,8 @@
 //! Les objets produits portent [`RacePiece`] ou [`RaceCar`] ; les autres entités de la scène
 //! (ajoutées à la main) ne sont jamais touchées.
 
+use std::path::{Path, PathBuf};
+
 use glam::{DVec3, Quat, Vec3};
 use se_command::{Command, EntityId};
 use se_ecs::entity::Entity;
@@ -370,33 +372,25 @@ pub fn rebuild_commands(
         .iter(world)
         .map(|(id, _)| *id)
         .collect();
-    let mut models = Vec::new();
     if what == Rebuild::All {
         let road = build_road(game, nodes, &ground);
         built.files.extend(road.files);
         built.entities.extend(road.entities);
-        for (id, piece, model) in world
-            .query::<(&EntityId, &RacePiece, Option<&se_ecs::Model3d>)>()
-            .iter(world)
-        {
-            old.push(*id);
-            if matches!(piece.kind, PieceKind::Route | PieceKind::Terrain)
-                && let Some(m) = model
-            {
-                models.push(m.model.clone());
-            }
-        }
+        old.extend(
+            (world.query_filtered::<&EntityId, se_ecs::query::With<RacePiece>>())
+                .iter(world)
+                .copied(),
+        );
     }
     old.sort_unstable();
     let mut commands: Vec<Command> = old
         .into_iter()
         .map(|id| Command::DeleteEntity { id })
         .collect();
-    // Les modèles de l'ancienne route ne servent plus à personne.
-    for model in models {
-        if model.starts_with(MODEL_DIR) && !built.files.iter().any(|(p, _)| *p == model) {
+    if what == Rebuild::All {
+        for path in unused_roads(&resolve(MODEL_DIR), &resolve(""), &built.files) {
             commands.push(Command::WriteFile {
-                path: resolve(&model).to_string_lossy().into_owned(),
+                path: path.to_string_lossy().into_owned(),
                 contents: None,
             });
         }
@@ -422,6 +416,57 @@ pub fn rebuild_commands(
             }),
     );
     Ok(commands)
+}
+
+/// Routes et terrains produits dans `dir` qui ne servent plus : ni refaits dans `made`, ni
+/// demandés par une scène ou un objet prêt à poser enregistré sous `assets`. Une scène pas encore
+/// enregistrée garde ainsi son ancienne route sur le disque : la fermer sans rien garder ne casse
+/// pas le jeu.
+fn unused_roads(dir: &Path, assets: &Path, made: &[BuiltFile]) -> Vec<PathBuf> {
+    let mut unused: Vec<(String, PathBuf)> = (std::fs::read_dir(dir).into_iter().flatten())
+        .flatten()
+        .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
+        .filter(|(name, _)| is_road_file(name))
+        .map(|(name, path)| (format!("{MODEL_DIR}/{name}"), path))
+        .filter(|(model, _)| !made.iter().any(|(path, _)| path == model))
+        .collect();
+    let mut folders = vec![assets.to_owned()];
+    while let Some(folder) = folders.pop() {
+        if unused.is_empty() {
+            break;
+        }
+        // Dans le doute, rien n'est effacé.
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return Vec::new();
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                folders.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|e| e == "sescene" || e == "seprefab")
+            {
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    return Vec::new();
+                };
+                unused.retain(|(model, _)| !text.contains(model.as_str()));
+            }
+        }
+    }
+    let mut unused: Vec<PathBuf> = unused.into_iter().map(|(_, path)| path).collect();
+    unused.sort_unstable();
+    unused
+}
+
+/// `circuit_<empreinte>.glb` ou `terrain_<empreinte>.glb`, écrits par [`build_road`].
+fn is_road_file(name: &str) -> bool {
+    name.strip_suffix(".glb")
+        .and_then(|n| {
+            n.strip_prefix("circuit_")
+                .or_else(|| n.strip_prefix("terrain_"))
+        })
+        .is_some_and(|digest| digest.len() == 16 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// La route affichée ne correspond plus aux points ou aux réglages (point déplacé à la main).

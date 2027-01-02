@@ -3322,6 +3322,31 @@ pub struct WindowFrame {
 type PanelMove = ((usize, usize), [se_render::Panel3d; 2]);
 
 impl WindowFrame {
+    /// Image d'une seule vue.
+    pub(crate) fn of(
+        scene: Scene3d,
+        (agents, movers): (Vec<se_render::CrowdAgent>, Vec<se_render::Mover>),
+        camera: Camera3d,
+        panels: Vec<Vec<se_render::Panel3d>>,
+        settings: FrameSettings,
+    ) -> Self {
+        let views = vec![(se_render::ViewRect::FULL, camera)];
+        let instances = (scene.view_instances(&views).into_iter())
+            .map(std::borrow::Cow::into_owned)
+            .collect();
+        Self {
+            scene,
+            agents,
+            movers,
+            views,
+            instances,
+            panels,
+            settings,
+            blend: None,
+            panel_moves: Vec::new(),
+        }
+    }
+
     /// Nombre d'objets et de personnages.
     #[must_use]
     pub fn object_count(&self) -> usize {

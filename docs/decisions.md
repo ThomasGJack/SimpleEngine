@@ -4519,7 +4519,9 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Lecture directe des gros fichiers (`mmap`) | Écartée | Elle demande du code `unsafe`, interdit ici, et le plus gros modèle des démos fait 24 Mo : la copie évitée ne se verrait pas. Le temps partait dans le calcul, maintenant gardé sur le disque, et dans la relecture de l'archive du jeu, supprimée. |
 | Reconnaître une archive | Taille, date et empreinte du dernier Mo | La fin d'un zip porte la somme de contrôle de chaque fichier : un contenu changé se voit même à taille et date égales. Au moindre écart, l'archive est relue en entier. |
 | Compression des images | D'office, en arrière-plan, gardée si elle est fidèle (38 dB au moins) | Aucun réglage pour un débutant. La première partie s'ouvre avec les images d'origine et s'allège pendant qu'on joue. |
-| Ordre des triangles | Seuls les triangles changent de place, jamais les sommets ; rien pour une matière transparente | L'image reste la même. L'ordre compte à l'écran pour un objet transparent. |
-| Captures et tests | Attendent tout, sans ordre ni compression | Une même scène donne la même image d'une machine à l'autre. |
+| Ordre des triangles | Essayé, puis retiré | 38 à 42 % de sommets calculés en moins, mais aucun gain net sur la RTX 5070 Ti : de 1,3 % plus lent à 0,4 % plus rapide selon la scène. |
+| Route refaite à l'ouverture d'une course | L'ancienne reste sur le disque tant qu'une scène ou un objet prêt à poser la demande | L'effacer avant l'enregistrement laissait le jeu sans route si la personne fermait sans enregistrer. |
+| Captures et tests | Attendent tout, sans compression | Une même scène donne la même image d'une machine à l'autre. |
+| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti). Un jeu le faisait déjà derrière son écran d'attente. |
 | Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
 | Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |

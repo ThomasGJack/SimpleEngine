@@ -169,6 +169,78 @@ pub struct TextureTarget<'a> {
     pub known: Option<u64>,
 }
 
+/// Ce qu'une image montre, lu dans le monde et prêt à dessiner.
+struct Gathered {
+    scene: view3d::Scene3d,
+    agents: Vec<se_render::CrowdAgent>,
+    movers: Vec<se_render::Mover>,
+    panels: Vec<Vec<se_render::Panel3d>>,
+    camera: Camera3d,
+    settings: FrameSettings,
+    origin: DVec3,
+}
+
+/// Moteurs et réglages que demande [`gather`].
+struct Around<'a> {
+    gpu: &'a GpuContext,
+    three: &'a mut Renderer3d,
+    sprites: &'a mut se_render::SpriteRenderer,
+    size: (u32, u32),
+    playing: bool,
+}
+
+/// Première image d'une vue, à dessiner hors écran sur un autre fil avant de montrer la scène :
+/// ciel, nuages, eau et effets se compilent sans arrêter la fenêtre.
+pub struct FirstLook(view3d::WindowFrame);
+
+impl FirstLook {
+    /// Lit la scène de `world` sans la dessiner. Paramètres : voir [`render_texture`].
+    ///
+    /// # Errors
+    /// Modèle introuvable, erreur GPU.
+    pub fn new(
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        sprites: &mut se_render::SpriteRenderer,
+        size: (u32, u32),
+        world: &mut World,
+        registry: &ComponentRegistry,
+        models: &mut SceneModels,
+        (eye, choose): (
+            Option<DVec3>,
+            impl FnOnce(&dyn Fn() -> Camera3d, DVec3) -> Camera3d,
+        ),
+    ) -> Result<Self> {
+        let around = Around {
+            gpu,
+            three,
+            sprites,
+            size,
+            playing: false,
+        };
+        let seen = gather(around, world, registry, 1.0, models, 0.05, (eye, choose))?;
+        Ok(Self(view3d::WindowFrame::of(
+            seen.scene,
+            (seen.agents, seen.movers),
+            seen.camera,
+            seen.panels,
+            seen.settings,
+        )))
+    }
+
+    /// Compile ce que l'image montre, la dessine hors écran et attend le GPU.
+    ///
+    /// # Errors
+    /// Erreur GPU.
+    pub fn draw(
+        &self,
+        gpu: &GpuContext,
+        three: &mut Renderer3d,
+        size: (u32, u32),
+    ) -> Result<(), RenderError> {
+        self.0.warm_up(gpu, three, size, || {}).map(|_| ())
+    }
+}
+
 /// Dessine la scène 3D du monde dans une texture. `choose` reçoit de quoi calculer la caméra de
 /// la scène (ou un cadrage de l'ensemble s'il n'y en a pas, plus long) et l'origine d'où elle est
 /// mesurée, et rend celle à utiliser. `eye` : position de l'œil dans le monde, `None` pour la
@@ -198,6 +270,97 @@ pub fn render_texture(
         playing,
         known,
     } = target;
+    let around = Around {
+        gpu,
+        three,
+        sprites,
+        size,
+        playing,
+    };
+    let Gathered {
+        scene,
+        agents,
+        movers,
+        panels,
+        camera,
+        settings,
+        origin,
+    } = gather(around, world, registry, alpha, models, dt, (eye, choose))?;
+    // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
+    let views = [(se_render::ViewRect::FULL, camera)];
+    let instances = scene.view_instances(&views);
+    for frame in &scene.frames(&views, &instances, (&agents, &movers), &panels, &settings) {
+        three.draw(gpu, encoder, view, size, frame)?;
+    }
+    publish_lueur(world, gpu, three);
+    let revision = models.only_models(&scene).then(|| models.model_revision());
+    drop(instances);
+    let moved = revision.and_then(|_| models.moved_since(known));
+    let kept = if revision.is_some() && revision == known {
+        Some(Boxes::Same)
+    } else {
+        moved.map(|places| {
+            Boxes::Moved(
+                places
+                    .iter()
+                    .filter_map(|i| Some((*i, scene.instances.get(*i as usize)?.transform)))
+                    .collect(),
+            )
+        })
+    };
+    if let Some(boxes) = kept {
+        models.recycle(scene);
+        return Ok(DrawnView {
+            origin,
+            camera,
+            boxes,
+            revision,
+        });
+    }
+    let boxes: Vec<ModelBox> = scene
+        .entities
+        .iter()
+        .zip(&scene.instances)
+        .filter_map(|(entity, instance)| {
+            let (min, max) = three.model_bounds(instance.model)?;
+            Some(ModelBox {
+                entity: *entity,
+                transform: instance.transform,
+                min,
+                max,
+            })
+        })
+        .collect();
+    // Un modèle vide n'a pas de boîte : les places ne correspondraient plus.
+    let revision = revision.filter(|_| boxes.len() == scene.entities.len());
+    models.recycle(scene);
+    Ok(DrawnView {
+        origin,
+        camera,
+        boxes: Boxes::All(boxes),
+        revision,
+    })
+}
+
+/// Lit dans le monde ce que l'image montre, et envoie au GPU ce qui lui manque.
+fn gather(
+    Around {
+        gpu,
+        three,
+        sprites,
+        size,
+        playing,
+    }: Around<'_>,
+    world: &mut World,
+    registry: &ComponentRegistry,
+    alpha: f32,
+    models: &mut SceneModels,
+    dt: f32,
+    (eye, choose): (
+        Option<DVec3>,
+        impl FnOnce(&dyn Fn() -> Camera3d, DVec3) -> Camera3d,
+    ),
+) -> Result<Gathered> {
     models.follow_eye(world, alpha, eye);
     let origin = models.origin();
     sync_fields(world, models, &mut Host { gpu, three })?;
@@ -285,14 +448,11 @@ pub fn render_texture(
     scene.look_up((world, models), &camera, (alpha, ahead, true));
     view3d::watch_liquids(world, &[camera], origin, size);
     let movers = scene.movers();
-    // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
-    let views = [(se_render::ViewRect::FULL, camera)];
     models
         .flesh
         .read(&mut scene, world, (gpu, &mut *three), (&[camera], size, dt))?;
     scene.advance_flesh(dt, false);
     scene.flesh.upload(gpu, three)?;
-    let instances = scene.view_instances(&views);
     let settings = FrameSettings {
         post,
         dt,
@@ -300,56 +460,14 @@ pub fn render_texture(
         ahead,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
-    for frame in &scene.frames(&views, &instances, (&agents, &movers), &panels, &settings) {
-        three.draw(gpu, encoder, view, size, frame)?;
-    }
-    publish_lueur(world, gpu, three);
-    let revision = models.only_models(&scene).then(|| models.model_revision());
-    drop(instances);
-    let moved = revision.and_then(|_| models.moved_since(known));
-    let kept = if revision.is_some() && revision == known {
-        Some(Boxes::Same)
-    } else {
-        moved.map(|places| {
-            Boxes::Moved(
-                places
-                    .iter()
-                    .filter_map(|i| Some((*i, scene.instances.get(*i as usize)?.transform)))
-                    .collect(),
-            )
-        })
-    };
-    if let Some(boxes) = kept {
-        models.recycle(scene);
-        return Ok(DrawnView {
-            origin,
-            camera,
-            boxes,
-            revision,
-        });
-    }
-    let boxes: Vec<ModelBox> = scene
-        .entities
-        .iter()
-        .zip(&scene.instances)
-        .filter_map(|(entity, instance)| {
-            let (min, max) = three.model_bounds(instance.model)?;
-            Some(ModelBox {
-                entity: *entity,
-                transform: instance.transform,
-                min,
-                max,
-            })
-        })
-        .collect();
-    // Un modèle vide n'a pas de boîte : les places ne correspondraient plus.
-    let revision = revision.filter(|_| boxes.len() == scene.entities.len());
-    models.recycle(scene);
-    Ok(DrawnView {
-        origin,
+    Ok(Gathered {
+        scene,
+        agents,
+        movers,
+        panels,
         camera,
-        boxes: Boxes::All(boxes),
-        revision,
+        settings,
+        origin,
     })
 }
 

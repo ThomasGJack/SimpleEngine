@@ -4,7 +4,7 @@
 use client::hud::{Hud, visible_labels};
 use client::view::{SceneTextures, collect_sprites_with, load_image};
 use client::view3d::{SceneModels, has_3d};
-use client::view3d_texture::{Boxes, ModelBox, TextureTarget, render_texture};
+use client::view3d_texture::{Boxes, FirstLook, ModelBox, TextureTarget, render_texture};
 use egui::{Pos2, Rect, Vec2 as EVec2};
 use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
@@ -97,6 +97,8 @@ pub struct Viewport {
     /// Les modèles se lisent à côté de la fenêtre, qui reste utilisable.
     beside: bool,
     opening: Option<Opening>,
+    /// Modèles de la scène pendant que le moteur 3D prépare sa première image.
+    warming: Option<Box<SceneModels>>,
     /// (arrivés, demandés) pendant que les modèles de la scène arrivent.
     coming: Option<(usize, usize)>,
     /// Vue du jeu en cours quand il n'est pas dans la scène ([`crate::play_place`]).
@@ -147,6 +149,7 @@ impl Viewport {
             models_revision: None,
             beside: false,
             opening: None,
+            warming: None,
             coming: None,
             game: None,
             game_pixels: (1280, 720),
@@ -549,8 +552,14 @@ impl Viewport {
         Ok(())
     }
 
-    /// Crée le moteur 3D sur un autre fil ; `true` quand la vue l'a.
-    fn opened(&mut self, gpu: &GpuContext) -> Result<bool, String> {
+    /// Crée le moteur 3D sur un autre fil, puis lui fait dessiner une image hors écran : le ciel,
+    /// l'eau et les effets de la scène se compilent là. `true` quand la vue a le moteur.
+    fn opened(
+        &mut self,
+        gpu: &GpuContext,
+        engine: &mut Engine,
+        game_camera: bool,
+    ) -> Result<bool, String> {
         let job = match self.opening.take() {
             Some(job) => job,
             None => {
@@ -567,12 +576,52 @@ impl Viewport {
             self.opening = Some(job);
             return Ok(false);
         }
-        let renderer = (job.join())
+        let mut renderer = (job.join())
             .map_err(|_| "vue 3D : sa préparation s'est arrêtée".to_owned())?
             .map_err(|e| format!("vue 3D : {e}"))?;
+        let models = match self.warming.take() {
+            Some(models) => *models,
+            None => {
+                let mut models = SceneModels::beside_game(self.asset_root.clone());
+                let Some((_, _, size)) = self.target else {
+                    return Ok(false);
+                };
+                let orbit = match self.chase {
+                    Some(chase) => Some(chase),
+                    None => self.orbit.filter(|_| !game_camera),
+                };
+                let look = FirstLook::new(
+                    (gpu, &mut renderer),
+                    &mut self.sprites,
+                    size,
+                    &mut engine.world,
+                    &engine.registry,
+                    &mut models,
+                    (
+                        orbit.as_ref().map(Orbit::eye),
+                        |scene: &dyn Fn() -> Camera3d, origin| {
+                            orbit.as_ref().map_or_else(scene, |o| o.camera(origin))
+                        },
+                    ),
+                )
+                .map_err(|e| format!("{e:#}"))?;
+                let gpu = gpu.clone();
+                let draw = move || {
+                    look.draw(&gpu, &mut renderer, size)?;
+                    Ok(renderer)
+                };
+                // Sans fil disponible, le moteur est refait par la fenêtre, qui attend.
+                let Ok(job) = se_core::beside::spawn("vue 3D", draw) else {
+                    return Ok(true);
+                };
+                self.warming = Some(Box::new(models));
+                self.opening = Some(job);
+                return Ok(false);
+            }
+        };
         self.three = Some(Box::new(View3d {
             renderer,
-            models: SceneModels::beside_game(self.asset_root.clone()),
+            models,
             last_frame: std::time::Instant::now(),
         }));
         Ok(true)
@@ -588,7 +637,7 @@ impl Viewport {
         game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
         self.last_sprites.clear();
-        if self.three.is_none() && self.beside && !self.opened(gpu)? {
+        if self.three.is_none() && self.beside && !self.opened(gpu, engine, game_camera)? {
             self.coming = Some((0, 0));
             return Ok(());
         }
