@@ -1,5 +1,8 @@
 {
  "lot": "nuit-2027-01-02",
+ "scripts": [
+  "editeur_dx12"
+ ],
  "ordre": [
   "pages-virtuelles-5",
   "lumiere-precalculee-6-sol",

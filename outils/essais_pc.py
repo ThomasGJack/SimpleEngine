@@ -775,6 +775,34 @@ def file():
             if p not in renvoyees and re.fullmatch(r"[a-z0-9-]+", p) and (sorties / p / "chiffres.json").exists():
                 renvoyees.add(p)
                 envoyer(p, sorties / p, lot)
+        for p in demande.get("scripts", []):  # essais qui ne sont pas un banc : outils/<nom>.py, une fois, avant le reste
+            script = ICI / "outils" / f"{p}.py"
+            marque = sorties / f"{p}.fait"
+            if p in ecartees or not re.fullmatch(r"[a-z0-9_]+", p) or not script.exists():
+                continue
+            vue = hashlib.sha256(script.read_bytes()).hexdigest()
+            if marque.exists() and marque.read_text(encoding="utf-8") == vue:
+                continue
+            ecartees.add(p)  # une seule fois par file, réussi ou non
+            print(f"== script {p} ({time.strftime('%H:%M')})", flush=True)
+            dossier = sorties / p.replace("_", "-")
+            shutil.rmtree(dossier, ignore_errors=True)
+            dossier.mkdir(parents=True)
+            try:
+                attendre_le_calme()
+                options = {"creationflags": 0x4000} if os.name == "nt" else {}
+                subprocess.run([sys.executable, str(script), str(dossier)], timeout=5400, check=True, **options)
+                marque.write_text(vue, encoding="utf-8")
+            except Arret as e:
+                print(f"::warning::file arrêtée : {e}")
+                sys.exit(1)
+            except Exception as e:
+                print(f"::error::script {p} : {type(e).__name__} {e}")
+                rate = True
+            try:
+                envoyer(dossier.name, dossier, lot)
+            except Exception as e:
+                print(f"::error::résultats du script {p} gardés dans {dossier}, envoi raté : {e}")
         # Tous les essais éclair d'abord : ils disent quelles pistes méritent un essai complet.
         prete, tardive, court, attendues = None, None, None, []
         for p in demande["ordre"]:

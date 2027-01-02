@@ -80,3 +80,7 @@ images par série). Toutes les images restent sur le PC dans `E:\se-bancs\sortie
 Mettre `"prudent": true` à la racine de la demande. L'outil attend alors un quart d'heure sans clavier ni souris avant chaque passage, et toute la piste s'arrête au premier échec, images comprises. Ranger les mesures de la plus sûre à la plus risquée.
 
 Sans cette option, une version qui fait perdre la carte (« Device is lost ») n'est plus lancée pour le reste de la piste.
+
+## Essai qui n'est pas un banc
+
+`"scripts": ["nom"]` dans `essais/file.json` lance une fois `outils/nom.py` avant les pistes, avec le dossier de résultats pour seul argument (exemple : `editeur_dx12.py`). Il n'installe rien, ne règle rien dans Windows et ne ferme que ce qu'il a lancé.
