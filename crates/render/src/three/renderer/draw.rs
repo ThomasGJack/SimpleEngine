@@ -155,6 +155,8 @@ impl Renderer3d {
         let spare = self.level_change.spares.targets.take();
         let old = self.post.ensure_targets(&gpu.device, layout, spare);
         self.level_change.retired.targets = old;
+        // Avant de prévoir les pipelines : la mémoire des ombres a les siens.
+        self.note_shadows(&settings);
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
@@ -165,10 +167,6 @@ impl Renderer3d {
                 self.start_spare();
             }
             self.plan_pipelines(gpu, &settings);
-        }
-        let notes = self.notes_shadows(&settings);
-        if let Some(rt) = self.rt.as_mut() {
-            rt.note_shadows(notes);
         }
         self.ensure_samples(&gpu.device, msaa);
         // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).

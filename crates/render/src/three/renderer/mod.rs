@@ -379,7 +379,7 @@ pub struct Renderer3d {
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
     /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
-    prepared_kinds: (bool, bool, usize),
+    prepared_kinds: (bool, bool, usize, bool),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,

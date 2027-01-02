@@ -145,6 +145,15 @@ impl Renderer3d {
             && settings.culling.depth_first
     }
 
+    /// Choisit les pipelines à rayons, avec ou sans la mémoire des ombres ; rend vrai avec.
+    pub(super) fn note_shadows(&mut self, settings: &PostSettings) -> bool {
+        let notes = self.notes_shadows(settings);
+        if let Some(rt) = self.rt.as_mut() {
+            rt.note_shadows(notes);
+        }
+        notes
+    }
+
     /// Pipelines d'une famille : sans cartes, avec, avec un relief creusé, puis vivants.
     fn family_sets(&self, source: Source, (shader, layers): Family) -> [Option<&PbrSet>; 4] {
         let traced = self

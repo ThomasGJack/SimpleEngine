@@ -4490,7 +4490,19 @@ Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombr
 | Image | Écart moyen de 0 à 0,016 niveau sur 255 avec l'image où tous les rayons sont lancés, contre 0,07 à 0,98 entre deux tirages des mêmes rayons : il se perd dans le grain déjà présent |
 | Rayons épargnés (essais, 240 x 135) | 52 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
 
-`Renderer3d::spared_shadow_rays` donne la part des pixels épargnés ; `{"ray_tracing":{"shadow_memory":false}}` relance tous les rayons pour comparer.
+`Renderer3d::spared_shadow_rays` donne la part des pixels épargnés.
+
+Mesure sur PC-THOMAS (essai `affichage-leger`, 2 janvier 2027, haute qualité, 1080p, 3 passages, carte entière en ms) :
+
+| Scène | Avant les trois techniques | Feuillages et ciel cachés | Avec la mémoire des ombres en plus |
+|---|---|---|---|
+| Parking de Dernier Virage | 28,15 | 19,50 | 18,62 |
+| Lac de montagne | 26,65 | 20,59 | 20,72 |
+| Course | 9,27 | 8,66 | 8,76 |
+
+**Coupée par défaut.** Une fois les feuillages cachés écartés, elle ne gagne plus que 4,5 % au parking, où les lampes sont nombreuses, et perd 0,6 % au lac et 1,2 % dans la course, avec 0,1 à 0,2 ms de processeur et 33 Mo de plus. Un jeu plein de lampes l'allume par `{"ray_tracing":{"shadow_memory":true}}`. Images vérifiées au parking et au lac : 0,02 niveau d'écart moyen au plus.
+
+Cet essai montrait la ville 7 % plus lente : c'était un arrêt de 2 s pendant le banc hors écran, le temps de compiler une matière à couches vue pour la première fois. `start_spare` oubliait les pipelines « laid », et la mémoire des ombres vidait ceux à rayons après les avoir prévus. Corrigé, et vérifié par `no_pipeline_is_created_during_the_game` ; la carte elle-même passait de 14,6 à 11,6 ms.
 
 ## Feuillages cachés écartés avant l'éclairage (2 janvier 2027)
 
