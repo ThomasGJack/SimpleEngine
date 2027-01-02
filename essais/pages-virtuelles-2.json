@@ -1,0 +1,100 @@
+{
+ "titre": "Ombres et textures utiles, vallée sans attente des shaders",
+ "versions": {
+  "avant": "a8c62da6dc32b97f7b2f1afc31fc8571e06c9733",
+  "apres": "ea03b717db9d1c1ee9e378d495e970390921cf7d"
+ },
+ "cibles": [
+  "client/banc_jeu"
+ ],
+ "passages": 2,
+ "chiffres": {
+  "shaders finis avant la mesure (s)": "shaders : ([\\d.]+) s",
+  "shaders attendus pendant (ms)": "mesure, (\\d+) ms à en attendre",
+  "processeur médian (ms)": "^\\s*([\\d.]+) ms de processeur",
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+  "ombres (ms)": "^\\s*([\\d.]+) ms\\s+ombres\\s*$",
+  "sondes GI (ms)": "^\\s*([\\d.]+) ms\\s+sondes GI",
+  "sonde de reflets (ms)": "^\\s*([\\d.]+) ms\\s+sonde de reflets",
+  "modèles en mémoire (Mo)": "modèles : (\\d+) Mo sur"
+ },
+ "mesures": [
+  {
+   "nom": "course-sans-rayons-moyen-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ]
+  },
+  {
+   "nom": "course-sans-rayons-moyen-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ],
+   "contre": "course-sans-rayons-moyen-avant"
+  },
+  {
+   "nom": "vallee-sans-rayons-moyen-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--scene",
+    "scenes/demo.sescene",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ]
+  },
+  {
+   "nom": "vallee-sans-rayons-moyen-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--scene",
+    "scenes/demo.sescene",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ],
+   "contre": "vallee-sans-rayons-moyen-avant"
+  }
+ ],
+ "images": []
+}
