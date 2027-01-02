@@ -1,0 +1,188 @@
+{
+ "piste": "pages-virtuelles-5",
+ "titre": "Ombres par carrés : shaders à froid dans les trois versions",
+ "versions": {
+  "avant-froid": "169a920e88c3e2a439f3dc660935342d9666c96e",
+  "apres": "3156ddb4c27b269d8747c749326ceee8bf1cfd38",
+  "centre": "dcc8bcffad66247e6e1469eddd63d308a17e98b9"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "course-centre": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 15.82,
+    "min": 15.82,
+    "max": 15.82,
+    "passages": 1
+   },
+   "matière, le plus long (ms)": {
+    "mediane": 2891.5,
+    "min": 2891.5,
+    "max": 2891.5,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.94,
+    "min": 4.94,
+    "max": 4.94,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.36,
+    "min": 2.36,
+    "max": 2.36,
+    "passages": 1
+   }
+  },
+  "course-apres": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 15.66,
+    "min": 15.66,
+    "max": 15.66,
+    "passages": 1
+   },
+   "matière, le plus long (ms)": {
+    "mediane": 2779.0,
+    "min": 2779.0,
+    "max": 2779.0,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.85,
+    "min": 4.85,
+    "max": 4.85,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.43,
+    "min": 2.43,
+    "max": 2.43,
+    "passages": 1
+   }
+  },
+  "course-avant-froid": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 18.37,
+    "min": 18.37,
+    "max": 18.37,
+    "passages": 1
+   },
+   "matière, le plus long (ms)": {
+    "mediane": 3397.0,
+    "min": 3397.0,
+    "max": 3397.0,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.33,
+    "min": 4.33,
+    "max": 4.33,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.38,
+    "min": 2.38,
+    "max": 2.38,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "course-avant-froid",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2708 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 16.52,
+    "matière, le plus long (ms)": 3042.0,
+    "carte graphique (ms)": 4.93,
+    "processeur médian (ms)": 2.36
+   },
+   "secondes": 35.2
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2756 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 17.07,
+    "matière, le plus long (ms)": 3048.5,
+    "carte graphique (ms)": 4.92,
+    "processeur médian (ms)": 2.43
+   },
+   "secondes": 40.2
+  },
+  {
+   "mesure": "course-centre",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 17.0,
+    "matière, le plus long (ms)": 3020.5,
+    "carte graphique (ms)": 4.13,
+    "processeur médian (ms)": 2.38
+   },
+   "secondes": 43.1
+  },
+  {
+   "mesure": "course-centre",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 15.82,
+    "matière, le plus long (ms)": 2891.5,
+    "carte graphique (ms)": 4.94,
+    "processeur médian (ms)": 2.36
+   },
+   "secondes": 42.1
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2861 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 15.66,
+    "matière, le plus long (ms)": 2779.0,
+    "carte graphique (ms)": 4.85,
+    "processeur médian (ms)": 2.43
+   },
+   "secondes": 37.2
+  },
+  {
+   "mesure": "course-avant-froid",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 1807 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 18.37,
+    "matière, le plus long (ms)": 3397.0,
+    "carte graphique (ms)": 4.33,
+    "processeur médian (ms)": 2.38
+   },
+   "secondes": 41.4
+  }
+ ]
+}

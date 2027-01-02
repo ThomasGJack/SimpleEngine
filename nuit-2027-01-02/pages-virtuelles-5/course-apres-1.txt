@@ -1,0 +1,258 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1920x1080, 240 images
+shader se_render.shadow_pipeline 0 ms
+shader se_render.shadow_skinned_pipeline 1 ms
+shader se_render.shadow_morph 0 ms
+shader se_render.shadow_morph 0 ms
+shader se_render.sun_tint_pipeline 0 ms
+shader se_render.sun_tint_pipeline 0 ms
+shader se_render.shadow_wipe 8 ms
+shader se_render.shadow_wipe 9 ms
+shader se_render.gi_project 0 ms
+shader se_render.env_mip 0 ms
+shader se_render.maille_hzb_reduce 0 ms
+shader se_render.maille_hzb_reduce 0 ms
+shader se_render.particles_sim 0 ms
+shader se_render.maille_compute 1 ms
+shader se_render.maille_compute 0 ms
+shader se_render.maille_compute 0 ms
+shader se_render.maille_compute 0 ms
+shader se_render.maille_compute 0 ms
+shader se_render.massive_cull 0 ms
+shader se_render.lueur_light 2 ms
+shader se_render.maille_compute 0 ms
+shader se_render.lueur_trace 1 ms
+shader se_render.maille_shadow 0 ms
+shader fs_ssao 0 ms
+shader fs_ssao_blur 0 ms
+shader se_render.lueur_light 3 ms
+shader se_render.lueur_trace 1 ms
+shader se_render.nature_post 2 ms
+shader fs_lighting 3 ms
+shader fs_taa 1 ms
+shader se_render.lueur_clear 0 ms
+shader fs_dof 0 ms
+shader fs_motion 0 ms
+shader se_render.sky 2 ms
+shader se_render.lueur_splat 0 ms
+shader fs_tiles 0 ms
+shader se_render.outline 20 ms
+shader se_render.lueur_finalize 1 ms
+shader se_render.lueur_relocate 1 ms
+shader se_render.lueur_blend 0 ms
+shader fs_spread 2 ms
+shader fs_camera 3 ms
+shader fs_meter 0 ms
+shader fs_zones 0 ms
+shader fs_lens_setup 0 ms
+shader fs_lens_tiles 0 ms
+shader fs_lens_reach 0 ms
+shader se_render.fsr1_easu 2 ms
+shader se_render.fsr1_rcas 0 ms
+shader fs_lens_gather 4 ms
+shader se_render.sky_table 1 ms
+shader fs_lens 0 ms
+shader fs_exposure 0 ms
+shader fs_prefilter 0 ms
+shader fs_down 0 ms
+shader fs_up 0 ms
+shader fs_flares 0 ms
+shader fs_composite 3 ms
+shader fs_fxaa 1 ms
+shader fs_smaa_edges 0 ms
+shader fs_smaa_weights 0 ms
+shader fs_smaa_blend 0 ms
+shader fs_final 0 ms
+shader se_render.rt_temporal_pipeline 1 ms
+shader fs_ssr 4 ms
+shader se_render.rt_atrous_pipeline 0 ms
+shader se_render.rt_temporal_sharp_pipeline 1 ms
+shader fs_composite_out 2 ms
+shader fs_fxaa_out 0 ms
+shader fs_smaa_blend_out 0 ms
+shader se_render.rt_atrous_sharp_pipeline 1 ms
+shader se_render.rt_blit_pipeline 0 ms
+shader se_render.depth_copy 1 ms
+shader se_render.volume_half 1 ms
+shader cs_init 1 ms
+shader cs_inherit 0 ms
+shader cs_settle 0 ms
+shader cs_obstacles 0 ms
+shader cs_force 1 ms
+shader cs_divergence 0 ms
+shader cs_pressure_red 0 ms
+shader cs_pressure_black 0 ms
+shader cs_project 0 ms
+shader cs_advect 2 ms
+shader cs_correct 1 ms
+shader cs_total_before 1 ms
+shader cs_total_after 1 ms
+shader cs_total_ratio 0 ms
+shader cs_reduce 1 ms
+shader se_render.glass_front 24 ms
+shader se_render.grass 54 ms
+shader se_render.particles_oit 76 ms
+shader se_render.style 0 ms
+shader se_render.outline_skinned 69 ms
+shader se_render.veil_fill 35 ms
+shader se_render.veil_oit 0 ms
+shader cs_keys 0 ms
+shader cs_sort_local 0 ms
+shader cs_sort_wide 0 ms
+shader cs_sort_merge 0 ms
+shader se_render.glass_front 53 ms
+shader se_render.maille_draw 122 ms
+shader se_render.maille_draw 1 ms
+shader se_render.particles_additive 36 ms
+shader se_render.particles_alpha 12 ms
+shader se_render.decal 0 ms
+shader se_render.veil_cover 0 ms
+shader cs_light 119 ms
+shader se_render.volume_oit 1 ms
+shader se_render.volume_join 0 ms
+shader se_render.volume_edge 1 ms
+shader se_render.maille_draw 129 ms
+shader se_render.massive_mesh 289 ms
+shader se_render.massive_impostor 260 ms
+shader se_render.impostor_bake 0 ms
+shader se_render.occlusion_cull 0 ms
+shader se_render.occlusion_scan 0 ms
+shader se_render.occlusion_compact 0 ms
+shader se_render.occlusion_hiz_init 0 ms
+shader se_render.occlusion_hiz_init 0 ms
+shader se_render.occlusion_hiz_down 0 ms
+shader se_render.occlusion_write_args 0 ms
+shader se_render.crowd_shadow_pipeline 0 ms
+shader se_render.velocity_rigid 0 ms
+shader se_render.velocity_skinned 1 ms
+shader se_render.velocity_boxes 0 ms
+shader se_render.liquid_nearest 0 ms
+shader se_render.liquid_copy 0 ms
+shader se_render.cut_shadow 0 ms
+shader se_render.cut_shadow 0 ms
+shader se_render.vitrail_composite 0 ms
+shader se_render.vitrail_composite 0 ms
+shader se_render.depth_first 8 ms
+shader se_render.depth_first_cut 16 ms
+shader se_render.depth_first_bodies 53 ms
+shader se_render.depth_first_bodies 57 ms
+shader se_render.depth_first_bodies 50 ms
+shader se_render.occluder_pipeline 0 ms
+shader fs_around 1 ms
+shader fs_lit 1 ms
+shader fs_air 1 ms
+shader fs_blend 2 ms
+shader fs_mirrored 2 ms
+shader fs_whole 2 ms
+shader fs_rays 2 ms
+shader fs_dome 3 ms
+shader se_render.vault_sky 2 ms
+shader se_render.probe_capture 1809 ms
+shader se_render.pbr 1424 ms
+shader se_render.pbr 2052 ms
+shader se_render.pbr 1803 ms
+shader se_render.pbr 2408 ms
+shader se_render.pbr_glass 1840 ms
+shader se_render.pbr_skinned 63 ms
+shader se_render.probe_capture_skinned 63 ms
+shader se_render.crowd_impostor_pipeline 98 ms
+shader se_render.rain 2 ms
+shader se_render.mist 1 ms
+shader se_render.crowd_mesh_pipeline 751 ms
+shader se_render.pbr_skinned 8 ms
+shader se_render.pbr_skinned 65 ms
+shader se_render.pbr_glass_skinned 65 ms
+shader se_render.pbr_glass 1726 ms
+shader se_render.pbr_skinned 9 ms
+shader se_render.pbr_glass_skinned 1697 ms
+shader se_render.pbr_morph 1712 ms
+shader se_render.pbr_morph_skinned 1744 ms
+shader se_render.pbr_glass_skinned 2246 ms
+shader se_render.pbr_glass 2272 ms
+shader se_render.pbr_morph_skinned 2221 ms
+shader se_render.pbr_morph 2235 ms
+shader se_render.pbr_morph 2604 ms
+shader se_render.pbr_morph_skinned 2630 ms
+shader se_render.pbr_glass_skinned 2995 ms
+shader se_render.pbr_glass 3037 ms
+shader se_render.pbr_morph_skinned 3066 ms
+shader se_render.pbr_morph 3119 ms
+shader se_render.pbr_glass 4163 ms
+shader se_render.pbr_glass_skinned 4179 ms
+shader se_render.pbr 4543 ms
+shader se_render.pbr_skinned 4551 ms
+shader se_render.pbr_morph 4521 ms
+shader se_render.pbr_morph_skinned 4521 ms
+shader se_render.pbr 3150 ms
+shader se_render.pbr_skinned 3165 ms
+shader se_render.pbr_glass 3168 ms
+shader se_render.pbr_glass_skinned 3178 ms
+shader se_render.pbr_morph 3097 ms
+shader se_render.pbr_morph_skinned 3097 ms
+shader se_render.pbr_skinned 3594 ms
+shader se_render.pbr 3638 ms
+shader se_render.pbr_glass_skinned 3606 ms
+shader se_render.rt_hybrid_pipeline 3 ms
+shader se_render.rt_sharp_pipeline 2 ms
+shader se_render.rt_glass_pipeline 2 ms
+shader se_render.pbr_glass 3653 ms
+shader se_render.reference_texels 0 ms
+shader se_render.caustics_screen 0 ms
+shader se_render.caustics_screen 0 ms
+shader se_render.caustics_screen 0 ms
+shader se_render.caustics_screen 0 ms
+shader se_render.caustics_add 0 ms
+shader se_render.photons 19 ms
+shader se_render.pbr_morph_skinned 3747 ms
+shader se_render.pbr_morph 3796 ms
+shader se_render.liquid_inside 2 ms
+shader se_render.pbr_skinned 5095 ms
+shader se_render.pbr 5144 ms
+shader se_render.liquid_flow 3523 ms
+shader se_render.liquid_water 3568 ms
+shader se_render.pbr_glass_skinned 4809 ms
+shader se_render.pbr_glass 4856 ms
+shader se_render.liquid_tank 4550 ms
+shader se_render.pbr_morph_skinned 5123 ms
+shader se_render.pbr_morph 5158 ms
+
+scenes/course.sescene, medium : GPU 4.85 ms, CPU 1.99 ms
+  modèles : 53 Mo sur 1536 Mo permis, 53 Mo pour tout garder, 26 Mo utiles à cette vue, 0 modèles flous ; 0 envois et 0 retraits pendant la mesure
+  ombres : 512984 triangles et 0.72 carte du soleil redessinés par image
+  shaders : 15.66 s à les finir avant la mesure, 0 ms à en attendre pendant
+  2.43 ms de processeur pour une image courante (médiane, scène et dessin)
+    1.623 ms  scène (opaques, ciel, foules)
+    1.558 ms  Lueur (GI dynamique)
+    0.326 ms  post : éclairage écran (AO, SSR, contact)
+    0.271 ms  nuages (Voûte)
+    0.179 ms  brouillard et pluie
+    0.154 ms  post : composition, AA et sortie
+    0.134 ms  décals, verre et fumée (éclairage)
+    0.127 ms  Lueur : assemblage
+    0.114 ms  post : exposition et bloom
+    0.094 ms  ombres
+    0.092 ms  post : SSAO
+    0.077 ms  passe tardive (verre, décals, fumée, particules)
+    0.073 ms  attente du CPU (Lueur soumis en avance)
+    0.052 ms  pré-passe et occlusion (Hi-Z)
+    0.043 ms  sonde de reflets
+    0.002 ms  préparation (massif, nature, effets)
+    0.001 ms  Maille et nature (préparation)
+    0.001 ms  préparation (CPU → GPU)
+    0.001 ms  Maille (parcours et rastérisation logicielle)
+    0.000 ms  ombre des nuages
+    0.000 ms  sondes GI
+    0.000 ms  vitesse des objets
+    0.000 ms  agrandissement FSR et style
+  processeur :   0.033 ms  cibles et réglages
+  processeur :   0.094 ms  HLOD
+  processeur :   0.025 ms  tri des instances et bornes
+  processeur :   0.001 ms  foules
+  processeur :   0.180 ms  Lueur et TLAS
+  processeur :   0.156 ms  envoi anticipé au GPU (submit)
+  processeur :   0.006 ms  plan d'éclairage et vues
+  processeur :   0.283 ms  tri par vue, poses et envoi des instances
+  processeur :   0.087 ms  ombres et sondes (enregistrement)
+  processeur :   0.003 ms  massif, nature, effets
+  processeur :   0.187 ms  scène et post-traitement (enregistrement)
+  processeur :   0.931 ms  envoi au GPU (submit)
+  {"gpu_timing":true,"gpu_ms":4.1128,"lueur_cascades_updated":2,"cpu_ms":2.5035,"submit_ms":1.405,"pipelines_created":0,"pipelines_ms":0.0,"pipeline_stutters":0,"cpu_stages":[{"name":"cibles et réglages","ms":0.030700002},{"name":"HLOD","ms":0.0978},{"name":"tri des instances et bornes","ms":0.0411},{"name":"foules","ms":0.002},{"name":"Lueur et TLAS","ms":0.3044},{"name":"envoi anticipé au GPU (submit)","ms":0.2936},{"name":"plan d'éclairage et vues","ms":0.0102},{"name":"tri par vue, poses et envoi des instances","ms":0.33060002},{"name":"ombres et sondes (enregistrement)","ms":0.1043},{"name":"massif, nature, effets","ms":0.0034},{"name":"scène et post-traitement (enregistrement)","ms":0.1724},{"name":"envoi au GPU (submit)","ms":1.1114}],"instances":548,"main_drawn":318,"main_outside":216,"main_small":14,"main_lod":65,"hlod_cells":29,"hlod_merged":232,"occlusion":false,"occluders":0,"main_tested":0,"main_occluded":0,"triangles_occluded":0,"occlusion_paused":true,"shadow_drawn":618,"shadow_triangles":685521,"shadow_sun_drawn":0.758494,"shadow_culled":0,"capture_drawn":129,"capture_culled":419,"views":13,"shadow_maps_rendered":3,"shadow_maps_reused":0,"shadow_maps_deferred":0,"draw_calls":546,"triangles":866614,"streaming":{"enabled":true,"budget_mb":1536.0,"resident_mb":53.413643,"peak_mb":53.413643,"full_mb":53.413643,"useful_mb":25.963547,"models":180,"resident_models":180,"evicted_models":0,"degraded_models":0,"pending_models":0,"uploaded_mb":0.0,"loads_total":0,"evictions_total":0,"over_budget":false},"budget":{"enabled":false,"target_ms":16.7,"measured_ms":0.0,"level":0,"reductions":[],"changes":0},"far_poses_shared":0,"movers":0,"far_particles_skipped":0,"early_submit":true}
