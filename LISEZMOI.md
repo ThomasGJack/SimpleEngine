@@ -19,6 +19,7 @@ seul le fil « Accélérer les essais sur le PC fixe » le pousse.
 | `versions` | nom et commit complet (40 caractères), déjà poussé. Le même « avant » que les autres évite une compilation |
 | `cibles` | `paquet/exemple` ou `paquet:programme` |
 | `profil`, `features` | `release` par défaut ou `dist` ; features séparées par des virgules |
+| `pgo` | facultatif : `versions` à compiler d'après des parties jouées, et `jouer`, les bancs sans carte graphique à lancer sur la machine de GitHub (`["banc", "argument", …]`). Deux compilations, sans cache |
 | `passages` | 3 par défaut, plus un passage 0 qui prépare les shaders et ne compte pas |
 | `chiffres` | nom et motif avec un groupe, lu dans la sortie du banc ; aussi possible dans une mesure |
 | `mesures` | `nom`, `version`, `banc`, `args`, et au choix `env`, `contre` (mesure de référence), `delai` (s), `carte: false` pour un banc du processeur |

@@ -13,6 +13,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -76,6 +77,12 @@ def lire(piste):
             fautes.append(f"mesure « {n} » : args = liste de textes")
     if not d.get("mesures"):
         fautes.append("« mesures » vide")
+    if "pgo" in d:
+        guidees, jouer = d["pgo"].get("versions") or [], d["pgo"].get("jouer") or []
+        if not guidees or not set(guidees) <= set(versions):
+            fautes.append("pgo.versions : noms pris dans « versions »")
+        if not jouer or not all(j and all(isinstance(a, str) for a in j) and j[0] in connus for j in jouer):
+            fautes.append("pgo.jouer : listes de textes, un banc de « cibles » puis ses arguments")
     for m in d.get("mesures") or []:
         if "contre" in m and m["contre"] not in noms:
             fautes.append(f"mesure « {m.get('nom')} » : « contre » inconnu")
@@ -90,8 +97,16 @@ def lire(piste):
     return d
 
 
+def pgo(d, version):
+    """Parties à jouer pour guider la compilation de cette version, ou rien."""
+    return d["pgo"]["jouer"] if version in d.get("pgo", {}).get("versions", []) else None
+
+
 def cle(d, version):
-    quoi = json.dumps([sorted(d["cibles"]), d["features"], d["profil"]])
+    quoi = [sorted(d["cibles"]), d["features"], d["profil"]]
+    if pgo(d, version):  # sans quoi les bancs déjà compilés changeraient de nom
+        quoi.append(pgo(d, version))
+    quoi = json.dumps(quoi)
     return f"{d['versions'][version][:12]}-{hashlib.sha256(quoi.encode()).hexdigest()[:8]}"
 
 
@@ -145,7 +160,8 @@ def demandes():
             c = cle(d, v)
             if c not in vus and not artefact(c):
                 vus[c] = {"piste": p, "version": v, "cle": c, "sha": sha, "dossier": sha[:12],
-                          "cibles": d["cibles"], "features": d["features"], "profil": d["profil"]}
+                          "cibles": d["cibles"], "features": d["features"], "profil": d["profil"],
+                          "pgo": pgo(d, v)}
     bons = chez_nous({b["sha"] for b in vus.values()}, "/tmp/branches.git")
     for b in vus.values():
         if b["sha"] not in bons:
@@ -166,7 +182,36 @@ def verifier():
 
 def compiler(sortie):
     b = json.loads(os.environ["BANC"])
-    source, cible = os.environ["SOURCE"], Path(os.environ["CARGO_TARGET_DIR"]) / b["profil"]
+    if b.get("pgo"):
+        guider(b, sortie)
+    else:
+        construire(b, sortie, os.environ["CARGO_TARGET_DIR"])
+
+
+def guider(b, sortie):
+    """Compile un programme qui s'observe, joue les parties demandées, puis recompile avec ce profil.
+
+    Dans des dossiers à part : ces options changent toutes les dépendances, le cache n'en veut pas."""
+    source = os.environ["SOURCE"]
+    avec = lambda quoi: dict(os.environ, RUSTFLAGS=quoi)
+    libs = subprocess.run(["rustc", "--print", "target-libdir"], cwd=source, check=True, capture_output=True,
+                          encoding="utf-8").stdout.strip()
+    subprocess.run(["rustup", "component", "add", "llvm-tools"], cwd=source, check=True)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        t = Path(t)
+        brut, profil = t / "brut", t / "moteur.profdata"
+        construire(b, t / "bancs", t / "observe", avec(f"-Cprofile-generate={brut}"))
+        shutil.rmtree(t / "observe", ignore_errors=True)
+        for banc, *args in b["pgo"]:
+            print("joue :", banc, *args, flush=True)
+            subprocess.run([t / "bancs" / f"{banc}.exe", *args], cwd=source, check=True, timeout=1200)
+        subprocess.run([Path(libs).parent / "bin/llvm-profdata.exe", "merge", "-sparse", "-o", profil, brut], check=True)
+        shutil.rmtree(brut, ignore_errors=True)
+        construire(b, sortie, t / "guide", avec(f"-Cprofile-use={profil}"))
+
+
+def construire(b, sortie, dossier, env=None):
+    source, cible = os.environ["SOURCE"], Path(dossier) / b["profil"]
     paquets = {}
     infos = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], cwd=source,
                            check=True, capture_output=True, encoding="utf-8").stdout
@@ -180,11 +225,11 @@ def compiler(sortie):
         paquets.setdefault(paquet, []).extend(["--example" if sorte == "/" else "--bin", nom])
     Path(sortie).mkdir(parents=True, exist_ok=True)
     for paquet, quoi in paquets.items():
-        ligne = ["cargo", "build", "--locked", "--profile", b["profil"], "-p", paquet, *quoi]
+        ligne = ["cargo", "build", "--locked", "--profile", b["profil"], "-p", paquet, *quoi, "--target-dir", str(dossier)]
         if b["features"]:
             ligne += ["--features", b["features"]]
         print(" ".join(ligne), flush=True)
-        subprocess.run(ligne, cwd=source, check=True)
+        subprocess.run(ligne, cwd=source, check=True, env=env)
         for sorte, nom in zip(quoi[::2], quoi[1::2]):
             ou = cible / "examples" if sorte == "--example" else cible
             shutil.copy2(ou / f"{nom}.exe", sortie)

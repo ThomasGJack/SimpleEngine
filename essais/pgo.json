@@ -1,0 +1,137 @@
+{
+ "titre": "Compilation guidée par de vraies parties (PGO), calculs du serveur",
+ "versions": {
+  "normale": "40587383ad1cd6447a58598a2140629e0d8cf105",
+  "guidee": "40587383ad1cd6447a58598a2140629e0d8cf105"
+ },
+ "cibles": [
+  "server/banc_cpu",
+  "server/rejeu"
+ ],
+ "pgo": {
+  "versions": [
+   "guidee"
+  ],
+  "jouer": [
+   [
+    "banc_cpu",
+    "--seed",
+    "3",
+    "--city",
+    "400",
+    "--walkers",
+    "2000",
+    "--boxes",
+    "3000",
+    "--props",
+    "20000",
+    "--ticks",
+    "100",
+    "--warmup",
+    "5"
+   ],
+   [
+    "rejeu",
+    "vitesse",
+    "assets/ville_rp.seserver",
+    "120",
+    "4"
+   ],
+   [
+    "rejeu",
+    "octets",
+    "assets/server3d.seserver",
+    "100",
+    "20"
+   ]
+  ]
+ },
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "ville-vivante-normale",
+   "version": "normale",
+   "banc": "rejeu",
+   "args": [
+    "vitesse",
+    "assets/ville_rp.seserver",
+    "400",
+    "8"
+   ],
+   "carte": false,
+   "chiffres": {
+    "tick médian (ms)": "Auto\\s+médiane ([\\d.]+) ms",
+    "95 % (ms)": "Auto\\s+médiane [\\d.]+ ms, 95 % sous ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-vivante-guidee",
+   "version": "guidee",
+   "banc": "rejeu",
+   "args": [
+    "vitesse",
+    "assets/ville_rp.seserver",
+    "400",
+    "8"
+   ],
+   "carte": false,
+   "chiffres": {
+    "tick médian (ms)": "Auto\\s+médiane ([\\d.]+) ms",
+    "95 % (ms)": "Auto\\s+médiane [\\d.]+ ms, 95 % sous ([\\d.]+) ms"
+   },
+   "contre": "ville-vivante-normale"
+  },
+  {
+   "nom": "foule-et-caisses-normale",
+   "version": "normale",
+   "banc": "banc_cpu",
+   "args": [
+    "--city",
+    "500",
+    "--walkers",
+    "3000",
+    "--boxes",
+    "6000",
+    "--props",
+    "50000",
+    "--ticks",
+    "120",
+    "--warmup",
+    "5"
+   ],
+   "carte": false,
+   "chiffres": {
+    "tick moyen (ms)": "tick : moyenne ([\\d.]+) ms",
+    "pire (ms)": "tick : .*max ([\\d.]+) ms",
+    "physique (ms)": "([\\d.]+) ms .*physics3d_step"
+   }
+  },
+  {
+   "nom": "foule-et-caisses-guidee",
+   "version": "guidee",
+   "banc": "banc_cpu",
+   "args": [
+    "--city",
+    "500",
+    "--walkers",
+    "3000",
+    "--boxes",
+    "6000",
+    "--props",
+    "50000",
+    "--ticks",
+    "120",
+    "--warmup",
+    "5"
+   ],
+   "carte": false,
+   "chiffres": {
+    "tick moyen (ms)": "tick : moyenne ([\\d.]+) ms",
+    "pire (ms)": "tick : .*max ([\\d.]+) ms",
+    "physique (ms)": "([\\d.]+) ms .*physics3d_step"
+   },
+   "contre": "foule-et-caisses-normale"
+  }
+ ]
+}
