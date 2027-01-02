@@ -18,12 +18,12 @@
 use std::f32::consts::PI;
 use std::path::PathBuf;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use se_render::{
     AntiAliasing, Camera3d, CompareSettings, DirectionalLight, Frame3d, HdrImage, ImageData,
-    MaterialOverride, ModelData, ModelInstance, OffscreenRenderer, PathTraceSettings, PointLight,
-    PostSettings, Quality, RenderError, ShadingModel, Tonemap, WEAR_CELLS, WearCell, WearScratch,
-    WearSkin, compare_images,
+    LiquidLook, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer, PathTraceSettings,
+    PointLight, PostSettings, Quality, RenderError, ShadingModel, Tonemap, WEAR_CELLS,
+    WaterSurface, WearCell, WearScratch, WearSkin, compare_images,
 };
 
 const SIZE: u32 = 96;
@@ -743,5 +743,85 @@ fn a_dry_road_sends_headlights_back_to_the_driver() {
                 "{name} : {seen} contre {exact}"
             );
         }
+    }
+}
+
+/// Le soleil bas et une lampe font briller un sol poli, mais plus une fois sous l'eau : elle a presque
+/// le même indice que lui. Un fond de lac montrait une tache éblouissante, teintée en vert par l'eau.
+#[test]
+fn a_lake_bed_does_not_glare() {
+    let mut renderer = OffscreenRenderer::new(SIZE, SIZE).unwrap();
+    let bed = renderer
+        .load_model(&ModelData::plane(60.0, [1.0; 4]))
+        .unwrap();
+    let camera = Camera3d::look_at(Vec3::new(0.0, 1.5, 8.0), Vec3::new(0.0, -0.3, 0.0));
+    let lake = [WaterSurface {
+        center: Vec3::ZERO,
+        size: Vec2::splat(50.0),
+        river: true,
+        wave_height: 0.0,
+        flow: Vec2::ZERO,
+        depth: 3.0,
+        ice: 0.0,
+        look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        wakes: None,
+        flowing: None,
+        sea: None,
+    }];
+    let lamps = [PointLight {
+        position: Vec3::new(0.0, 1.5, -8.0),
+        color: Vec3::ONE,
+        intensity: 60.0,
+        range: 100.0,
+        ..PointLight::default()
+    }];
+    let mut brightest = |sun: f32, metallic: f32, wet: bool| {
+        let instances = [ModelInstance {
+            material: Some(MaterialOverride {
+                base_color: [0.05, 0.05, 0.05, 1.0],
+                roughness: 0.3,
+                metallic,
+                ..MaterialOverride::default()
+            }),
+            ..ModelInstance::new(bed, Mat4::from_translation(Vec3::Y * -0.3))
+        }];
+        let mut f = frame(&instances, camera, 0.0);
+        f.light = DirectionalLight {
+            direction: Vec3::new(0.0, -0.25, 1.0),
+            color: Vec3::ONE,
+            intensity: sun,
+            ambient: Vec3::ZERO,
+            ..f.light
+        };
+        if sun == 0.0 {
+            f.point_lights = &lamps;
+        }
+        if wet {
+            f.water = &lake;
+        }
+        let image = renderer.render_3d(&f).unwrap();
+        save(&format!("fond_{sun}_{metallic}_{wet}"), &image);
+        f32::from(
+            image
+                .rgba()
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|(i, _)| i % 4 != 3)
+                .map(|(_, v)| v)
+                .max()
+                .unwrap(),
+        )
+    };
+    for sun in [1.0, 0.0] {
+        let (dry, wet, metal) = (
+            brightest(sun, 0.0, false),
+            brightest(sun, 0.0, true),
+            brightest(sun, 1.0, true),
+        );
+        println!("soleil {sun} : sec {dry}, mouillé {wet}, métal mouillé {metal}");
+        assert!(dry > 60.0, "{dry}");
+        assert!(wet < 0.4 * dry, "{wet} contre {dry}");
+        assert!(metal > 2.0 * wet, "{metal} contre {wet}");
     }
 }
