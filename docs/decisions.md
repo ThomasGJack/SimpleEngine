@@ -918,6 +918,20 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Ombres fines par rayons | Deux rayons par pixel (un avant), répartis dans la surface que le pixel voit et décalés à chaque image | D'un seul point par pixel, l'ombre d'un poteau plus fine qu'un pixel passait entre deux rayons. Les bords d'ombre sont plus lisses : images de référence `soleil`, `metal` et `verre` refaites après contrôle à l'œil |
 | Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. Avec les autres changements du lot 6, l'image passe de 14,3 à 8,0 ms après la fusion sur le PC fixe ; la part de chacun n'est pas mesurée. `rayon` était déjà dans le moteur |
 
+## Ombres ray tracées des feuillages — 2027-01-02
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Opacity micromaps | Pas employées | Absentes de wgpu 30 et 31, et réservées à quelques cartes |
+| Mesh shaders | Pas employés pour l'instant | Expérimentaux dans wgpu 30, et leurs shaders ne passent que sous Vulkan. Le dessin de la scène est lent par ses lampes et ses ombres, pas par ses triangles ; Maille traite déjà les modèles très denses |
+| Précision d'affichage variable (VRS) | Pas employée | Absente de wgpu 30 et 31. Même en calculant un pixel sur quatre partout, elle retirerait au mieux 46 % du temps de la carte sur le parking de la démo, 23 % en course et 20 % en ville (calculé : trois quarts du dessin de la scène, 12,3 ms sur 20,1 au parking, RTX 5070 Ti, 1080p ; en pratique, éviter un pixel sur deux n'a rien rapporté, et 7 % par carreaux de 8 × 8) : une image plus grossière n'est admise que pour 50 % de gain |
+| Feuille découpée par sa texture (`AlphaMode::Cut`) | Chaque triangle est partagé en 16 au chargement ; les morceaux pleins font une structure à part, opaque, que seuls les rayons d'ombre voient (masque 8) | Un rayon traversait chaque feuille en perdant une part moyenne de sa lumière, après deux recherches. Il s'arrête maintenant au premier morceau, sur toute carte qui a le ray tracing |
+| Gain mesuré (RTX 5070 Ti, 1080p, « haute », trois passages) | Parking : carte graphique 28,0 → 26,3 ms, processeur 7,5 → 6,2 ; lac : 26,6 → 24,6 et 6,5 → 5,0 ; course : rien de changé | Mesuré seul, sans les feuillages cachés écartés avant l'éclairage |
+| Massifs de fleurs plus sombres au parking | Gardés ainsi | L'ombre exacte a les mêmes zones sombres : la part moyenne comptait tout le vide de la planche de textures, et une petite plante ne faisait presque pas d'ombre |
+| Surface gardée | Ce qu'un morceau arrondit passe au suivant | Des aiguilles plus fines qu'un morceau donnent la même densité d'ombre. Sur trois arbres de la démo, l'écart à l'ombre exacte (découpe 64 fois plus fine) passe de 2,0 à 0,9 niveau sur 255 |
+| Path tracing et ultra | Gardent les triangles du modèle | Ils lisent les sommets touchés, qui doivent être ceux du modèle |
+| Au-delà de 60 000 feuilles par modèle, objet à demi effacé ou d'une autre matière | Comme avant | La structure pèserait plus qu'elle ne rapporte ; une feuille effacée laisse passer une part de lumière |
+
 ## Liquides et gaz réels (phase 153) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -4517,7 +4531,7 @@ Mesure sur PC-THOMAS (essai `affichage-leger`, 2 janvier 2027, haute qualité, 1
 
 **Coupée par défaut.** Une fois les feuillages cachés écartés, elle ne gagne plus que 4,5 % au parking, où les lampes sont nombreuses, et perd 0,6 % au lac et 1,2 % dans la course, avec 0,1 à 0,2 ms de processeur et 33 Mo de plus. Un jeu plein de lampes l'allume par `{"ray_tracing":{"shadow_memory":true}}`. Images vérifiées au parking et au lac : 0,02 niveau d'écart moyen au plus.
 
-Cet essai montrait la ville 7 % plus lente : c'était un arrêt de 2 s pendant le banc hors écran, le temps de compiler une matière à couches vue pour la première fois. `start_spare` oubliait les pipelines « laid », et la mémoire des ombres vidait ceux à rayons après les avoir prévus. Corrigé, et vérifié par `no_pipeline_is_created_during_the_game` ; la carte elle-même passait de 14,6 à 11,6 ms.
+Cet essai montrait la ville 7 % plus lente : c'était un arrêt de 2 s pendant le banc hors écran, le temps de compiler une matière à couches vue pour la première fois. `start_spare` oubliait les pipelines « laid », et la mémoire des ombres vidait ceux à rayons après les avoir prévus. Corrigé, et vérifié par `no_pipeline_is_created_during_the_game` ; la carte elle-même passait de 14,6 à 11,6 ms. Mesurée de nouveau (essai `affichage-leger-ville`, 3 passages) : 32,99 puis 26,03 ms par image (-21 %).
 
 ## Feuillages cachés écartés avant l'éclairage (2 janvier 2027)
 
