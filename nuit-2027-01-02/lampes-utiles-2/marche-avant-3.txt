@@ -1,0 +1,22 @@
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |
+|---|---|---|---|---|---|
+  marche_de_nuit : référence (13.3 s)
+  marche_de_nuit : caméra immobile et deux trajets (20.8 s)
+  marche_de_nuit : temps par passe (21.9 s)
+| marche_de_nuit | 0.145 | 0.145 | 0.040 | 1.04 | 3.79 |
+    Lueur (GI dynamique)                                  0.798 ms
+    attente du CPU (Lueur soumis en avance)               0.258 ms
+    brouillard et pluie                                   0.045 ms
+    nuages (Voûte)                                        0.189 ms
+    post : TAA                                            0.136 ms
+    post : composition, AA et sortie                      0.034 ms
+    post : exposition et bloom                            0.056 ms
+    post : éclairage écran (AO, SSR, contact)             0.191 ms
+    pré-passe et occlusion (Hi-Z)                         0.078 ms
+    rayons : lissage                                      0.248 ms
+    rayons : tracé                                        0.829 ms
+    reflets nets : lissage                                0.124 ms
+    reflets nets : tracé                                  0.079 ms
+    scène (opaques, ciel, foules)                         0.986 ms
+    sonde de reflets                                      0.047 ms
