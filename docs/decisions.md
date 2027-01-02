@@ -924,7 +924,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 |---|---|---|
 | Opacity micromaps | Pas employées | Absentes de wgpu 30 et 31, et réservées à quelques cartes |
 | Mesh shaders | Pas employés pour l'instant | Expérimentaux dans wgpu 30, et leurs shaders ne passent que sous Vulkan. Le dessin de la scène est lent par ses lampes et ses ombres, pas par ses triangles ; Maille traite déjà les modèles très denses |
-| Précision d'affichage variable (VRS) | Pas employée pour l'instant | Absente de wgpu 30 et 31 ; la mémoire des surfaces vise le même gain sans rendre l'image plus grossière |
+| Précision d'affichage variable (VRS) | Pas employée | Absente de wgpu 30 et 31. Même en calculant un pixel sur quatre partout, elle retirerait au mieux 44 % du temps de la carte sur le parking de la démo, 23 % en course, 20 % en ville et 6 % au lac (calculé depuis les temps sans éclairage des surfaces, RTX 5070 Ti, 1080p) : une image plus grossière n'est admise que pour 50 % de gain |
 | Feuille découpée par sa texture (`AlphaMode::Cut`) | Chaque triangle est partagé en 16 au chargement ; les morceaux pleins font une structure à part, opaque, que seuls les rayons d'ombre voient (masque 8) | Un rayon traversait chaque feuille en perdant une part moyenne de sa lumière, après deux recherches. Il s'arrête maintenant au premier morceau, sur toute carte qui a le ray tracing |
 | Surface gardée | Ce qu'un morceau arrondit passe au suivant | Des aiguilles plus fines qu'un morceau donnent la même densité d'ombre. Sur trois arbres de la démo, l'écart à l'ombre exacte (découpe 64 fois plus fine) passe de 2,0 à 0,9 niveau sur 255 |
 | Path tracing et ultra | Gardent les triangles du modèle | Ils lisent les sommets touchés, qui doivent être ceux du modèle |
