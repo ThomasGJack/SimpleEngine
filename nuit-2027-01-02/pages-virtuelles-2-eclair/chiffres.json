@@ -1,0 +1,247 @@
+{
+ "piste": "pages-virtuelles-2-eclair",
+ "titre": "Ombres et textures utiles, vallée sans attente des shaders",
+ "versions": {
+  "avant": "a8c62da6dc32b97f7b2f1afc31fc8571e06c9733",
+  "apres": "ea03b717db9d1c1ee9e378d495e970390921cf7d"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "course-sans-rayons-moyen-apres": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 18.18,
+    "min": 18.18,
+    "max": 18.18,
+    "passages": 1
+   },
+   "shaders attendus pendant (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.46,
+    "min": 2.46,
+    "max": 2.46,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.43,
+    "min": 4.43,
+    "max": 4.43,
+    "passages": 1
+   },
+   "processeur (ms)": {
+    "mediane": 2.03,
+    "min": 2.03,
+    "max": 2.03,
+    "passages": 1
+   },
+   "scène (ms)": {
+    "mediane": 1.458,
+    "min": 1.458,
+    "max": 1.458,
+    "passages": 1
+   },
+   "ombres (ms)": {
+    "mediane": 0.08,
+    "min": 0.08,
+    "max": 0.08,
+    "passages": 1
+   },
+   "sondes GI (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "sonde de reflets (ms)": {
+    "mediane": 0.037,
+    "min": 0.037,
+    "max": 0.037,
+    "passages": 1
+   },
+   "modèles en mémoire (Mo)": {
+    "mediane": 53.0,
+    "min": 53.0,
+    "max": 53.0,
+    "passages": 1
+   }
+  },
+  "course-sans-rayons-moyen-avant": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 9.21,
+    "min": 9.21,
+    "max": 9.21,
+    "passages": 1
+   },
+   "shaders attendus pendant (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.3,
+    "min": 2.3,
+    "max": 2.3,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.57,
+    "min": 4.57,
+    "max": 4.57,
+    "passages": 1
+   },
+   "processeur (ms)": {
+    "mediane": 1.86,
+    "min": 1.86,
+    "max": 1.86,
+    "passages": 1
+   },
+   "scène (ms)": {
+    "mediane": 1.432,
+    "min": 1.432,
+    "max": 1.432,
+    "passages": 1
+   },
+   "ombres (ms)": {
+    "mediane": 0.313,
+    "min": 0.313,
+    "max": 0.313,
+    "passages": 1
+   },
+   "sondes GI (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "sonde de reflets (ms)": {
+    "mediane": 0.044,
+    "min": 0.044,
+    "max": 0.044,
+    "passages": 1
+   },
+   "modèles en mémoire (Mo)": {
+    "mediane": 518.0,
+    "min": 518.0,
+    "max": 518.0,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "course-sans-rayons-moyen-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 20% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2842 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 8.71,
+    "shaders attendus pendant (ms)": 0.0,
+    "processeur médian (ms)": 2.36,
+    "carte graphique (ms)": 4.93,
+    "processeur (ms)": 1.93,
+    "scène (ms)": 1.551,
+    "ombres (ms)": 0.371,
+    "sondes GI (ms)": 0.0,
+    "sonde de reflets (ms)": 0.046,
+    "modèles en mémoire (Mo)": 518.0
+   },
+   "secondes": 21.7
+  },
+  {
+   "mesure": "course-sans-rayons-moyen-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 18.29,
+    "shaders attendus pendant (ms)": 0.0,
+    "processeur médian (ms)": 2.47,
+    "carte graphique (ms)": 4.7,
+    "processeur (ms)": 2.1,
+    "scène (ms)": 1.556,
+    "ombres (ms)": 0.088,
+    "sondes GI (ms)": 0.0,
+    "sonde de reflets (ms)": 0.039,
+    "modèles en mémoire (Mo)": 53.0
+   },
+   "secondes": 40.6
+  },
+  {
+   "mesure": "course-sans-rayons-moyen-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 18.18,
+    "shaders attendus pendant (ms)": 0.0,
+    "processeur médian (ms)": 2.46,
+    "carte graphique (ms)": 4.43,
+    "processeur (ms)": 2.03,
+    "scène (ms)": 1.458,
+    "ombres (ms)": 0.08,
+    "sondes GI (ms)": 0.0,
+    "sonde de reflets (ms)": 0.037,
+    "modèles en mémoire (Mo)": 53.0
+   },
+   "secondes": 40.3
+  },
+  {
+   "mesure": "course-sans-rayons-moyen-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 20% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 8.64,
+    "shaders attendus pendant (ms)": 0.0,
+    "processeur médian (ms)": 2.31,
+    "carte graphique (ms)": 4.71,
+    "processeur (ms)": 1.87,
+    "scène (ms)": 1.488,
+    "ombres (ms)": 0.33,
+    "sondes GI (ms)": 0.0,
+    "sonde de reflets (ms)": 0.045,
+    "modèles en mémoire (Mo)": 518.0
+   },
+   "secondes": 19.1
+  },
+  {
+   "mesure": "course-sans-rayons-moyen-avant",
+   "passage": 1,
+   "essai": 1,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 9.21,
+    "shaders attendus pendant (ms)": 0.0,
+    "processeur médian (ms)": 2.3,
+    "carte graphique (ms)": 4.57,
+    "processeur (ms)": 1.86,
+    "scène (ms)": 1.432,
+    "ombres (ms)": 0.313,
+    "sondes GI (ms)": 0.0,
+    "sonde de reflets (ms)": 0.044,
+    "modèles en mémoire (Mo)": 518.0
+   },
+   "secondes": 15.0
+  }
+ ]
+}
