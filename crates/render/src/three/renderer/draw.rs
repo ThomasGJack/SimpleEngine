@@ -1442,7 +1442,9 @@ impl Renderer3d {
             }
             self.mark_pass(gpu, encoder, "panneaux d'interface");
         }
-        self.timer.end_frame(encoder);
+        if !self.more_to_come {
+            self.timer.end_frame(encoder);
+        }
         cpu.mark("scène et post-traitement (enregistrement)");
         self.profile.cpu_stages = cpu.stages;
         self.profile.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;

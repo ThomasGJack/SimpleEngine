@@ -696,6 +696,7 @@ impl Renderer3d {
             warm_parts: Vec::new(),
             first_half: None,
             halving: false,
+            more_to_come: false,
             first_half_ms: 0.0,
             pipeline_stutters: 0,
             myriade,

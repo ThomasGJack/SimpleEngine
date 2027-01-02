@@ -176,6 +176,10 @@ def main():
         extra, env = SETTINGS[name]
         life = a.warmup + a.gestures * (a.settle + 0.12) + 4
         log = (a.out / f"{name}.log").open("w", encoding="utf-8")
+        if sys.platform == "win32":
+            # Le jeu garde la souris là où elle est en s'ouvrant : il la faut déjà dans sa fenêtre.
+            ctypes.windll.user32.SetProcessDPIAware()
+            ctypes.windll.user32.SetCursorPos(w // 2, h // 2)
         game = subprocess.Popen(
             [a.client, "--project", a.project, "--seconds", str(int(life)), "--position", "0,0",
              "--window-size", a.size, *extra, *a.args.split()],

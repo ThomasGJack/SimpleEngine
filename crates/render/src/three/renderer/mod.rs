@@ -401,6 +401,8 @@ pub struct Renderer3d {
     first_half: Option<wgpu::CommandBuffer>,
     /// Couper en deux l'image qui s'enregistre.
     halving: bool,
+    /// L'image créée s'ajoute après [`Self::draw`] : la mesure finit à l'envoi.
+    more_to_come: bool,
     /// Travail de cette première moitié (ms), d'après la dernière image mesurée ; 0 : inconnu.
     first_half_ms: f32,
     /// Phase 120 : images continues figées par une création de pipeline.
@@ -476,6 +478,7 @@ impl Renderer3d {
     /// Coupe en deux le travail de la prochaine image : voir [`Self::take_first_half`].
     pub fn cut_in_half(&mut self) {
         self.halving = true;
+        self.more_to_come = true;
     }
 
     /// Première moitié de l'image que [`Self::draw`] vient d'enregistrer, demandée par
@@ -912,7 +915,11 @@ impl Renderer3d {
     /// Finit `encoder` (celui qui a reçu [`Self::draw`]) et le remet au GPU, en comptant ce
     /// temps dans le profil de l'image : wgpu y vérifie toutes les ressources utilisées, ce
     /// qui peut coûter plus que l'enregistrement lui-même.
-    pub fn submit(&mut self, gpu: &GpuContext, encoder: wgpu::CommandEncoder) {
+    pub fn submit(&mut self, gpu: &GpuContext, mut encoder: wgpu::CommandEncoder) {
+        if std::mem::take(&mut self.more_to_come) {
+            self.timer.mark(&mut encoder, "image créée");
+            self.timer.end_frame(&mut encoder);
+        }
         let start = crate::clock::Instant::now();
         let first = self.take_first_half().map(|(half, _)| half);
         gpu.queue
