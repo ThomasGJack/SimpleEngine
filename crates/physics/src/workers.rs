@@ -173,6 +173,7 @@ fn pool(count: usize) -> Option<std::sync::Arc<Crew>> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(count)
             .thread_name(|i| format!("physique-{i}"))
+            .start_handler(|_| se_threads::helper())
             .build()
             .ok()
             .map(|pool| {
