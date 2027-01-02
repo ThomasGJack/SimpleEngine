@@ -4,7 +4,7 @@ use crate::three::pipelines::RenderPipeline;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
+use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use super::sea::{SPOT_FORMAT, SeaEye, SeaRenderer};
@@ -328,6 +328,9 @@ struct Kept {
     from: Option<(Mat4, DVec3)>,
     /// Heure de cette image (s).
     at: f32,
+    /// Œil et lumière de cette image.
+    eye: Vec3,
+    light: Vec4,
     /// Images qui l'ont déjà reprise.
     reused: u32,
 }
@@ -354,6 +357,8 @@ impl Kept {
             texture,
             from: None,
             at: 0.0,
+            eye: Vec3::ZERO,
+            light: Vec4::ZERO,
             reused: 0,
         }
     }
@@ -371,8 +376,19 @@ struct Still {
 const AT_REST: f32 = 0.25;
 /// La même attente en images, quand l'horloge du jeu est en pause.
 const AT_REST_IMAGES: u32 = 60;
-/// Âge d'une couleur reprise, au plus (s) : une lampe qui s'allume se voit aussitôt dans la flaque.
-const OLDEST: f32 = 0.1;
+/// Angle dont l'œil tourne autour d'un liquide (radians) avant que ses reflets soient refaits.
+const MOST_TURN: f32 = 0.02;
+/// Part de la lumière qui peut changer avant que sa couleur soit refaite.
+const MOST_LIGHT: f32 = 0.01;
+
+/// Combien de temps l'image accepte de garder la couleur des liquides arrêtés.
+pub(crate) struct Reuse {
+    /// Images de suite, et secondes.
+    pub most: u32,
+    pub longest: f32,
+    /// Résumé des lumières : une lampe qui s'allume ou se déplace le change.
+    pub light: Vec4,
+}
 
 /// Maillage envoyé au GPU ; garder l'`Arc` garde aussi son adresse, qui sert de clé.
 struct FlowBuffers {
@@ -920,7 +936,7 @@ impl LiquidRenderer {
         eye: &SeaEye,
         (water, tanks): (&[WaterSurface], &[TankSurface]),
         (glass, dances): (bool, bool),
-        reuse: u32,
+        reuse: Option<Reuse>,
     ) {
         self.ensure_pipelines(&gpu.device, msaa);
         self.ensure_background(&gpu.device, size, glass);
@@ -981,7 +997,7 @@ impl LiquidRenderer {
             });
         }
         self.flows.retain(|_, buffers| buffers.used);
-        self.reuses = tanks.is_empty() && self.may_reuse(&gpu.device, eye, size, reuse);
+        self.reuses = tanks.is_empty() && self.may_reuse(&gpu.device, eye, size, reuse.as_ref());
         if self.reuses
             && let Some((from, _)) = self.kept.as_ref().and_then(|k| k.from)
         {
@@ -1061,14 +1077,14 @@ impl LiquidRenderer {
         self.sea.items.truncate(seas);
     }
 
-    /// `true` si l'image peut reprendre les liquides d'avant, au plus `most` fois de suite : rien que
-    /// des liquides versés, arrêtés, vus d'une caméra proche de la précédente.
+    /// `true` si l'image peut reprendre les liquides d'avant : rien que des liquides versés, arrêtés,
+    /// vus sous le même angle et la même lumière, aussi longtemps que `reuse` le permet.
     fn may_reuse(
         &mut self,
         device: &wgpu::Device,
         eye: &SeaEye,
         size: (u32, u32),
-        most: u32,
+        reuse: Option<&Reuse>,
     ) -> bool {
         let mut keys = Vec::new();
         let poured = self.waters.iter().all(|shape| match shape {
@@ -1088,30 +1104,44 @@ impl LiquidRenderer {
         self.still.images = self.still.images.saturating_add(1);
         let rests =
             poured && (eye.time - self.still.since > AT_REST || self.still.images > AT_REST_IMAGES);
-        self.keeps = most > 0 && rests;
         if !rests {
             self.kept = None;
         }
-        if !self.keeps {
+        let Some(reuse) = reuse.filter(|_| rests) else {
+            self.keeps = false;
             // Une autre vue (panneau, capture) est passée : sa copie de l'image a remplacé la nôtre.
             if let Some(kept) = &mut self.kept {
                 kept.from = None;
             }
             return false;
-        }
+        };
+        self.keeps = true;
         if self.kept.as_ref().is_none_or(|k| k.size != size) {
             self.kept = Some(Kept::new(device, size));
         }
         let Some(kept) = &mut self.kept else {
             return false;
         };
+        // Un reflet glisse de l'angle dont l'œil a tourné autour du liquide le plus proche.
+        let shift = kept.eye.distance(eye.at);
+        let same_angle = || {
+            let nearest = (self.still.keys.iter())
+                .filter_map(|k| self.flows.get(k))
+                .flat_map(|f| f.pieces.iter())
+                .map(|(low, high)| eye.at.clamp(*low, *high).distance(eye.at))
+                .fold(f32::MAX, f32::min);
+            shift <= MOST_TURN * nearest
+        };
         let good = kept.from.is_some_and(|(_, origin)| origin == eye.origin)
-            && (eye.time - kept.at).abs() < OLDEST
-            && kept.reused < most;
+            && (eye.time - kept.at).abs() < reuse.longest
+            && kept.reused < reuse.most
+            && kept.light.distance(reuse.light) <= MOST_LIGHT * kept.light.length()
+            && (shift == 0.0 || same_angle());
         if good {
             kept.reused += 1;
         } else {
             (kept.reused, kept.at) = (0, eye.time);
+            (kept.eye, kept.light) = (eye.at, reuse.light);
         }
         good
     }

@@ -236,6 +236,13 @@ fn main() -> Result<()> {
         drop(renderer);
         return check(passes, seconds, only.as_deref());
     }
-    run(&mut renderer, &o, |line| println!("  {line}"))?;
+    let seconds = run(&mut renderer, &o, |line| println!("  {line}"))?;
+    // Chaque étape de la dernière seconde, la plus chère d'abord.
+    let last = seconds.last().into_iter().flat_map(|s| &s.stages);
+    let mut stages: Vec<_> = last.filter(|s| *s.1 >= 0.005).collect();
+    stages.sort_by(|a, b| b.1.total_cmp(a.1));
+    for (name, ms) in stages {
+        println!("  {ms:.3} ms {name}");
+    }
     Ok(())
 }

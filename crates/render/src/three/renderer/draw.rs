@@ -911,26 +911,37 @@ impl Renderer3d {
         let has_glass = culled.main.iter().any(|g| self.shows_through(g));
         let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
         if has_liquid {
-            // Un liquide arrêté reprend sa couleur de l'image d'avant : une image sur deux quand la vue
-            // ou un objet bouge, quatre sur cinq sinon. Cinq ne divise pas le tour de la gigue (huit) :
-            // chaque décalage de la TAA est quand même calculé.
+            // Un liquide arrêté garde sa couleur : une image sur deux si un objet bouge, quatre sur
+            // cinq si c'est la caméra, bien plus longtemps si rien ne change. Le tour (2, 5, 25) ne
+            // divise pas celui de la gigue (8) : chaque décalage de la TAA est quand même calculé.
             let alone = self.keeps_liquids
                 && taa
                 && msaa == 1
                 && self.split.1 <= 1
-                && frame.stereo.is_none();
-            let moves = self.post.previous_view_proj() != Some(proj * view)
-                || !frame.movers.is_empty()
+                && frame.stereo.is_none()
+                && !self.loading_frame;
+            let objects = !frame.movers.is_empty()
                 || !frame.joint_palette.is_empty()
                 || !frame.crowd.is_empty()
                 || !frame.swarms.is_empty()
                 || !frame.particles.is_empty()
                 || !frame.volumes.is_empty();
-            let reuse = match (alone && !self.loading_frame, moves) {
-                (false, _) => 0,
-                (true, true) => 1,
-                (true, false) => 4,
+            let turns = self.post.previous_view_proj() != Some(proj * view);
+            let (most, longest) = match (objects, turns) {
+                (true, _) => (1, 0.1),
+                (false, true) => (4, 0.1),
+                (false, false) => (24, 0.5),
             };
+            let sun = frame.light.direction * (frame.light.color * frame.light.intensity).length();
+            let lamps = frame.point_lights.iter().map(|lamp| {
+                let power = lamp.intensity * lamp.color.length();
+                (lamp.position * power).extend(power)
+            });
+            let reuse = alone.then(|| Reuse {
+                most,
+                longest,
+                light: sun.extend(frame.light.ambient.length()) + lamps.sum::<Vec4>(),
+            });
             if frame.sky.is_none() {
                 self.nature.prepare_without_sky(
                     gpu,
