@@ -1,0 +1,99 @@
+{
+ "titre": "Ombres par carrés : quel shader demande huit secondes de plus",
+ "versions": {
+  "avant": "a3fc9071f4d237ac46fe2df3a6e014a46aaf0ab4",
+  "apres": "3156ddb4c27b269d8747c749326ceee8bf1cfd38",
+  "centre": "dcc8bcffad66247e6e1469eddd63d308a17e98b9",
+  "sans-coin": "37a0d06d822d6435a54c05bf0c98ff3355bc5032"
+ },
+ "cibles": [
+  "client/banc_jeu"
+ ],
+ "passages": 1,
+ "chiffres": {
+  "shaders finis avant la mesure (s)": "shaders : ([\\d.]+) s",
+  "matière, le plus long (ms)": "^shader se_render\\.pbr (\\d+) ms",
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur médian (ms)": "^\\s*([\\d.]+) ms de processeur"
+ },
+ "mesures": [
+  {
+   "nom": "course-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ]
+  },
+  {
+   "nom": "course-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ],
+   "contre": "course-avant"
+  },
+  {
+   "nom": "course-centre",
+   "version": "centre",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ],
+   "contre": "course-avant"
+  },
+  {
+   "nom": "course-sans-coin",
+   "version": "sans-coin",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ],
+   "contre": "course-avant"
+  }
+ ],
+ "images": [],
+ "eclair": [
+  "course-avant",
+  "course-apres",
+  "course-centre",
+  "course-sans-coin"
+ ]
+}
