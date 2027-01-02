@@ -38,18 +38,51 @@ pub fn translate(event: &WindowEvent, composing: bool) -> Entry {
                 Key::Named(NamedKey::Backspace) => EditKey::Backspace,
                 Key::Named(NamedKey::Delete) => EditKey::Delete,
                 Key::Named(NamedKey::Space) | Key::Character(_) | Key::Dead(_) => {
-                    return match event.text.as_deref() {
-                        Some(text) if !text.chars().all(char::is_control) => {
-                            Entry::Edit(TextEdit::Insert(text.to_owned()))
-                        }
-                        _ => Entry::Taken,
-                    };
+                    return typed(
+                        event.text.as_deref(),
+                        shortcut(event),
+                        crate::clipboard::paste,
+                    );
                 }
                 _ => return Entry::Other,
             };
             Entry::Edit(TextEdit::Key(key))
         }
         _ => Entry::Other,
+    }
+}
+
+/// Ce que la touche écrit avec Ctrl, que `KeyEvent::text` ignore : Ctrl+V s'y lit « v ».
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn shortcut(event: &winit::event::KeyEvent) -> Option<&str> {
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+    event.text_with_all_modifiers()
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn shortcut(_: &winit::event::KeyEvent) -> Option<&str> {
+    None
+}
+
+/// Ce que le clavier écrit pour Ctrl+V.
+const PASTE: &str = "\u{16}";
+
+/// Lettre tapée, ou texte collé par Ctrl+V : un lien d'invitation ne se recopie pas à la main.
+/// Les autres raccourcis n'écrivent rien.
+fn typed(
+    text: Option<&str>,
+    shortcut: Option<&str>,
+    paste: impl FnOnce() -> Option<String>,
+) -> Entry {
+    let written = |t: &str| !t.chars().all(char::is_control);
+    match (text, shortcut) {
+        (_, Some(PASTE)) => paste().map_or(Entry::Taken, |text| {
+            Entry::Edit(TextEdit::Insert(text.trim().to_owned()))
+        }),
+        (Some(text), shortcut) if written(text) && shortcut.is_none_or(written) => {
+            Entry::Edit(TextEdit::Insert(text.to_owned()))
+        }
+        _ => Entry::Taken,
     }
 }
 
@@ -156,5 +189,20 @@ mod tests {
             h: 18.0,
         };
         assert_eq!(pixels(&r, 1440), [20, 40, 4, 36]);
+    }
+
+    #[test]
+    fn control_v_pastes_an_invitation_link() {
+        let link = "simpleengine://ABCDEF#secret";
+        let copied = || Some(format!("{link}\r\n"));
+        let insert = |text: &str| Entry::Edit(TextEdit::Insert(text.into()));
+        assert_eq!(typed(Some("v"), Some("\u{16}"), copied), insert(link));
+        assert_eq!(typed(Some("v"), Some("\u{16}"), || None), Entry::Taken);
+        assert_eq!(typed(Some("v"), Some("v"), copied), insert("v"));
+        // AltGr+0 d'un clavier français, et une machine qui ne dit pas ses raccourcis.
+        assert_eq!(typed(Some("@"), Some("@"), copied), insert("@"));
+        assert_eq!(typed(Some("v"), None, copied), insert("v"));
+        // Ctrl+C n'écrit pas « c ».
+        assert_eq!(typed(Some("c"), Some("\u{3}"), copied), Entry::Taken);
     }
 }

@@ -57,7 +57,7 @@ fn each_template_gives_a_valid_project() {
         let created = create_project(&name, &parent, t.id).unwrap();
         let project = ProjectFile::load(&created.file).unwrap();
         assert_eq!(project.name, name);
-        assert_eq!(project.executable_name(), format!("MonJeu{i}T"));
+        assert_eq!(project.executable_name(), format!("MonJeu{i}Ete"));
         let assets = project.assets_dir(&created.dir);
         assert!(assets.join(&project.start_scene).is_file(), "{}", t.id);
         if let Some(multiplayer) = &project.multiplayer {

@@ -27,6 +27,7 @@ pub mod capture;
 pub mod character_view;
 pub mod chat_overlay;
 pub mod city_view;
+pub mod clipboard;
 pub mod cloth_view;
 pub mod clothes_view;
 pub mod collision_view;

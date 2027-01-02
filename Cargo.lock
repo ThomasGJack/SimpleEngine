@@ -891,6 +891,7 @@ dependencies = [
  "accesskit",
  "accesskit_winit",
  "anyhow",
+ "arboard",
  "base64 0.22.1",
  "bytemuck",
  "embed-resource",

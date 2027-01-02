@@ -471,7 +471,7 @@
       "version": "3.7.0",
       "licence": "MIT",
       "source": "https://crates.io/crates/arboard/3.7.0",
-      "programs": "editeur-linux editeur-macos editeur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-linux jeu-macos jeu-windows steam-linux steam-macos steam-windows",
       "texts": [
         39
       ]
@@ -995,7 +995,7 @@
       "version": "5.5.0",
       "licence": "BSL-1.0",
       "source": "https://crates.io/crates/clipboard-win/5.5.0",
-      "programs": "editeur-windows",
+      "programs": "editeur-windows jeu-windows steam-windows",
       "texts": [
         80
       ]
@@ -1668,7 +1668,7 @@
       "version": "3.4.0",
       "licence": "BSL-1.0",
       "source": "https://crates.io/crates/error-code/3.4.0",
-      "programs": "editeur-windows",
+      "programs": "editeur-windows jeu-windows steam-windows",
       "texts": [
         80
       ]
@@ -1799,7 +1799,7 @@
       "version": "0.1.5",
       "licence": "Zlib",
       "source": "https://crates.io/crates/foldhash/0.1.5",
-      "programs": "editeur-linux",
+      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         123
       ]
@@ -2222,7 +2222,7 @@
       "version": "0.15.5",
       "licence": "MIT",
       "source": "https://crates.io/crates/hashbrown/0.15.5",
-      "programs": "editeur-linux",
+      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         146
       ]
@@ -3241,7 +3241,7 @@
       "version": "8.0.0",
       "licence": "MIT",
       "source": "https://crates.io/crates/nom/8.0.0",
-      "programs": "editeur-linux",
+      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         193
       ]
@@ -3401,7 +3401,7 @@
       "version": "0.3.2",
       "licence": "MIT",
       "source": "https://crates.io/crates/objc2-app-kit/0.3.2",
-      "programs": "editeur-macos",
+      "programs": "editeur-macos jeu-macos steam-macos",
       "texts": [
         65
       ]
@@ -3631,7 +3631,7 @@
       "version": "1.2.4",
       "licence": "MIT",
       "source": "https://crates.io/crates/os_pipe/1.2.4",
-      "programs": "editeur-linux",
+      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         203
       ]
@@ -3802,7 +3802,7 @@
       "version": "0.8.3",
       "licence": "MIT",
       "source": "https://crates.io/crates/petgraph/0.8.3",
-      "programs": "editeur-linux",
+      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         85
       ]
@@ -5402,7 +5402,7 @@
       "version": "3.2.2",
       "licence": "MIT",
       "source": "https://crates.io/crates/tree_magic_mini/3.2.2",
-      "programs": "editeur-linux",
+      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         293
       ]
@@ -6267,7 +6267,7 @@
       "version": "0.9.5",
       "licence": "MIT",
       "source": "https://crates.io/crates/wl-clipboard-rs/0.9.5",
-      "programs": "editeur-linux",
+      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         324
       ]

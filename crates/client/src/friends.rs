@@ -16,10 +16,8 @@
 //! Actions d'écran : `invite` (ouvre l'écran), `invite.copy`, `invite.renew`, `invite.revoke`,
 //! `invite.accept:N`, `invite.dismiss:N`.
 
-use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -547,9 +545,11 @@ impl Friends {
                 }
             }
             "invite.copy" => {
-                self.said = match self.link().map(|link| copy_text(&link)) {
+                self.said = match self.link().map(|link| crate::clipboard::copy(&link)) {
                     Some(Ok(())) => "Lien copié : collez-le dans un message.".to_owned(),
-                    Some(Err(e)) => format!("Copie impossible : {e}"),
+                    Some(Err(e)) => {
+                        format!("Copie impossible ({e}) : dicter le code ou montrer le QR code.")
+                    }
                     None => String::new(),
                 };
             }
@@ -690,35 +690,6 @@ pub fn add_home(world: &mut World, first: bool, server: bool) -> Vec<String> {
         done = done.and_then(|()| flow.open(HOME_SCREEN));
     }
     done.err().map(|e| e.to_string()).into_iter().collect()
-}
-
-/// Met `text` dans le presse-papiers, avec l'outil du système.
-fn copy_text(text: &str) -> Result<(), String> {
-    let tools: &[(&str, &[&str])] = if cfg!(windows) {
-        &[("clip.exe", &[])]
-    } else if cfg!(target_os = "macos") {
-        &[("pbcopy", &[])]
-    } else {
-        &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])]
-    };
-    for (tool, args) in tools {
-        let child = std::process::Command::new(tool)
-            .args(*args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        if let Ok(mut child) = child {
-            let written = child
-                .stdin
-                .take()
-                .is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
-            if written && child.wait().is_ok_and(|s| s.success()) {
-                return Ok(());
-            }
-        }
-    }
-    Err("dicter le code ou montrer le QR code".to_owned())
 }
 
 /// Écran de l'invitation : code, lien en QR code, amis présents ou qui demandent à entrer.

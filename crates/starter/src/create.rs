@@ -70,10 +70,36 @@ pub fn planned_dir(name: &str, parent: &Path) -> Result<PathBuf, StarterError> {
     }
 }
 
-/// Nom d'exécutable sans accent ni espace (`Mon jeu` → `MonJeu`), `None` si rien ne reste.
+/// Lettre sans son accent ; les autres restent.
+fn plain(c: char) -> &'static str {
+    match c {
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => "a",
+        'è' | 'é' | 'ê' | 'ë' => "e",
+        'ì' | 'í' | 'î' | 'ï' => "i",
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => "o",
+        'ù' | 'ú' | 'û' | 'ü' => "u",
+        'ý' | 'ÿ' => "y",
+        'ç' => "c",
+        'ñ' => "n",
+        'œ' => "oe",
+        'æ' => "ae",
+        'ß' => "ss",
+        _ => "",
+    }
+}
+
+/// Nom d'exécutable sans accent ni espace (`Mon été` → `MonEte`), `None` si rien ne reste.
 fn executable_name(name: &str) -> Option<String> {
+    let mut latin = String::new();
+    for c in name.chars() {
+        match plain(c.to_lowercase().next().unwrap_or(c)) {
+            "" => latin.push(c),
+            letters if c.is_uppercase() => latin.push_str(&letters.to_uppercase()),
+            letters => latin.push_str(letters),
+        }
+    }
     let mut out = String::new();
-    for word in name.split(|c: char| !c.is_ascii_alphanumeric()) {
+    for word in latin.split(|c: char| !c.is_ascii_alphanumeric()) {
         let mut chars = word.chars();
         if let Some(first) = chars.next() {
             out.push(first.to_ascii_uppercase());

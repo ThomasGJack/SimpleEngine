@@ -92,6 +92,10 @@ accesskit.workspace = true
 accesskit_winit.workspace = true
 anyhow.workspace = true
 
+# Lien d'invitation copié et collé. Ni un téléphone ni une page web n'y ont accès par cette voie.
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+arboard.workspace = true
+
 # Phase 147 : le jeu tourne dans l'activité fournie par le système (`NativeActivity`), sans Java.
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { workspace = true, features = ["android-native-activity"] }
