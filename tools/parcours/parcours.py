@@ -1,7 +1,7 @@
 """Le parcours d'un débutant, sur un vrai bureau : projet neuf, scène, essai, enregistrement,
 réouverture, export, puis partie à deux par un code et par le serveur du jeu.
 
-    python tools/parcours/parcours.py MOTEUR SORTIE [--relais serelais] [--ancien PROJET.seproj]
+    python tools/parcours/parcours.py MOTEUR SORTIE [--relais serelais] [--ancien PROJET.seproj] [--lent 6]
 
 MOTEUR : dossier rangé comme une installation (`bin/`, `bin/runtime/`, `assets/`…).
 SORTIE : images et `bilan.json`. Le code de retour compte les étapes ratées.
@@ -27,6 +27,9 @@ EXE = ".exe" if bureau.WINDOWS else ""
 bilan, lances = [], []
 
 
+LENT = 1  # multiplie les attentes, voir --lent
+
+
 def note(etape, ok, detail=""):
     bilan.append({"etape": etape, "ok": bool(ok), "detail": str(detail)[:600]})
     print(("OK    " if ok else "RATÉ  ") + etape + (f" : {str(detail)[:400]}" if detail else ""), flush=True)
@@ -34,7 +37,7 @@ def note(etape, ok, detail=""):
 
 
 def attend(quoi, duree):
-    fin = time.time() + duree
+    fin = time.time() + duree * LENT
     while time.time() < fin:
         if vu := quoi():
             return vu
@@ -85,7 +88,7 @@ class Editeur:
         if self.session:
             tetes["Mcp-Session-Id"] = self.session
         ouvre = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
-        r = ouvre(urllib.request.Request(self.url, json.dumps(corps).encode(), tetes), timeout=180)
+        r = ouvre(urllib.request.Request(self.url, json.dumps(corps).encode(), tetes), timeout=180 * LENT)
         self.session = r.headers.get("Mcp-Session-Id") or self.session
         if params is None:
             return r.read()
@@ -324,7 +327,10 @@ def main():
     a.add_argument("--relais", type=Path)
     a.add_argument("--ancien", type=Path)
     a.add_argument("--jeu", type=Path, help="jeu en ligne déjà exporté (dossier « game ») : seule la partie à deux est rejouée")
+    a.add_argument("--lent", type=int, default=1, help="attentes multipliées, pour une machine sans carte graphique (ex. 6)")
     o = a.parse_args()
+    global LENT
+    LENT = o.lent
     moteur, sortie = o.moteur.resolve(), o.sortie.resolve() / "resultats"
     sortie.mkdir(parents=True, exist_ok=True)
     projets = o.sortie.resolve() / "Mes jeux"
