@@ -39,6 +39,8 @@ pub mod ktx2;
 mod mirror;
 mod offscreen;
 pub mod optics;
+#[cfg(not(target_arch = "wasm32"))]
+mod paced;
 mod perf_overlay;
 mod prepared;
 mod screenshot;
@@ -49,7 +51,7 @@ mod three;
 mod window;
 
 pub use app_icon::with_app_icon;
-pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
+pub use cadence::{CadenceSummary, CreatedFrames, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
 pub use compare::{

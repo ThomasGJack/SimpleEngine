@@ -158,7 +158,7 @@ pub const SHADOW_MAP_SIZE: u32 = 2048;
 fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
     let idle: f32 = passes
         .iter()
-        .filter(|p| p.name == EARLY_WAIT_PASS)
+        .filter(|p| p.name == EARLY_WAIT_PASS || p.name == HALF_WAIT_PASS)
         .map(|p| p.ms)
         .sum();
     (total - idle).max(0.0)
@@ -166,6 +166,7 @@ fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
 
 /// Nom de la marque qui suit le lot soumis en avance (attente du CPU).
 const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
+use super::profile::HALF_WAIT_PASS;
 
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
 /// et post-traitement (phase 19).
@@ -411,6 +412,14 @@ pub struct Renderer3d {
     warming: bool,
     /// Morceaux finis de cette image de préparation.
     warm_parts: Vec<wgpu::CommandBuffer>,
+    /// Première moitié de l'image, à envoyer à part pour montrer la précédente au milieu.
+    first_half: Option<wgpu::CommandBuffer>,
+    /// Couper en deux l'image qui s'enregistre.
+    halving: bool,
+    /// L'image créée s'ajoute après [`Self::draw`] : la mesure finit à l'envoi.
+    more_to_come: bool,
+    /// Travail de cette première moitié (ms), d'après la dernière image mesurée ; 0 : inconnu.
+    first_half_ms: f32,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -450,6 +459,8 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Images créées entre deux vraies, si le jeu en demande.
+    between: Option<crate::three::between::Between>,
     /// Étalement sous la peau (phase 193), créé au premier visage proche.
     skin: Option<skin_pass::SkinPass>,
     /// Cheveux éclairés une fois par pixel (phase 193), créés aux premières mèches.
@@ -459,6 +470,68 @@ pub struct Renderer3d {
 }
 
 impl Renderer3d {
+    /// Prépare (ou oublie) la création d'images entre deux vraies. Les vitesses des objets sont
+    /// alors calculées à chaque image, même sans anticrénelage temporel.
+    pub fn set_frame_creation(&mut self, gpu: &GpuContext, on: bool) {
+        if on != self.between.is_some() {
+            self.between =
+                on.then(|| crate::three::between::Between::new(&gpu.device, self.target_format));
+        }
+    }
+
+    /// Images créées demandées par [`Self::set_frame_creation`].
+    #[must_use]
+    pub fn creates_frames(&self) -> bool {
+        self.between.is_some()
+    }
+
+    /// Texture où dessiner la vraie image qui commence, quand des images sont créées : la donner à
+    /// [`Self::draw`] à la place de l'écran.
+    pub fn real_target(&mut self, gpu: &GpuContext, size: (u32, u32)) -> Option<wgpu::TextureView> {
+        let between = self.between.as_mut()?;
+        Some(between.target(&gpu.device, size))
+    }
+
+    /// Coupe en deux le travail de la prochaine image : voir [`Self::take_first_half`].
+    pub fn cut_in_half(&mut self) {
+        self.halving = true;
+        self.more_to_come = true;
+    }
+
+    /// Première moitié de l'image que [`Self::draw`] vient d'enregistrer, demandée par
+    /// [`Self::cut_in_half`] : à envoyer à la carte graphique avant le reste ([`Self::submit`]). Une image
+    /// présentée entre les deux s'affiche au milieu du travail, même si la carte ne s'arrête jamais.
+    /// Rend aussi le temps que la carte devrait y passer (ms, 0 si inconnu).
+    pub fn take_first_half(&mut self) -> Option<(wgpu::CommandBuffer, f32)> {
+        self.halving = false;
+        self.first_half.take().map(|h| (h, self.first_half_ms))
+    }
+
+    /// Dessine dans `target` l'image du milieu entre les deux dernières vraies. `false` si elles ne
+    /// se suivent pas : rien n'est dessiné.
+    pub fn draw_created(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+    ) -> bool {
+        self.between
+            .as_ref()
+            .is_some_and(|b| b.create(&gpu.device, encoder, target))
+    }
+
+    /// Copie la dernière vraie image dans `target`.
+    pub fn draw_real(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+    ) {
+        if let Some(between) = &self.between {
+            between.copy(&gpu.device, encoder, target);
+        }
+    }
+
     /// Phase 121 : charge la répartition de lumière d'un luminaire (fichier IES) ; `None` quand
     /// [`MAX_PROFILES`] profils sont déjà chargés.
     pub fn add_light_profile(
@@ -865,9 +938,15 @@ impl Renderer3d {
     /// Finit `encoder` (celui qui a reçu [`Self::draw`]) et le remet au GPU, en comptant ce
     /// temps dans le profil de l'image : wgpu y vérifie toutes les ressources utilisées, ce
     /// qui peut coûter plus que l'enregistrement lui-même.
-    pub fn submit(&mut self, gpu: &GpuContext, encoder: wgpu::CommandEncoder) {
+    pub fn submit(&mut self, gpu: &GpuContext, mut encoder: wgpu::CommandEncoder) {
+        if std::mem::take(&mut self.more_to_come) {
+            self.timer.mark(&mut encoder, "image créée");
+            self.timer.end_frame(&mut encoder);
+        }
         let start = crate::clock::Instant::now();
-        gpu.queue.submit(std::iter::once(encoder.finish()));
+        let first = self.take_first_half().map(|(half, _)| half);
+        gpu.queue
+            .submit(first.into_iter().chain(std::iter::once(encoder.finish())));
         let ms = start.elapsed().as_secs_f32() * 1000.0;
         self.profile.submit_ms += ms;
         self.profile.cpu_ms += ms;
@@ -895,6 +974,17 @@ impl Renderer3d {
                 });
             self.warm_parts
                 .push(std::mem::replace(encoder, next).finish());
+        } else if self.more_to_come && self.timer.is_half(label) && self.halving {
+            self.halving = false;
+            let next = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.second_half"),
+                });
+            self.first_half = Some(std::mem::replace(encoder, next).finish());
+            self.first_half_ms = self.timer.until(label);
+            // Ce que la carte attend entre les deux n'est pas du travail.
+            self.timer.mark(encoder, HALF_WAIT_PASS);
         }
     }
 

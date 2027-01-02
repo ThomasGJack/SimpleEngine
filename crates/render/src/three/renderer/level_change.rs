@@ -180,7 +180,8 @@ impl Renderer3d {
             msaa: settings.msaa,
             bloom_levels: settings.bloom.levels,
             half_res: settings.half_res_effects,
-            motion: self.path_lit(frame, settings)
+            motion: self.between.is_some()
+                || self.path_lit(frame, settings)
                 || (settings.ray_tracing.wants_hybrid() && self.rt.is_some())
                 || settings.anti_aliasing == AntiAliasing::Taa
                 || settings.motion_blur.enabled
