@@ -9,8 +9,11 @@
   "cout-lampes",
   "affichage-leger-ville",
   "flaques-posees",
+  "affichage-leger-ville-images",
   "lumiere-precalculee-3",
   "feuilles-decoupees-2",
+  "cartes-sans-rayons-effets",
+  "cartes-sans-rayons-lac",
   "lampes-utiles-2",
   "reactivite-2",
   "detail-variable-cout",
@@ -18,8 +21,6 @@
   "detail-variable-camera",
   "ultra-relais",
   "feuillages-caches-lac",
-  "cartes-sans-rayons-lac",
-  "cartes-sans-rayons-effets",
   "calculs-du-jeu-lac",
   "ciel-cache-carres"
  ]
