@@ -639,6 +639,12 @@ def preparer():
     if not source_git.exists():
         git("init", "-q", source_git)
         git("remote", "add", "origin", f"https://github.com/{DEPOT}", ou=source_git)
+    # Une file annulée pendant un git laisse son verrou, et tout échoue ensuite. Ces deux dépôts ne servent qu'à cet
+    # outil, et une seule file tourne à la fois : un verrou trouvé au départ est toujours périmé.
+    for depot in (source_git, RACINE / "resultats"):
+        for verrou in (depot / ".git").rglob("*.lock"):
+            print(f"verrou périmé retiré : {verrou}")
+            verrou.unlink()
 
 
 def controle(piste):
@@ -687,6 +693,9 @@ def file():
             print("::warning::file arrêtée : PAUSE demandée (essais/PAUSE)")
             break
         demande = relire()
+        if git("diff", "--name-only", "HEAD", "FETCH_HEAD", "--", "outils", ou=ICI).strip():
+            print("nouvel outil : cette file s'arrête entre deux pistes, la suivante reprend")
+            break
         lot = demande["lot"]
         if not re.fullmatch(r"[a-z0-9-]+", lot):
             sys.exit("file.json : « lot » en minuscules, chiffres et tirets")
