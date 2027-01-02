@@ -127,13 +127,16 @@ fn face_lods(model: &ModelData) -> Vec<LodLevel> {
                 }
                 // Des dents de plus en plus simples, puis plus rien à voir dans une bouche de deux
                 // pixels.
-                Some(Nature::Teeth) if level < FACE_LEVELS - 1 => {
-                    collapse(mesh, (mesh.indices.len() / 3) >> level, f32::INFINITY, true)
-                }
+                Some(Nature::Teeth) if level < FACE_LEVELS - 1 => collapse(
+                    mesh,
+                    (mesh.indices.len() / 3) >> level,
+                    f32::INFINITY,
+                    Keep::Edges,
+                ),
                 Some(Nature::Teeth) => continue,
                 _ => {
                     let target = (mesh.indices.len() / 3) >> level;
-                    let (simpler, e) = collapse(mesh, target, f32::INFINITY, true);
+                    let (simpler, e) = collapse(mesh, target, f32::INFINITY, Keep::Edges);
                     // Les reflets et les expressions trahissent un écart plus tôt que le contour :
                     // un niveau attend de faire un tiers de pixel.
                     (simpler, e * 3.0)
@@ -304,13 +307,29 @@ pub fn simplify_mesh(mesh: &MeshData, target: usize, max_error: f32) -> (MeshDat
     if !mesh.skin.is_empty() || !mesh.morph_targets.is_empty() {
         return (mesh.clone(), 0.0);
     }
-    collapse(mesh, target, max_error, false)
+    collapse(mesh, target, max_error, Keep::Seams)
 }
 
-/// Contraction de [`simplify_mesh`], os et blend shapes compris. `loose` : une couture ne bloque
-/// plus (la peau et l'œil n'ont pas d'image), et l'écart est la distance moyenne aux plans
-/// d'origine au lieu de leur somme.
-fn collapse(mesh: &MeshData, target: usize, max_error: f32, loose: bool) -> (MeshData, f32) {
+/// Ce qu'une simplification doit garder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    /// Les coutures et les bords, au sommet près.
+    Seams,
+    /// Les bords : la peau et l'œil n'ont pas d'image, une couture ne bloque rien. L'écart est la
+    /// distance moyenne aux plans d'origine au lieu de leur somme.
+    Edges,
+    /// La forme seule : un bord peut se simplifier comme le reste, à l'écart près.
+    Shape,
+}
+
+/// Simplifie une forme dont seule l'ombre se voit : ni couture ni bord ne la retiennent.
+pub(super) fn simplify_shape(mesh: &MeshData, target: usize, max_error: f32) -> (MeshData, f32) {
+    collapse(mesh, target, max_error, Keep::Shape)
+}
+
+/// Contraction de [`simplify_mesh`], os et blend shapes compris.
+fn collapse(mesh: &MeshData, target: usize, max_error: f32, keep: Keep) -> (MeshData, f32) {
+    let loose = keep != Keep::Seams;
     let tri_count = mesh.indices.len() / 3;
     if tri_count <= target.max(1) {
         return (mesh.clone(), 0.0);
@@ -365,7 +384,7 @@ fn collapse(mesh: &MeshData, target: usize, max_error: f32, loose: bool) -> (Mes
         }
     }
     for (&(a, b), &count) in &edges {
-        if count == 1 {
+        if count == 1 && keep != Keep::Shape {
             locked[a as usize] = true;
             locked[b as usize] = true;
         }
@@ -382,6 +401,22 @@ fn collapse(mesh: &MeshData, target: usize, max_error: f32, loose: bool) -> (Mes
             let q = Quadric::plane(nn, -nn.dot(a));
             for &i in t {
                 quadrics[pos(i) as usize].add(&q);
+            }
+        }
+        if keep == Keep::Shape && len > 1e-12 {
+            // Un bord libre est retenu par le plan dressé sur lui.
+            for k in 0..3 {
+                let (i, j) = (pos(t[k]), pos(t[(k + 1) % 3]));
+                if edges.get(&(i.min(j), i.max(j))) != Some(&1) {
+                    continue;
+                }
+                let from = positions[i as usize];
+                let side = (positions[j as usize] - from)
+                    .cross(normal)
+                    .normalize_or_zero();
+                let q = Quadric::plane(side, -side.dot(from));
+                quadrics[i as usize].add(&q);
+                quadrics[j as usize].add(&q);
             }
         }
         for &i in t {
@@ -550,7 +585,7 @@ fn collapse(mesh: &MeshData, target: usize, max_error: f32, loose: bool) -> (Mes
         let qu = quadrics[u];
         quadrics[v].add(&qu);
         stamp[v] = stamp[v].wrapping_add(1);
-        let planes = if loose {
+        let planes = if keep == Keep::Edges {
             quadrics[v].planes().max(1.0)
         } else {
             1.0
