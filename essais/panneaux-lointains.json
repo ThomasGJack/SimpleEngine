@@ -1,0 +1,130 @@
+{
+ "titre": "Panneaux lumineux lointains, pas à pas",
+ "versions": {
+  "avant": "5840d51a65ca0f8762604d16fd324397cd1312ab",
+  "loin": "212b5761f4833750dfaa3b2dc37c93c00f0918ae",
+  "lobe": "a576fa61c5ab6fb168e739c73e68ad72ba186e08",
+  "vernis": "38e634cd244b94e17466b2be9bef9beb46eb9dae"
+ },
+ "cibles": [
+  "client/banc_jeu"
+ ],
+ "passages": 2,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène"
+ },
+ "mesures": [
+  {
+   "nom": "parking-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "parking-loin",
+   "version": "loin",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "parking-lobe",
+   "version": "lobe",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "parking-vernis",
+   "version": "vernis",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "contre": "parking-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "parking-images-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-vernis",
+   "version": "vernis",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
