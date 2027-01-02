@@ -74,6 +74,7 @@ mod inputs;
 mod joints;
 mod journal;
 mod lab;
+mod light_bake;
 mod light_meter;
 mod lights;
 pub mod link;
@@ -164,6 +165,7 @@ pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use hints::ToolHints;
 pub use journal::{McpLog, McpLogEntry};
+pub use light_bake::{LIGHT_MEGABYTES, light_command, light_file};
 pub use loading::game_name;
 pub use photo_object::{
     PhotoJobs, PhotoModels, PhotoState, fetch_photo_models, finish_photo_object, photo_object_ready,

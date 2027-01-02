@@ -47,7 +47,7 @@ impl Solids {
         }
         for mesh in &model.meshes {
             let vertex = |i: u32| mesh.vertices.get(i as usize);
-            for corner in mesh.indices.chunks_exact(3) {
+            for corner in mesh.indices.as_chunks::<3>().0 {
                 let (Some(a), Some(b), Some(c)) =
                     (vertex(corner[0]), vertex(corner[1]), vertex(corner[2]))
                 else {

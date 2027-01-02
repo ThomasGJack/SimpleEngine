@@ -46,6 +46,8 @@ mod gas;
 mod heat;
 mod heavens;
 mod layers;
+mod light_bake;
+pub(crate) use light_bake::LightBakeJob;
 mod light_meter;
 mod liquid;
 mod lives;
@@ -1082,6 +1084,7 @@ impl EditorUi {
             PaletteAction::DetailZones => {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
+            PaletteAction::LightBake => state.toggle_light_bake(),
             PaletteAction::LightMeter => self.light_meter.toggle(),
             PaletteAction::Quality => self.want_quality = true,
             PaletteAction::Shot => self.take_shot(state),

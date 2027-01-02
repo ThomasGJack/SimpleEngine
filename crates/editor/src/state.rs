@@ -188,6 +188,8 @@ pub struct EditorState {
     pub mcp_log: McpLog,
     /// À part en mémoire : une dizaine de Ko.
     capturer: Box<Capturer>,
+    /// Calcul de la lumière du décor en cours.
+    pub(crate) light_bake: Option<crate::panels::LightBakeJob>,
     /// Phase 175 : réglage automatique des graphismes.
     pub(crate) tuner: AutoTuner,
     /// Taille de l'image mesurée par le réglage automatique, si la demande n'en dit rien ;
@@ -446,6 +448,7 @@ impl EditorState {
             said: 0,
             script_log_seq: 0,
             capturer: Box::new(Capturer::new(assets_root.clone(), TextureFilter::Nearest)),
+            light_bake: None,
             tuner,
             tune_size: None,
             build_seen: 0,
@@ -1405,6 +1408,7 @@ impl EditorState {
         }
         let _s = profiler.scope("logique");
         self.tune_step();
+        self.light_bake_step();
         if !self.run.paused && !self.tuner.running() {
             // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
             self.remember_scene();
@@ -1636,6 +1640,12 @@ impl EditorState {
             .get_resource_mut::<se_ecs::LightMeter>()
             .and_then(|mut m| m.read.remove(NAME))
             .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
+    }
+
+    /// Fait avancer la demande de calcul de lumière posée dans le monde.
+    pub(crate) fn capture_light(&mut self) {
+        let capturer = &mut self.capturer;
+        at_game_quality(&mut self.engine, |engine| capturer.bake_light(engine));
     }
 
     /// Exécute la demande d'une IA. La réponse peut arriver quelques images plus tard.

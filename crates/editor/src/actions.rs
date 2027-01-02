@@ -550,6 +550,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["light_measure"]),
     },
     EditorAction {
+        label: "Précalculer la lumière du décor",
+        place: "Affichage",
+        mcp: tools(&["light_bake"]),
+    },
+    EditorAction {
         label: "Tout calculer",
         place: "Profileur",
         mcp: tools(&["detail_settings", "detail_state"]),

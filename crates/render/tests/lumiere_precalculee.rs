@@ -108,10 +108,10 @@ fn bake(renderer: &mut OffscreenRenderer, frame: &Frame3d<'_>) -> BakedLight {
         tolerance: 0.12,
         ..BakeSettings::default()
     };
-    let baker = Baker::new(solids, settings).unwrap();
+    let mut baker = Baker::new(solids, settings).unwrap();
     let start = std::time::Instant::now();
-    let light = (renderer
-        .bake_light(frame, baker, &mut |p| {
+    let key = (renderer
+        .bake_light(frame, &mut baker, &mut |p| {
             if std::env::var("SE_SHOT_DIR").is_ok() {
                 println!("{:.1} s {p:?}", start.elapsed().as_secs_f32());
             }
@@ -119,6 +119,7 @@ fn bake(renderer: &mut OffscreenRenderer, frame: &Frame3d<'_>) -> BakedLight {
         })
         .unwrap())
     .unwrap();
+    let light = baker.finish(key);
     println!(
         "calcul : {:.1} s, {} Ko, {:?}",
         start.elapsed().as_secs_f32(),

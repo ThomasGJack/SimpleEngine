@@ -5,6 +5,7 @@
 //!   `2d`), en lumens, en lux, avec un profil IES au besoin (phase 121) ;
 //! - `light_set` : modifie seulement les champs donnés de la lumière d'une entité ;
 //! - `light_measure` : luxmètre et luminancemètre (phase 186, [`crate::light_meter`]) ;
+//! - `light_bake` : lumière précalculée du décor fixe ([`crate::light_bake`]) ;
 //! - `material_set` : modifie seulement les champs donnés du `Material3d` d'une entité
 //!   (complément de `material_from_text`).
 //!
@@ -29,6 +30,7 @@ pub(crate) const TOOLS: &[&str] = &[
     "light_add",
     "light_set",
     "light_measure",
+    "light_bake",
     "material_set",
 ];
 
@@ -190,6 +192,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     let kinds: Vec<&str> = LIGHTS.iter().map(|(k, _)| *k).collect();
     vec![
         crate::light_meter::def(),
+        crate::light_bake::def(),
         ToolDef {
             name: "light_list",
             description: "Liste les lumières de la scène : soleil (DirectionalLight), lampes 3D (PointLight : ampoules, projecteurs, panneaux, tubes) et lumières 2D (Light2d). Pour chacune : id, nom, type, position et réglages.",
@@ -510,6 +513,7 @@ impl ToolContext<'_> {
             "light_add" => self.light_add(client, args),
             "light_set" => self.light_set(client, args),
             "light_measure" => self.light_measure(args),
+            "light_bake" => self.light_bake(client, args),
             "material_set" => self.material_set(client, args),
             _ => return None,
         })

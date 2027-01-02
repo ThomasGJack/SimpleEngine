@@ -1481,6 +1481,11 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
         env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb
             * lights.sky.w
             + flash * smoothstep(-0.1, 0.2, reflected.y);
+        if baked {
+            // Une surface mate reflète presque tout ce qui l'entoure : la lumière reçue ici le dit
+            // mieux qu'une sonde prise au milieu de la pièce.
+            env = mix(env, around * (0.85 + 0.3 * reflected.y), smoothstep(0.4, 0.8, roughness));
+        }
     }
     if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 && mirror_searched(roughness) {
         // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache

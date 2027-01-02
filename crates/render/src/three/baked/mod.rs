@@ -423,13 +423,13 @@ mod tests {
         let key = |sun: &DirectionalLight, lamps: &[PointLight]| {
             LightKey::new(sun, Vec3::splat(0.3), lamps, DVec3::ZERO)
         };
-        let baked = key(&sun, &[lamp.clone()]);
+        let baked = key(&sun, std::slice::from_ref(&lamp));
         assert_eq!(baked.differs(&baked, 1.0), None);
         let torch = PointLight {
             position: Vec3::ONE,
-            ..lamp.clone()
+            ..lamp
         };
-        assert_eq!(baked.differs(&key(&sun, &[torch, lamp.clone()]), 1.0), None);
+        assert_eq!(baked.differs(&key(&sun, &[torch, lamp]), 1.0), None);
         assert!(baked.differs(&key(&sun, &[]), 1.0).is_some());
         let evening = DirectionalLight {
             direction: Vec3::new(-1.0, -0.2, 0.0),

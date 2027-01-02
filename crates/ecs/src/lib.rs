@@ -64,6 +64,7 @@ mod heavens;
 mod hierarchy;
 mod id;
 mod layers;
+mod light_bake;
 mod light_meter;
 mod lights;
 mod links;
@@ -156,8 +157,11 @@ pub use id::{EntityId, EntityIndex, IdAllocator, assign_ids, ensure_id, find_ent
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
+pub use light_bake::{
+    LIGHT_EXTENSION, LightBake, LightBakeOrder, LightBakeQuality, LightBakeState,
+};
 pub use light_meter::{LightMeter, LightProbeRequest, LightReading};
-pub use lights::{LampKind, PointLight, ReflectionProbe};
+pub use lights::{BakedLighting, LampKind, PointLight, ReflectionProbe};
 pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use liquid_flow::{

@@ -387,6 +387,21 @@ impl EditorUi {
                 self.run(PaletteAction::LightMeter, state);
                 ui.close();
             }
+            let (label, hint) = if state.light_bake_progress().is_some() {
+                (
+                    "Arrêter le calcul de la lumière",
+                    "Le décor garde sa lumière d'avant",
+                )
+            } else {
+                (
+                    "Précalculer la lumière du décor",
+                    "Calcule une fois la lumière de ce qui ne bouge pas : le jeu la lit ensuite presque gratuitement sur les petits PC, les téléphones et dans le navigateur",
+                )
+            };
+            if ui.button(label).on_hover_text(hint).clicked() {
+                self.run(PaletteAction::LightBake, state);
+                ui.close();
+            }
             if ui.button("Qualité de l'image").clicked() {
                 self.run(PaletteAction::Quality, state);
                 ui.close();

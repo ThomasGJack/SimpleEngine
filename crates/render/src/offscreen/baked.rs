@@ -1,11 +1,13 @@
 //! Calcul de la lumière d'un décor fixe ([`Baker`]) avec le tracé de chemins de la référence.
 
 use super::{MeterSettings, OffscreenRenderer};
-use crate::{BakeProgress, BakedLight, Baker, Frame3d, LightProbe, RenderError};
+use crate::{BakeProgress, Baker, Frame3d, LightKey, LightProbe, RenderError};
 
 impl OffscreenRenderer {
-    /// Mène `baker` jusqu'au bout pour la scène de `frame`, qui ne doit montrer que le décor fixe.
-    /// `tell` reçoit l'avancement et répond faux pour arrêter : le résultat est alors `None`.
+    /// Avance `baker` pour la scène de `frame`, qui ne doit montrer que le décor fixe. `tell`
+    /// reçoit l'avancement et répond faux pour rendre la main : le résultat est alors `None`, et
+    /// un nouvel appel reprend là. Une fois tout mesuré, renvoie la lumière de la scène, à donner
+    /// à [`Baker::finish`].
     ///
     /// # Errors
     /// [`RenderError::RayTracingUnavailable`] sans lancer de rayons, [`RenderError::Reference`] si
@@ -13,24 +15,24 @@ impl OffscreenRenderer {
     pub fn bake_light(
         &mut self,
         frame: &Frame3d<'_>,
-        mut baker: Baker,
+        baker: &mut Baker,
         tell: &mut dyn FnMut(BakeProgress) -> bool,
-    ) -> Result<Option<BakedLight>, RenderError> {
+    ) -> Result<Option<LightKey>, RenderError> {
         let mut frame = frame.clone();
         // La scène se mesure sans son ancien calcul, et sans préparer d'effets inutiles.
         frame.baked = None;
         self.hold_scene(&frame)?;
-        while self.bake_some(&mut baker, frame.origin)? {
+        while self.bake_some(baker, frame.origin)? {
             if !tell(baker.progress()) {
                 return Ok(None);
             }
         }
-        Ok(Some(baker.finish(frame.light_key())))
+        Ok(Some(frame.light_key()))
     }
 
     /// Une série de mesures ; faux quand tout est mesuré.
     fn bake_some(&mut self, baker: &mut Baker, origin: glam::DVec3) -> Result<bool, RenderError> {
-        let Some(request) = baker.next() else {
+        let Some(request) = baker.next_batch() else {
             return Ok(false);
         };
         let shift = (baker.origin() - origin).as_vec3();

@@ -60,6 +60,8 @@ enum Slot<T> {
 enum Kind {
     Image,
     Model,
+    /// Lumière précalculée : sa fiche, un octet nul, puis ses données.
+    Light,
     /// Fichier rendu tel quel à la partie (terrains).
     File,
 }
@@ -87,6 +89,8 @@ struct Assets {
     models: HashMap<String, Slot<ModelId>>,
     /// Hélices et rotors des modèles qui en ont.
     blades: HashMap<String, (Vec<Blades>, Vec<ModelId>)>,
+    /// Lumières précalculées.
+    lights: HashMap<String, Slot<Rc<se_render::BakedLight>>>,
     inbox: Inbox,
 }
 
@@ -102,6 +106,7 @@ impl Assets {
             images: HashMap::new(),
             models: HashMap::new(),
             blades: HashMap::new(),
+            lights: HashMap::new(),
             inbox: Rc::new(RefCell::new(Vec::new())),
         }
     }
@@ -114,6 +119,30 @@ impl Assets {
             let result = fetch_bytes(&url).await;
             inbox.borrow_mut().push((kind, path, result));
         });
+    }
+
+    /// Lumière précalculée `path` ; en attendant ses deux fichiers, la scène s'éclaire en direct.
+    fn light(&mut self, path: &str) -> Option<Rc<se_render::BakedLight>> {
+        match self.lights.get(path) {
+            Some(Slot::Ready(light)) => return Some(light.clone()),
+            Some(_) => return None,
+            None => {}
+        }
+        self.lights.insert(path.to_owned(), Slot::Loading);
+        let url = format!("{}{}", self.base, path.trim_start_matches('/'));
+        let inbox = self.inbox.clone();
+        let path = path.to_owned();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = async {
+                let mut both = fetch_bytes(&url).await?;
+                both.push(0);
+                both.extend(fetch_bytes(&format!("{url}.bin")).await?);
+                Ok(both)
+            }
+            .await;
+            inbox.borrow_mut().push((Kind::Light, path, result));
+        });
+        None
     }
 
     fn image(&mut self, path: &str) -> Option<Loaded> {
@@ -239,6 +268,8 @@ pub struct RenderReport {
     pub loading: usize,
     /// Entités dessinées en repère de couleur (3D indisponible, joueur sans image).
     pub markers: usize,
+    /// La lumière du décor est lue dans son fichier précalculé.
+    pub baked_light: bool,
     /// Dernières erreurs (fichier manquant, modèle invalide, 3D indisponible…).
     pub errors: Vec<String>,
 }
@@ -601,6 +632,21 @@ impl Renderer {
                     }
                 }
                 Kind::File => {}
+                Kind::Light => {
+                    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+                    let (text, data) = bytes.split_at(end);
+                    let text = String::from_utf8_lossy(text);
+                    let data = data.get(1..).unwrap_or_default();
+                    match se_render::BakedLight::from_files(&text, data) {
+                        Ok(light) => {
+                            (self.assets.lights).insert(path, Slot::Ready(Rc::new(light)));
+                        }
+                        Err(e) => {
+                            self.failed(kind, &path);
+                            self.error(format!("lumière précalculée « {path} » : {e}"));
+                        }
+                    }
+                }
                 Kind::Model => {
                     let Some(Ok(three)) = self.three.as_mut() else {
                         continue;
@@ -686,6 +732,9 @@ impl Renderer {
     fn failed(&mut self, kind: Kind, path: &str) {
         match kind {
             Kind::File => {}
+            Kind::Light => {
+                self.assets.lights.insert(path.to_owned(), Slot::Failed);
+            }
             // Même remplacement voyant que sur PC : l'objet reste à sa place et à sa taille.
             Kind::Image => {
                 let stand_in = se_look::builtin_image(se_look::MISSING_IMAGE)
@@ -1271,8 +1320,10 @@ impl Renderer {
             (None, Some(sun)) => se_look::sun(sun),
             (None, None) => DirectionalLight::default(),
         };
+        let baked = (scene.baked.as_ref()).and_then(|path| self.assets.light(path));
         let frame = Frame3d {
             light,
+            baked: baked.as_deref(),
             post,
             dt,
             time,
@@ -1293,6 +1344,7 @@ impl Renderer {
         let result = three
             .draw(&self.gpu, encoder, target, size, &frame)
             .map_err(|e| e.to_string());
+        report.baked_light = three.baked_status().active;
         self.report = report;
         result
     }

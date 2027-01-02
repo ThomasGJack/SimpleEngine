@@ -120,6 +120,8 @@ pub enum PaletteAction {
     Collisions,
     /// Zones de la simulation à détail variable dans la vue.
     DetailZones,
+    /// Précalcule la lumière du décor fixe, ou arrête le calcul.
+    LightBake,
     /// Luxmètre : un clic dans la vue 3D mesure la lumière.
     LightMeter,
     /// Qualité de l'image de la scène et de l'essai.
@@ -324,6 +326,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Montrer les collisions", "Scène", A::Collisions),
         entry("Montrer le détail des simulations", "Scène", A::DetailZones),
         entry("Luxmètre", "Scène", A::LightMeter),
+        entry("Précalculer la lumière du décor", "Scène", A::LightBake),
         entry("Montrer la charge des roues", "Scène", A::WheelLoads),
         entry("Qualité de l'image", "Scène", A::Quality),
         entry(SHOT, "Scène", A::Shot),

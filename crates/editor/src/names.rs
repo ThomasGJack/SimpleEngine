@@ -120,6 +120,7 @@ pub const COMPONENTS: &[Named] = &[
     n("Environment", "Ciel et ambiance", Icon::Cloud, Light),
     n("LivingSky", "Ciel vivant et météo", Icon::Cloud, Light),
     n("Weather2d", "Météo 2D", Icon::Cloud, Light),
+    n("BakedLighting", "Lumière précalculée", Icon::Sun, Light),
     n("ReflectionProbe", "Reflets de la pièce", Icon::Sun, Light),
     n("Collider", "Solide", Icon::Shield, Physics),
     n("Collider3d", "Solide", Icon::Shield, Physics),

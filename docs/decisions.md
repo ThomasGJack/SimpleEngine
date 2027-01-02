@@ -4465,3 +4465,20 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Lumière précalculée des décors fixes (2 janvier 2027)
+
+Piste 14 de la chasse aux performances. En qualité basse, l'ombre recevait une lumière uniforme ; Lueur coûte trop cher sur un petit PC, un téléphone ou dans le navigateur.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Où est rangée la lumière | Par morceaux de surface dans une grille éparse, retrouvés par la place et la normale du pixel | Ni dépliage de texture ni nouvelle donnée dans les modèles : tout `.glb` marche, y compris quand il sert cent fois. |
+| Finesse | Points ajoutés seulement là où la lumière change vite | Un mur uniforme tient en quelques points ; une ombre de meuble garde son bord. |
+| Calcul | Le tracé de chemins de l'image de référence | Une seule vérité dans le moteur, déjà comparée aux lois physiques. |
+| Ce qui est rangé | Seulement la lumière indirecte | Le soleil et les lampes restent calculés en direct : ombres nettes, objets mobiles justes. |
+| Quand la lumière change | Retour à l'éclairage direct, avec la raison dans `get_render_settings` | Une lumière fausse est pire qu'une lumière simple. Le cycle jour et nuit sort donc de cette technique. |
+| Qualités | Lue en basse et moyenne, pas en haute ni en ultra | Là, Lueur et les rayons suivent aussi les objets mobiles. |
+| Objet qui peut bouger | Laissé de côté d'office (script, corps libre, porte, véhicule…), et tout ce qui lui est attaché | Une ombre restée sur place après le départ d'un objet se verrait. Un objet avec un script immobile est donc éclairé, mais ne fait pas rebondir la lumière. |
+| Calcul par tranches | L'outil et l'éditeur rendent la main et reprennent où ils en étaient | L'éditeur reste utilisable, et un assistant IA ne dépasse pas son délai. |
+
+Limites connues : le relief d'une carte de normales ne module pas cette lumière ; le passage à l'éclairage direct est immédiat, sans fondu ; le calcul demande une carte avec ray tracing, pas la lecture.

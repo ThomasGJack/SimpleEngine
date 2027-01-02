@@ -31,6 +31,8 @@ pub struct Capturer {
     // En boîte : le moteur 3D pèse lourd sur la pile de ce qui contient le `Capturer`.
     renderer: Option<(u32, u32, Box<OffscreenRenderer>)>,
     textures: SceneTextures,
+    /// Calcul de lumière en cours.
+    baker: crate::light_bake::LightBaker,
     models: SceneModels,
     /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
     lit2d: Option<Box<(Renderer2d, Scene2d)>>,
@@ -58,6 +60,7 @@ impl Capturer {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),
             models: SceneModels::new(asset_root.clone()),
+            baker: crate::light_bake::LightBaker::default(),
             lit2d: None,
             hud: crate::hud::Hud::new(asset_root.clone()),
             ui: se_ui::UiRenderer::new(asset_root.clone()),
@@ -230,6 +233,32 @@ impl Capturer {
         }
     }
 
+    /// Avance le calcul de la lumière du décor fixe demandé dans [`se_ecs::LightBake`]. Sans
+    /// demande, ne coûte rien. Une raison lisible va dans la réponse s'il est impossible.
+    pub fn bake_light(&mut self, engine: &mut Engine) {
+        if !se_ecs::LightBake::waiting(&engine.world) {
+            return;
+        }
+        let size = self.renderer.as_ref().map_or((64, 36), |r| (r.0, r.1));
+        let ready = self.open(size).and_then(|()| {
+            (view3d::has_3d(&mut engine.world))
+                .then_some(())
+                .ok_or_else(|| "la scène n'a pas d'objet 3D".to_owned())
+        });
+        match (ready, self.renderer.as_mut()) {
+            (Ok(()), Some((_, _, renderer))) => {
+                self.baker.answer(renderer, engine, &mut self.models);
+            }
+            (done, _) => {
+                let reason = done.err().unwrap_or_else(|| "pas de rendu".to_owned());
+                let mut bake =
+                    (engine.world).get_resource_or_insert_with(se_ecs::LightBake::default);
+                bake.order = None;
+                bake.answer = Some(Err(format!("calcul de la lumière impossible : {reason}")));
+            }
+        }
+    }
+
     /// `steps` : étapes à chronométrer quand la capture suit une perte du GPU.
     fn capture_once(
         &mut self,
@@ -251,6 +280,9 @@ impl Capturer {
                 .insert_resource(gpu_capabilities(renderer.gpu()));
         }
         let is_3d = view3d::has_3d(&mut engine.world);
+        if is_3d && se_ecs::LightBake::waiting(&engine.world) {
+            (self.baker).answer(renderer, engine, &mut self.models);
+        }
         if is_3d && se_ecs::LightMeter::waiting(&engine.world) {
             crate::light_meter::answer(renderer, engine, &mut self.models)
                 .map_err(|e| format!("mesure de lumière impossible : {e}"))?;

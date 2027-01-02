@@ -49,7 +49,9 @@ pub struct BakeSettings {
 impl Default for BakeSettings {
     fn default() -> Self {
         Self {
-            bounces: 8,
+            // Dans une pièce claire éclairée par une fenêtre, s'arrêter à 5 rebonds perd la moitié de la
+            // lumière des murs du fond, et à 8 encore le quart.
+            bounces: 24,
             precision: 0.015,
             tolerance: 0.06,
             detail: 4,
@@ -299,7 +301,7 @@ impl Baker {
     }
 
     /// Prochaines mesures, ou `None` quand tout est connu. La réponse va à [`Self::accept`].
-    pub fn next(&mut self) -> Option<BakeRequest> {
+    pub fn next_batch(&mut self) -> Option<BakeRequest> {
         while self.cursor >= self.wanted.len() {
             if self.stage == Stage::Over {
                 return None;
@@ -406,7 +408,7 @@ impl Baker {
                 }
             }
             Stage::Reach => {
-                for (alive, reach) in self.alive.iter_mut().zip(self.reach.chunks_exact_mut(6)) {
+                for (alive, reach) in self.alive.iter_mut().zip(self.reach.as_chunks_mut::<6>().0) {
                     *alive = reach.iter().filter(|r| **r < 0.0).count() < 4;
                     for r in reach {
                         *r = if *alive { r.max(0.0) } else { 0.0 };
@@ -551,8 +553,10 @@ impl Baker {
         let first = row(&mut texels) * WIDTH;
         for (light, reach) in self
             .air_light
-            .chunks_exact(6)
-            .zip(self.reach.chunks_exact(6))
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .zip(self.reach.as_chunks::<6>().0)
         {
             texels.extend(light.iter().map(|l| packed(*l / scale)));
             texels.push(packed(Vec3::new(reach[0], reach[2], reach[4])));
@@ -800,7 +804,7 @@ mod tests {
     ) -> BakedLight {
         let mut baker = Baker::new(solids, settings).unwrap();
         let mut last = 0.0;
-        while let Some(request) = baker.next() {
+        while let Some(request) = baker.next_batch() {
             let answers: Vec<ProbeLight> = (request.probes.iter())
                 .map(|p| {
                     let color = match *p {

@@ -15,9 +15,9 @@ use glam::Vec3;
 use renet2::RenetClient;
 use se_ecs::entity::Entity;
 use se_ecs::{
-    Animator, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment, GrassField, Heat,
-    LivingSky, LocalTransform, Material3d, Model3d, ParticleEmitter, PhotoCamera, PointLight,
-    RenderStyle, SerializedComponents, SmokeFire, Sprite, Transform, Transform3d,
+    Animator, BakedLighting, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment,
+    GrassField, Heat, LivingSky, LocalTransform, Material3d, Model3d, ParticleEmitter, PhotoCamera,
+    PointLight, RenderStyle, SerializedComponents, SmokeFire, Sprite, Transform, Transform3d,
 };
 use se_net::ClientWalker;
 use se_net::attach::{self, Follow, parent_link};
@@ -126,6 +126,8 @@ pub struct Look {
     pub light: Option<PointLight>,
     /// Soleil de la carte.
     pub sun: Option<DirectionalLight>,
+    /// Lumière précalculée du décor.
+    pub baked: Option<BakedLighting>,
     /// Feu, fumée ou explosion.
     pub fire: Option<SmokeFire>,
     /// Objet chaud ou en feu.
@@ -204,6 +206,7 @@ impl Look {
             material: get(components, "Material3d"),
             light: get(components, "PointLight"),
             sun: get(components, "DirectionalLight"),
+            baked: get(components, "BakedLighting").filter(|b: &BakedLighting| b.enabled),
             heat: get(components, "Heat"),
             decal: get(components, "Decal3d"),
             grass: get(components, "GrassField"),
@@ -346,6 +349,8 @@ pub struct WebScene {
     pub entities: Vec<DrawEntity>,
     /// Soleil répliqué (`DirectionalLight` de la carte).
     pub sun: Option<DirectionalLight>,
+    /// Fichier de la lumière précalculée du décor.
+    pub baked: Option<String>,
     /// Heure et météo du serveur.
     pub environment: Option<Environment>,
     /// Ciel vivant : nuages, averses et orages.
@@ -1434,6 +1439,9 @@ impl WebSession {
         for (net_id, e) in &self.entities {
             if scene.sun.is_none() {
                 scene.sun = e.look.sun;
+            }
+            if scene.baked.is_none() {
+                scene.baked = e.look.baked.as_ref().map(|b| b.file.clone());
             }
             let own = Some(*net_id) == player;
             let (transform, transform3d) = match self.place(*net_id, &mut known, 0) {

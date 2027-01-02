@@ -61,6 +61,10 @@ pub struct SceneModels {
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
     pub(crate) ground: crate::ground_view::GroundViews,
+    /// Décor fixe seul, pendant le calcul de sa lumière.
+    pub(crate) still: Option<crate::light_bake::StillScene>,
+    /// Lumières précalculées déjà lues.
+    lights: crate::light_bake::LightFiles,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -708,6 +712,8 @@ impl SceneModels {
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
             grass_maps: HashMap::new(),
+            still: None,
+            lights: crate::light_bake::LightFiles::default(),
             patines: crate::patine_view::Patines::default(),
             outfits: crate::outfit_view::Outfits::default(),
             kept: crate::model_cache::ModelCache::default(),
@@ -1330,6 +1336,8 @@ pub struct Scene3d {
     pub profile_requests: Vec<crate::lamp_view::ProfileRequest>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Lumière précalculée du décor (premier composant `BakedLighting` en service).
+    pub(crate) baked: Option<Arc<se_render::BakedLight>>,
     /// Vent réel à l'instant affiché (phase 158).
     pub wind: Option<se_wind::WindField>,
     /// Grille de vent autour de la caméra, pour l'herbe, les arbres et la pluie.
@@ -2042,6 +2050,7 @@ impl Scene3d {
                         movers,
                         point_lights: &self.point_lights,
                         reflection_probe: self.reflection_probe,
+                        baked: self.baked.as_deref(),
                         // Dans la fenêtre, les effets avancent entre deux ticks.
                         time: self.time + settings.ahead,
                         particles: &self.particles,
@@ -2210,6 +2219,7 @@ where
         style: se_render::StyleSettings::default(),
         quality: None,
         point_lights: Vec::new(),
+        baked: None,
         reflection_probe: None,
         wind: None,
         wind_map: None,
@@ -2750,6 +2760,13 @@ where
                 position: transform.translation,
             });
         }
+        if scene.baked.is_none()
+            && models.still.is_none()
+            && let Some(baked) = entity_ref.get::<se_ecs::BakedLighting>()
+            && baked.enabled
+        {
+            scene.baked = models.lights.get(&models.asset_root, &baked.file);
+        }
         if !light_found && let Some(light) = entity_ref.get::<se_ecs::DirectionalLight>() {
             light_found = true;
             scene.light = se_look::sun(light);
@@ -2921,7 +2938,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         Or<(With<se_ecs::LiquidTank>, With<se_ecs::WindCloth>)>,
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
-        With<se_ecs::ReflectionProbe>,
+        Or<(With<se_ecs::ReflectionProbe>, With<se_ecs::BakedLighting>)>,
         Or<(With<se_ecs::DirectionalLight>, With<se_ecs::SmokeFire>)>,
     )>>();
     let mut list: Vec<(u64, u32, Entity)> = q
@@ -3171,11 +3188,22 @@ pub(crate) fn prepare_post(
             .map(|i| i.cadence.clone())
             .unwrap_or_default(),
         myriade: three.myriade_stats().to_json(),
+        baked_light: baked_state(three),
     };
     if world.get_resource::<RenderInfo>() != Some(&info) {
         world.insert_resource(info);
     }
     post
+}
+
+/// Ce que la dernière image a fait de la lumière précalculée.
+fn baked_state(three: &se_render::Renderer3d) -> serde_json::Value {
+    let status = three.baked_status();
+    serde_json::json!({
+        "active": status.active,
+        "reason": status.reason,
+        "megabytes": (status.bytes as f64 / 1e5).round() / 10.0,
+    })
 }
 
 /// Flou voulu par la caméra du joueur, par-dessus les réglages de la scène ; aucun si le joueur a
@@ -3201,12 +3229,15 @@ pub(crate) fn publish_lueur(world: &mut World, gpu: &se_render::GpuContext, thre
     let lights = three.myriade_stats().to_json();
     let rt = three.ray_tracing_stats().to_json();
     let profile = three.profile().to_json();
+    let baked = baked_state(three);
     if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
         && (info.lueur != state
             || info.myriade != lights
             || info.ray_tracing != rt
-            || info.profile != profile)
+            || info.profile != profile
+            || info.baked_light != baked)
     {
+        info.baked_light = baked;
         info.lueur = state;
         info.myriade = lights;
         // Phase 104 : état du ray tracing (outil MCP `get_ray_tracing`).
@@ -4101,6 +4132,13 @@ fn offscreen_frame<T>(
             .wheels
             .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
+    };
+    let agents = match &mut models.still {
+        None => agents,
+        Some(still) => {
+            still.strip(&mut scene);
+            Vec::new()
+        }
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);
     if !shader_errors.is_empty() {

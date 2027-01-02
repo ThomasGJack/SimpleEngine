@@ -713,6 +713,8 @@ pub struct RenderInfo {
     pub cadence: serde_json::Value,
     /// État de Myriade après la dernière image (outil MCP `get_myriade`) ; `null` sans 3D.
     pub myriade: serde_json::Value,
+    /// Lumière précalculée après la dernière image : lue ou non, et pourquoi ; `null` sans 3D.
+    pub baked_light: serde_json::Value,
 }
 
 #[cfg(test)]

@@ -120,6 +120,10 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("matter_", "real material properties, density, steel, wood"),
     ("write_shader", "custom shader, wgsl, visual effect"),
     ("effect_from_text", "particles, vfx, magic"),
+    (
+        "light_bake",
+        "baked lighting, lightmap, precomputed global illumination, static light",
+    ),
     ("light_", "lamp, spotlight, lighting"),
     ("lights_", "lamp, many lights, lighting"),
     // Personnages.

@@ -68,6 +68,7 @@ pub mod hud;
 pub mod key_labels;
 pub mod keys;
 pub mod lamp_view;
+mod light_bake;
 pub mod light_meter;
 mod liquid_view;
 pub mod loose_view;

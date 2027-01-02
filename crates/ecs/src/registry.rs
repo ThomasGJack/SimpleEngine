@@ -398,6 +398,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::RenderStyle>("RenderStyle");
         let _ = registry.register::<crate::AdvancedRendering>("AdvancedRendering");
         let _ = registry.register::<PointLight>("PointLight");
+        let _ = registry.register::<crate::BakedLighting>("BakedLighting");
         let _ = registry.register::<ReflectionProbe>("ReflectionProbe");
         // Phase 110 : objets attachés.
         let _ = registry.register::<crate::Parent>(crate::PARENT);

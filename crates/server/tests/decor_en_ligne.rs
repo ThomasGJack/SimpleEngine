@@ -37,6 +37,10 @@ fn decor() -> Vec<(&'static str, Value)> {
         ("ParticleEmitter", json!({"rate": 20.0})),
         ("PlayerCamera", json!({"distance": 4.0})),
         ("PointLight", json!({"intensity": 40.0, "range": 12.0})),
+        (
+            "BakedLighting",
+            json!({"file": "lumiere/salle.selight", "enabled": true}),
+        ),
         ("ReflectionProbe", json!({})),
         (
             "SoilBench",

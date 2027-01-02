@@ -21,7 +21,7 @@ use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContext, ToolHints};
 
 /// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
-pub(crate) const EFFECTS: [&str; 31] = [
+pub(crate) const EFFECTS: [&str; 32] = [
     "light_scale",
     "display_effects",
     "render_scale",
@@ -50,6 +50,7 @@ pub(crate) const EFFECTS: [&str; 31] = [
     "budget",
     "cadence",
     "myriade",
+    "baked_light",
     "sky",
     "relief",
     "ray_tracing",
@@ -113,6 +114,10 @@ const EFFECT_FIELDS: [(&str, &str); EFFECTS.len()] = [
     (
         "myriade",
         "{enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade)",
+    ),
+    (
+        "baked_light",
+        "true|false (lit la lumière précalculée du décor fixe, si la scène en a une ; vrai en low et medium ; la calculer : light_bake)",
     ),
     (
         "ray_tracing",
@@ -486,6 +491,7 @@ impl ToolContext<'_> {
             "effective": info.as_ref().map(|i| i.effective.clone()),
             "gpu": info.as_ref().map(|i| i.gpu.clone()),
             "detected_quality": info.as_ref().map(|i| i.detected_quality.clone()),
+            "baked_light": info.as_ref().map(|i| i.baked_light.clone()),
             "editor_quality": info.as_ref().and_then(|i| i.editor_quality.clone()),
             "error": info.as_ref().and_then(|i| i.error.clone()),
             "effects": EFFECTS,

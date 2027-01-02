@@ -55,6 +55,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 | `.setree` | Arbre : espèce, âge, saison, santé, neige, vent, graine | JSON |
 | `.sevehicle` | Un type de véhicule | TOML |
 | `.seref` | Des valeurs de référence à comparer au moteur ([explications](Fidelite-du-moteur)) | TOML |
+| `.selight` | La lumière précalculée d'un décor (garde aussi le `.selight.bin` à côté) | TOML |
 | `.semat` | Des matériaux réels ajoutés par ton jeu | TOML |
 | `.setrail` | Un trajet enregistré, à rejouer | JSON |
 | `.secine`, `.sereplay` | Une cinématique ; le replay d'une partie | JSON |

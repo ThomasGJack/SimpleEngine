@@ -19,6 +19,7 @@ pub const SHOWN: &[&str] = &[
     // Rendu 3D.
     "AdvancedRendering",
     "AimTarget",
+    "BakedLighting",
     "Billboard",
     "CreaturePose",
     "CrowdLook",

@@ -453,6 +453,8 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
                     }
                 }
             }
+            // Lumière précalculée : ses données sont à côté.
+            "selight" => found.push((format!("{file}.bin"), RefKind::Script)),
             // Matière Patine (phase 172) : ses images calculées, et celles que son graphe lit.
             "sepatine" | "ptex" => {
                 let folder = se_ecs::patine_folder(&file);

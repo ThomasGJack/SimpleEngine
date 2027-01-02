@@ -83,7 +83,7 @@ Dans une vraie pièce, le soleil entre par la fenêtre, tape sur le sol et écla
 |---|---|
 | <img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/lueur_avant.jpg" alt="Pièce noire, sauf une tache de soleil au sol" width="380"> | <img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/lueur_materiel.jpg" alt="La même pièce, dont les murs reçoivent la lumière renvoyée par le sol" width="380"> |
 
-Lueur est active à partir de la qualité moyenne. En qualité basse, l'ombre reçoit une lumière uniforme, moins juste mais très rapide. Pour la régler :
+Lueur est active à partir de la qualité moyenne. En qualité basse, l'ombre reçoit une lumière uniforme, moins juste mais très rapide, sauf si la lumière du décor est précalculée (plus bas). Pour la régler :
 
 ```json
 { "effect": "lueur", "settings": { "enabled": true, "intensity": 1.0 } }
@@ -92,6 +92,15 @@ Lueur est active à partir de la qualité moyenne. En qualité basse, l'ombre re
 En qualité haute, avec une carte à ray tracing, chaque pixel suit lui-même la lumière jusqu'au premier rebond : les murs ont un dégradé lisse et les petits objets comptent.
 
 C'est l'argument de `set_render_effect`. `get_lueur` donne son état après une capture. Le calcul utilise le ray tracing de la carte quand il existe, et se débrouille sans.
+
+## Un décor qui ne bouge pas : lumière précalculée
+
+Sur un petit PC, un téléphone ou dans le navigateur, calculer les rebonds pendant le jeu coûte trop cher. Si ton décor ne bouge pas, fais-le une seule fois : **Affichage > Précalculer la lumière du décor**, ou demande à ton IA : « précalcule la lumière de ma scène » (`light_bake`). Le calcul demande une carte graphique avec ray tracing ; le résultat se lit sur toutes les machines.
+
+- Les véhicules, portes, personnages, objets qui tombent et objets avec un script sont laissés de côté tout seuls. Ils reçoivent quand même la lumière du décor.
+- Un mur, une lampe ou le soleil a changé ? Relance le calcul.
+- Ton jeu a un cycle jour et nuit ? Dès que le soleil tourne, la scène s'éclaire de nouveau en direct. La lumière précalculée sert surtout aux intérieurs et aux scènes à heure fixe.
+- Elle sert aux qualités basse et moyenne. Les qualités haute et ultra calculent leur lumière elles-mêmes, objets mobiles compris.
 
 ## Ombres douces et reflets : Rayons
 

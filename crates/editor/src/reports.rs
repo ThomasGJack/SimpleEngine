@@ -136,6 +136,7 @@ fn feature(action: &PaletteAction) -> Option<&'static str> {
         PaletteAction::Play => "Lecture",
         PaletteAction::Build => "Exporter",
         PaletteAction::Shot => "Capture d'écran",
+        PaletteAction::LightBake => "Lumière précalculée",
         PaletteAction::LightMeter => "Luxmètre",
         PaletteAction::Learn => "Apprendre",
         _ => return None,
