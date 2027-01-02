@@ -69,7 +69,7 @@ impl WindowRest {
             return false;
         }
         // Cadence tenue à partir du tour prévu ; après un retard, elle repart de maintenant.
-        let next = self.next.map_or(now, |next| next) + REST_PERIOD;
+        let next = self.next.unwrap_or(now) + REST_PERIOD;
         self.next = Some(if next <= now { now + REST_PERIOD } else { next });
         true
     }
