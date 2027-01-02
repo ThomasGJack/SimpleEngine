@@ -2,11 +2,11 @@
  "lot": "nuit-2027-01-02",
  "ordre": [
   "memoire-des-surfaces-3",
-  "chargements-memoire",
   "lampes-utiles",
   "lumiere-precalculee",
   "reactivite",
   "calculs-carres-repares",
+  "chargements-virage",
   "solveur-foules",
   "solveur-immeuble",
   "memoire-des-surfaces-2",

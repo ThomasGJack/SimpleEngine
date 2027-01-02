@@ -355,6 +355,9 @@ def lancer(m, d, dossier, nom):
     ou = source(sha)
     if LAC in json.dumps(m) and (manque := modeles_du_lac(sha, ou)):
         return f"échec : {manque}", [], {}, 0
+    # Un banc qui ouvre l'éditeur peut refaire ou retirer des assets : la mesure suivante repart du commit.
+    if (ou / ".git").exists():
+        git("checkout", "-q", "HEAD", "--", ".", ou=ou)
     donner_le_chemin(sha)
     images = dossier / "images" / m["nom"]
     valeurs = {"{images}": str(images), "{sortie}": str(dossier), "{source}": str(ou)}
