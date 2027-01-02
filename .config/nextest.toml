@@ -31,10 +31,12 @@ gpu-pc = { max-threads = 4 }
 filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_vehicle) & binary(casse_foule)) | (package(se_invite) & binary(reel)) | (package(editor) & (binary(invitations) | binary(fidelite))) | (package(se_mcp) & binary(evacuation_tools)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(reglage_auto) | binary(serveur_hostile) | binary(vent158_reseau)))'
 threads-required = "num-test-threads"
 
-# Les trois essais les plus longs sans carte graphique : 3 à 4 min avec la machine entière, plus de
-# 10 min (ou leur propre délai dépassé) dès qu'un autre essai lourd tourne à côté.
+# Les essais les plus longs sans carte graphique : 3 à 4 min avec la machine entière, plus de
+# 10 min (ou leur propre délai dépassé) dès qu'un autre essai lourd tourne à côté. Les deux derniers
+# passent ce temps à compiler des shaders, sur un seul fil : avec un cache vide, celui des rayons en
+# ultra en prend 43 s à lui seul dans LLVM (mesuré le 2 janvier 2027).
 [[profile.default.overrides]]
-filter = '(package(client) & binary(caustiques) & (test(a_pool_in_real_time_follows_the_reference) | test(a_far_glass_in_real_time_follows_the_reference))) | (package(editor) & binary(photo_en_objet))'
+filter = '(package(client) & binary(caustiques) & (test(a_pool_in_real_time_follows_the_reference) | test(a_far_glass_in_real_time_follows_the_reference))) | (package(editor) & binary(photo_en_objet)) | (package(client) & binary(lumiere_reference) & test(a_beginner_room_reads_by_day_and_by_night)) | (package(client) & binary(post_process) & test(every_effect_is_driven_by_mcp_and_changes_the_image))'
 threads-required = "num-test-threads"
 
 # Essais les plus lourds pour la carte graphique (lumière complète, neige, réglage de la qualité) :
