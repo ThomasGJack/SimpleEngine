@@ -3,9 +3,9 @@
  "ordre": [
   "pages-virtuelles-4",
   "lumiere-precalculee-5-sol",
-  "lueur-rayons-utiles",
-  "lueur-faces-utiles",
   "flaques-posees-2",
+  "lueur-faces-utiles",
+  "lueur-rayons-utiles",
   "detail-variable-cout-2",
   "ciel-cache-carres",
   "feuillages-caches-lac",
