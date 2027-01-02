@@ -239,6 +239,8 @@ pub(crate) struct PageMap {
     signatures: Vec<u64>,
     /// Image où elle a été dessinée pour la dernière fois.
     drawn: u64,
+    /// Les signatures disent tout ce qu'elle contient : ni foule, ni gravats, ni Maille.
+    listed: bool,
 }
 
 /// Comment lire une carte.
@@ -290,6 +292,7 @@ impl PageMap {
                 view_proj,
                 signatures,
                 drawn: frame,
+                listed: redraw != Redraw::Always,
             });
             PageStep {
                 work: PageWork::Whole,
@@ -301,7 +304,7 @@ impl PageMap {
             }
         };
         let old = match known {
-            Some(old) if old.grid == window.grid() && redraw != Redraw::Always => old,
+            Some(old) if old.grid == window.grid() && old.listed && redraw != Redraw::Always => old,
             _ => return whole(known, signatures),
         };
         // Un carré est à refaire s'il entre dans la fenêtre ou si son contenu a changé.
@@ -723,6 +726,8 @@ mod tests {
         };
         assert_eq!(go(&mut map, &w, m, Redraw::Pages), PageWork::Whole);
         assert_eq!(go(&mut map, &w, m, Redraw::Always), PageWork::Whole);
+        // La foule ou les gravats d'avant y sont encore, sans signature : rien n'en reste.
+        assert_eq!(go(&mut map, &w, m, Redraw::Together), PageWork::Whole);
         assert_eq!(go(&mut map, &w, m, Redraw::Together), PageWork::Keep);
         let light = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, Vec3::NEG_Y, Vec3::Z);
         let (w, m) = PageWindow::around((Vec3::ZERO, 8.0), light, 1024, 20.0, DVec3::ZERO);
