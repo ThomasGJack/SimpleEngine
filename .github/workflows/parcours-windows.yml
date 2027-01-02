@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 env:
   MOTEUR: e0e55e433c0f0f23de8edaf00cdefcfefb6437ce
-  ESSAI: e0e55e433c0f0f23de8edaf00cdefcfefb6437ce
+  ESSAI: 65ae5ddd82792095ded2d146cf641a70b76b5813
   GH_TOKEN: ${{ github.token }}
   PYTHONUTF8: "1"
   PYTHONUNBUFFERED: "1"
@@ -110,7 +110,7 @@ jobs:
       - name: Jouer le parcours
         run: |
           python -m pip install -q pillow
-          python tools/parcours/parcours.py C:/Jeux/SimpleEngine C:/Jeux/essai --relais C:/Jeux/SimpleEngine/serelais.exe --ancien C:/Jeux/SimpleEngine/ancien/examples/circuit/circuit.seproj
+          python tools/parcours/parcours.py C:/Jeux/SimpleEngine C:/Jeux/essai --relais C:/Jeux/SimpleEngine/serelais.exe --ancien C:/Jeux/SimpleEngine/ancien/examples/circuit/circuit.seproj --lent 6
       - name: Images et bilan
         if: ${{ !cancelled() }}
         run: |
