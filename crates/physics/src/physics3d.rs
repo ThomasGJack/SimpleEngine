@@ -1855,7 +1855,10 @@ impl Physics3d {
         };
         let own = cfg!(not(target_arch = "wasm32"))
             && match config.solver {
-                SolverKind::Auto => searches < count && self.scattered(),
+                // Des éclats emmêlés peuvent être peu nombreux : Rapier les pose plus vite.
+                SolverKind::Auto => {
+                    active > CLOSE_LOOK_BODIES && searches < count && self.scattered()
+                }
                 SolverKind::Rapier => false,
                 SolverKind::Simple => true,
             };

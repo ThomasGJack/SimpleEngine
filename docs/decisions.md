@@ -3809,7 +3809,7 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
-| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
+| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte presque deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
 | Muscles des personnages et des créatures | Leurs articulations sont marquées `staged` : leur groupe reste au solveur de Rapier, même si la scène impose le solveur maison | Ils sont réglés avec lui. Vitesses, forces et déformations des chutes de référence sont alors identiques au chiffre près, et cinq fois moins chères qu'avec le système direct |
 | Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
 | Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
@@ -3829,15 +3829,17 @@ Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a355
 
 La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
 
-Comparé le 2 janvier 2027 sur quatre cœurs d'un serveur partagé (`banc_solveurs`, un tour : seuls les grands écarts comptent ; le PC fixe reste à mesurer) :
+Comparé le 2 janvier 2027 sur le PC fixe (`banc_solveurs`, médiane de trois passages, temps moyen d'un tick ; médiane pour les foules) :
 
 | Scène | Rapier | Maison | Auto |
 |---|---|---|---|
-| 20 000 corps dont 5 000 actifs en cinquante bacs | 75 ms par tick | 35 ms | 33 ms |
-| 1 000 caisses en un tas, moyenne sur 300 ticks | 4,4 ms | 4,7 ms | 4,5 ms |
-| 4 000 caisses en un tas | 10,8 ms | 14,6 ms | 9,5 ms |
-| Vingt chaînes de trente maillons | 14,0 ms | 16,9 ms | Rapier |
-| Immeuble qui s'effondre | 9,0 ms | 9,5 ms | Rapier |
+| 20 000 corps dont 5 000 actifs en cinquante bacs | 10,4 ms | 5,4 ms | 5,6 ms |
+| 800 corps actifs | 2,5 ms | 2,2 ms | 2,5 ms (Rapier) |
+| 1 000 caisses en un tas | 0,83 ms | 1,25 ms | 0,81 ms (Rapier) |
+| 4 000 caisses en un tas | 1,69 ms | 3,93 ms | 1,52 ms (Rapier) |
+| Vingt chaînes de trente maillons | 3,44 ms | 4,47 ms | 3,44 ms (Rapier) |
+
+Un immeuble qui s'effondre reste à Rapier. Un seul effondrement ne mesure rien : d'un départ à l'autre, son coût varie de 18 % en moins à 11 % en plus. Le PC fixe donnait ainsi 7 % de perte dans une scène et 12 % de gain dans une autre. Sur vingt-quatre départs (quatre cœurs d'un serveur partagé), le tick moyen passe de 11,16 à 10,90 ms avec Rapier et les huit coins par face, un écart dans le bruit (2,0 %, à 1,4 % près). Au début, le choix automatique comptait les voisinages au lieu des corps et s'allumait quelques ticks dans les éclats emmêlés, pour 1,9 % de trop (à 0,7 % près) : il ne compte plus que les corps éveillés.
 
 Dans une foule, les contacts ne se recherchent qu'une fois par tick. Le banc de référence passe à cette cadence aux mêmes seuils ; le solveur maison y perd 0,005 % de l'énergie d'un pendule en dix battements, contre 3,6 % avec Rapier.
 

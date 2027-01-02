@@ -237,7 +237,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
-- **Une foule d'objets coûte deux fois moins de calcul.** Au-delà de mille objets en mouvement, la physique passe d'elle-même au solveur de SimpleEngine ; ailleurs, elle garde le plus rapide des deux. Rien à régler. Les chutes des personnages ne changent pas. `physics_world` dit lequel a servi (`solver_now`).
+- **Une foule d'objets coûte presque deux fois moins de calcul.** Cinq mille objets en mouvement passent de 10,4 à 5,6 ms par calcul sur le PC fixe. Au-delà de mille objets en mouvement, la physique passe d'elle-même au solveur de SimpleEngine ; ailleurs, elle garde le plus rapide des deux. Rien à régler. Les chutes des personnages ne changent pas. `physics_world` dit lequel a servi (`solver_now`).
 - **Le solveur de SimpleEngine va 3 à 10 fois plus vite dans les scènes de casse** quand on le choisit (`PhysicsBudget`, `"solver": "simple"`).
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
 - **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
