@@ -150,7 +150,7 @@ pub const SHADOW_MAP_SIZE: u32 = 2048;
 fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
     let idle: f32 = passes
         .iter()
-        .filter(|p| p.name == EARLY_WAIT_PASS)
+        .filter(|p| [EARLY_WAIT_PASS, FIRE_WAIT_PASS].contains(&p.name.as_str()))
         .map(|p| p.ms)
         .sum();
     (total - idle).max(0.0)
@@ -158,6 +158,8 @@ fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
 
 /// Nom de la marque qui suit le lot soumis en avance (attente du CPU).
 const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
+/// La même attente après le calcul des feux, soumis avant que le reste de l'image soit prêt.
+const FIRE_WAIT_PASS: &str = "attente du CPU (feux soumis en avance)";
 
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
 /// et post-traitement (phase 19).

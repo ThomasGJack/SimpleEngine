@@ -101,6 +101,44 @@ fn difference(a: &ImageData, b: &ImageData) -> f32 {
     sum / a.rgba().len() as f32
 }
 
+/// Le calcul du feu part avant le reste de l'image : ce que la carte attend ensuite a son propre
+/// nom et ne compte pas dans son temps de travail, que suit la qualité automatique.
+#[test]
+fn waiting_for_the_processor_is_not_counted_as_fire_work() {
+    let mut r = OffscreenRenderer::new(64, 64).unwrap();
+    if !r.gpu_timing_supported() {
+        eprintln!("test ignoré : carte sans horodatage");
+        return;
+    }
+    let volumes = [system(VolumeParams::default())];
+    for i in 0..6 {
+        let frame = Frame3d {
+            volumes: &volumes,
+            time: i as f32 * 0.05,
+            dt: 0.05,
+            continuous: true,
+            post: post(),
+            ..Frame3d::new(camera(), &[])
+        };
+        r.render_3d(&frame).unwrap();
+        r.gpu().wait_idle().unwrap();
+    }
+    let p = r.renderer_3d().unwrap().profile();
+    let of = |name: &str| {
+        let found = p.passes.iter().filter(|x| x.name.starts_with(name));
+        found.map(|x| x.ms).sum::<f32>()
+    };
+    assert!(of("feux et fumées (calcul)") > 0.0, "{:?}", p.passes);
+    assert!(of("attente du CPU (feux") > 0.0, "{:?}", p.passes);
+    let all: f32 = p.passes.iter().map(|x| x.ms).sum();
+    let work = all - of("attente du CPU");
+    assert!(
+        (p.gpu_ms - work).abs() < 0.01 * all,
+        "{} ms, {work} de travail",
+        p.gpu_ms
+    );
+}
+
 #[test]
 fn a_fire_follows_the_laws_measured_on_real_fires() {
     let mut r = OffscreenRenderer::new(64, 64).unwrap();

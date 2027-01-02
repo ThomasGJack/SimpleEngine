@@ -52,6 +52,9 @@ impl Renderer3d {
                     daylight: daylight(&frame.light),
                 },
             );
+            if !frame.volumes.is_empty() {
+                (self.timer).close_work(&gpu.device, &gpu.queue, "feux et fumées (calcul)");
+            }
         }
         if !frame.stereo.is_some_and(|s| s.second) {
             self.draw_feeds(gpu, frame)?;
