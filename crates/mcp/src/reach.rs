@@ -514,6 +514,10 @@ mod tests {
             "admin_",
             "collab_",
             "team_",
+            "set_game_view",
+            "list_play_changes",
+            "keep_play_changes",
+            "discard_play_changes",
         ];
         let defs = crate::tool_defs();
         for (start, _) in KEYWORDS {

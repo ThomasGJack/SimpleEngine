@@ -549,7 +549,8 @@ impl EditorUi {
         });
     }
 
-    /// `tight` : les boutons de la partie à plusieurs se réduisent à leur icône.
+    /// `tight` : les boutons de la partie à plusieurs se réduisent à leur icône, et seuls ceux qui
+    /// servent à cet instant s'affichent.
     fn play_buttons(&mut self, ui: &mut Ui, state: &mut EditorState, tight: bool) {
         let people = |ui: &mut Ui, label: &str| {
             if tight {
@@ -575,12 +576,17 @@ impl EditorUi {
         if !playing && play.on_hover_text(hint).clicked() {
             self.play(state);
         }
-        self.play_place_menu(ui, state);
-        ui.add_enabled_ui(playing, |ui| {
-            if fx::icon_button(ui, Icon::Pause, "Pause").clicked() {
-                state.pause();
-            }
-        });
+        // Petite fenêtre : où jouer se choisit avant la partie, et la pause ne sert que pendant.
+        if !tight || mode == PlayMode::Edit {
+            self.play_place_menu(ui, state);
+        }
+        if !tight || mode != PlayMode::Edit {
+            ui.add_enabled_ui(playing, |ui| {
+                if fx::icon_button(ui, Icon::Pause, "Pause").clicked() {
+                    state.pause();
+                }
+            });
+        }
         if !self.prefs.simple || mode == PlayMode::Paused {
             let step = fx::icon_button(ui, Icon::Step, "Un pas");
             if step.on_hover_text("Avance d'un tick (50 ms)").clicked() {
