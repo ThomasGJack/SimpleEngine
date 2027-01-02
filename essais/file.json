@@ -1,7 +1,6 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "lampes-utiles",
   "lumiere-precalculee",
   "reactivite",
   "calculs-carres-repares",
@@ -10,6 +9,7 @@
   "solveur-immeuble",
   "ciel-cache",
   "affichage-leger",
+  "lampes-utiles-2",
   "memoire-des-surfaces-2",
   "detail-variable-cout",
   "pages-virtuelles",
