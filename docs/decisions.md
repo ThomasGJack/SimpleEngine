@@ -1872,6 +1872,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sujet | Choix | Raison |
 |---|---|---|
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
+| Lot parti avec le véhicule qu'on conduit | Complété par ce qui est tout près, même si le lot précédent n'est pas remboursé (2 janvier 2027) | Seul, il laissait 5 000 octets de dette : la voiture d'un autre joueur, à 4 m, restait invisible plus de 4 s |
+| Octets libres que personne n'utilise | Ils remboursent le lot précédent | Loin de toute foule, le lot suivant part trois fois plus tôt, sans dépasser le budget |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
 | Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
@@ -4502,6 +4504,20 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Lampes utiles (1er janvier 2027)
+
+Détails et mesures : `docs/lumiere.md`, « Lampes utiles ».
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Lampes vues au bout d'un rayon | Une grille du monde (`lamp_grid`) donne la liste des lampes qui atteignent chaque endroit ; huit y sont tirées, réparties dans la liste | Tirées parmi toutes, neuf points sur dix n'en trouvaient aucune d'utile |
+| Arbre de lampes pour l'image directe | Écarté | Les grappes de Myriade ne laissent déjà que 8 à 9 lampes par pixel, dont 3 ou 4 éclairent vraiment : un arbre coûterait plus que ce qu'il évite. L'ultra en a déjà un pour ses rayons |
+| Case trop chargée | Au-delà de 126 lampes, elle renvoie à toutes | Aucune lampe n'est jamais oubliée, donc la lumière moyenne reste juste |
+| Rayons d'ombre tirés au sort | Le premier vise toujours la lampe la plus forte du pixel, le dernier tire parmi les autres | Deux tirages libres visaient 1,3 lampe différente en moyenne. Le grain des ombres est divisé par six pour le même nombre de rayons |
+| Lampes très faibles | Sans rayon si, ensemble, elles donnent moins de 2 % de la lumière du pixel (`MYRIADE_FAINT`) ; elles gardent alors la part d'ombre de la plus forte | Leur ombre ne se voit pas |
+| Rayons de rebond en haute | Moitié moins au-delà de huit lampes | Chaque rayon trouve sa lampe et lance son ombre : deux coûtaient 5 à 6 % de plus la nuit, un seul coûte 1 à 3 % de moins qu'avant, avec beaucoup moins de taches |
+| Rayons d'ombre en ultra | 2 au lieu de 4 | Avec la règle ci-dessus, deux suffisent |
+
 ## Mémoire des ombres (1er janvier 2027)
 
 Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombre (19 ms sur 33 à 35, RTX 5070 Ti, 1080p), presque tous vers un décor qui ne bouge pas. Or ce que le décor immobile laisse passer vers le soleil ou vers une lampe, depuis un point donné, ne change pas d'une image à l'autre.
@@ -4540,6 +4556,7 @@ La profondeur des objets opaques est déjà dessinée en premier (`Culling::dept
 | Sujet | Décision |
 |---|---|
 | Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Téléphones | Pas de pipeline « laid » sous Android, comme dans une page : il se compilait pendant les premières images, Arène passait 14 s à une image par seconde sur l'émulateur et Android la déclarait bloquée (trois essais sur trois ; aucun sans lui, même avec la recherche du ciel caché). La mémoire des ombres, qui en a besoin, y est donc impossible |
 | Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
 | Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
 | Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
@@ -4588,6 +4605,9 @@ Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le je
 | Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. |
 | Corde arrêtée avant l'équilibre | Si le temps manque, si un objet appuie ou appuyait dessus moins d'une seconde avant, ou si ses brins gardent plus du double de l'énergie disponible, le pas est refait point par point (`Web::fall_back`). Hors d'un tas écrasé, il n'est gardé que s'il détend la corde sans la passer au travers d'une autre | Le calcul interrompu laissait des brins étirés, de 4 J à 2 300 J en quelques millisecondes. Refaire tous les pas incertains faussait les nœuds et le frottement sur un poteau. Sur douze caisses tombées sur leur corde, onze tas se posent en 2 à 5 s, contre six ; le dernier bouge encore à 9 s |
 | Changements gardés à l'arrêt du jeu | Les détachements passent d'abord, puis les objets, parents avant enfants, objets créés pendant le jeu compris. Attaché, un objet ne garde que sa place dans son parent | L'essai `essai_hasard` (`SE_SUITES`, `SE_GRAINE`) compare la scène gardée à celle obtenue sans jouer |
+| Brin coincé trop long | Dans le calcul de secours, il rend la moitié de ce qui le tend à chaque pas ; un brin replié ne se tasse pas plus que 10 % | Il gardait sa tension pour toujours : 96 000 N sur une corde qui casse à 25 000. Sur 20 chutes de caisse, 14 finissaient avec une tension impossible, aucune maintenant. Un tas met parfois un peu plus longtemps à s'arrêter. |
+| Objet fondu par sa teinte | Il est trié, ombré et traversé par les rayons comme un objet transparent | Dessiné avec les opaques, il écrivait sa profondeur avant que le décor derrière lui soit là. |
+| Dessin sur une profondeur déjà faite | Sans mélange de couleurs | L'alpha d'un métal porte une marque au-dessus de 1 : mélangé, il retirait de la lumière. |
 | Écran demandé par un script | Sans nouvelle du script pendant 60 s, une fois le reste prêt, il propose de continuer | Un script arrêté sur une erreur laissait le joueur devant l'écran |
 | Corde posée dans le sol | Remonte à 0,5 m/s | Elle en jaillissait à 30 m/s. |
 | Sol sec et plat au bord de la mer | Une vague s'y éteint en 4 m, contre 200 m sur une plage en pente, et le sol boit les trois derniers centimètres | Rien ne fait redescendre l'eau : elle s'étale. Sans cela, un film couvrait toute une île posée au niveau de la mer. |

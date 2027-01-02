@@ -1187,6 +1187,8 @@ impl Web {
             .map(|(n, held)| if *held { 0.0 } else { 1.0 / n.mass.max(1e-9) })
             .collect();
         for _ in 0..PLACINGS {
+            // Un brin trop long rend la moitié de ce qui le tend, sinon il garderait pour toujours, dans
+            // un tas, une tension que rien n'équilibre ; un brin déjà replié ne se tasse pas plus.
             for (chain, base) in self.chains.iter().zip(&self.offsets) {
                 let strain = |s: &Segment| {
                     let [a, b] = s.ends.map(|e| chain.nodes[e as usize].at);
@@ -1196,8 +1198,11 @@ impl Web {
                     let [a, b] = s.ends.map(|e| base + e as usize);
                     let (away, sum) = (self.next[b] - self.next[a], light[a] + light[b]);
                     let long = away.length();
-                    let most = (1.0 + strain(s).max(0.0)) * s.rest / s.arc;
-                    if long > most && sum > 0.0 {
+                    let had = strain(s);
+                    let most = (1.0 + 0.5 * had.max(0.0)) * s.rest / s.arc;
+                    let least = (1.0 + had.min(-0.1)) * s.rest / s.arc;
+                    let most = long.clamp(least, most);
+                    if long != most && sum > 0.0 && long > 1e-9 {
                         let back = away * ((long - most) / (long * sum));
                         self.next[a] += back * light[a];
                         self.next[b] -= back * light[b];

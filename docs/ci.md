@@ -11,7 +11,9 @@ chaque push sur `main` et sur demande (« Run workflow ») :
 | Job | Machine | Contenu |
 |---|---|---|
 | Format | GitHub (ubuntu) | `cargo fmt --all -- --check` |
-| Clippy et tests | runner interne ou GitHub (voir plus bas) | `cargo clippy -D warnings`, `scripts/ci-essais.sh charge`, `cargo test --doc`, `scripts/ci-essais.sh calme` |
+| Clippy | GitHub (ubuntu) | `cargo clippy -D warnings` |
+| Essais (part 1 à 10) | dix machines GitHub, ou une seule part sur le runner interne (voir plus bas) | `scripts/ci-essais.sh charge`, `cargo test --doc`, `scripts/ci-essais.sh calme` |
+| Clippy et tests | GitHub (ubuntu) | vert seulement si « Clippy » et toutes les parts le sont |
 
 ### Pourquoi nextest
 
@@ -57,6 +59,10 @@ faire avancer le jeu tick par tick sans regarder l'horloge ; le test n'a alors b
 
 La durée de chaque test est gardée avec la CI (artefacts `durees-des-tests-<part>`).
 
+Un essai qui approche de sa limite de dix minutes sur une machine GitHub laisse dans le journal, à l'étape
+« Durées des tests », ce que faisait chacun de ses fils (`scripts/ci-guet.sh`) : un gel rare ne se rejoue pas
+à la demande.
+
 ### Dépendances optimisées en debug
 
 `Cargo.toml` : `[profile.dev.package."*"] opt-level = 2`. Les dépendances (rapier, wgpu, naga,
@@ -82,10 +88,28 @@ PR, que `main` ait déjà été dans la PR et que la CI de cette PR soit réussi
 `chore/integration-lot-*` ou `chore/version-*` de ce dépôt. Une suite complète lancée à la main (« Run
 workflow ») sur le dernier commit de la branche compte aussi : si elle est verte, marquer la PR prête ne
 refait pas les tests. C'est la voie à prendre quand le PC fixe est occupé (champ « runner » =
-`ubuntu-latest`) : quatre machines GitHub se partagent alors les tests (`SE_PART=2/4` de
-`scripts/ci-essais.sh`), et le job « Clippy et tests » n'est vert que si les quatre parts le sont.
+`ubuntu-latest`) : dix machines GitHub se partagent alors les tests (voir « Dix parts »).
 Une seule condition manquante, et la CI complète tourne. Le format, l'audit des failles et le client
 navigateur tournent toujours.
+
+### Dix parts
+
+Jusqu'au 2 janvier 2027, quatre machines compilaient chacune tout le workspace : 37 minutes, dont 9 pour
+les dépendances (leur cache n'était jamais écrit) et 18 pour assembler les 770 programmes d'essai, avant
+60 minutes d'essais. Les exports Windows, Linux, macOS et Android attendaient la fin. Un lot demandait
+2 h 20.
+
+- `scripts/ci-parts.py 3/10` donne à chaque machine ses programmes d'essai ; elle ne compile que
+  ceux-là (`SE_PART=3/10 scripts/ci-essais.sh compiler`). Les parts 1 et 2 ont les essais écrits dans
+  nos bibliothèques. Les autres sont équilibrées par `scripts/ci-durees.txt`, refait avec les lignes
+  « DUREE » du journal. Un nouvel essai est réparti tout seul.
+- Aucun essai n'est retiré : le job « Clippy » vérifie que chaque fichier est dans une part et une
+  seule (`scripts/ci-parts.py --verifier 10`).
+- Le job « Cache des essais » garnit le cache des dépendances sur `main` quand `Cargo.lock` change.
+- Les exports se lancent à la main en même temps que la suite : « Run workflow » de
+  `release-windows.yml`, `release-unix.yml` et `android.yml` sur la branche du lot. Marquer la PR prête
+  ne les refait pas si le dernier commit les a déjà réussis. Le lot 44 est passé sans l'émulateur Android,
+  qui ne regardait que quelques fichiers, et Arène s'y bloquait : il part maintenant avec tous les lots.
 
 ### Briques non Rust
 
@@ -112,12 +136,10 @@ Après un changement de dépendance ou de version de Rust, refaire la liste, pui
 
 ### Cache
 
-Sur les machines GitHub, « Clippy et tests » utilise `Swatinem/rust-cache`, écrit par `main` seul.
-
 Les builds Windows, Linux, Steam Deck, macOS et Android recompilaient tout à chaque lot (37 minutes
 sous Windows) : une PR ne voit que son propre cache et celui de `main`, et `main` n'en écrivait pas.
-Ces workflows tournent donc aussi à chaque fusion dans `main`, pour garnir le cache que la PR du lot
-suivant relit. `scripts/ci-alleger-target.sh` en retire nos crates, qui changent à chaque lot, et
+Ces workflows tournent donc aussi dans `main` quand `Cargo.lock` change, pour garnir le cache que la PR
+du lot suivant relit. `scripts/ci-alleger-target.sh` en retire nos crates, qui changent à chaque lot, et
 garde les dépendances.
 
 ## Flux de travail : une PR d'intégration, une CI à la fin

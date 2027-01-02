@@ -3,10 +3,11 @@
 use super::*;
 use crate::three::caustics::CausticScreen;
 use crate::three::lamp::RayLamps;
+use crate::three::lamp_grid::LampGrid;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
-    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, ShadowMemory,
-    SunMaps,
+    DRAWN_LAMPS, GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
+    ShadowMemory, SunMaps,
 };
 use crate::three::reference::fitted::Fit;
 use crate::three::reference::hash_words;
@@ -72,7 +73,7 @@ fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) ->
     }
     // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
     let clear = own.or(look.glass.as_deref()).or(over);
-    let through = clear.and_then(|m| m.let_through(t));
+    let through = clear.map_or_else(|| instance.let_through(), |m| m.let_through(t));
     let glass = (look.flat.zip(clear))
         .filter(|(_, m)| through.is_some() && m.shading == ShadingModel::Glass)
         .map(|(flat, m)| (flat, m.ior));
@@ -158,6 +159,8 @@ pub(super) struct RtState {
     pub(super) sky: SkyTable,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
     pub(super) hybrid: HybridTracer,
+    /// Lampes utiles à chaque endroit de la scène, pour les rayons.
+    pub(super) lamp_grid: LampGrid,
     /// Phase 121 : éclairage du préréglage ultra, créé à la première demande.
     pub(super) light: Option<PathLight>,
     /// Phase 212 : caustiques du temps réel, créées à la première qui se voit.
@@ -485,7 +488,7 @@ impl Renderer3d {
         let Some((tlas, materials)) = rt.tracer.scene() else {
             return;
         };
-        let lamps = near_lamps(frame, f.camera, &self.light_profiles);
+        let lamps = near_lamps(frame, f.camera, &self.light_profiles, &mut rt.lamp_grid);
         let scene = RayScene {
             tlas,
             materials,
@@ -597,7 +600,7 @@ impl Renderer3d {
         if !hybrid {
             return (None, false);
         }
-        let req = HybridRequest {
+        let mut req = HybridRequest {
             reflections: rts.reflections,
             ao: rts.ao,
             bounce: rts.bounce_light,
@@ -617,7 +620,12 @@ impl Renderer3d {
                 .update(gpu, encoder, sky, (self.post.frame_index(), every));
             self.timer.mark(encoder, "rayons : ciel");
         }
-        let lamps = near_lamps(frame, f.camera, &self.light_profiles);
+        let lamps = near_lamps(frame, f.camera, &self.light_profiles, &mut rt.lamp_grid);
+        if lamps.count > DRAWN_LAMPS {
+            // Chaque rayon trouve maintenant une lampe utile : la moitié donne moins de grain que
+            // tous n'en donnaient avant la grille, et paie les rayons d'ombre en plus.
+            req.ao_samples = req.ao_samples.div_ceil(2);
+        }
         let scene = RayScene {
             tlas: scene.0,
             materials: scene.1,
@@ -913,19 +921,30 @@ impl Renderer3d {
     }
 }
 
-/// Lampes vues par les rayons : les plus proches de la caméra.
-fn near_lamps(frame: &Frame3d<'_>, camera: Vec3, profiles: &[LightProfile]) -> RayLamps {
-    let mut near: Vec<_> = frame
+/// Lampes vues par les rayons : les plus proches de la caméra, toujours dans l'ordre de la scène
+/// (la grille reste bonne tant qu'elles ne changent pas).
+fn near_lamps(
+    frame: &Frame3d<'_>,
+    camera: Vec3,
+    profiles: &[LightProfile],
+    grid: &mut LampGrid,
+) -> RayLamps {
+    let mut near: Vec<(usize, &PointLight)> = frame
         .point_lights
         .iter()
-        .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+        .enumerate()
+        .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
         .collect();
-    near.sort_by(|a, b| {
-        let d = |p: &PointLight| p.position.distance(camera) - p.range;
-        d(a).total_cmp(&d(b))
-    });
-    near.truncate(MAX_LAMPS);
-    RayLamps::new(near.into_iter(), profiles)
+    if near.len() > MAX_LAMPS {
+        let away = |p: &PointLight| p.position.distance(camera) - p.range;
+        near.select_nth_unstable_by(MAX_LAMPS, |a, b| {
+            away(a.1).total_cmp(&away(b.1)).then(a.0.cmp(&b.0))
+        });
+        near.truncate(MAX_LAMPS);
+        near.sort_unstable_by_key(|(i, _)| *i);
+    }
+    let near: Vec<&PointLight> = near.into_iter().map(|(_, p)| p).collect();
+    RayLamps::new(near.iter().copied(), profiles).with_grid(&near, grid)
 }
 
 /// Pipelines qui dessinent la vitre la plus proche (statique, avec squelette).

@@ -5,21 +5,25 @@ name: Android
 
 on:
   workflow_dispatch:
-  # Sur main : garnit le cache lu par les PR, sans refaire l'essai dans l'émulateur.
+    inputs:
+      course:
+        description: "Essayer aussi le jeu de voiture en ligne (plus long)"
+        type: boolean
+        default: false
+  # Sur main : garnit le cache lu par les PR quand les dépendances changent, sans refaire l'essai
+  # dans l'émulateur.
   push:
     branches: [main]
     paths:
       - "Cargo.lock"
-      - "crates/**"
       - ".github/workflows/android.yml"
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+    # Le rendu, le chargement, les entrées : presque tout le moteur peut bloquer un jeu Android.
     paths:
-      - "crates/android/**"
-      - "crates/build/src/android/**"
-      - "crates/client/src/app.rs"
-      - "crates/client/src/touch_view.rs"
+      - "crates/**"
+      - "Cargo.lock"
       - ".github/workflows/android.yml"
 
 concurrency:
@@ -30,9 +34,35 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
+  deja-construit:
+    # Lancé à la main en même temps que la suite de la PR, sur le même contenu : inutile de
+    # recommencer quand la PR devient prête.
+    name: Contenu déjà construit
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      oui: ${{ steps.compare.outputs.oui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-deja-teste.sh android.yml
+
   apk:
     name: APK ${{ matrix.abi }}
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: deja-construit
+    if: >-
+      !cancelled()
+      && needs.deja-construit.outputs.oui != 'true'
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     strategy:
       fail-fast: false
       matrix:
@@ -87,7 +117,7 @@ jobs:
           path: apk
       # À la demande : un jeu de voiture en 3D, qui passe de son menu à la partie en ligne.
       - name: Jeu de voiture en ligne
-        if: matrix.abi == 'x86_64' && github.event_name == 'workflow_dispatch'
+        if: matrix.abi == 'x86_64' && inputs.course
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           # Les captures de l'exemple demandent une carte graphique ; le projet est écrit avant.
@@ -112,7 +142,7 @@ jobs:
           mkdir -p serveur/course && cp -r jeu/projet/assets serveur/course/
           cp dist/course/game/*.apk serveur/
       - uses: actions/upload-artifact@v4
-        if: matrix.abi == 'x86_64' && github.event_name == 'workflow_dispatch'
+        if: matrix.abi == 'x86_64' && inputs.course
         with:
           name: serveur-course
           path: serveur
@@ -132,7 +162,11 @@ jobs:
   serveur:
     # À côté des APK, pas après : l'émulateur n'attend plus que le plus long des deux.
     name: Serveur de jeu
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: deja-construit
+    if: >-
+      !cancelled()
+      && needs.deja-construit.outputs.oui != 'true'
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -178,7 +212,9 @@ jobs:
   emulateur:
     name: Émulateur
     needs: [apk, serveur]
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+    if: >-
+      !cancelled() && needs.apk.result == 'success' && needs.serveur.result == 'success'
+      && (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
