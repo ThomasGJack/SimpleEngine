@@ -1,0 +1,28 @@
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+high : GPU 5.976 ms
+    1.900 ms  scène (opaques, ciel, foules)
+    1.860 ms  rayons : tracé
+    1.097 ms  Lueur (GI dynamique)
+    0.340 ms  rayons : lissage
+    0.172 ms  post : éclairage écran (AO, SSR, contact)
+    0.133 ms  post : TAA
+    0.121 ms  reflets nets : lissage
+    0.104 ms  attente du CPU (Lueur soumis en avance)
+    0.099 ms  reflets nets : tracé
+    0.075 ms  pré-passe et occlusion (Hi-Z)
+    0.062 ms  post : exposition et bloom
+    0.043 ms  sonde de reflets
+    0.034 ms  post : composition, AA et sortie
+    0.030 ms  ombres
+    0.005 ms  Lueur : assemblage
+    0.002 ms  préparation (massif, nature, effets)
+    0.001 ms  rayons : fin
+    0.001 ms  ombre des nuages
+    0.001 ms  préparation (CPU → GPU)
+    0.000 ms  Maille (parcours et rastérisation logicielle)
+    0.000 ms  Maille et nature (préparation)
+    0.000 ms  sondes GI
+    0.000 ms  vitesse des objets
+    0.000 ms  agrandissement FSR et style
+MyriadeStats { active: true, lights: 1000, clustered: 988, visible: 337, shadow_mapped: 12, ray_shadowed: 988, shadow_rays: 2, stochastic: true, half_res: true, ray_field: true, clusters_used: 953, max_per_cluster: 44, dropped: 0 }
+image écrite : E:\se-bancs\sorties\nuit-2027-01-02\lampes-utiles/mille-high-avant.png

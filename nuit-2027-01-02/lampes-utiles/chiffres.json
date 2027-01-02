@@ -1,12 +1,183 @@
 {
  "piste": "lampes-utiles",
- "titre": "Lampes utiles",
+ "titre": "Lampes utiles (reprise)",
  "versions": {
   "avant": "9de544dbc4d1c69b5da6365d7aa2ace5744cd3ae",
   "apres": "a3932f451d03eedf015e3f0eac60aa21c56c6829"
  },
- "etat": "interrompu",
- "mesures": {},
+ "etat": "terminé",
+ "mesures": {
+  "ville-apres": {
+   "image (ms)": {
+    "mediane": 33.94,
+    "min": 33.89,
+    "max": 33.99,
+    "passages": 3
+   },
+   "pire image (ms)": {
+    "mediane": 50.8,
+    "min": 50.3,
+    "max": 51.9,
+    "passages": 3
+   }
+  },
+  "ville-avant": {
+   "image (ms)": {
+    "mediane": 33.12,
+    "min": 32.99,
+    "max": 33.17,
+    "passages": 3
+   },
+   "pire image (ms)": {
+    "mediane": 50.3,
+    "min": 48.7,
+    "max": 50.5,
+    "passages": 3
+   }
+  },
+  "parking-un-rayon": {
+   "carte graphique (ms)": {
+    "mediane": 27.33,
+    "min": 27.27,
+    "max": 27.35,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 7.51,
+    "min": 7.49,
+    "max": 7.51,
+    "passages": 3
+   }
+  },
+  "parking-apres": {
+   "carte graphique (ms)": {
+    "mediane": 27.71,
+    "min": 27.71,
+    "max": 27.78,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 7.55,
+    "min": 7.5,
+    "max": 7.59,
+    "passages": 3
+   }
+  },
+  "parking-avant": {
+   "carte graphique (ms)": {
+    "mediane": 28.1,
+    "min": 28.03,
+    "max": 28.11,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 7.39,
+    "min": 7.37,
+    "max": 7.39,
+    "passages": 3
+   }
+  },
+  "marche-un-rayon": {
+   "carte graphique (ms)": {
+    "mediane": 3.7,
+    "min": 3.69,
+    "max": 3.7,
+    "passages": 3
+   },
+   "écart immobile": {
+    "mediane": 0.145,
+    "min": 0.145,
+    "max": 0.145,
+    "passages": 3
+   },
+   "écart en mouvement": {
+    "mediane": 0.146,
+    "min": 0.146,
+    "max": 0.146,
+    "passages": 3
+   }
+  },
+  "marche-apres": {
+   "carte graphique (ms)": {
+    "mediane": 3.92,
+    "min": 3.92,
+    "max": 3.92,
+    "passages": 3
+   },
+   "écart immobile": {
+    "mediane": 0.145,
+    "min": 0.145,
+    "max": 0.145,
+    "passages": 3
+   },
+   "écart en mouvement": {
+    "mediane": 0.145,
+    "min": 0.145,
+    "max": 0.145,
+    "passages": 3
+   }
+  },
+  "marche-avant": {
+   "carte graphique (ms)": {
+    "mediane": 3.74,
+    "min": 3.73,
+    "max": 3.74,
+    "passages": 3
+   },
+   "écart immobile": {
+    "mediane": 0.145,
+    "min": 0.145,
+    "max": 0.145,
+    "passages": 3
+   },
+   "écart en mouvement": {
+    "mediane": 0.145,
+    "min": 0.145,
+    "max": 0.145,
+    "passages": 3
+   }
+  },
+  "mille-high-un-rayon": {
+   "carte graphique (ms)": {
+    "mediane": 5.861,
+    "min": 5.85,
+    "max": 5.866,
+    "passages": 3
+   }
+  },
+  "mille-ultra-apres": {
+   "carte graphique (ms)": {
+    "mediane": 31.724,
+    "min": 31.682,
+    "max": 31.977,
+    "passages": 3
+   }
+  },
+  "mille-ultra-avant": {
+   "carte graphique (ms)": {
+    "mediane": 31.599,
+    "min": 31.519,
+    "max": 31.682,
+    "passages": 3
+   }
+  },
+  "mille-high-apres": {
+   "carte graphique (ms)": {
+    "mediane": 6.349,
+    "min": 6.313,
+    "max": 6.364,
+    "passages": 3
+   }
+  },
+  "mille-high-avant": {
+   "carte graphique (ms)": {
+    "mediane": 5.978,
+    "min": 5.976,
+    "max": 6.062,
+    "passages": 3
+   }
+  }
+ },
  "passages": [
   {
    "mesure": "mille-high-avant",
@@ -14,12 +185,12 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 6.0
+    "carte graphique (ms)": 6.019
    },
-   "secondes": 15.2
+   "secondes": 6.9
   },
   {
    "mesure": "mille-high-apres",
@@ -27,12 +198,12 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2865 MHz, 52 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 48 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 6.319
+    "carte graphique (ms)": 6.352
    },
-   "secondes": 14.9
+   "secondes": 12.8
   },
   {
    "mesure": "mille-ultra-avant",
@@ -40,12 +211,12 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2865 MHz, 59 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 31.735
+    "carte graphique (ms)": 31.879
    },
-   "secondes": 77.0
+   "secondes": 22.1
   },
   {
    "mesure": "mille-ultra-apres",
@@ -53,25 +224,25 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2865 MHz, 58 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 31.701
+    "carte graphique (ms)": 31.823
    },
-   "secondes": 27.4
+   "secondes": 27.5
   },
   {
    "mesure": "mille-high-un-rayon",
    "passage": 0,
    "essai": 0,
-   "fausse": null,
+   "fausse": "mémoire de la carte ralentie pendant 12% du passage",
    "notes": [
-    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 5.86
+    "carte graphique (ms)": 5.862
    },
-   "secondes": 12.5
+   "secondes": 12.4
   },
   {
    "mesure": "marche-avant",
@@ -79,14 +250,14 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 3.73,
+    "carte graphique (ms)": 3.72,
     "écart immobile": 0.145,
     "écart en mouvement": 0.145
    },
-   "secondes": 24.4
+   "secondes": 24.0
   },
   {
    "mesure": "marche-apres",
@@ -94,14 +265,14 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2865 MHz, 53 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
    ],
    "chiffres": {
     "carte graphique (ms)": 3.93,
     "écart immobile": 0.145,
     "écart en mouvement": 0.145
    },
-   "secondes": 23.9
+   "secondes": 24.0
   },
   {
    "mesure": "marche-un-rayon",
@@ -109,14 +280,14 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
    ],
    "chiffres": {
     "carte graphique (ms)": 3.69,
     "écart immobile": 0.145,
     "écart en mouvement": 0.146
    },
-   "secondes": 23.7
+   "secondes": 23.8
   },
   {
    "mesure": "parking-avant",
@@ -124,13 +295,13 @@
    "essai": 0,
    "fausse": null,
    "notes": [
-    "mémoire 14001 MHz, cœur 2872 MHz, 50 °C"
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 28.06,
-    "processeur (ms)": 7.39
+    "carte graphique (ms)": 28.01,
+    "processeur (ms)": 7.41
    },
-   "secondes": 40.0
+   "secondes": 39.5
   },
   {
    "mesure": "parking-apres",
@@ -138,13 +309,595 @@
    "essai": 0,
    "fausse": null,
    "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.57,
+    "processeur (ms)": 7.45
+   },
+   "secondes": 62.6
+  },
+  {
+   "mesure": "parking-un-rayon",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.27,
+    "processeur (ms)": 7.53
+   },
+   "secondes": 62.4
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.22,
+    "pire image (ms)": 50.3
+   },
+   "secondes": 24.2
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 34.12,
+    "pire image (ms)": 50.8
+   },
+   "secondes": 29.6
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.94,
+    "pire image (ms)": 50.3
+   },
+   "secondes": 29.3
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.12,
+    "pire image (ms)": 50.3
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "parking-un-rayon",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.33,
+    "processeur (ms)": 7.51
+   },
+   "secondes": 62.5
+  },
+  {
+   "mesure": "parking-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.71,
+    "processeur (ms)": 7.5
+   },
+   "secondes": 62.4
+  },
+  {
+   "mesure": "parking-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 28.11,
+    "processeur (ms)": 7.37
+   },
+   "secondes": 39.7
+  },
+  {
+   "mesure": "marche-un-rayon",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.69,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.146
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "marche-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.92,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.145
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "marche-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.73,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.145
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "mille-high-un-rayon",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 5.861
+   },
+   "secondes": 12.4
+  },
+  {
+   "mesure": "mille-ultra-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 31.977
+   },
+   "secondes": 27.6
+  },
+  {
+   "mesure": "mille-ultra-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 31.682
+   },
+   "secondes": 22.1
+  },
+  {
+   "mesure": "mille-high-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.313
+   },
+   "secondes": 12.5
+  },
+  {
+   "mesure": "mille-high-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 5.978
+   },
+   "secondes": 7.1
+  },
+  {
+   "mesure": "mille-high-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.062
+   },
+   "secondes": 7.2
+  },
+  {
+   "mesure": "mille-high-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.349
+   },
+   "secondes": 13.1
+  },
+  {
+   "mesure": "mille-ultra-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
     "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
    ],
    "chiffres": {
-    "carte graphique (ms)": 27.66,
-    "processeur (ms)": 7.62
+    "carte graphique (ms)": 31.519
    },
-   "secondes": 64.3
+   "secondes": 22.2
+  },
+  {
+   "mesure": "mille-ultra-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 31.682
+   },
+   "secondes": 27.6
+  },
+  {
+   "mesure": "mille-high-un-rayon",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 5.85
+   },
+   "secondes": 12.5
+  },
+  {
+   "mesure": "marche-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.74,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.145
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "marche-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.92,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.145
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "marche-un-rayon",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.7,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.146
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "parking-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 28.03,
+    "processeur (ms)": 7.39
+   },
+   "secondes": 40.1
+  },
+  {
+   "mesure": "parking-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.78,
+    "processeur (ms)": 7.59
+   },
+   "secondes": 63.0
+  },
+  {
+   "mesure": "parking-un-rayon",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.27,
+    "processeur (ms)": 7.51
+   },
+   "secondes": 62.4
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 32.99,
+    "pire image (ms)": 48.7
+   },
+   "secondes": 24.0
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.89,
+    "pire image (ms)": 50.8
+   },
+   "secondes": 29.2
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.99,
+    "pire image (ms)": 51.9
+   },
+   "secondes": 29.2
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.17,
+    "pire image (ms)": 50.5
+   },
+   "secondes": 24.3
+  },
+  {
+   "mesure": "parking-un-rayon",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.35,
+    "processeur (ms)": 7.49
+   },
+   "secondes": 63.1
+  },
+  {
+   "mesure": "parking-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 27.71,
+    "processeur (ms)": 7.55
+   },
+   "secondes": 63.2
+  },
+  {
+   "mesure": "parking-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 28.1,
+    "processeur (ms)": 7.39
+   },
+   "secondes": 39.8
+  },
+  {
+   "mesure": "marche-un-rayon",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.7,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.146
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "marche-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.92,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.145
+   },
+   "secondes": 23.8
+  },
+  {
+   "mesure": "marche-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 3.74,
+    "écart immobile": 0.145,
+    "écart en mouvement": 0.145
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "mille-high-un-rayon",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 5.866
+   },
+   "secondes": 12.5
+  },
+  {
+   "mesure": "mille-ultra-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 31.724
+   },
+   "secondes": 27.7
+  },
+  {
+   "mesure": "mille-ultra-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 31.599
+   },
+   "secondes": 22.0
+  },
+  {
+   "mesure": "mille-high-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.364
+   },
+   "secondes": 12.6
+  },
+  {
+   "mesure": "mille-high-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 5.976
+   },
+   "secondes": 7.1
   }
  ]
 }
