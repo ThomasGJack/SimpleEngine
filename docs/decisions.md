@@ -4517,7 +4517,7 @@ Mesure sur PC-THOMAS (essai `affichage-leger`, 2 janvier 2027, haute qualité, 1
 
 **Coupée par défaut.** Une fois les feuillages cachés écartés, elle ne gagne plus que 4,5 % au parking, où les lampes sont nombreuses, et perd 0,6 % au lac et 1,2 % dans la course, avec 0,1 à 0,2 ms de processeur et 33 Mo de plus. Un jeu plein de lampes l'allume par `{"ray_tracing":{"shadow_memory":true}}`. Images vérifiées au parking et au lac : 0,02 niveau d'écart moyen au plus.
 
-Cet essai montrait la ville 7 % plus lente : c'était un arrêt de 2 s pendant le banc hors écran, le temps de compiler une matière à couches vue pour la première fois. `start_spare` oubliait les pipelines « laid », et la mémoire des ombres vidait ceux à rayons après les avoir prévus. Corrigé, et vérifié par `no_pipeline_is_created_during_the_game` ; la carte elle-même passait de 14,6 à 11,6 ms.
+Cet essai montrait la ville 7 % plus lente : c'était un arrêt de 2 s pendant le banc hors écran, le temps de compiler une matière à couches vue pour la première fois. `start_spare` oubliait les pipelines « laid », et la mémoire des ombres vidait ceux à rayons après les avoir prévus. Corrigé, et vérifié par `no_pipeline_is_created_during_the_game` ; la carte elle-même passait de 14,6 à 11,6 ms. Mesurée de nouveau (essai `affichage-leger-ville`, 3 passages) : 32,99 puis 26,03 ms par image (-21 %).
 
 ## Feuillages cachés écartés avant l'éclairage (2 janvier 2027)
 
