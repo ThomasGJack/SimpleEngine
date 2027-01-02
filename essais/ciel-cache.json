@@ -134,7 +134,7 @@
     "--set",
     "{\"ray_tracing\":{\"shadow_memory\":false}}"
    ],
-   "contre": "lac-haut-sans-memoire-avant"
+   "contre": "lac-haut-avant"
   },
   {
    "nom": "parking-bas-avant",
@@ -243,7 +243,7 @@
     "--set",
     "{\"ray_tracing\":{\"shadow_memory\":false}}"
    ],
-   "contre": "parking-haut-sans-memoire-avant"
+   "contre": "parking-haut-avant"
   }
  ],
  "images": [
@@ -327,7 +327,7 @@
     "--png",
     "{images}"
    ],
-   "contre": "lac-haut-sans-memoire-avant"
+   "contre": "lac-haut-avant"
   }
  ]
 }
