@@ -1,0 +1,34 @@
+{
+ "piste": "fenetre-reduite",
+ "titre": "Fenêtre du jeu réduite : l'éditeur ne doit plus tourner à vide",
+ "versions": {
+  "avant": "9bd5119db9ff70383db0e457ade447739256d5b7",
+  "apres": "bde348dd038497a0f2d7f8d326ffdef941b18e83"
+ },
+ "etat": "terminé",
+ "mesures": {},
+ "passages": [
+  {
+   "mesure": "fenetre-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "échec : code 1",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {},
+   "secondes": 0.4
+  },
+  {
+   "mesure": "fenetre-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "échec : code 1",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {},
+   "secondes": 0.4
+  }
+ ]
+}

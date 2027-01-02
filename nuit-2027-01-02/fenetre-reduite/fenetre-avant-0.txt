@@ -1,0 +1,1 @@
+Error: --detach : panneau « Jeu » inconnu ; panneaux : Scène, Objets, Inspecteur, Messages, Journal IA, Fichiers, Pixel art, Cinématique, Réflexion IA, Particules, Instinct, Code, Git, Profileur, Éditeur d'UI, Semis, Patine, Arbres, Atelier, Créatures, Fidélité, Chargement, Photo en objet, Testeur
