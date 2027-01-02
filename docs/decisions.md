@@ -4595,6 +4595,51 @@ Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des 
 
 Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
 
+## Rayons de Lueur tous utiles (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | Chaque sonde occupait un groupe de 64 fils, et tous lançaient un rayon. Avec 32 rayons par sonde (qualité moyenne), la moitié était jetée ; avec 16 (qualité automatique), les trois quarts |
+| Correction | Un fil par rayon voulu : un groupe de 64 sert deux sondes à 32 rayons, quatre à 16. Mêmes rayons, mêmes directions : `tests/lueur.rs` donne les mêmes valeurs, chiffre pour chiffre |
+| Couleurs compactes | La puissance de deux de `rgb9e5` s'écrit directement dans les bits du nombre : un pixel en lit jusqu'à 24, et `exp2` est lente sur une carte graphique |
+| Profil | Lueur se lit en quatre étapes : assemblage, lumière des surfaces, rayons des sondes, puis « Lueur (GI dynamique) » pour le mélange et le reste |
+| Mesure | Sur la RTX 5070 Ti de PC-THOMAS, au lac en qualité moyenne : Lueur 1,95 à 1,97 ms avant, 1,93 à 1,95 après, images identiques. Les rayons ne coûtaient presque rien : 1,84 ms vont à la lumière des surfaces |
+
+## Faces utiles du cache monde (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | La lumière des surfaces était calculée par blocs de 4³ voxels : un fil sur un voxel d'air ou une face enfouie attendait ses voisins occupés à lancer des rayons, et l'air était réécrit à chaque image |
+| Tri | `sort` range dans une liste les faces qui portent une surface ; `light` les éclaire, un fil par face ; `gather` s'occupe des rares faces qu'aucune sonde ne voit, dix fois plus chères que les autres. L'air n'est marqué que lorsque sa matière change |
+| Faces sans sonde | Six rayons, toujours les mêmes : quand ni le décor ni la vue ne changent, elles ne les relancent qu'une fois sur quatre et gardent leur lumière indirecte entre-temps. Soleil et lampes restent recalculés à chaque passage, et tout l'est après un changement. Au lac, sur processeur, ces faces prenaient 60 % de ce qui restait |
+| Même résultat | Le tri donne les mêmes valeurs qu'avant, chiffre pour chiffre (`tests/lueur.rs`, `tests/sylve_lueur.rs`). Avec les faces sans sonde qui se relaient, l'écart reste sous 0,05 % |
+| Captures | L'ordre de la liste change d'un calcul à l'autre. En qualité haute, deux captures de suite différaient alors de quelques pixels, d'un niveau (`tests/captures.rs`, rendu logiciel) : sans doute des rayons qui tombent sur deux murs confondus, départagés selon leurs voisins. Une image isolée éclaire donc ses faces dans un ordre fixe, sans liste (`light_still`, créé à la première capture) |
+| Mémoire | 6,8 Mo de listes. Elles tiennent trois faces par voxel, air compris, et 131 072 faces sans sonde ; au-delà, une face attendrait l'image suivante |
+| Mesure | PC-THOMAS, lac, qualité moyenne, un seul passage de chaque (essai rapide) : carte 10,81 puis 9,79 ms (-9 %), lumière des surfaces 1,84 puis 0,84 ms, tri compris ; les autres postes ne bougent pas. Un autre passage « après », à 43 ms, est écarté : nuages et ombres, inchangés, y étaient aussi trois à six fois plus lents. L'essai complet (`lueur-faces-utiles`) reste à lire |
+
+## Pas d'éclat au fond de l'eau (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | Au lac de montagne, des traînées vertes et cyan brillaient sur l'eau près de la rive. Le fond était éclairé comme à l'air libre : le soleil bas y faisait un éclat éblouissant, que l'eau traversée teintait en vert |
+| Loi | L'eau a presque l'indice d'un caillou (1,33 contre 1,5) : de face, il reflète 0,4 % de la lumière au lieu de 4 %, et la réfraction empêche une lumière rasante d'arriver au fond |
+| Correction | `polish_at` (`pbr.wgsl`) retire aux non-métaux, sous le niveau de l'eau la plus proche, le reflet du soleil et des lampes. Un métal garde le sien. Le reflet du ciel était déjà retiré (`liquid_copy.wgsl`) |
+| Reflets faux en moins | En qualité moyenne, la sonde de reflets renvoyait sans doute cet éclat du fond sur le mobilier du quai : des liserés dorés sur un poteau, des chaises, un tonneau. Ils ont disparu, et l'image en qualité haute, dont les reflets sont suivis par des rayons, n'en a jamais eu |
+| Limite | Seule l'étendue la plus proche de la caméra compte, et pas un liquide qui coule en suivant le relief |
+| Essai | `a_lake_bed_does_not_glare` (`tests/lumiere.rs`) |
+
+## Nuages : ne calculer que ce qui se voit (2 janvier 2027)
+
+Au lac de montagne en qualité moyenne, les nuages étaient le plus gros poste après la scène : 2,4 à 3,1 ms sur une RTX 5070 Ti. Chaque pas dans un nuage cherche sa lumière dans six directions, soit une trentaine de lectures ou plus.
+
+| Sujet | Décision |
+|---|---|
+| Sous les nuages | S'il ne pleut nulle part, un pas entièrement sous leur base ne lit plus rien : il n'y a que de l'air. La longueur des pas ne change pas, l'image est identique au pixel près |
+| Fond d'un nuage | Quand il reste moins d'un quart (`DEEP`) de ce qui est derrière à voir, les pas suivants gardent la lumière du dernier point calculé. L'opacité, elle, reste calculée à chaque pas |
+| Face au soleil | Le bord d'un nuage y brille par transparence et change vite : le seuil descend à un vingtième (`DEEP_BACKLIT`). Sans cela, l'écart à contre-jour était cinq fois plus grand |
+| Écart | Contre le calcul d'avant, image isolée en 480x270 : 0,02 à 0,26 niveau sur 255 en moyenne selon le ciel. L'image affichée, reprise d'une image à l'autre, s'écarte déjà d'environ 3 niveaux du calcul complet |
+| Mesure | PC-THOMAS, lac, qualité moyenne (essai rapide) : nuages 2,67 à 2,86 ms avant, 1,95 à 2,05 ms après, soit un quart à 30 % de moins ; carte 10,60 à 11,25 ms, puis 9,96 et 9,99 ms. Sur les huit images comparées, 0,07 niveau d'écart au plus en moyenne. Qualités basse et haute : essai complet `nuages-legers` à lire |
+
 ## Ciel caché par le décor (2 janvier 2027)
 
 Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du ciel, mais la Voûte en calculait tous les nuages.

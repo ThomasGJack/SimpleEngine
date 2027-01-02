@@ -77,6 +77,10 @@ pub(crate) struct LightsUniform {
     pub pool_size: [f32; 4],
     /// Absorption de l'eau, par mètre.
     pub pool_sigma: [f32; 4],
+    /// Eau la plus proche, rivières et lacs compris : milieu (X, Z), niveau, 1 si elle existe.
+    pub drowned: [f32; 4],
+    /// Sa demi-largeur et sa demi-longueur.
+    pub drowned_half: [f32; 4],
 }
 
 /// Part gardée à chaque rebond tant que les rayons n'ont pas lu le bassin : un carrelage pâle.

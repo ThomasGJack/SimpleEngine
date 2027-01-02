@@ -270,6 +270,13 @@ const RAIN_STRIDE: f32 = 2.0;
 const SOAKED_STRIDE: f32 = 3.0;
 const SOAKED_REACH: f32 = 3000.0;
 
+// Part encore visible sous laquelle le fond d'un nuage garde la lumière du dernier point calculé. Elle
+// n'y change plus que lentement, et la chercher coûte une trentaine de lectures du ciel.
+const DEEP: f32 = 0.25;
+// Face au soleil, le bord d'un nuage brille par transparence et sa lumière change vite : presque tout
+// y est calculé.
+const DEEP_BACKLIT: f32 = 0.05;
+
 // Marche dans les nuages depuis `ro` vers `rd`, jusqu'à `limit` mètres, avec `steps` pas.
 fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f32) -> CloudLight {
     var out = CloudLight(vec3<f32>(0.0), 1.0, 0.0, vec3<f32>(0.0));
@@ -292,6 +299,8 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     let sun_steps = sun_steps_of(steps);
     // Sous cette hauteur, pas une goutte de nuage.
     let lowest = min(cloud_data.near_map.w - 60.0, select(1e6, cloud_data.stratus.y, cloud_data.stratus.x > 0.003));
+    let dry = cloud_data.ground.w < 0.5;
+    let deep = mix(DEEP, DEEP_BACKLIT, smoothstep(0.3, 0.7, mu));
     var t = t0;
     var weight = 0.0;
     var inside = false;
@@ -303,6 +312,9 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     // Lumière de la pluie, et pas à faire avant de la recalculer.
     var rain_light = vec3<f32>(0.0);
     var rain_left = 0u;
+    // Lumière du dernier point calculé dans ce nuage.
+    var deep_light = vec3<f32>(0.0);
+    var deep_known = false;
     for (var i = 0; i < i32(steps) * 2 && t < t1; i++) {
         let open = max(60.0, t * 0.05) * fineness;
         var dt = open * select(1.0, 0.5, crowded);
@@ -311,13 +323,26 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         }
         // Là où il n'y a que de la pluie, aucun bord à trouver : des pas plus longs.
         let long = open * select(RAIN_STRIDE, SOAKED_STRIDE, soaked && t < SOAKED_REACH);
-        if !inside && on_ray(ro, rd, t).y < lowest && on_ray(ro, rd, t + long).y < lowest {
+        let below = !inside && on_ray(ro, rd, t).y < lowest && on_ray(ro, rd, t + long).y < lowest;
+        if below {
             dt = long;
         }
         // Le dernier pas s'arrête au décor : au-delà, la pluie ne cache rien.
         dt = min(dt, t1 - t);
         let here = t + dt * jitter;
         let p = on_ray(ro, rd, here);
+        // Sous les nuages et sans pluie nulle part, il n'y a que de l'air : le rayon monte sans rien
+        // lire. Le dernier de ces pas lit la carte, dont dépend la longueur du suivant.
+        if below && dry && dt == long && p.y > -200.0 {
+            let after = t + dt;
+            let next = max(60.0, after * 0.05) * fineness * RAIN_STRIDE;
+            if on_ray(ro, rd, after).y < lowest && on_ray(ro, rd, after + next).y < lowest {
+                crowded = false;
+                clear = here;
+                t = after;
+                continue;
+            }
+        }
         crowded = false;
         // Sous tout, et la Terre ne remonte pas d'ici la fin du rayon : plus rien à voir.
         if p.y < -200.0 && on_ray(ro, rd, t1).y < -200.0 {
@@ -357,6 +382,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
             t = edge;
             stride = max(20.0, edge * 0.002) * fineness;
             inside = true;
+            deep_known = false;
             last = max(sigma, 1e-5);
             continue;
         }
@@ -371,7 +397,9 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
             continue;
         }
         var light = rain_light;
-        if cloudy || rain_left == 0u {
+        if cloudy && deep_known && out.transmit < deep {
+            light = deep_light;
+        } else if cloudy || rain_left == 0u {
             // La pluie, diffuse, se contente d'une ombre grossière : sous une averse, elle remplit
             // l'écran. Elle est éclairée au milieu des pas qui partagent ce calcul.
             // L'œil sous l'averse n'en voit que le début : deux fois moins de calculs suffisent.
@@ -386,7 +414,10 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
             let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
             outs = select(2, 3, cloudy);
             light = cloud_scatter(q, tau, single, rd, depths(q, over));
-            if !cloudy {
+            if cloudy {
+                deep_light = light;
+                deep_known = true;
+            } else {
                 rain_light = light;
                 rain_left = share;
             }

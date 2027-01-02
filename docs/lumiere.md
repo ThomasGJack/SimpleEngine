@@ -439,17 +439,19 @@ Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) 
 
 Le fichier pèse 184 Ko. Le calcul suit 24 rebonds par défaut : avec 5, le mur du fond d'une pièce claire perdait la moitié de sa lumière ; avec 8, un quart.
 
-PC fixe (RTX 5070 Ti, 1920 × 1080, trois passages, commit `5a3e3467`, 2 janvier 2027). Temps de calcul de la carte graphique par image, et écart à la référence, sans puis avec :
+PC fixe (RTX 5070 Ti, 1920 × 1080, 2 janvier 2027). Temps de calcul de la carte graphique par image, et écart à la référence, sans puis avec. Moyenne : commit `8c6a4095`, reflets au bon endroit compris (sans : un passage, avec : deux). Basse : commit `5a3e3467`, avant le travail sur les reflets, trois passages :
 
 | Scène | Moyenne, temps | Moyenne, écart | Basse, temps | Basse, écart |
 |---|---|---|---|---|
-| Pièce avec fenêtre | 1,34 → 0,89 ms | 0,164 → 0,139 | 0,58 → 0,62 ms | 0,641 → 0,127 |
-| Pièce fermée | 1,21 → 0,65 ms | 0,178 → 0,107 | 0,39 → 0,43 ms | 0,793 → 0,077 |
-| Salle aux lampes | 1,83 → 1,11 ms | 0,183 → 0,107 | 0,81 → 0,85 ms | 0,451 → 0,090 |
-| Extérieur au soleil | 1,53 → 1,00 ms | 0,117 → 0,073 | 0,61 → 0,68 ms | 0,255 → 0,073 |
-| Pièce meublée, de jour | 1,51 → 0,74 ms | 0,328 → 0,176 | 0,43 → 0,49 ms | 0,864 → 0,153 |
+| Pièce avec fenêtre | 1,34 → 0,86 ms | 0,125 → 0,141 | 0,58 → 0,62 ms | 0,641 → 0,127 |
+| Pièce fermée | 1,24 → 0,69 ms | 0,182 → 0,107 | 0,39 → 0,43 ms | 0,793 → 0,077 |
+| Salle aux lampes | 1,92 → 1,25 ms | 0,173 → 0,099 | 0,81 → 0,85 ms | 0,451 → 0,090 |
+| Extérieur au soleil | 1,48 → 0,97 ms | 0,112 → 0,071 | 0,61 → 0,68 ms | 0,255 → 0,073 |
+| Pièce meublée, de jour | 1,48 → 0,73 ms | 0,307 → 0,173 | 0,43 → 0,49 ms | 0,864 → 0,153 |
 
-En qualité moyenne, 34 à 51 % de temps en moins. En basse, 0,04 à 0,07 ms de plus. Le calcul préalable prend 19 s au plus.
+En qualité moyenne, 35 à 51 % de temps en moins. L'écart baisse dans quatre scènes ; il monte un peu dans la pièce avec fenêtre, où il reste plus bas qu'avant ce travail (0,164). En basse, 0,04 à 0,07 ms de plus. Le calcul préalable prend 21 s au plus.
+
+Sans lumière précalculée, les reflets au bon endroit se paient : d'un essai à l'autre, 0,03 à 0,16 ms de plus par image qu'avant, pour un écart plus bas dans quatre scènes (pièce fermée : 0,178 → 0,182).
 
 ## Coût
 
