@@ -168,7 +168,14 @@ def compiler(sortie):
     b = json.loads(os.environ["BANC"])
     source, cible = os.environ["SOURCE"], Path(os.environ["CARGO_TARGET_DIR"]) / b["profil"]
     paquets = {}
+    infos = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], cwd=source,
+                           check=True, capture_output=True, encoding="utf-8").stdout
+    connues = {(p["name"], t["name"]) for p in json.loads(infos)["packages"] for t in p["targets"]}
     for c in b["cibles"]:
+        if tuple(re.split("[/:]", c)) not in connues:
+            # Un banc neuf manque à la version d'avant : ses mesures n'y sont pas demandées.
+            print(f"::warning::{c} n'existe pas dans cette version, sauté")
+            continue
         paquet, sorte, nom = re.fullmatch(r"([\w-]+)([/:])([\w-]+)", c).groups()
         paquets.setdefault(paquet, []).extend(["--example" if sorte == "/" else "--bin", nom])
     Path(sortie).mkdir(parents=True, exist_ok=True)
