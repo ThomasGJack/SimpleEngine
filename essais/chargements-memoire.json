@@ -2,7 +2,7 @@
  "titre": "Ouverture, images compressées et ordre des triangles",
  "versions": {
   "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
-  "apres": "b0ffeebba68b0b63354cb59ba04cb7abd0fb624c"
+  "apres": "ea44091a463c0a8d357939c99327c9b018422c34"
  },
  "cibles": [
   "client/banc_jeu",
