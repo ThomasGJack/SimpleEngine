@@ -7,6 +7,7 @@
   "client:client"
  ],
  "passages": 3,
+ "complet": true,
  "chiffres": {
   "vraies images par seconde": "moyenne ([\\d.]+) FPS",
   "image (ms, médiane)": "cadence : médiane ([\\d.]+) ms",
