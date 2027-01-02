@@ -100,6 +100,9 @@ impl EditorState {
         if !self.run.paused || self.snapshot_taken() {
             return;
         }
+        // Route refaite dès l'ouverture, d'un fichier qu'un ancien générateur a écrit : personne n'a
+        // rien changé, le projet n'est pas « modifié ».
+        let untouched = !self.has_unsaved_changes() && self.history.undo_len() == 0;
         let world = &mut self.engine.world;
         let Some(track) = read_track(world) else {
             self.game.track = None;
@@ -140,10 +143,15 @@ impl EditorState {
                 .map_err(|e| e.to_string())
         });
         match result {
-            Ok(_) => self.say(
-                Severity::Info,
-                "route refaite d'après les points du circuit",
-            ),
+            Ok(_) => {
+                if untouched {
+                    self.mark_file_current();
+                }
+                self.say(
+                    Severity::Info,
+                    "route refaite d'après les points du circuit",
+                );
+            }
             Err(e) => self.say(Severity::Warn, format!("route inchangée : {e}")),
         }
     }
