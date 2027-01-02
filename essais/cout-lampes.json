@@ -1,0 +1,560 @@
+{
+ "titre": "Ce que coûte une lampe",
+ "versions": {
+  "essai": "ef3b0af810c17254938d63d9d3c86eee74f419d1"
+ },
+ "cibles": [
+  "client/banc_jeu",
+  "client/banc_ecart_lumiere"
+ ],
+ "passages": 2,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène"
+ },
+ "mesures": [
+  {
+   "nom": "parking-tout",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "0"
+   }
+  },
+  {
+   "nom": "parking-aucune-lampe",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "1"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-myriade",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "2"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-sans-cartes",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "3"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-cartes-sans-ombre",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "4"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-cartes-sans-rayons",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "5"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-rayons-seuls",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "6"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-vernis-sans-lampes",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "7"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-myriade-sans-rayons",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "8"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-parcours-seul",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "9"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-matiere-simple",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "10"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "parking-panneaux-simples",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_LAMPES": "11"
+   },
+   "contre": "parking-tout"
+  },
+  {
+   "nom": "marche-tout",
+   "version": "essai",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "16",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "env": {
+    "SE_LAMPES": "0"
+   },
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "marche-aucune-lampe",
+   "version": "essai",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "16",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "env": {
+    "SE_LAMPES": "1"
+   },
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-tout"
+  },
+  {
+   "nom": "marche-sans-myriade",
+   "version": "essai",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "16",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "env": {
+    "SE_LAMPES": "2"
+   },
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-tout"
+  },
+  {
+   "nom": "marche-sans-cartes",
+   "version": "essai",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "16",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "env": {
+    "SE_LAMPES": "3"
+   },
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-tout"
+  },
+  {
+   "nom": "marche-cartes-sans-ombre",
+   "version": "essai",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "16",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "env": {
+    "SE_LAMPES": "4"
+   },
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-tout"
+  },
+  {
+   "nom": "marche-myriade-sans-rayons",
+   "version": "essai",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "16",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "env": {
+    "SE_LAMPES": "8"
+   },
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-tout"
+  },
+  {
+   "nom": "marche-parcours-seul",
+   "version": "essai",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "16",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "env": {
+    "SE_LAMPES": "9"
+   },
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-tout"
+  }
+ ],
+ "images": [
+  {
+   "nom": "parking-images-tout",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_LAMPES": "0"
+   }
+  },
+  {
+   "nom": "parking-images-aucune-lampe",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_LAMPES": "1"
+   }
+  },
+  {
+   "nom": "parking-images-sans-myriade",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_LAMPES": "2"
+   }
+  },
+  {
+   "nom": "parking-images-sans-cartes",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_LAMPES": "3"
+   }
+  }
+ ]
+}
