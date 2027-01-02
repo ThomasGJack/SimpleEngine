@@ -542,6 +542,7 @@ mod tests {
             "admin_",
             "collab_",
             "team_",
+            "culling_show",
             "set_game_view",
             "list_play_changes",
             "keep_play_changes",
