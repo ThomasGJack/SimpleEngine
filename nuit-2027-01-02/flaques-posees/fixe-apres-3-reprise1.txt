@@ -1,0 +1,40 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1280x720, qualité high, 8 fils
+  shaders encore en préparation après 90 images : 1 ms
+  20 liquides endormis sur 20
+   1 s : image 5.08 ms (pire 12.66), dont tick 0.09 ms (pire 0.16), GPU 3.56 ms (pire 5.72) ; écoulement 15.39 ms (pire 15.39) dans son fil, 26844 cellules, 0 images en retard, eau ralentie de 0 %, 0.9 tours de dessin
+   2 s : image 4.07 ms (pire 4.85), dont tick 0.10 ms (pire 0.18), GPU 2.60 ms (pire 2.95) ; écoulement 15.39 ms (pire 15.39) dans son fil, 26844 cellules, 0 images en retard, eau ralentie de 0 %, 0.2 tours de dessin
+   3 s : image 4.13 ms (pire 4.88), dont tick 0.09 ms (pire 0.17), GPU 2.59 ms (pire 2.99) ; écoulement 15.39 ms (pire 15.39) dans son fil, 26844 cellules, 0 images en retard, eau ralentie de 0 %, 0.1 tours de dessin
+   4 s : image 4.26 ms (pire 8.40), dont tick 0.09 ms (pire 0.19), GPU 2.57 ms (pire 2.93) ; écoulement 15.39 ms (pire 15.39) dans son fil, 26844 cellules, 0 images en retard, eau ralentie de 0 %, 0.1 tours de dessin
+   5 s : image 4.14 ms (pire 4.93), dont tick 0.08 ms (pire 0.13), GPU 2.61 ms (pire 3.03) ; écoulement 15.39 ms (pire 15.39) dans son fil, 26844 cellules, 0 images en retard, eau ralentie de 0 %, 0.1 tours de dessin
+   6 s : image 4.21 ms (pire 5.03), dont tick 0.09 ms (pire 0.26), GPU 2.63 ms (pire 3.01) ; écoulement 15.39 ms (pire 15.39) dans son fil, 26844 cellules, 0 images en retard, eau ralentie de 0 %, 0.1 tours de dessin
+  0.704 ms processeur : envoi au GPU (submit)
+  0.629 ms carte : attente du CPU (Lueur soumis en avance)
+  0.574 ms carte : liquides (dessin)
+  0.420 ms carte : scène (opaques, ciel, foules)
+  0.364 ms carte : Lueur (GI dynamique)
+  0.295 ms carte : décals, verre et fumée (éclairage)
+  0.175 ms carte : rayons : lissage
+  0.157 ms carte : reflets des vitres
+  0.152 ms processeur : scène et post-traitement (enregistrement)
+  0.113 ms processeur : Lueur et TLAS
+  0.107 ms processeur : envoi anticipé au GPU (submit)
+  0.086 ms carte : rayons : tracé
+  0.075 ms carte : post : éclairage écran (AO, SSR, contact)
+  0.070 ms carte : reflets nets : lissage
+  0.064 ms carte : nuages (Voûte)
+  0.060 ms carte : post : TAA
+  0.054 ms carte : passe tardive (verre, décals, fumée, particules)
+  0.049 ms carte : post : exposition et bloom
+  0.049 ms processeur : ombres et sondes (enregistrement)
+  0.043 ms processeur : tri par vue, poses et envoi des instances
+  0.042 ms carte : reflets nets : tracé
+  0.038 ms carte : sonde de reflets
+  0.037 ms processeur : cibles et réglages
+  0.034 ms carte : ombres
+  0.026 ms processeur : massif, nature, effets
+  0.023 ms carte : brouillard et pluie
+  0.018 ms carte : post : composition, AA et sortie
+  0.014 ms carte : liquides (verre)
+  0.009 ms processeur : plan d'éclairage et vues
+  0.006 ms carte : liquides (copies réduites)
+  0.005 ms processeur : HLOD
