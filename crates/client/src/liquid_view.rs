@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{Quat, Vec2, Vec3};
 use se_command::MatterLibrary;
 use se_core::interpolated_transform3d;
-use se_ecs::change_detection::DetectChanges;
+use se_ecs::change_detection::{DetectChanges, Tick};
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
@@ -32,9 +32,10 @@ const LAVA_REACH: f32 = 25.0;
 /// Viscosité au-delà de laquelle un liquide ne mousse plus (Pa·s) : dix fois l'eau.
 const THIN: f64 = 0.01;
 
-/// Aspects déjà calculés, par nom de liquide, et s'il mousse.
+/// Aspects déjà calculés, par nom de liquide, et s'il mousse ; et la version de la bibliothèque qui
+/// les a donnés. Hors d'un système, `is_changed` répondrait toujours oui.
 #[derive(Resource, Default)]
-struct Looks(HashMap<String, (LiquidLook, bool)>);
+struct Looks(HashMap<String, (LiquidLook, bool)>, Option<Tick>);
 
 fn compute(library: Option<&Library>, name: &str) -> LiquidLook {
     let Some(optics) = library.and_then(|l| l.liquid_optics(name).ok()) else {
@@ -199,12 +200,13 @@ pub(crate) fn surfaces(
     } else {
         trails(world, alpha)
     };
-    let changed = world
-        .get_resource_ref::<MatterLibrary>()
-        .is_some_and(|l| l.is_changed());
+    let version = (world.get_resource_ref::<MatterLibrary>()).map(|l| l.last_changed());
     let mut looks = world.remove_resource::<Looks>().unwrap_or_default();
-    if changed {
+    if looks.1 != version {
         looks.0.clear();
+        looks.1 = version;
+        // Jeu en pause, rien d'autre n'avance l'horloge : une bibliothèque relue doit se voir.
+        world.increment_change_tick();
     }
     let mut library = None;
     let mut looked = |world: &World, name: &str| -> (LiquidLook, bool) {
@@ -293,4 +295,49 @@ pub(crate) fn surfaces(
     }
     world.insert_resource(looks);
     (waters, tanks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// L'aspect d'un liquide est calculé une fois, et refait seulement si la bibliothèque change.
+    #[test]
+    fn a_look_is_computed_once() {
+        let mut world = World::new();
+        let library = Library::builtin().unwrap();
+        world.insert_resource(MatterLibrary(library.clone()));
+        let foams = |world: &mut World| {
+            let flow = FlowPicture {
+                liquid: "water".into(),
+                drops: true,
+                meshes: Vec::new(),
+                center: Vec3::ZERO,
+                size: Vec2::ONE,
+                lag: 0.0,
+                here: None,
+            };
+            let clock = ViewClock {
+                alpha: 1.0,
+                seconds: 0.0,
+                image: 0.0,
+            };
+            let shown = surfaces(
+                world,
+                Vec::new(),
+                Vec::new(),
+                clock,
+                vec![flow],
+                &mut Vec::new(),
+            );
+            shown.0[0].flowing.as_ref().unwrap().foams
+        };
+        assert!(foams(&mut world));
+        // Une marque dans l'aspect gardé : elle reste tant que rien n'est recalculé.
+        let mut looks = world.resource_mut::<Looks>();
+        looks.0.get_mut("water").unwrap().1 = false;
+        assert!(!foams(&mut world), "aspect recalculé à chaque image");
+        world.insert_resource(MatterLibrary(library.clone()));
+        assert!(foams(&mut world), "nouvelle bibliothèque ignorée");
+    }
 }
