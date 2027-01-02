@@ -9,6 +9,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Ajouté
 - **Des dossiers dans le panneau Fichiers.** Images, sons, scripts et scènes se rangent en dossiers au lieu de s'afficher en un seul bloc : créer, renommer, glisser un ou plusieurs fichiers, supprimer un dossier vide. Les scènes et les scripts suivent, et Ctrl+Z remet tout en place.
 - **« Range mon projet »** : le bouton **Ranger** ou l'outil MCP `asset_organize` met chaque fichier dans le bon dossier, avec un aperçu avant. L'IA crée aussi ses propres dossiers (`asset_folders`, `asset_folder_create`, `asset_folder_delete`) et y déplace des fichiers (`asset_move`).
+- **Boîte noire : « pourquoi mon jeu a ramé ? » (phase 228).** L'éditeur note seul, deux fois par seconde, les FPS, la durée des images, le processeur, la RAM, la carte graphique, les objets et la physique. Une IA relit la partie et répond : RAM pleine au moment où les FPS tombent, carte graphique à sa limite, à-coup et sa cause, mémoire qui monte sans redescendre. Outils MCP `performance_report`, `performance_timeline`, `performance_memory`, `performance_compare`, `performance_recordings`, `performance_record` et `get_hardware`.
+- **Ce qui remplit la mémoire**, par famille puis par fichier : modèles, textures, sons, objets du monde.
+- **Courbes en direct dans le panneau Profileur**, avec les constats de la partie en cours ou de la dernière. Chaque partie est un fichier `.seblackbox` du projet ; les 20 dernières sont gardées.
 - **Un feu qui brûle comme un vrai (phase 191).** Hauteur des flammes, chaleur, vitesse de montée et battements suivent les lois mesurées en laboratoire, du feu de camp au feu de 300 kW, sans rien régler. « Allume un feu de camp et vérifie-le » : outil MCP `fire_check`, bouton **Comparer aux vrais feux** de l'éditeur, `heat.fire_profile` en Luau. Douze feux à la fois au lieu de huit.
 - **Le vent couche les flammes par le haut** : presque nul au ras du sol, il pousse la pointe plus que le pied.
 - **Les assistants IA trouvent mieux les outils du moteur.** `find_tools` comprend une demande en français ou en anglais et place le bon outil parmi les cinq premiers bien plus souvent, avec ses arguments pour l'appeler aussitôt. Chaque outil porte aussi des mots-clés anglais, que cherchent Claude Code et Codex.
@@ -228,6 +231,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Un projet 3D s'ouvre sans figer l'éditeur.** L'interface répond tout de suite ; le moteur 3D, les shaders et les modèles se préparent à côté, et la vue dit où elle en est. Avant, la fenêtre restait bloquée jusqu'au dernier modèle.
+- **Le deuxième lancement ne refait plus le travail du premier.** Niveaux de détail et champs de distance des modèles sont gardés sur le disque, comme les textures, pour un jeu exporté, un projet lancé directement et l'éditeur. Sur Dernier Virage (487 modèles, conteneur de 4 cœurs), les modèles sont prêts en 0,8 s au lieu de 14,3 s.
+- **Trois fois moins de mémoire vidéo pour les modèles.** Les images se compressent toutes seules, sur un fil à part, sans rien régler : de 541 à 193 Mo sur la scène de départ de Dernier Virage, de 2 911 à 856 Mo sur la piste d'essais. Une image qui perdrait en qualité reste telle quelle, et deux modèles qui ont la même image ne la gardent qu'une fois.
+- **38 à 42 % de sommets calculés en moins**, image identique : les triangles de chaque modèle sont rangés pour que la carte graphique réutilise ce qu'elle vient de calculer.
+- **Un jeu exporté ne relit plus toute son archive à chaque lancement** : il la reconnaît à sa taille, sa date et sa fin.
+- **Un jeu 3D fermé disparaît aussitôt**, au lieu de rester figé à l'écran pendant que le dernier shader se compile.
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
 - **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
@@ -271,6 +280,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.
 - **L'éditeur ne se fige plus sous Windows quand un panneau est détaché** dans sa propre fenêtre.
+- **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
+- **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
+- **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
 - **Le logo SimpleEngine s'affiche enfin** en haut à gauche de la fenêtre et dans la barre des tâches, à la place de l'icône blanche de Windows : éditeur, jeux, launcher et fichiers `.exe`.
 - **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.

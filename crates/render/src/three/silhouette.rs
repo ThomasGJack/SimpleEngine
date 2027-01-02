@@ -8,53 +8,83 @@
 
 use std::collections::HashMap;
 
-use super::model::{MeshData, Vertex3d};
+use super::living::Nature;
+use super::model::{MeshData, ModelData, Vertex3d};
 use super::simplify::{LodLevel, simplify_shape};
 
 /// Une forme plus simple que cela coûte autant que la chercher.
 const MIN_TRIANGLES: usize = 256;
-/// Niveaux au plus.
-const MAX_LEVELS: usize = 7;
+/// Niveaux essayés.
+const MAX_LEVELS: usize = 8;
 /// Écart du premier niveau, en part de la taille du modèle ; il double à chaque niveau.
-const FIRST_ERROR: f32 = 1.0 / 4096.0;
+const FIRST_ERROR: f32 = 1.0 / 2048.0;
+/// Un niveau doit retirer cette part des triangles du précédent pour prendre de la mémoire.
+const WORTH: f32 = 0.35;
+/// La simplification additionne les écarts aux plans d'origine : sur les voitures de Dernier
+/// Virage, 99 % des points sont à moins de la moitié de l'écart qu'elle annonce.
+const CAUTION: f32 = 2.0;
 
-/// Formes de plus en plus simples des maillages opaques `meshes`, réunis. Vide si rien n'y gagne.
-pub(crate) fn silhouettes<'a>(
-    meshes: impl Iterator<Item = &'a MeshData>,
-    radius: f32,
-) -> Vec<LodLevel> {
-    let Some(mut shape) = weld(meshes) else {
+/// Le maillage `mesh` peut entrer dans la forme : matière pleine, sans os ni expressions.
+pub(super) fn is_solid(model: &ModelData, mesh: &MeshData) -> bool {
+    mesh.skin.is_empty()
+        && mesh.morph_targets.is_empty()
+        && mesh.bend().is_none()
+        && model.materials.get(mesh.material).is_some_and(|m| {
+            m.maps.nature == Nature::None
+                && !m.maps.see_through()
+                && m.maps.shadow_cut().is_none()
+                && m.base_color[3] >= 1.0
+        })
+}
+
+/// Formes de plus en plus simples des maillages pleins de `model`, réunis. Vide si ses niveaux de
+/// détail `usual` suffisent déjà.
+pub(super) fn silhouettes(model: &ModelData, usual: &[LodLevel]) -> Vec<LodLevel> {
+    let total = model.triangle_count();
+    let radius = (model.bounds()).map_or(0.0, |(lo, hi)| (hi - lo).length() * 0.5);
+    let count = |meshes: &[MeshData]| meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>();
+    let enough = |l: &LodLevel| l.error <= radius / 64.0 && count(&l.meshes) * 3 <= total;
+    let solid = || model.meshes.iter().filter(|m| is_solid(model, m));
+    let drawn: usize = solid().map(|m| m.indices.len() / 3).sum();
+    if radius <= 0.0 || model.is_skinned() || drawn * 4 < total * 3 || usual.iter().any(enough) {
+        return Vec::new();
+    }
+    let material = solid().next().map_or(0, |m| m.material);
+    let Some(mut shape) = weld(solid(), material) else {
         return Vec::new();
     };
     let mut levels: Vec<LodLevel> = Vec::new();
     let mut done = 0.0;
     for k in 0..MAX_LEVELS {
         let error = radius * FIRST_ERROR * (1u32 << k) as f32;
-        let before = shape.indices.len();
+        let before = levels.last().map_or(drawn, |l| count(&l.meshes));
         // L'écart de chaque niveau s'ajoute à celui du précédent, dont il part.
-        let (simpler, more) = simplify_shape(&shape, 1, error - done);
+        let (simpler, more) = simplify_shape(&shape, 1, error * CAUTION - done);
         let simpler = without_crumbs(&simpler, error);
         if simpler.indices.is_empty() {
             break;
         }
-        done = error.min(done + more.max(error * 0.5));
-        let few = simpler.indices.len() * 5 > before * 4;
+        done += more;
         shape = simpler;
-        if few {
+        let now = count(std::slice::from_ref(&shape));
+        if now as f32 > before as f32 * (1.0 - WORTH) {
             continue;
         }
         levels.push(LodLevel {
             meshes: vec![shape.clone()],
             error,
         });
+        if now < MIN_TRIANGLES / 4 {
+            break;
+        }
     }
     levels
 }
 
 /// Les maillages réunis en un seul, un sommet par position.
-fn weld<'a>(meshes: impl Iterator<Item = &'a MeshData>) -> Option<MeshData> {
+fn weld<'a>(meshes: impl Iterator<Item = &'a MeshData>, material: usize) -> Option<MeshData> {
     let mut known: HashMap<[u32; 3], u32> = HashMap::new();
-    let mut out = MeshData::empty("ombre", 0);
+    let mut out = MeshData::empty("ombre", material);
     for mesh in meshes {
         for t in mesh.indices.as_chunks::<3>().0 {
             let mut corners = [0; 3];
@@ -171,22 +201,22 @@ mod tests {
             let Ok(model) = ModelData::from_glb_file(&path) else {
                 continue;
             };
-            let Some((lo, hi)) = model.bounds() else {
-                continue;
-            };
-            let radius = (hi - lo).length() * 0.5;
-            let started = std::time::Instant::now();
-            let levels = silhouettes(model.meshes.iter(), radius);
-            let spent = started.elapsed();
             let usual = crate::three::build_lods(&model, crate::three::LodBuild::default());
+            let started = std::time::Instant::now();
+            let levels = silhouettes(&model, &usual);
+            let spent = started.elapsed();
             let count = |l: &LodLevel| {
                 let n = l.meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>();
                 format!("{:.1} mm : {n}", l.error * 1e3)
             };
-            let all = weld(model.meshes.iter()).unwrap();
+            let solid = model.meshes.iter().filter(|m| is_solid(&model, m));
+            let Some(all) = weld(solid, 0) else { continue };
             for l in &levels {
                 let (there, back) = (gaps(&all, &l.meshes[0]), gaps(&l.meshes[0], &all));
-                println!("   niveau {:.1} mm : original → forme {there:.1?}, forme → original {back:.1?} (médiane, 90 %, 99 %, max en mm)", l.error * 1e3);
+                println!(
+                    "   niveau {:.1} mm : original → forme {there:.1?}, forme → original {back:.1?} (médiane, 90 %, 99 %, max en mm)",
+                    l.error * 1e3
+                );
             }
             println!(
                 "{} {} maillages, {} triangles, {spent:?}\n   ombre {:?}\n   image {:?}",

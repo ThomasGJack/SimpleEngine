@@ -683,6 +683,8 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             patient: false,
+            show_when_ready: false,
+            objects_wait: false,
             scale_cap: None,
             fit_light_now: false,
             hlod_scratch: Vec::new(),
@@ -700,6 +702,7 @@ impl Renderer3d {
             sources: Vec::new(),
             shared_images: SharedImages::default(),
             streaming_on: true,
+            lightened: 0,
             clock: 0.0,
             stream_budget: u64::from(crate::three::post::Streaming::default().budget_mb)
                 * 1024

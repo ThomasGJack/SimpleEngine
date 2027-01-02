@@ -238,6 +238,9 @@ struct App {
     error: Option<anyhow::Error>,
     /// Fichiers déplacés ou modifiés hors de l'éditeur (phase 133).
     assets: AssetWatch,
+    /// Boîte noire (phase 228).
+    recorder: se_debug::BlackBox,
+    feed: client::blackbox::Feed,
 }
 
 impl App {
@@ -264,7 +267,7 @@ impl App {
         for tab in std::mem::take(&mut self.options.detach) {
             self.ui.detach(tab);
         }
-        let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root);
+        let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root).beside_window();
         let bg = editor::theme::color::viewport();
         let lin = |c: u8| {
             let c = f64::from(c) / 255.0;
@@ -275,6 +278,8 @@ impl App {
             }
         };
         viewport_set_clear(&mut viewport, [lin(bg.r()), lin(bg.g()), lin(bg.b()), 1.0]);
+        client::blackbox::watch_gpu(&self.recorder, &gfx.gpu);
+        self.recorder.start(None);
         self.viewport = Some(viewport);
         self.gfx = Some(gfx);
         self.last = Instant::now();
@@ -293,6 +298,7 @@ impl App {
         let Some(lost) = self.gfx.take() else {
             return Ok(());
         };
+        self.recorder.forget_gpu();
         let main = lost.main.keep();
         let detached: Vec<_> = self
             .detached
@@ -311,6 +317,7 @@ impl App {
             viewport.gpu_restored(&gfx.gpu);
         }
         self.state.shots.gpu_lost();
+        client::blackbox::watch_gpu(&self.recorder, &gfx.gpu);
         self.gfx = Some(gfx);
         let seconds = started.elapsed().as_secs_f32();
         let world = &mut self.state.engine.world;
@@ -631,6 +638,31 @@ impl App {
         }
     }
 
+    /// Relève l'image qui vient de finir.
+    fn feed_blackbox(&mut self, profiler: &se_debug::ProfilerHandle) {
+        let mode = self.state.mode();
+        let activity = if mode == PlayMode::Edit {
+            se_debug::blackbox::Activity::Editing
+        } else {
+            se_debug::blackbox::Activity::Playing
+        };
+        let windows = self.gfx.iter().map(|g| &g.main);
+        let windows = windows.chain(self.detached.iter().map(|d| &d.gfx));
+        let seen = client::blackbox::Seen {
+            scene: self.state.scene_path.as_deref(),
+            paused: mode == PlayMode::Paused,
+            waited_ms: windows.map(|w| w.surface_wait_ms).sum(),
+            three: (self.viewport.as_ref()).and_then(editor::viewport::Viewport::renderer_3d),
+            audio: self.state.game_io.audio(),
+            size: (self.viewport.as_ref())
+                .and_then(editor::viewport::Viewport::texture)
+                .map(|t| (t.width(), t.height())),
+            ..client::blackbox::Seen::new(activity)
+        };
+        self.feed
+            .frame(&mut self.state.engine.world, profiler, &seen);
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let (Some(gfx), Some(viewport)) = (&mut self.gfx, &mut self.viewport) else {
             return;
@@ -653,6 +685,9 @@ impl App {
                 |p| format!("{} — {}", p.settings.name, se_core::ENGINE_NAME),
             );
             gfx.main.window.set_title(&title);
+            let folder = se_debug::blackbox::folder_of(&self.state.assets_root);
+            self.recorder.set_folder(folder);
+            (self.state.engine.world).insert_resource(self.recorder.clone());
         }
         if self
             .state
@@ -708,6 +743,7 @@ impl App {
             self.handle_window_requests();
         }
         profiler.end_frame();
+        self.feed_blackbox(&profiler);
         if !self.shown {
             self.shown = true;
             se_starter::signal_ready();
@@ -948,6 +984,7 @@ fn main() -> Result<()> {
 }
 
 fn run(options: Options) -> Result<()> {
+    client::game::GameSource::keep_prepared_assets();
     let (mut state, welcome) = open_state(&options, &se_starter::data_dir())?;
     state.link_dir = se_starter::data_dir();
     state.machine = editor::guides::software::Machine::current();
@@ -1001,8 +1038,15 @@ fn run(options: Options) -> Result<()> {
         shown: false,
         error: None,
         assets: AssetWatch::default(),
+        recorder: se_debug::BlackBox::default(),
+        feed: client::blackbox::Feed::default(),
     };
     event_loop.run_app(&mut app)?;
+    // Fermé pour la personne, même si le pilote finit encore un shader.
+    let main = app.gfx.iter().map(|g| &g.main.window);
+    for window in main.chain(app.detached.iter().map(|d| &d.gfx.window)) {
+        window.set_visible(false);
+    }
     app.state.stop_mcp();
     if let Some(reports) = &mut app.state.reports {
         reports.close();

@@ -27,6 +27,7 @@ use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
+mod blackbox;
 mod blind;
 mod body;
 mod brain;
@@ -190,7 +191,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -204,6 +205,7 @@ impl Tab {
         Self::Brains,
         Self::Code,
         Self::Git,
+        Self::Profiler,
         Self::UiEditor,
         Self::Semis,
         Self::Patine,
@@ -1735,6 +1737,8 @@ impl Viewer<'_> {
         self.mode_badge(&painter, rect);
         if playing {
             self.mouse_hint(&painter, rect);
+        } else {
+            self.coming_note(&painter, rect);
         }
         if !playing {
             self.drop_asset_ui(ui, &response, rect);
@@ -1873,6 +1877,25 @@ impl Viewer<'_> {
         if shown <= 0.0 {
             return;
         }
+        Self::note(painter, rect, text, shown);
+    }
+
+    /// Modèles de la scène encore en route, comptés au bas de la vue.
+    fn coming_note(&self, painter: &egui::Painter, rect: egui::Rect) {
+        let text = match self.viewport.coming() {
+            Some((here, asked)) if here < asked => {
+                format!("Modèles de la scène : {here} sur {asked}")
+            }
+            Some(_) => "Préparation de la vue 3D".to_owned(),
+            None => return,
+        };
+        // Au-dessus du rappel des gestes.
+        let above = rect.with_max_y(rect.bottom() - 28.0);
+        Self::note(painter, above, text, 1.0);
+    }
+
+    /// Une ligne au bas de la vue ; `shown` : de 0 (effacée) à 1.
+    fn note(painter: &egui::Painter, rect: egui::Rect, text: String, shown: f32) {
         let ink = color::text().gamma_multiply(shown);
         let font = egui::FontId::proportional(13.0);
         let galley = painter.layout(text, font, ink, rect.width() - 40.0);

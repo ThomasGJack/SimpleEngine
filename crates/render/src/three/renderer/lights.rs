@@ -1050,7 +1050,11 @@ impl Renderer3d {
                     let instance = order[i as usize];
                     let model = models.get(instance.model.0 as usize);
                     let weight = model.map_or(0.0, |m| {
-                        let level = m.level(lod.pick(m, &instance.transform, &sphere));
+                        let level = m.level(lod.pick(
+                            m,
+                            (&instance.transform, &sphere),
+                            !draw_key(instance).0,
+                        ));
                         level.iter().map(|m| m.index_count as f32 / 3.0).sum()
                     });
                     let caster = Caster {

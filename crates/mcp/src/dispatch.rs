@@ -1379,6 +1379,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_destruction(client, other, args) => out,
             other if let Some(out) = self.call_lab(client, other, args) => out,
             other if let Some(out) = self.call_detail(client, other, args) => out,
+            other if let Some(out) = self.call_blackbox(other, args) => out,
             other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_clothes(client, other, args) => out,
@@ -1462,6 +1463,7 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
         .and_then(|()| ctx.call(&client, &tool, &args))
     {
         Ok((mut content, summary)) => {
+            crate::blackbox::note_tool(&ctx.engine.world, &tool, &summary);
             ctx.log
                 .push(&client, &tool, logged_params(&args), Ok(summary));
             content.extend(ignored.map(ToolContent::Text));

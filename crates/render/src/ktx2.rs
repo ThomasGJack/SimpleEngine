@@ -621,6 +621,34 @@ fn normal_z([r, g]: [u8; 2]) -> [u8; 4] {
     [r, g, b, 255]
 }
 
+/// Vérifie qu'une image se décode, avec les mêmes erreurs que [`decode_image`] et
+/// [`decode_hdr`]. Le BC7 et le BC5 d'un PC se vérifient sans rien déplier.
+pub(crate) fn check_image(
+    format: TextureFormat,
+    width: u32,
+    height: u32,
+    data: &[u8],
+) -> Result<(), RenderError> {
+    let origin = format!("décodage {}", format.name());
+    match format {
+        TextureFormat::Bc7Srgb | TextureFormat::Bc5Unorm => {
+            check_block_dims(width, height, &origin)?;
+            check_len(&origin, data.len(), format.image_bytes(width, height))?;
+            if format == TextureFormat::Bc7Srgb {
+                let other = |b: &&[u8; 16]| b[0] & 0x7f != 0x40;
+                if let Some(Err(e)) =
+                    (data.as_chunks::<16>().0.iter().find(other)).map(decode_bc7_block)
+                {
+                    return Err(invalid(&origin, &e));
+                }
+            }
+            Ok(())
+        }
+        _ if format.is_hdr() => decode_hdr(format, width, height, data).map(drop),
+        _ => decode_image(format, width, height, data).map(drop),
+    }
+}
+
 /// Décode une image en pixels RGBA 8 bits (repli CPU). Les normales à deux canaux
 /// retrouvent leur troisième composante.
 ///

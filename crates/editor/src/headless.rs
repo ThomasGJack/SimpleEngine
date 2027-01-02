@@ -136,6 +136,12 @@ impl HeadlessEditor {
         self.egui.set_pixels_per_point(self.density);
     }
 
+    /// Lit les modèles sur d'autres fils, comme la vraie fenêtre ([`Viewport::beside_window`]).
+    /// La vue repart de zéro.
+    pub fn load_beside_window(&mut self) {
+        self.viewport = Viewport::new(&self.gpu, &self.state.assets_root).beside_window();
+    }
+
     /// Une image : logique, viewport, interface, comme la boucle de la fenêtre.
     ///
     /// # Errors

@@ -111,13 +111,23 @@ pub(super) enum LodMetric {
         focal: f32,
         tolerance: f32,
     },
+    /// Face d'ombre d'une lampe : `Perspective` en texels, pour les formes seules ; le modèle
+    /// complet sinon.
+    Lamp { eye: Vec3, focal: f32 },
     /// Orthographique (cascades) : texels = écart / taille d'un texel ; seuil en texels.
     Ortho { texel: f32, tolerance: f32 },
 }
 
 impl LodMetric {
-    pub(super) fn pick(&self, model: &GpuModel, transform: &Mat4, sphere: &Sphere) -> u8 {
-        if model.lods.is_empty() || sphere.radius < 0.0 {
+    /// `solid` : rien ne se voit à travers l'objet, une forme peut remplacer son modèle dans une
+    /// carte d'ombre.
+    pub(super) fn pick(
+        &self,
+        model: &GpuModel,
+        (transform, sphere): (&Mat4, &Sphere),
+        solid: bool,
+    ) -> u8 {
+        if (model.lods.is_empty() && model.shapes.is_empty()) || sphere.radius < 0.0 {
             return 0;
         }
         // Sans la marge des modèles animés, qui les croirait plus grands.
@@ -140,7 +150,23 @@ impl LodMetric {
                 };
                 model.pick_lod(scale * focal / distance.max(0.05), tolerance)
             }
-            Self::Ortho { texel, tolerance } => model.pick_lod(scale / texel.max(1e-6), tolerance),
+            Self::Lamp { eye, focal } => {
+                let distance = (sphere.center.distance(eye) - radius).max(0.05);
+                if solid {
+                    model.pick_shape(scale * focal / distance, f32::INFINITY, 0)
+                } else {
+                    0
+                }
+            }
+            Self::Ortho { texel, tolerance } => {
+                let scale = scale / texel.max(1e-6);
+                let usual = model.pick_lod(scale, tolerance);
+                if solid {
+                    model.pick_shape(scale, tolerance, usual)
+                } else {
+                    usual
+                }
+            }
         }
     }
 }
@@ -373,12 +399,18 @@ impl Renderer3d {
                 },
                 _ => SizeTest::None,
             };
-            // Cascades : texels de la carte ; faces des lumières ponctuelles : modèle complet.
+            // Texels de la carte ; l'ombre d'une lampe n'a que les formes faites pour elle.
+            let lamp = (plan.point_passes.iter().find(|(_, s)| s == slot))
+                .and_then(|(layer, _)| plan.point_info.get(*layer as usize / 6));
             let lod = match texel {
                 Some(texel) if lod_on => LodMetric::Ortho {
                     texel,
                     tolerance: coarse,
                 },
+                None if lod_on => lamp.map_or(LodMetric::Full, |(eye, ..)| LodMetric::Lamp {
+                    eye: *eye,
+                    focal: self.point_shadows.size as f32 * 0.5,
+                }),
                 _ => LodMetric::Full,
             };
             out.push(CullView {
@@ -443,7 +475,8 @@ pub(super) fn view_lods(
                     || m.skeleton.as_ref().is_none_or(|s| s.body.is_none())
             })
             .map_or(0, |m| {
-                metric.pick(m, &instance.transform, &spheres[i as usize])
+                let solid = !key_transparent(keys[i as usize]);
+                metric.pick(m, (&instance.transform, &spheres[i as usize]), solid)
             })
     };
     let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();

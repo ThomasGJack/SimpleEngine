@@ -64,6 +64,7 @@ mod model;
 mod myriade;
 mod nature;
 mod occlusion;
+mod order;
 mod panels;
 mod panes;
 mod pipelines;
@@ -139,6 +140,7 @@ pub use maille::{
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
+pub(crate) use maps::srgb;
 pub use maps::{AlphaMode, AverageMaterial, DetailVertex, MaterialMaps, TextureMap, UvPlace};
 pub use massive::{
     FieldId, FieldLook, FieldModel, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS,
@@ -160,6 +162,7 @@ pub use nature::{
     PlanetBelow, PlanetPoint, SeaView, Sky, TankLayer, TankSurface, WakeField, WakeTable,
     WakeTrail, WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
+pub use order::order_triangles;
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use pipelines::ShaderCount;
@@ -181,8 +184,8 @@ pub(crate) use reference::{meter, reference_post};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, FleshCells, FleshLook, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance,
-    ModelPrep, Mover, ORIGIN_REACH, ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE, SkyRender, StereoEye,
-    render_origin,
+    ModelMemory, ModelPrep, Mover, ORIGIN_REACH, ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE,
+    SkyRender, StereoEye, render_origin,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,

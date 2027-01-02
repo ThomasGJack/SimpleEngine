@@ -86,6 +86,7 @@ Cette puce a ses limites : 10 à 18 FPS dans la ville de nuit aux 1 000 lumière
 |---|---|---|---|
 | Lire une scène de 254 319 entités | 1,94 s | 0,39 s | Conteneur |
 | Charger cette scène avec ses modèles et ses textures | 2,03 s | 0,26 s | PC fixe |
+| Préparer les 487 modèles de Dernier Virage, au deuxième lancement | 14,3 s | 0,8 s | Conteneur |
 | Ouvrir un jeu 3D pour la première fois, jusqu'à la première image (qualité haute, 1600 × 900) | 42 s | 23 s | PC fixe |
 
 Pendant l'ouverture d'un jeu 3D, la fenêtre ne se fige plus : les shaders se préparent pendant la lecture des modèles, et seuls ceux que la scène montre passent avant la première image.
@@ -105,12 +106,23 @@ Mettre un serveur en ligne avec Docker prend 13 s quand l'image est déjà const
 
 ## Mesurer ton jeu
 
-**Dans l'éditeur,** ouvre le panneau **Profileur**, clique sur **Démarrer la mesure**, joue, puis sur **Arrêter la mesure**. Tu vois ce qui prend du temps.
+**Il n'y a rien à lancer : le moteur note tout seul.** Tant que l'éditeur est ouvert, il relève deux fois par seconde les FPS, la durée des images, le processeur, la RAM, la carte graphique et le nombre d'objets. C'est sa boîte noire. Joue, puis demande à ton IA : « Pourquoi mon jeu a ramé ? » Elle lit la partie, retrouve le moment et te dit ce qui bloquait, par exemple une RAM pleine, et ce qui la remplissait.
+
+**Sans IA,** ouvre le panneau **Profileur** : les courbes en direct et les constats sont en haut. **Dernière partie** montre celle que tu viens de jouer.
+
+Les 20 dernières parties restent dans le dossier `.simpleengine/boite-noire` du projet. Rien n'est envoyé. Une valeur que ton ordinateur ne donne pas est notée « non mesuré ». Un jeu lancé seul n'enregistre que s'il est ouvert avec `--mcp`.
+
+**Pour le détail d'une image,** dans le panneau **Profileur**, clique sur **Démarrer la mesure**, joue, puis sur **Arrêter la mesure**. Tu vois ce qui prend du temps.
 
 **Avec une IA connectée,** demande par exemple : « Mets 200 bots dans mon jeu et dis-moi ce qui ralentit le serveur ». Elle dispose notamment de ces outils :
 
 | Pour savoir | Outil MCP |
 |---|---|
+| Pourquoi le jeu a ramé | `performance_report` |
+| Comment une valeur a évolué, ou ce qui se passait à un instant | `performance_timeline` |
+| Ce qui remplit la RAM et la mémoire vidéo | `performance_memory` |
+| Si la dernière partie tourne mieux que la précédente | `performance_compare` |
+| Le matériel de l'ordinateur | `get_hardware` |
 | Ce qui prend du temps dans un tick | `get_tick_profile` |
 | Ce qui prend du temps dans une image | `get_render_profile`, `gpu_timings` |
 | Quel script est lent | `script_budget` |

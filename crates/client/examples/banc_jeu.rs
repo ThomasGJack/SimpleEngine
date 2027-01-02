@@ -4,7 +4,7 @@
 //! cargo run --release -p client --example banc_jeu -- --project demos/dernier-virage
 //!     [--scene scenes/rassemblement.sescene] [--quality low,high] [--size 1600x900]
 //!     [--frames 120] [--set '{"lueur":{"enabled":false}}'] [--png dossier] [--at 0,5]
-//!     [--cine cine/travelling.secine] [--warmup 90]
+//!     [--cine cine/travelling.secine] [--warmup 90] [--beside yes] [--cache dossier]
 //! ```
 //!
 //! La caméra suit le tracé d'une course (`TrackPoint`), voitures devant elle ; sans tracé, elle
@@ -14,7 +14,9 @@
 //! avant la mesure. `--at x,z` pose la caméra à cet endroit et ne la bouge plus (joueur à l'arrêt ;
 //! l'eau et le ciel continuent) : la ligne « modèles » dit alors si la mémoire vidéo tient la
 //! scène, ou si des modèles y entrent et en sortent sans fin. `--png` enregistre huit images réparties sur le parcours : lancer deux fois et
-//! les comparer montre ce qu'un changement du moteur a fait à l'image.
+//! les comparer montre ce qu'un changement du moteur a fait à l'image. `--beside yes` charge les
+//! modèles comme une fenêtre (triangles rangés) ; `--cache` y ajoute le cache des assets préparés
+//! (images compressées), rempli avant la mesure.
 
 use std::path::PathBuf;
 
@@ -49,6 +51,8 @@ struct Options {
     at: Option<Vec3>,
     cine: Option<Cinematic>,
     warmup: u32,
+    beside: bool,
+    cache: Option<PathBuf>,
 }
 
 fn parse() -> Result<Options> {
@@ -63,6 +67,8 @@ fn parse() -> Result<Options> {
         at: None,
         cine: None,
         warmup: WARMUP,
+        beside: false,
+        cache: None,
     };
     let mut cine = None;
     let mut args = std::env::args().skip(1);
@@ -89,6 +95,11 @@ fn parse() -> Result<Options> {
             "--set" => o.set = Some(serde_json::from_str(&value)?),
             "--cine" => cine = Some(value),
             "--warmup" => o.warmup = value.parse()?,
+            "--beside" => o.beside = value == "yes",
+            "--cache" => {
+                o.beside = true;
+                o.cache = Some(value.into());
+            }
             "--png" => o.png = Some(value.into()),
             "--at" => {
                 let (x, z) = value
@@ -97,7 +108,7 @@ fn parse() -> Result<Options> {
                 o.at = Some(Vec3::new(x.trim().parse()?, 0.0, z.trim().parse()?));
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png, --at, --cine, --warmup"
+                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png, --at, --cine, --warmup, --beside, --cache"
             ),
         }
     }
@@ -236,6 +247,7 @@ fn load(engine: &mut Engine, path: &std::path::Path) -> Result<()> {
 
 fn main() -> Result<()> {
     let o = parse()?;
+    se_render::set_prepared_cache_dir(o.cache.clone());
     let assets = o.project.join("assets");
     let scene = match &o.scene {
         Some(scene) => scene.clone(),
@@ -285,7 +297,21 @@ fn main() -> Result<()> {
                     .spawn((Camera3d::default(), Transform3d::default()))
                     .id()
             });
-        let mut models = SceneModels::new(assets.clone());
+        let mut models = if o.beside {
+            SceneModels::beside_game(assets.clone())
+        } else {
+            SceneModels::new(assets.clone())
+        };
+        // Toute la scène arrivée et ses images compressées, avant les images d'attente.
+        let mut arriving = o.beside;
+        while arriving {
+            with_offscreen_frame(&mut renderer, o.size, &mut engine, &mut models, |r, f| {
+                let mut f = f.clone();
+                f.post = post.clone();
+                r.draw_3d(&f)
+            })?;
+            arriving = models.coming().is_some() || se_render::images_to_lighten() > 0;
+        }
         let mut passes: Vec<(String, f64)> = Vec::new();
         let (mut gpu, mut cpu, mut counts) = (0.0, 0.0, Value::Null);
         let mut shadows = (0u64, 0.0f64);

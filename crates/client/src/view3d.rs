@@ -762,6 +762,19 @@ impl SceneModels {
         models
     }
 
+    /// (arrivés, demandés) tant que des modèles ou des foules de la scène sont lus à côté ;
+    /// `None` : tout ce qui est demandé est montré.
+    #[must_use]
+    pub fn coming(&self) -> Option<(usize, usize)> {
+        let waiting = self.arrivals.as_ref().map_or(0, |a| a.waiting());
+        (waiting > 0 || self.crowd.loading()).then(|| self.models_count())
+    }
+
+    /// Modèles lus à côté du jeu ([`Self::beside_game`]).
+    pub(crate) fn is_beside(&self) -> bool {
+        self.arrivals.is_some()
+    }
+
     /// `true` si le modèle `path` est en route : son objet n'est pas encore montré.
     fn arriving(&mut self, path: &str) -> bool {
         if self.by_path.contains_key(path) || self.missing.contains(path) {
@@ -808,10 +821,10 @@ impl SceneModels {
 
     /// Envoie au GPU des modèles préparés à côté du jeu, pendant `time` environ ; `hurry` : voir
     /// [`Self::look_ahead`].
-    fn receive(
+    pub(crate) fn receive(
         &mut self,
         world: &mut World,
-        renderer: &mut WindowRenderer,
+        mut send: impl FnMut(&ModelData, se_render::ModelPrep) -> Result<ModelId>,
         time: std::time::Duration,
         hurry: bool,
     ) -> Result<()> {
@@ -824,13 +837,19 @@ impl SceneModels {
         while let Some(arrival) = arrivals.next() {
             received = true;
             if let Some((model, prep)) = arrival.model {
-                let (gpu, three) = renderer.gpu_and_renderer_3d()?;
                 // En échec, le chargement ordinaire réessaiera et dira pourquoi.
-                if let Ok(id) = three.load_prepared_model(gpu, &model, prep) {
-                    self.dates.loaded(&arrival.name, &arrival.file);
+                if let Ok(id) = send(&model, prep) {
                     self.trees.loaded(&arrival.name, &arrival.file, id);
-                    self.by_path.insert(arrival.name, id);
+                    if self.by_path.insert(arrival.name.clone(), id).is_some() {
+                        // Fichier refait : sa date est celle du moment où on l'a remarqué.
+                        self.ground.forget(&arrival.name);
+                    } else {
+                        self.dates.loaded(&arrival.name, &arrival.file);
+                    }
                 }
+            } else {
+                // Un fichier refait mais illisible : l'ancien modèle laisse voir l'erreur.
+                self.by_path.remove(&arrival.name);
             }
             if start.elapsed() >= time {
                 break;
@@ -1165,6 +1184,13 @@ impl SceneModels {
     /// prochain dessin. `every` : tous les fichiers (capture) ; sinon quelques-uns par image.
     pub(crate) fn notice_new_files(&mut self, every: bool) {
         for path in self.dates.changed(&self.asset_root, every) {
+            if let Some(arrivals) = &mut self.arrivals {
+                // L'ancien modèle reste montré jusqu'à l'arrivée du nouveau.
+                arrivals.forget_failed();
+                let file = || se_core::asset_path(&self.asset_root, &path);
+                arrivals.expect(&path, file);
+                continue;
+            }
             self.by_path.remove(&path);
             self.ground.forget(&path);
             self.kept.forget();
@@ -3564,7 +3590,11 @@ pub fn extract_window(
     sync_fields(world, models, renderer)?;
     sync_plants(world, models, renderer, Some(dt))?;
     if models.arrivals.is_some() {
-        models.receive(world, renderer, ARRIVAL_TIME, false)?;
+        let send = |model: &ModelData, prep| {
+            let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+            Ok(three.load_prepared_model(gpu, model, prep)?)
+        };
+        models.receive(world, send, ARRIVAL_TIME, false)?;
     } else {
         models.preload(world, |model| renderer.load_model(model));
     }
@@ -4064,7 +4094,15 @@ fn offscreen_frame<T>(
     sync_fields(&mut engine.world, models, renderer)?;
     sync_plants(&mut engine.world, models, renderer, None)?;
     models.notice_new_files(true);
-    models.preload(&mut engine.world, |model| renderer.load_model(model));
+    if models.is_beside() {
+        let send = |model: &ModelData, prep| {
+            let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+            Ok(three.load_prepared_model(gpu, model, prep)?)
+        };
+        models.receive(&mut engine.world, send, ARRIVAL_TIME, true)?;
+    } else {
+        models.preload(&mut engine.world, |model| renderer.load_model(model));
+    }
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         sync_maille(&mut engine.world, models, gpu, three)?;
