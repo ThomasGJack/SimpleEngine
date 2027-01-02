@@ -1450,28 +1450,40 @@ fn probe_seen(world_pos: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, mip: f32) -> v
     if sure <= 0.0 {
         return vec4<f32>(0.0);
     }
-    // Jusqu'à deux fois plus flou que l'image d'ambiance : sa largeur est alors celle du reflet réel, et le bord
-    // d'un objet ne se découpe pas sur un parquet satiné.
+    // Jusqu'à deux fois plus flou que l'image d'ambiance : sa largeur est alors celle du reflet réel.
     let soft = mip * clamp(mip, 1.0, 2.0);
     let rough = mip / max(lights.probe.w, 1.0);
     let wide = 1.3 * rough * rough;
-    if wide < 0.03 {
+    if wide < 0.05 {
         return vec4<f32>(probe_march(start, n, dir, soft) * lights.sky.w, sure);
     }
-    // Surface satinée : deux rayons opposés dans la largeur du reflet, tournés d'un pixel à l'autre. Le
-    // bord d'un objet reflété fond au lieu de se découper ; l'anticrénelage temporel lisse le grain.
-    let cell = fract(world_pos * vec3<f32>(91.31, 73.17, 83.71));
-    let shuffled = cell + dot(cell, cell.yzx + 33.33);
-    let spin = fract((shuffled.xy + shuffled.yz) * shuffled.zx);
-    let side = normalize(cross(dir, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(dir.y) > 0.9)));
-    let aim = (cos(2.0 * PI * spin.x) * side + sin(2.0 * PI * spin.x) * cross(side, dir)) * wide * sqrt(spin.y);
-    // Un rayon ne part jamais sous la surface.
-    let one = dir + aim;
-    let two = dir - aim;
-    let first = normalize(one + n * max(0.01 - dot(one, n), 0.0));
-    let second = normalize(two + n * max(0.01 - dot(two, n), 0.0));
-    let both = probe_march(start, n, first, soft) + probe_march(start, n, second, soft);
-    return vec4<f32>(0.5 * both * lights.sky.w, sure);
+    return vec4<f32>(probe_cone(start, n, dir, soft, wide) * lights.sky.w, sure);
+}
+
+// Reflet d'une surface satinée : le rayon s'élargit en avançant, et chaque pas prend sa part de ce qu'il
+// croise. Sans tirage au hasard ni limite nette : le bord d'un objet fond, et rien ne scintille.
+fn probe_cone(start: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, mip: f32, wide: f32) -> vec3<f32> {
+    var left = 1.0;
+    var color = vec3<f32>(0.0);
+    var t = 0.1 * max(length(start), 0.3);
+    for (var i = 0; i < 10; i++) {
+        let p = start + dir * t;
+        let far = length(p);
+        let shown = probe_distance(p, 1.0);
+        // Hauteur, au-dessus de la surface d'où part le rayon, de ce que la sonde voit par là.
+        let above = dot(p * (shown / far) - start, n) / max(dot(p - start, n), 1e-3);
+        let size = (0.3 + wide) * t;
+        let part = left * smoothstep(-size, size, far - shown) * smoothstep(0.2, 0.8, above);
+        if part > 0.01 {
+            color += part * textureSampleLevel(env_cube, env_sampler, p, mip).rgb;
+            left -= part;
+        }
+        if left < 0.05 {
+            return color / (1.0 - left);
+        }
+        t *= 1.6;
+    }
+    return color + left * textureSampleLevel(env_cube, env_sampler, dir, mip).rgb;
 }
 
 // Couleur, dans la sonde, du premier objet que touche un rayon net.
