@@ -484,6 +484,14 @@ impl BlackBox {
         self.lock().frame(Instant::now(), frame, waited_ms, images)
     }
 
+    /// La fenêtre ne se voit plus : plus d'image à mesurer. L'attente ne comptera pas comme une
+    /// image interminable au retour.
+    pub fn hidden(&self) {
+        if self.lock().last_frame.take().is_some() {
+            self.event("fenêtre réduite ou cachée : mesure des images en pause");
+        }
+    }
+
     /// Détail de la dernière image longue, à la suite de ce que disent les portées.
     pub fn explain_hitch(&self, causes: impl IntoIterator<Item = (String, f64)>) {
         if let Some(hitch) = &mut self.lock().current.hitch {

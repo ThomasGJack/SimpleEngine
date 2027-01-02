@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un jeu caché laisse la machine tranquille.** Fenêtre réduite ou entièrement couverte : plus aucune image n'est calculée, la partie continue et un joueur en ligne reste connecté. Avant, un jeu réduit tournait au contraire à vide, à pleine vitesse. L'éditeur fait de même, et garde le jeu en test et l'IA actifs.
+- **Le serveur n'attend plus ses envois.** Les paquets d'un tick partent ensemble, sur leur propre fil : pour 1 000 joueurs, le tick y passait 6,6 ms, maintenant 0,02 ms (PC fixe, Windows). Tous les paquets arrivent, pas plus tard qu'avant ; sous Linux, plus tôt.
+- **Sous Windows, l'image passe avant les chargements.** Processeur entièrement occupé, une image demandait 16,3 ms de calcul ; elle en demande 4,1. En échange, un chargement qui occupe tous les cœurs dure environ un quart de plus.
 - **Le jeu sur un écran, l'éditeur sur l'autre.** Le nouveau bouton à côté de « Jouer » affiche le jeu dans la scène, à côté d'elle ou dans sa propre fenêtre, ouverte sur le deuxième écran s'il y en a un. F11 pour le plein écran ; l'éditeur retient la place de la fenêtre.
 - **Changer le jeu pendant qu'il tourne.** Déplacer un objet, changer un réglage, ajouter ou supprimer : la partie suit aussitôt. À l'arrêt, l'éditeur liste tes changements et tu choisis ceux à garder, annulables d'un seul Ctrl+Z. Outils MCP `set_game_view`, `list_play_changes`, `keep_play_changes` et `discard_play_changes`.
 - **Boîte noire : « pourquoi mon jeu a ramé ? » (phase 228).** L'éditeur note seul, deux fois par seconde, les FPS, la durée des images, le processeur, la RAM, la carte graphique, les objets et la physique. Une IA relit la partie et répond : RAM pleine au moment où les FPS tombent, carte graphique à sa limite, à-coup et sa cause, mémoire qui monte sans redescendre. Outils MCP `performance_report`, `performance_timeline`, `performance_memory`, `performance_compare`, `performance_recordings`, `performance_record` et `get_hardware`.
@@ -281,6 +284,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Ouvrir un jeu de course ne le marque plus « modifié ».** L'éditeur refait parfois la route d'un circuit enregistré par une ancienne version ; il ne réclame plus d'enregistrer un projet que personne n'a touché.
 - **La houle ne traverse plus une île plate** posée au niveau de la mer : des plaques d'eau sombre passaient sur le sol.
 - **Un personnage ou un animal dont le modèle a une jambe écrasée** ne fait plus planter le calcul de sa marche.
+- **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
+- **« Arrêter » et « Pause » ne bougent plus au lancement du jeu.** Le bouton « Jouer » garde la même largeur pendant la partie : on n'appuie plus sur « Pause » en visant « Arrêter ».
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
 - **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
 - **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.
