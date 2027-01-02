@@ -7,6 +7,7 @@ mod feeds;
 mod flesh_cache;
 mod frame;
 mod hlod_pass;
+mod instance_list;
 mod instances;
 mod level_change;
 mod lights;
@@ -16,12 +17,15 @@ mod occlusion_pass;
 mod origin;
 pub(in crate::three) mod parallel;
 mod passes;
+mod prep_cache;
 mod rays;
 mod readiness;
 mod reference_pass;
 mod setup;
 mod skin_pass;
 mod sky_alone;
+mod sort_view;
+mod steady;
 mod strands_pass;
 mod streaming;
 mod velocity;
@@ -29,6 +33,7 @@ mod views;
 mod volumes;
 
 use crate::three::pipelines::RenderPipeline;
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -119,6 +124,7 @@ use crate::{GpuContext, ImageData, RenderError};
 pub(crate) use bindings::CLOUD_BINDINGS;
 use bindings::*;
 pub use frame::*;
+pub use instance_list::{InstanceList, Unchanged};
 use instances::WantedPose;
 use lights::*;
 pub(crate) use materials::pbr_source;
@@ -133,6 +139,7 @@ use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
 pub use sky_alone::SkyRender;
+pub use sort_view::{Fate, SortReport};
 pub use streaming::ModelMemory;
 pub use velocity::Mover;
 use velocity::VelocityPass;
@@ -304,12 +311,18 @@ pub struct Renderer3d {
     hlod: HlodCache,
     /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
     instance_scratch: InstanceScratch,
-    sort_scratch: SortScratch,
+    /// Ce qui est su des objets depuis l'image d'avant.
+    steady: steady::Steady,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
     /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
     /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
     pub(crate) patient: bool,
+    /// Éditeur : tant que les pipelines du décor lui-même manquent, la vue reste vide au lieu de
+    /// figer la fenêtre. [`Self::waits_shaders`] dit que des objets attendent.
+    pub show_when_ready: bool,
+    /// Des objets de la dernière image attendent leurs pipelines.
+    objects_wait: bool,
     /// Phase 220 : plus grande échelle de rendu permise, pour borner la durée d'une image. Le
     /// reste est agrandi jusqu'à la taille demandée.
     pub scale_cap: Option<f32>,
@@ -317,8 +330,6 @@ pub struct Renderer3d {
     /// de la dessiner (jusqu'à quelques minutes la première fois) ; sinon, il garde le programme
     /// général, dont l'image est la même. Pour les bancs qui mesurent des temps.
     pub fit_light_now: bool,
-    /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
-    hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
     maille: MailleRenderer,
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
@@ -354,6 +365,8 @@ pub struct Renderer3d {
     point_slots: [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
     /// Phase 93 : occlusion Hi-Z et dessin indirect (GPU avec calcul et dessin indirect).
     occlusion: Option<Occlusion>,
+    /// Tri montré d'ailleurs (`sort_view`) : créé à la première demande.
+    sort_occlusion: Option<Box<Occlusion>>,
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, RenderPipeline)>,
@@ -410,6 +423,8 @@ pub struct Renderer3d {
     /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
     /// chargés ensuite).
     streaming_on: bool,
+    /// Images compressées déjà reprises (voir `lighten_models`).
+    lightened: u64,
     /// Phase 94 : horloge des images (somme des `dt`), en secondes.
     clock: f64,
     /// Phase 94 : budget de mémoire vidéo des modèles de la dernière image, en octets

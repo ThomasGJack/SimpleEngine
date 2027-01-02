@@ -390,6 +390,12 @@ impl EditorUi {
                 self.run(PaletteAction::LightMeter, state);
                 ui.close();
             }
+            let hint = "Fige une caméra et se promène autour : ce qu'elle ne fait pas dessiner est coloré ou retiré";
+            let sort = ui.button("Montrer ce que le moteur dessine");
+            if sort.on_hover_text(hint).clicked() {
+                self.run(PaletteAction::SortView, state);
+                ui.close();
+            }
             if ui.button("Qualité de l'image").clicked() {
                 self.run(PaletteAction::Quality, state);
                 ui.close();
@@ -566,7 +572,13 @@ impl EditorUi {
             PlayMode::Playing => "En cours…",
             PlayMode::Paused => "Reprendre",
         };
-        let play = fx::primary_button(ui, Some(Icon::Play), label);
+        // Même largeur dans les trois cas : « Arrêter » ne fuit pas sous la souris au lancement.
+        let others: &[&str] = if tight {
+            &[]
+        } else {
+            &["Jouer", "En cours…", "Reprendre"]
+        };
+        let play = fx::steady_button(ui, Some(Icon::Play), label, others);
         tutorial::spotlight(ui.ctx(), state, Target::Play, &play);
         let hint = match state.play_place() {
             PlayPlace::Here => "Lancer le jeu ici même (F5)",
@@ -587,12 +599,6 @@ impl EditorUi {
                 }
             });
         }
-        if !self.prefs.simple || mode == PlayMode::Paused {
-            let step = fx::icon_button(ui, Icon::Step, "Un pas");
-            if step.on_hover_text("Avance d'un tick (50 ms)").clicked() {
-                self.step(state);
-            }
-        }
         ui.add_enabled_ui(mode != PlayMode::Edit, |ui| {
             let stop = fx::icon_button(ui, Icon::Stop, "Arrêter")
                 .on_hover_text("La scène revient comme avant « Jouer »");
@@ -601,6 +607,12 @@ impl EditorUi {
                 state.stop();
             }
         });
+        if !self.prefs.simple || mode == PlayMode::Paused {
+            let step = fx::icon_button(ui, Icon::Step, "Un pas");
+            if step.on_hover_text("Avance d'un tick (50 ms)").clicked() {
+                self.step(state);
+            }
+        }
         let online = state
             .project
             .as_ref()

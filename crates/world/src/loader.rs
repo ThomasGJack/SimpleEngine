@@ -308,6 +308,7 @@ impl WorkerPool {
                 std::thread::Builder::new()
                     .name(format!("se_world-load-{i}"))
                     .spawn(move || {
+                        se_threads::background();
                         let mut scratch = World::new();
                         loop {
                             // Attente par sondage (et non `recv` bloquant) : le fil du

@@ -38,7 +38,7 @@ impl Curve {
     /// Effort à la vitesse `w`.
     #[must_use]
     pub fn at(&self, w: f64) -> f64 {
-        (self.push - self.drag * w).clamp(self.low, self.high)
+        (self.push - self.drag * w).max(self.low).min(self.high)
     }
 
     fn side(&self, w: f64) -> i8 {

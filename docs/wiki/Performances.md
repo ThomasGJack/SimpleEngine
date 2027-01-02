@@ -86,6 +86,9 @@ Cette puce a ses limites : 10 à 18 FPS dans la ville de nuit aux 1 000 lumière
 |---|---|---|---|
 | Lire une scène de 254 319 entités | 1,94 s | 0,39 s | Conteneur |
 | Charger cette scène avec ses modèles et ses textures | 2,03 s | 0,26 s | PC fixe |
+| Préparer les 487 modèles de Dernier Virage, au deuxième lancement | 3,9 s | 0,4 s | PC fixe |
+| Ouvrir le lac de montagne dans l'éditeur, jusqu'à l'interface | 31 s | 0,02 s | PC fixe |
+| Le même, jusqu'à la scène entière | 31 s | 15 s | PC fixe |
 | Ouvrir un jeu 3D pour la première fois, jusqu'à la première image (qualité haute, 1600 × 900) | 42 s | 23 s | PC fixe |
 
 Pendant l'ouverture d'un jeu 3D, la fenêtre ne se fige plus : les shaders se préparent pendant la lecture des modèles, et seuls ceux que la scène montre passent avant la première image.
@@ -131,6 +134,19 @@ Les 20 dernières parties restent dans le dossier `.simpleengine/boite-noire` du
 | Si une modification a ralenti le jeu | `perf_baseline` avant, `perf_check` après |
 
 **Dans une fenêtre de jeu,** la variable d'environnement `SE_FPS_OVERLAY=1` affiche les images par seconde.
+
+## Voir ce que le moteur ne dessine pas
+
+Le moteur ne dessine pas ce qui est derrière la caméra, caché derrière un mur ou trop petit pour se voir. Pour le voir de tes yeux, clique sur l'œil à droite de la vue 3D, ou choisis **Affichage > Montrer ce que le moteur dessine**. La caméra est figée, son champ apparaît en traits bleus, et tu te promènes autour :
+
+- en **rouge**, ce qui est hors du champ ;
+- en **jaune**, ce qui est caché derrière autre chose ;
+- en **violet**, ce qui est trop petit ;
+- **Retirés** enlève tout cela : il reste ce que le moteur dessine.
+
+La légende donne la part des triangles évités. Pendant une partie, **Suivre la caméra du jeu** montre le tri en direct. Avec une IA : « montre-moi ce que le moteur ne dessine pas » (outil `culling_show`).
+
+Les foules, l'herbe et les essaims ont leur propre tri, que cette vue ne colore pas.
 
 ## Régler les graphismes tout seul
 

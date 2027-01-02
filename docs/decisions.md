@@ -3810,6 +3810,8 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
 | Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
+| Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
 | Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
 | Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
 | Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
@@ -4471,6 +4473,50 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Cordes en tas et câbles cassés (2 janvier 2027)
+
+Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le jeu dès qu'une corde tombait en tas ou qu'un câble de grue cassait.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Travail d'un sous-pas | Borné à un million de produits de blocs ; au-delà, trois passages par pas et plus aucun pas refait | Un tas n'a pas d'équilibre à trouver. La borne est comptée, pas chronométrée : même résultat sur toutes les machines. |
+| Contacts d'un tas | Au-delà de 800, un seul par couple de bouts de corde de quatre rayons, six au plus autour d'un brin | Il n'y a pas la place pour plus. Les nœuds restent sous ce nombre et ne changent pas. |
+| Tas posé | S'endort quand son milieu n'a pas bougé de 5 cm en 1,5 s, même si des brins s'agitent encore | L'agitation vient du calcul, pas du mouvement. Une vraie secousse le réveille. |
+| Corde trop étirée | Casse d'après la place de ses points, au double de l'allongement de rupture | Un pas loin de l'équilibre ne dit pas la vraie tension, et la rupture attendait un pas juste qui ne venait jamais. |
+| Corde incassable trop étirée | Tire trois fois le poids de son objet, pas plus | Sa raideur entière lançait l'objet à des centaines de mètres par seconde. |
+| Vitesse donnée par une corde | 150 m/s au plus | Au-dessus de ce que fouette un câble d'acier qui casse. |
+| Corde qui tombe de bout | Coupée juste au-dessus du sol ; le point neuf part de côté aussi vite qu'elle descend, en tournant | Un brin ne résiste pas à la compression : il se repliait sur lui-même. C'est ainsi qu'une vraie corde se love. |
+| Brin posé au sol plus court que sa longueur | Il pousse ses bouts de l'effort d'Euler, `π²·EI/L²` | C'est une tige qui a flambé entre deux points. Sans cet effort, la corde posée perdait la moitié de sa longueur. Limité aux brins posés sur un appui : partout, il faisait glisser une corde pendue sur une autre. |
+| Nombre impossible dans un composant | Il est borné là où il sert, sans changer la scène | Un système qui panique reste arrêté pour tout le jeu : un seul objet mal réglé touchait tous les autres. L'essai `reglages_absurdes` remplace chaque nombre de chaque composant et le surveille. |
+| Eau sur une case de liquide | La pluie et les sources s'arrêtent à 256 m d'épaisseur | La hauteur est un entier : au-delà, les cases voisines pouvaient le faire déborder. Un lac rempli à la main garde sa profondeur. |
+| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. Une cordelette de 12 mm écrasée en boule peut encore casser. |
+| Corde posée dans le sol | Remonte à 0,5 m/s | Elle en jaillissait à 30 m/s. |
+| Sol sec et plat au bord de la mer | Une vague s'y éteint en 4 m, contre 200 m sur une plage en pente, et le sol boit les trois derniers centimètres | Rien ne fait redescendre l'eau : elle s'étale. Sans cela, un film couvrait toute une île posée au niveau de la mer. |
+
+## Rémanence : ne recalculer que ce qui a changé (1er janvier 2027)
+
+Le rendu relisait, triait et comparait tous les objets à chaque image, même immobiles. Il garde maintenant ce qu'il en a déduit.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Liste des objets | `InstanceList` remplace `Vec<ModelInstance>` et note chaque place écrite. **Toute écriture passe par elle** ; un lecteur compare seulement les places notées depuis sa dernière lecture (`Unchanged`) | Comparer 200 000 objets coûte autant que les relire. Sans `Unchanged`, le rendu relit tout, comme avant. |
+| Preuve | En debug, chaque image est refaite en entier et comparée (`Steady::verify`) ; `tests/remanence.rs` compare deux rendus au pixel près sur une suite de changements | Un oubli de mise à jour se verrait par un objet figé, rare et difficile à reproduire. |
+| Objets remuants | Un objet qui a bougé depuis moins de 600 images reste hors du carré fusionné de son quartier | Avant, il défaisait le carré à chaque image : tout le quartier était redessiné objet par objet. Conséquence acceptée : au loin, le décor autour d'un objet mobile est la version fusionnée, celle qu'on voit quand rien ne bouge. |
+| Carré réparé | Un objet qui quitte un carré fusionné y est effacé (ses sommets ramenés en un point), un objet qui arrive est dessiné à part ; nouvelle fusion au calme, ou quand un quart du maillage est effacé | Défaire le carré coûtait une cinquantaine d'images lentes quand 500 objets démarraient ensemble. Le contenu est suivi par empreinte : un changement inconnu défait le carré comme avant. `tests/remanence.rs` compare un carré réparé à un carré neuf. |
+| Objet supprimé ou créé | Une suppression laisse une place vide (`ModelInstance::ABSENT`), une création reprend la sienne ; la liste est refaite quand il y a trop de places vides | Décaler la liste obligeait à tout relire. L'ordre de dessin ne change pas. |
+| Images intermédiaires | La copie rendue au tick suivant est rattrapée (`InstanceList::follow`) au lieu d'être recopiée ; seules les entités qui ont changé de place passent par une table (`Origins`) | La copie de 200 000 objets coûtait plus que leur lecture. |
+
+Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages valides, avant la réparation des carrés) :
+
+| Temps par image | Avant | Après |
+|---|---|---|
+| Ville de 200 000 objets, 500 en mouvement | 64,4 ms | 8,9 ms |
+| Même ville, rien ne bouge | 11,0 ms | 7,7 ms |
+| Ville RP, midi | 25,4 ms | 21,5 ms |
+| Course (temps de la carte graphique) | 9,3 ms | inchangé |
+
+Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
+
 ## Boîte noire (phase 228) — 2027-01-01
 
 | Sujet | Décision | Raison |
@@ -4496,7 +4542,45 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Ce qui est gardé | Seulement les champs touchés par la personne, à leur valeur finale, en un seul pas annulable | Ce que la physique ou un script a changé sur le même objet n'est pas un choix de la personne. |
 | Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
 | Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
-| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Gain non mesuré sur la carte du PC fixe. |
+| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Course de Dernier Virage sur la RTX 5070 Ti : 73 images par seconde dans sa fenêtre (1920 × 1009, écran à 75 Hz) avec la scène à côté, carte à 90 % ; 60 dans la scène seule (1963 × 738, écran à 60 Hz), carte à 53 %. |
+| Bouton « Jouer » | Largeur fixe, « Un pas » après « Arrêter » | « Arrêter » glissait sous la souris au lancement, et un clic tombait sur « Pause ». |
 | Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
 | Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
 | Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |
+
+## Jeu caché, envois du serveur et rang des fils (1ᵉʳ janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Fenêtre réduite ou cachée | 50 tours par seconde, aucune image ; l'éditeur en garde une par seconde | La boucle n'attendait plus l'écran et tournait à vide. Logique à 20 Hz et réseau tiennent sans retard à ce rythme. |
+| Jamais au repos | Pendant un chargement, le réglage automatique, une capture, ou si un panneau détaché de l'éditeur se voit | Ils ont besoin d'images. |
+| Limites | Une fenêtre couverte par une autre se détecte sous macOS et X11, pas sous Windows ni Wayland : seule la fenêtre réduite compte sous Windows | winit ne le dit pas, et `unsafe` est interdit. |
+| Envois du serveur | Lots remis au fil `se-envoi` ; moins de 16 paquets partent tout de suite | Réveiller un fil coûterait plus que quelques envois. |
+| `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
+| Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
+
+## Ouverture et mémoire (2 janvier 2027)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lecture directe des gros fichiers (`mmap`) | Écartée | Elle demande du code `unsafe`, interdit ici, et le plus gros modèle des démos fait 24 Mo : la copie évitée ne se verrait pas. Le temps partait dans le calcul, maintenant gardé sur le disque, et dans la relecture de l'archive du jeu, supprimée. |
+| Reconnaître une archive | Taille, date et empreinte du dernier Mo | La fin d'un zip porte la somme de contrôle de chaque fichier : un contenu changé se voit même à taille et date égales. Au moindre écart, l'archive est relue en entier. |
+| Compression des images | D'office, en arrière-plan, gardée si elle est fidèle (38 dB au moins) | Aucun réglage pour un débutant. La première partie s'ouvre avec les images d'origine et s'allège pendant qu'on joue. |
+| Ordre des triangles | Essayé, puis retiré | 38 à 42 % de sommets calculés en moins, mais aucun gain net sur la RTX 5070 Ti : de 1,3 % plus lent à 0,4 % plus rapide selon la scène. |
+| Route refaite à l'ouverture d'une course | L'ancienne reste sur le disque tant qu'une scène ou un objet prêt à poser la demande | L'effacer avant l'enregistrement laissait le jeu sans route si la personne fermait sans enregistrer. |
+| Captures et tests | Attendent tout, sans compression | Une même scène donne la même image d'une machine à l'autre. |
+| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti), 0,27 s depuis. Un jeu le faisait déjà derrière son écran d'attente. |
+| Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
+| Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |
+
+## Montrer ce que le moteur dessine (1er janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Le tri montré | Refait à part pour la caméra observée, avec la même grille, les mêmes seuils et le même test d'occlusion | L'image du jeu ne change pas et ne coûte rien de plus quand la vue est fermée. Un test compare le bilan aux compteurs de l'image. |
+| Deux présentations | « En couleurs » (rouge hors du champ, jaune caché, violet trop petit) et « Retirés » | La première explique pourquoi, la seconde montre ce qui reste. |
+| Caméra observée | Figée, ou celle du jeu suivie en direct | Figée pour regarder en détail, suivie pour voir la ville apparaître et disparaître. |
+| Pendant une partie | La souris est à la vue, le clavier reste au jeu, sauf si le jeu tient la souris | On peut conduire et regarder le tri en même temps. |
+| Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
+| Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
+| Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |

@@ -7,6 +7,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Blocs de roche posés un peu autrement.** Ils s'appuient maintenant sur tous les coins de leurs faces, comme les gravats. Un pays refait avec la même phrase peut donc avoir ses blocs un peu décalés.
+- **Voir ce que le moteur ne dessine pas.** Le bouton en forme d'œil de la vue 3D fige la caméra et te laisse voler autour : ce qui est hors du champ est rouge, ce qui est caché derrière un mur est jaune, ce qui est trop petit est violet, ou tout cela disparaît. Une légende donne la part des triangles évités. Marche aussi pendant une partie, en suivant la caméra du jeu, et par l'outil MCP `culling_show`.
+- **Un jeu caché laisse la machine tranquille.** Fenêtre réduite ou entièrement couverte : plus aucune image n'est calculée, la partie continue et un joueur en ligne reste connecté. Avant, un jeu réduit tournait au contraire à vide, à pleine vitesse. L'éditeur fait de même, et garde le jeu en test et l'IA actifs.
+- **Le serveur n'attend plus ses envois.** Les paquets d'un tick partent ensemble, sur leur propre fil : pour 1 000 joueurs, le tick y passait 6,6 ms, maintenant 0,02 ms (PC fixe, Windows). Tous les paquets arrivent, pas plus tard qu'avant ; sous Linux, plus tôt.
+- **Sous Windows, l'image passe avant les chargements.** Processeur entièrement occupé, une image demandait 16,3 ms de calcul ; elle en demande 4,1. En échange, un chargement qui occupe tous les cœurs dure environ un quart de plus.
 - **Le jeu sur un écran, l'éditeur sur l'autre.** Le nouveau bouton à côté de « Jouer » affiche le jeu dans la scène, à côté d'elle ou dans sa propre fenêtre, ouverte sur le deuxième écran s'il y en a un. F11 pour le plein écran ; l'éditeur retient la place de la fenêtre.
 - **Changer le jeu pendant qu'il tourne.** Déplacer un objet, changer un réglage, ajouter ou supprimer : la partie suit aussitôt. À l'arrêt, l'éditeur liste tes changements et tu choisis ceux à garder, annulables d'un seul Ctrl+Z. Outils MCP `set_game_view`, `list_play_changes`, `keep_play_changes` et `discard_play_changes`.
 - **Boîte noire : « pourquoi mon jeu a ramé ? » (phase 228).** L'éditeur note seul, deux fois par seconde, les FPS, la durée des images, le processeur, la RAM, la carte graphique, les objets et la physique. Une IA relit la partie et répond : RAM pleine au moment où les FPS tombent, carte graphique à sa limite, à-coup et sa cause, mémoire qui monte sans redescendre. Outils MCP `performance_report`, `performance_timeline`, `performance_memory`, `performance_compare`, `performance_recordings`, `performance_record` et `get_hardware`.
@@ -233,6 +238,16 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Un projet 3D s'ouvre sans figer l'éditeur.** L'interface répond tout de suite ; le moteur 3D, les shaders et les modèles se préparent à côté, et la vue dit où elle en est. Sur le PC fixe, le lac de montagne montre l'interface en 0,02 s au lieu de 31 s, et toute la scène en 15 s au lieu de 31 ; le plus long blocage y dure 0,3 s.
+- **Le deuxième lancement ne refait plus le travail du premier.** Niveaux de détail et champs de distance des modèles sont gardés sur le disque, comme les textures, pour un jeu exporté, un projet lancé directement et l'éditeur. Les 487 modèles de Dernier Virage sont prêts en 0,4 s au lieu de 3,9 s sur le PC fixe, en 0,8 s au lieu de 14,3 s dans un conteneur de 4 cœurs.
+- **Jusqu'à trois fois moins de mémoire vidéo pour les modèles.** Les images se compressent toutes seules, sur un fil à part, sans rien régler : de 2 926 à 851 Mo sur la piste d'essais, de 1 205 à 777 Mo au bord du lac, de 518 à 186 Mo dans Dernier Virage, pour une vitesse de jeu égale à quelques pour cent près (RTX 5070 Ti). Une image qui perdrait en qualité reste telle quelle, et deux modèles qui ont la même image ne la gardent qu'une fois.
+- **Un jeu exporté ne relit plus toute son archive à chaque lancement** : il la reconnaît à sa taille, sa date et sa fin.
+- **Un jeu 3D fermé disparaît aussitôt**, au lieu de rester figé à l'écran pendant que le dernier shader se compile.
+- **Rémanence : le moteur ne recalcule que ce qui a changé.** Objets visibles, tri, niveaux de détail et liste envoyée aux rayons sont gardés d'une image à l'autre ; seuls les objets déplacés, créés ou supprimés sont relus. Dans une ville de 200 000 objets immobiles, une image prend 7,7 ms au lieu de 11,0 sur une RTX 5070 Ti (1080p, « haute »), à image identique.
+- **Un objet qui bouge ne défait plus le décor autour de lui.** Il sort du carré fusionné de son quartier, qui reste fusionné : avec 500 objets en mouvement dans la même ville, 64,4 ms par image deviennent 8,9 et quatre fois moins d'objets sont dessinés. Au loin, le décor autour garde donc sa version fusionnée, comme lorsque rien ne bouge.
+- **Un décor fusionné se répare au lieu de se défaire.** Quand un objet démarre, s'arrête ou disparaît, ses triangles sont effacés du carré ou il est dessiné à part ; avant, tout le carré était dessiné objet par objet le temps d'une nouvelle fusion.
+- **Un objet qui apparaît ou disparaît ne fait plus relire toute la scène**, et les images intermédiaires ne recopient plus que les objets changés.
+- **Le solveur de SimpleEngine va 3 à 10 fois plus vite dans les scènes de casse** quand on le choisit (`PhysicsBudget`, `"solver": "simple"`).
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
 - **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
@@ -275,6 +290,19 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Une corde lâchée en tas ne fige plus le jeu.** Une seule image pouvait demander plus de deux minutes de calcul ; le tas se pose maintenant, s'arrête, et ne coûte plus rien. Serrer un nœud demande deux fois moins de calcul.
+- **Un câble étiré bien au-delà de sa rupture casse tout de suite.** Déplacer à la main un objet pendu, ou poser une grue trop haut, pouvait lancer les objets à l'infini et bloquer l'éditeur. Une corde incassable ramène son objet sans le lancer.
+- **Une corde qui tombe de bout se love en boucles sur le sol** au lieu de s'empiler sur elle-même et d'exploser. Une caisse qui tombe sur sa propre corde ne la jette plus à cent mètres.
+- **Une corde tombée au sol garde sa longueur.** Ses brins se tassaient les uns contre les autres et 9,5 m de corde n'en montraient plus que 4 à 6 ; ils s'écartent maintenant en boucles, et le calcul d'un tas de corde est plus court.
+- **Ouvrir un jeu de course ne le marque plus « modifié ».** L'éditeur refait parfois la route d'un circuit enregistré par une ancienne version ; il ne réclame plus d'enregistrer un projet que personne n'a touché.
+- **Un réglage impossible n'arrête plus une partie du jeu.** Un engrenage à zéro dent arrêtait toutes les machines, un bac de sable immense tous les sols meubles, une pluie démesurée tous les liquides, et un véhicule à l'état impossible tous les véhicules, jusqu'à la fin de la partie. Un curseur de menu écrit à l'envers (minimum plus grand que le maximum) ne ferme plus le jeu.
+- **La houle ne traverse plus une île plate** posée au niveau de la mer : des plaques d'eau sombre passaient sur le sol.
+- **Un personnage ou un animal dont le modèle a une jambe écrasée** ne fait plus planter le calcul de sa marche.
+- **Ouvrir une course puis fermer l'éditeur sans enregistrer ne lui retire plus sa route.** Quand la route était refaite, l'ancienne était effacée tout de suite, alors que la scène enregistrée la demandait encore.
+- **Un tas de gravats finit toujours par se poser.** Un morceau dont une face a plus de quatre coins n'était porté que d'un côté et basculait sans fin ; sur 72 immeubles effondrés, plus aucun morceau ne bouge.
+- **Une pièce arrivée en haut de sa course est bien reconnue en butée** par l'explication d'une machine, même à l'instant où elle n'appuie pas.
+- **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
+- **« Arrêter » et « Pause » ne bougent plus au lancement du jeu.** Le bouton « Jouer » garde la même largeur pendant la partie : on n'appuie plus sur « Pause » en visant « Arrêter ».
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
 - **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
 - **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.

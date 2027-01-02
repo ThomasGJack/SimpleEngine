@@ -31,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use glam::{Quat, Vec2, Vec3};
 use renet2::RenetServer;
 use renet2_netcode::{
-    BoxedSocket, NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
+    BoxedSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
     generate_random_bytes,
 };
 use se_ecs::change_detection::Tick;
@@ -61,6 +61,7 @@ use crate::movement::{
     AlsoSees, MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color,
     walk_freely,
 };
+use crate::outbox::{BatchSocket, Outbox};
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
@@ -1014,6 +1015,8 @@ impl Viewer {
 pub struct NetServer {
     server: RenetServer,
     transport: NetcodeServerTransport,
+    /// Paquets UDP en attente de départ ; absent sans transport UDP.
+    outbox: Option<Outbox>,
     config: ServerConfig,
     replication: ReplicationRegistry,
     clients: HashMap<u64, ClientSlot>,
@@ -1302,8 +1305,10 @@ impl NetServer {
         }
         let mut sockets = Vec::new();
         let mut addresses = Vec::new();
+        let mut outbox = None;
         if config.lobby.transport.uses_udp() {
-            let native = NativeSocket::new(socket).map_err(NetError::transport)?;
+            let native = BatchSocket::new(socket).map_err(NetError::transport)?;
+            outbox = Some(native.outbox());
             sockets.push(BoxedSocket::new(native));
             addresses.push(public);
         }
@@ -1346,6 +1351,7 @@ impl NetServer {
         Ok(Self {
             server: RenetServer::new(connection_config()),
             transport,
+            outbox,
             config: config.clone(),
             replication,
             clients: HashMap::new(),
@@ -1592,9 +1598,20 @@ impl NetServer {
         Some((v.bytes_per_sec(), v.budget.bytes_per_sec))
     }
 
+    fn send_packets(&mut self) {
+        self.transport.send_packets(&mut self.server);
+        self.release_packets();
+    }
+
+    fn release_packets(&self) {
+        if let Some(outbox) = &self.outbox {
+            outbox.flush();
+        }
+    }
+
     /// Fait partir les trames de module déjà confiées, sans attendre le tick suivant.
     pub fn flush(&mut self) {
-        self.transport.send_packets(&mut self.server);
+        self.send_packets();
     }
 
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
@@ -1996,7 +2013,7 @@ impl NetServer {
         let n = self.broadcast(&ServerMessage::Restarting {
             message: message.to_owned(),
         });
-        self.transport.send_packets(&mut self.server);
+        self.send_packets();
         n
     }
 
@@ -2779,7 +2796,7 @@ impl NetServer {
             }
             ViewerKind::Remote { client_id } => {
                 self.notify(net_id, kind, message);
-                self.transport.send_packets(&mut self.server);
+                self.send_packets();
                 // `on_disconnect` (événement renet) fera le ménage habituel.
                 self.server.disconnect(client_id);
             }
@@ -3037,7 +3054,7 @@ impl NetServer {
             self.viewers.insert(job.id, job.viewer);
         }
         self.bytes_sent_last_tick = total;
-        self.transport.send_packets(&mut self.server);
+        self.send_packets();
     }
 
     /// État d'un spectateur à préparer, avec ce que seul ce fil peut lire.
@@ -3505,6 +3522,7 @@ impl NetServer {
     /// Coupe toutes les connexions (arrêt propre du serveur).
     pub fn shutdown(&mut self) {
         self.transport.disconnect_all(&mut self.server);
+        self.release_packets();
     }
 }
 

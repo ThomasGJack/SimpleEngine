@@ -20,9 +20,9 @@ use glam::{DVec3, Vec2, Vec3};
 use se_core::blades::{BladeSpin, Blades};
 use se_ecs::SpriteFilter;
 use se_render::{
-    AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData, ModelData,
-    ModelId, ModelInstance, PostSettings, Quality, RenderError, Renderer3d, Sprite, SpriteRenderer,
-    TextureFilter, TextureId,
+    AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData,
+    InstanceList, ModelData, ModelId, ModelInstance, PostSettings, Quality, RenderError,
+    Renderer3d, Sprite, SpriteRenderer, TextureFilter, TextureId,
 };
 use se_ui::{TextureLoader, UiFlow, UiRenderer};
 use wasm_bindgen::JsCast;
@@ -248,7 +248,7 @@ pub struct Extra3d<'a> {
     pub gpu: &'a GpuContext,
     pub three: &'a mut Renderer3d,
     pub origin: DVec3,
-    pub instances: &'a mut Vec<ModelInstance>,
+    pub instances: &'a mut InstanceList,
     pub crowd: &'a mut Vec<se_render::CrowdAgent>,
 }
 
@@ -1064,7 +1064,7 @@ impl Renderer {
             .environment
             .map_or(Vec3::ZERO, |e| Vec3::new(e.wind[0], 0.0, e.wind[1]));
         let wind_at = |at: Vec3| scene.wind.as_ref().map_or(mean_wind, |w| w.mean_at(at));
-        let mut instances = Vec::with_capacity(scene.entities.len());
+        let mut instances = InstanceList::default();
         let (mut lights, mut volumes, mut particles) = (Vec::new(), Vec::new(), Vec::new());
         let (mut decals, mut grass, mut hearths) = (Vec::new(), Vec::new(), Vec::new());
         let mut style = se_render::StyleSettings::default();

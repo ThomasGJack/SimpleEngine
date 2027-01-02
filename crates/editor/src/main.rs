@@ -26,6 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use client::window_rest::WindowRest;
 use editor::asset_watch::AssetWatch;
 use editor::gfx::{Gfx, WindowGfx};
 use editor::panels::{EditorUi, Tab, WindowRequest};
@@ -219,6 +220,9 @@ struct Detached {
     viewport_texture: Option<(egui::TextureId, u64)>,
 }
 
+/// Temps entre deux dessins quand personne ne voit l'éditeur.
+const HIDDEN_IMAGE: Duration = Duration::from_secs(1);
+
 struct App {
     options: Options,
     state: EditorState,
@@ -233,6 +237,10 @@ struct App {
     /// Majuscule, Ctrl et Alt enfoncées.
     modifiers: winit::keyboard::ModifiersState,
     last: Instant,
+    /// Aucune fenêtre de l'éditeur ne se voit : il continue sans occuper la machine.
+    rest: WindowRest,
+    /// Dernier dessin de la vue et de l'interface.
+    drawn: Instant,
     started: Instant,
     /// Première image affichée : l'accueil peut se fermer.
     shown: bool,
@@ -268,7 +276,7 @@ impl App {
         for tab in std::mem::take(&mut self.options.detach) {
             self.ui.detach(tab);
         }
-        let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root);
+        let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root).beside_window();
         let bg = editor::theme::color::viewport();
         let lin = |c: u8| {
             let c = f64::from(c) / 255.0;
@@ -694,6 +702,12 @@ impl App {
         }
     }
 
+    /// Personne ne voit l'éditeur ni ses panneaux détachés : fenêtres réduites ou cachées.
+    fn at_rest(&self) -> bool {
+        let hidden = |d: &Detached| d.gfx.window.is_minimized() == Some(true);
+        self.rest.resting() && self.detached.iter().all(hidden) && !self.state.tuning()
+    }
+
     /// Relève l'image qui vient de finir.
     fn feed_blackbox(&mut self, profiler: &se_debug::ProfilerHandle) {
         let mode = self.state.mode();
@@ -720,6 +734,7 @@ impl App {
     }
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        let resting = self.at_rest();
         let (Some(gfx), Some(viewport)) = (&mut self.gfx, &mut self.viewport) else {
             return;
         };
@@ -754,6 +769,19 @@ impl App {
         {
             gfx.gpu.health.force_loss(&gfx.gpu.device);
         }
+        // Au repos, la partie et les outils MCP continuent ; l'image ne se refait que de temps en
+        // temps, ou tout de suite pour une capture.
+        let hidden =
+            resting && !self.state.shots.busy() && now.duration_since(self.drawn) < HIDDEN_IMAGE;
+        if resting {
+            self.recorder.hidden();
+        }
+        if hidden {
+            profiler.end_frame();
+            self.exit_if_over(event_loop);
+            return;
+        }
+        self.drawn = now;
         let rendered = {
             let _s = profiler.scope("rendu");
             editor::shot::render_view(
@@ -799,7 +827,9 @@ impl App {
             self.handle_window_requests();
         }
         profiler.end_frame();
-        self.feed_blackbox(&profiler);
+        if !resting {
+            self.feed_blackbox(&profiler);
+        }
         if !self.shown {
             self.shown = true;
             se_starter::signal_ready();
@@ -807,11 +837,12 @@ impl App {
         if self.ui.exit_requested {
             event_loop.exit();
         }
-        if self
-            .options
-            .seconds
-            .is_some_and(|s| self.started.elapsed().as_secs_f64() >= s)
-        {
+        self.exit_if_over(event_loop);
+    }
+
+    /// Fin d'un lancement chronométré (`--seconds`).
+    fn exit_if_over(&self, event_loop: &ActiveEventLoop) {
+        if (self.options.seconds).is_some_and(|s| self.started.elapsed().as_secs_f64() >= s) {
             event_loop.exit();
         }
     }
@@ -1018,6 +1049,9 @@ impl ApplicationHandler for App {
         if known && self.for_game_only(&event, None) {
             return;
         }
+        if known {
+            self.rest.event(&event);
+        }
         let Some(gfx) = &mut self.gfx else { return };
         if id != gfx.main.window.id() {
             if let Some(index) = self.detached.iter().position(|d| d.gfx.window.id() == id) {
@@ -1041,7 +1075,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Resized(size) => gfx.main.resize(&gfx.gpu, size.width, size.height),
-            WindowEvent::RedrawRequested => self.frame(event_loop),
+            WindowEvent::RedrawRequested if !self.at_rest() => self.frame(event_loop),
             WindowEvent::KeyboardInput { event: key, .. } => {
                 self.key_event(key, wants_keyboard, None);
             }
@@ -1057,7 +1091,11 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             _ => {}
         }
-        if repaint && let Some(gfx) = &self.gfx {
+        // egui redemande une image à chaque image demandée : au repos, la boucle tournerait à vide.
+        if repaint
+            && !self.at_rest()
+            && let Some(gfx) = &self.gfx
+        {
             gfx.main.window.request_redraw();
         }
     }
@@ -1078,6 +1116,20 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if let Some(gfx) = &self.gfx {
+            self.rest.update(&gfx.main.window, now);
+        }
+        if self.at_rest() {
+            if self.rest.due(now) {
+                self.frame(event_loop);
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.rest.wake_at(now)));
+            return;
+        }
+        if self.rest.woke() {
+            event_loop.set_control_flow(ControlFlow::Poll);
+        }
         let Some(gfx) = &self.gfx else { return };
         // Éditeur réduit : le système ne lui demande plus d'image, le jeu d'à côté en a besoin.
         if !self.detached.is_empty() && gfx.main.window.is_minimized() == Some(true) {
@@ -1152,6 +1204,7 @@ fn main() -> Result<()> {
 }
 
 fn run(options: Options) -> Result<()> {
+    client::game::GameSource::keep_prepared_assets();
     let (mut state, welcome) = open_state(&options, &se_starter::data_dir())?;
     state.link_dir = se_starter::data_dir();
     state.machine = editor::guides::software::Machine::current();
@@ -1201,6 +1254,8 @@ fn run(options: Options) -> Result<()> {
         mouse_window: None,
         modifiers: winit::keyboard::ModifiersState::empty(),
         last: now,
+        rest: WindowRest::default(),
+        drawn: now,
         started: now,
         shown: false,
         error: None,
@@ -1209,6 +1264,11 @@ fn run(options: Options) -> Result<()> {
         feed: client::blackbox::Feed::default(),
     };
     event_loop.run_app(&mut app)?;
+    // Fermé pour la personne, même si le pilote finit encore un shader.
+    let main = app.gfx.iter().map(|g| &g.main.window);
+    for window in main.chain(app.detached.iter().map(|d| &d.gfx.window)) {
+        window.set_visible(false);
+    }
     app.state.stop_mcp();
     if let Some(reports) = &mut app.state.reports {
         reports.close();

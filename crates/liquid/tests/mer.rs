@@ -128,6 +128,23 @@ fn waves_die_on_the_beach_and_reach_the_sand() {
     assert!(wet > 50 && wet < 5900, "{wet}");
 }
 
+/// Une île plate dont tout le dessus est au sec : la houle du large ne la traverse pas.
+#[test]
+fn no_swell_runs_over_a_flat_island() {
+    for top in [0.0, 0.3] {
+        let (mut engine, _) = engine([10.0, 0.0]);
+        let shape = ColliderShape3d::Box {
+            half_extents: Vec3::new(60.0, 5.0, 60.0),
+        };
+        let place = Transform3d::from_xyz(0.0, top - 5.0, 0.0);
+        engine.world.spawn((place, Collider3d::new(shape)));
+        engine.tick();
+        let open = height(&mut engine, -900.0, 30);
+        let inland = height(&mut engine, 0.0, 30);
+        assert!(open > 1.0 && inland < 0.1 * open, "{top} : {open} {inland}");
+    }
+}
+
 #[test]
 fn a_float_follows_the_wave_and_a_hull_reads_it_whole() {
     let (mut engine, _) = engine([12.0, 0.0]);
