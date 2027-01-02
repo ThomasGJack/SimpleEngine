@@ -1,0 +1,121 @@
+{
+ "titre": "Solveur maison dans les foules",
+ "versions": {
+  "apres": "19d530d4b1c49efc19ee3a3ecb854cb853599f10"
+ },
+ "cibles": [
+  "se_destruction/banc_solveurs"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "foule",
+   "version": "apres",
+   "banc": "banc_solveurs",
+   "args": [
+    "foule",
+    "--tours",
+    "1"
+   ],
+   "carte": false,
+   "chiffres": {
+    "Rapier moyenne (ms)": "^foule rapier : moyenne ([\\d.]+) ms",
+    "solveur maison moyenne (ms)": "^foule maison : moyenne ([\\d.]+) ms",
+    "automatique moyenne (ms)": "^foule auto : moyenne ([\\d.]+) ms",
+    "Rapier 95 % (ms)": "^foule rapier : .*95 % ([\\d.]+) ms",
+    "automatique 95 % (ms)": "^foule auto : .*95 % ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "petite-foule",
+   "version": "apres",
+   "banc": "banc_solveurs",
+   "args": [
+    "petite-foule",
+    "--tours",
+    "1"
+   ],
+   "carte": false,
+   "chiffres": {
+    "Rapier moyenne (ms)": "^petite-foule rapier : moyenne ([\\d.]+) ms",
+    "solveur maison moyenne (ms)": "^petite-foule maison : moyenne ([\\d.]+) ms",
+    "automatique moyenne (ms)": "^petite-foule auto : moyenne ([\\d.]+) ms",
+    "Rapier 95 % (ms)": "^petite-foule rapier : .*95 % ([\\d.]+) ms",
+    "automatique 95 % (ms)": "^petite-foule auto : .*95 % ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "tas",
+   "version": "apres",
+   "banc": "banc_solveurs",
+   "args": [
+    "tas",
+    "--tours",
+    "1"
+   ],
+   "carte": false,
+   "chiffres": {
+    "Rapier moyenne (ms)": "^tas rapier : moyenne ([\\d.]+) ms",
+    "solveur maison moyenne (ms)": "^tas maison : moyenne ([\\d.]+) ms",
+    "automatique moyenne (ms)": "^tas auto : moyenne ([\\d.]+) ms",
+    "Rapier 95 % (ms)": "^tas rapier : .*95 % ([\\d.]+) ms",
+    "automatique 95 % (ms)": "^tas auto : .*95 % ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "gros-tas",
+   "version": "apres",
+   "banc": "banc_solveurs",
+   "args": [
+    "gros-tas",
+    "--tours",
+    "1"
+   ],
+   "carte": false,
+   "chiffres": {
+    "Rapier moyenne (ms)": "^gros-tas rapier : moyenne ([\\d.]+) ms",
+    "solveur maison moyenne (ms)": "^gros-tas maison : moyenne ([\\d.]+) ms",
+    "automatique moyenne (ms)": "^gros-tas auto : moyenne ([\\d.]+) ms",
+    "Rapier 95 % (ms)": "^gros-tas rapier : .*95 % ([\\d.]+) ms",
+    "automatique 95 % (ms)": "^gros-tas auto : .*95 % ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "chaines",
+   "version": "apres",
+   "banc": "banc_solveurs",
+   "args": [
+    "chaines",
+    "--tours",
+    "1"
+   ],
+   "carte": false,
+   "chiffres": {
+    "Rapier moyenne (ms)": "^chaines rapier : moyenne ([\\d.]+) ms",
+    "solveur maison moyenne (ms)": "^chaines maison : moyenne ([\\d.]+) ms",
+    "automatique moyenne (ms)": "^chaines auto : moyenne ([\\d.]+) ms",
+    "Rapier 95 % (ms)": "^chaines rapier : .*95 % ([\\d.]+) ms",
+    "automatique 95 % (ms)": "^chaines auto : .*95 % ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "immeuble",
+   "version": "apres",
+   "banc": "banc_solveurs",
+   "args": [
+    "immeuble",
+    "--tours",
+    "1"
+   ],
+   "carte": false,
+   "chiffres": {
+    "Rapier moyenne (ms)": "^immeuble rapier : moyenne ([\\d.]+) ms",
+    "solveur maison moyenne (ms)": "^immeuble maison : moyenne ([\\d.]+) ms",
+    "automatique moyenne (ms)": "^immeuble auto : moyenne ([\\d.]+) ms",
+    "Rapier 95 % (ms)": "^immeuble rapier : .*95 % ([\\d.]+) ms",
+    "automatique 95 % (ms)": "^immeuble auto : .*95 % ([\\d.]+) ms"
+   }
+  }
+ ]
+}

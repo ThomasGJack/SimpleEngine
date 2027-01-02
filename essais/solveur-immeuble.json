@@ -1,0 +1,75 @@
+{
+ "titre": "Immeuble qui s'effondre, avant et après le solveur maison",
+ "versions": {
+  "avant": "c555628e568b3b094ecde39574c4df438385f18c",
+  "apres": "19d530d4b1c49efc19ee3a3ecb854cb853599f10"
+ },
+ "cibles": [
+  "client/banc_effondrement"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "immeuble-image-avant",
+   "version": "avant",
+   "banc": "banc_effondrement",
+   "args": [
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": "^high : tick ([\\d.]+) ms",
+    "tick le plus long (ms)": "^high : tick [\\d.]+ ms \\(pire ([\\d.]+)\\)",
+    "image (ms)": ", image ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "immeuble-image-apres",
+   "version": "apres",
+   "banc": "banc_effondrement",
+   "args": [
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": "^high : tick ([\\d.]+) ms",
+    "tick le plus long (ms)": "^high : tick [\\d.]+ ms \\(pire ([\\d.]+)\\)",
+    "image (ms)": ", image ([\\d.]+) ms"
+   },
+   "contre": "immeuble-image-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "immeuble-images-avant",
+   "version": "avant",
+   "banc": "banc_effondrement",
+   "args": [
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "immeuble-images-apres",
+   "version": "apres",
+   "banc": "banc_effondrement",
+   "args": [
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
