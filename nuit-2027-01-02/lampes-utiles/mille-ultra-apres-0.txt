@@ -1,0 +1,27 @@
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+ultra : GPU 31.701 ms
+   28.719 ms  éclairage ultra : rayons
+    1.639 ms  éclairage ultra : débruitage
+    1.207 ms  attente du CPU (Lueur soumis en avance)
+    0.504 ms  scène (opaques, ciel, foules)
+    0.302 ms  post : flous (profondeur de champ, mouvement)
+    0.137 ms  post : TAA
+    0.119 ms  éclairage ultra : écriture
+    0.087 ms  éclairage ultra : choix des pixels
+    0.074 ms  pré-passe et occlusion (Hi-Z)
+    0.068 ms  post : exposition et bloom
+    0.033 ms  post : composition, AA et sortie
+    0.014 ms  éclairage ultra : cache
+    0.001 ms  Maille et nature (préparation)
+    0.001 ms  préparation (CPU → GPU)
+    0.001 ms  sonde de reflets
+    0.001 ms  ombres
+    0.000 ms  préparation (massif, nature, effets)
+    0.000 ms  sondes GI
+    0.000 ms  Maille (parcours et rastérisation logicielle)
+    0.000 ms  ombre des nuages
+    0.000 ms  Lueur (GI dynamique)
+    0.000 ms  vitesse des objets
+    0.000 ms  agrandissement FSR et style
+MyriadeStats { active: true, lights: 1000, clustered: 1000, visible: 349, shadow_mapped: 0, ray_shadowed: 0, shadow_rays: 0, stochastic: false, half_res: false, ray_field: false, clusters_used: 2670, max_per_cluster: 44, dropped: 0 }
+image écrite : E:\se-bancs\sorties\nuit-2027-01-02\lampes-utiles/mille-ultra-apres.png
