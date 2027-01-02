@@ -1,0 +1,7 @@
+jeu « Lac de montagne » 0.1.0 : projet « demos/lac-de-montagne/lac-de-montagne.seproj »
+plateforme : mode local
+appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1×, rendu « haut »
+SimpleEngine 0.2.3 — scène « demos/lac-de-montagne\assets\scenes/lac.sescene » chargée : 13547 entités, logique à 20 Hz
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+
+thread 'main' (7824) has overflowed its stack

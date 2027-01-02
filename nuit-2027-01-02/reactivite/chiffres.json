@@ -1,0 +1,55 @@
+{
+ "piste": "reactivite",
+ "titre": "Images créées : ce qu'elles coûtent aux vraies images (ouvre une fenêtre, créneau à la main)",
+ "versions": {
+  "apres": "2e802ae69ff7977c52c575f38d7547d39cdcd351"
+ },
+ "etat": "terminé",
+ "mesures": {},
+ "passages": [
+  {
+   "mesure": "lac-60-sans",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "échec : code 3221226525",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {},
+   "secondes": 5.8
+  },
+  {
+   "mesure": "lac-60-images-creees",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "échec : code 3221226525",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {},
+   "secondes": 1.9
+  },
+  {
+   "mesure": "lac-40-sans",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "échec : code 3221226525",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {},
+   "secondes": 1.9
+  },
+  {
+   "mesure": "lac-40-images-creees",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "échec : code 3221226525",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {},
+   "secondes": 1.9
+  }
+ ]
+}
