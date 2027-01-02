@@ -3804,7 +3804,10 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
-| Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
+| Muscles des personnages et des créatures | Leurs articulations sont marquées `staged` : leur groupe reste au solveur de Rapier, même si la scène impose le solveur maison | Ils sont réglés avec lui. Les chutes de référence sont alors identiques au chiffre près, et cinq fois moins chères qu'avec le système direct |
+| Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
+| Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
 | Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
 | Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
 | Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
@@ -3821,7 +3824,19 @@ Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a355
 
 La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
 
-**Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
+Comparé le 2 janvier 2027 sur quatre cœurs d'un serveur partagé (`banc_solveurs`, un tour : seuls les grands écarts comptent ; le PC fixe reste à mesurer) :
+
+| Scène | Rapier | Maison | Auto |
+|---|---|---|---|
+| 20 000 corps dont 5 000 actifs en cinquante bacs | 75 ms par tick | 35 ms | 33 ms |
+| 1 000 caisses en un tas, moyenne sur 300 ticks | 4,4 ms | 4,7 ms | 4,5 ms |
+| 4 000 caisses en un tas | 10,8 ms | 14,6 ms | 9,5 ms |
+| Vingt chaînes de trente maillons | 14,0 ms | 16,9 ms | Rapier |
+| Immeuble qui s'effondre | 9,0 ms | 9,5 ms | Rapier |
+
+Dans une foule, les contacts ne se recherchent qu'une fois par tick. Le banc de référence passe à cette cadence aux mêmes seuils ; le solveur maison y perd 0,005 % de l'énergie d'un pendule en dix battements, contre 3,6 % avec Rapier.
+
+**Limites.** Les muscles des personnages sont réglés avec Rapier et y restent : avec le solveur maison, une perte de tonus tombait plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3). Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
 
 Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
 

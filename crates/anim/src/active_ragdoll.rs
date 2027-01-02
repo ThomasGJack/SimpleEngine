@@ -998,6 +998,7 @@ impl RagdollSim {
                     .local_frame1(pose(prot.inverse() * (rest_pos - ppos), prot.inverse()))
                     .local_frame2(pose(Vec3::ZERO, rest_rot.inverse()))
                     .contacts_enabled(false)
+                    .staged()
                     .limits(rp::JointAxis::AngX, limits[0]);
                 if !role.is_hinge() {
                     joint = joint

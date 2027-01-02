@@ -464,15 +464,22 @@ fn still_moving(shift: u64) -> (usize, usize) {
     e.run_ticks(800);
     let mut q = e.world.query::<&RubbleShards>();
     let loose: Vec<_> = q.iter(&e.world).flat_map(|s| &s.loose).collect();
+    for s in loose.iter().filter(|s| !s.resting) {
+        println!(
+            "départ {shift} : éclat {} à {:.2?}, {:.3?} m/s, {:.2?} rad/s",
+            s.shard, s.position, s.velocity, s.spin
+        );
+    }
     (loose.iter().filter(|s| !s.resting).count(), loose.len())
 }
 
-/// Un seul éclat qui tremblait remettait tout son tas en mouvement : ces quatre-là ne se
-/// posaient jamais.
+/// Un seul éclat qui tremblait remettait tout son tas en mouvement : ces départs ne se
+/// posaient jamais. Le départ 5 faisait partir un calcul à l'infini, et le tas était mis hors jeu ;
+/// au 32, un éclat basculait sans fin d'un coin à l'autre.
 #[test]
 fn every_heap_of_rubble_comes_to_rest() {
     let seen: Vec<_> = std::thread::scope(|scope| {
-        let runs: Vec<_> = [1, 2, 11, 19]
+        let runs: Vec<_> = [1, 2, 5, 11, 19, 32]
             .map(|shift| scope.spawn(move || still_moving(shift)))
             .into_iter()
             .collect();
@@ -482,4 +489,26 @@ fn every_heap_of_rubble_comes_to_rest() {
         assert!(*total > 20, "l'immeuble n'est pas tombé : {seen:?}");
         assert_eq!(*moving, 0, "des gravats bougent encore : {seen:?}");
     }
+}
+
+/// Le même contrôle sur soixante-douze tas : un tas qui ne se pose pas tient souvent à un seul
+/// départ.
+#[test]
+#[ignore = "balayage de soixante-douze effondrements : deux minutes"]
+fn a_sweep_of_heaps_comes_to_rest() {
+    let shifts: Vec<u64> = (1..=72).collect();
+    let mut restless = Vec::new();
+    for four in shifts.chunks(4) {
+        let seen: Vec<_> = std::thread::scope(|scope| {
+            let runs: Vec<_> = (four.iter())
+                .map(|shift| scope.spawn(move || (*shift, still_moving(*shift))))
+                .collect();
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        restless.extend(seen.into_iter().filter(|(_, (moving, _))| *moving > 0));
+    }
+    assert!(
+        restless.is_empty(),
+        "départ, éclats qui bougent : {restless:?}"
+    );
 }

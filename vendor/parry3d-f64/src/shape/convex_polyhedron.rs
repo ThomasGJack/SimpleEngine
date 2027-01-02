@@ -1,5 +1,5 @@
 use crate::math::{Real, Vector, DIM};
-use crate::shape::{FeatureId, PackedFeatureId, PolygonalFeature, PolygonalFeatureMap, SupportMap};
+use crate::shape::{FeatureId, PackedFeatureId, PolygonalFeature, PolygonalFeatureMap, SupportMap, FACE_VERTICES};
 // use crate::transformation;
 #[cfg(not(feature = "std"))]
 use crate::math::ComplexField;
@@ -970,22 +970,20 @@ impl PolygonalFeatureMap for ConvexPolyhedron {
 
         let face = &self.faces[best_fid];
         let i1 = face.first_vertex_or_edge;
-        // TODO: if there are more than 4 vertices, we need to select four vertices that maximize the area.
-        let num_vertices = face.num_vertices_or_edges.min(4);
-        let i2 = i1 + num_vertices;
+        // SimpleEngine: every vertex up to `FACE_VERTICES`, then as many spread around the face.
+        let all = face.num_vertices_or_edges as usize;
+        let num_vertices = all.min(FACE_VERTICES);
 
-        for (i, (vid, eid)) in self.vertices_adj_to_face[i1 as usize..i2 as usize]
-            .iter()
-            .zip(self.edges_adj_to_face[i1 as usize..i2 as usize].iter())
-            .enumerate()
-        {
-            out_feature.vertices[i] = self.points[*vid as usize];
-            out_feature.vids[i] = PackedFeatureId::vertex(*vid);
-            out_feature.eids[i] = PackedFeatureId::edge(*eid);
+        for i in 0..num_vertices {
+            let at = i1 as usize + i * all / num_vertices;
+            let (vid, eid) = (self.vertices_adj_to_face[at], self.edges_adj_to_face[at]);
+            out_feature.vertices[i] = self.points[vid as usize];
+            out_feature.vids[i] = PackedFeatureId::vertex(vid);
+            out_feature.eids[i] = PackedFeatureId::edge(eid);
         }
 
         out_feature.fid = PackedFeatureId::face(best_fid as u32);
-        out_feature.num_vertices = num_vertices as usize;
+        out_feature.num_vertices = num_vertices;
     }
 
     fn is_convex_polyhedron(&self) -> bool {

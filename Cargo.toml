@@ -477,6 +477,11 @@ opt-level = 3
 [profile.dev.package.se_physics]
 opt-level = 2
 
+# Phase 174 : le solveur tourne à chaque sous-pas ; sans optimisation, une chute de personnage
+# se calculait 75 fois plus lentement.
+[profile.dev.package.se_solver]
+opt-level = 3
+
 [profile.dev.package.se_walk]
 opt-level = 2
 

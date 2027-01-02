@@ -8,28 +8,37 @@ use crate::{
     utils::WBasis,
 };
 
+/// SimpleEngine: how many vertices of a face the contacts see (the original stops at the first four:
+/// a body lying on a larger face lost the support of its other corners and rocked on the last one).
+pub(crate) const FACE_VERTICES: usize = 8;
+
+/// The first slots of a feature, the others empty.
+pub(crate) fn padded<T: Copy, const N: usize>(known: [T; N], empty: T) -> [T; FACE_VERTICES] {
+    core::array::from_fn(|i| known.get(i).copied().unwrap_or(empty))
+}
+
 /// A polygonal feature representing the local polygonal approximation of
 /// a vertex, face, or edge of a convex shape.
 #[derive(Debug, Clone)]
 pub struct PolygonalFeature {
-    /// Up to four vertices forming this polygonal feature.
-    pub vertices: [Vector; 4],
+    /// Up to [`FACE_VERTICES`] vertices forming this polygonal feature.
+    pub vertices: [Vector; FACE_VERTICES],
     /// The feature IDs of this polygon's vertices.
-    pub vids: [PackedFeatureId; 4],
+    pub vids: [PackedFeatureId; FACE_VERTICES],
     /// The feature IDs of this polygon's edges.
-    pub eids: [PackedFeatureId; 4],
+    pub eids: [PackedFeatureId; FACE_VERTICES],
     /// The feature ID of this polygonal feature.
     pub fid: PackedFeatureId,
-    /// The number of vertices on this polygon (must be <= 4).
+    /// The number of vertices on this polygon (must be <= [`FACE_VERTICES`]).
     pub num_vertices: usize,
 }
 
 impl Default for PolygonalFeature {
     fn default() -> Self {
         Self {
-            vertices: [Vector::ZERO; 4],
-            vids: [PackedFeatureId::UNKNOWN; 4],
-            eids: [PackedFeatureId::UNKNOWN; 4],
+            vertices: [Vector::ZERO; FACE_VERTICES],
+            vids: [PackedFeatureId::UNKNOWN; FACE_VERTICES],
+            eids: [PackedFeatureId::UNKNOWN; FACE_VERTICES],
             fid: PackedFeatureId::UNKNOWN,
             num_vertices: 0,
         }
@@ -39,7 +48,7 @@ impl Default for PolygonalFeature {
 impl From<Triangle> for PolygonalFeature {
     fn from(tri: Triangle) -> Self {
         Self {
-            vertices: [tri.a, tri.b, tri.c, tri.c],
+            vertices: padded([tri.a, tri.b, tri.c], tri.c),
             vids: PackedFeatureId::vertices([0, 1, 2, 2]),
             eids: PackedFeatureId::edges([0, 1, 2, 2]),
             fid: PackedFeatureId::face(0),
@@ -51,7 +60,7 @@ impl From<Triangle> for PolygonalFeature {
 impl From<Segment> for PolygonalFeature {
     fn from(seg: Segment) -> Self {
         Self {
-            vertices: [seg.a, seg.b, seg.b, seg.b],
+            vertices: padded([seg.a, seg.b], seg.b),
             vids: PackedFeatureId::vertices([0, 1, 1, 1]),
             eids: PackedFeatureId::edges([0, 0, 0, 0]),
             fid: PackedFeatureId::face(0),
@@ -209,37 +218,17 @@ impl PolygonalFeature {
         // and contains the origin (this is numerically OK because
         // we are not working in world-space here).
         let basis = sep_axis1.orthonormal_basis();
-        let projected_face1 = [
-            Vector2::new(
-                face1.vertices[0].dot(basis[0]),
-                face1.vertices[0].dot(basis[1]),
-            ),
-            Vector2::new(
-                face1.vertices[1].dot(basis[0]),
-                face1.vertices[1].dot(basis[1]),
-            ),
-            Vector2::new(
-                face1.vertices[2].dot(basis[0]),
-                face1.vertices[2].dot(basis[1]),
-            ),
-            Vector2::new(
-                face1.vertices[3].dot(basis[0]),
-                face1.vertices[3].dot(basis[1]),
-            ),
-        ];
-
-        let vertices2_1 = [
-            pos12 * face2.vertices[0],
-            pos12 * face2.vertices[1],
-            pos12 * face2.vertices[2],
-            pos12 * face2.vertices[3],
-        ];
-        let projected_face2 = [
-            Vector2::new(vertices2_1[0].dot(basis[0]), vertices2_1[0].dot(basis[1])),
-            Vector2::new(vertices2_1[1].dot(basis[0]), vertices2_1[1].dot(basis[1])),
-            Vector2::new(vertices2_1[2].dot(basis[0]), vertices2_1[2].dot(basis[1])),
-            Vector2::new(vertices2_1[3].dot(basis[0]), vertices2_1[3].dot(basis[1])),
-        ];
+        let flat = |v: Vector| Vector2::new(v.dot(basis[0]), v.dot(basis[1]));
+        let mut projected_face1 = [Vector2::ZERO; FACE_VERTICES];
+        let mut projected_face2 = [Vector2::ZERO; FACE_VERTICES];
+        let mut vertices2_1 = [Vector::ZERO; FACE_VERTICES];
+        for (p, v) in projected_face1.iter_mut().zip(&face1.vertices[..face1.num_vertices]) {
+            *p = flat(*v);
+        }
+        for (i, v) in face2.vertices[..face2.num_vertices].iter().enumerate() {
+            vertices2_1[i] = pos12 * *v;
+            projected_face2[i] = flat(vertices2_1[i]);
+        }
 
         // Also find all the vertices located inside of the other projected face.
         if face2.num_vertices > 2 {

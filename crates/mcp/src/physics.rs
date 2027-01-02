@@ -31,7 +31,7 @@ use crate::{Permission, ToolDef, ToolHints};
 /// Portée (m) d'un rayon donné par une direction, sans `max_distance`.
 const DEFAULT_REACH: f32 = 1000.0;
 /// Valeurs de l'argument `solver` (phase 174).
-const SOLVERS: [&str; 3] = ["rapier", "simple", "both"];
+const SOLVERS: [&str; 4] = ["rapier", "simple", "auto", "both"];
 /// Corps au plus dans `physics_load`.
 const MAX_LOAD: usize = 20_000;
 
@@ -51,7 +51,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     let ignore =
         json!({ "type": "integer", "minimum": 1, "description": "ID d'une entité ignorée" });
     let solver = json!({ "type": "string", "enum": SOLVERS,
-        "description": "Solveur à essayer : `rapier`, `simple` (celui de SimpleEngine : objets lourds sur objets légers, articulations fermes, grandes foules d'objets), ou `both` pour les comparer dans la même séance. Sans ce champ : celui du projet" });
+        "description": "Solveur à essayer : `rapier`, `simple` (celui de SimpleEngine : objets lourds sur objets légers, articulations fermes, grandes foules d'objets), `auto` (le plus rapide des deux selon la scène), ou `both` pour les comparer dans la même séance. Sans ce champ : celui du projet" });
     vec![
         ToolDef {
             name: "physics_raycast",
@@ -86,7 +86,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "physics_world",
-            description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles. `reduced: true` : trop de corps bougent (plus que `full_detail_bodies`), la physique fait moins de sous-pas pour tenir la cadence ; ce seuil se règle avec le composant PhysicsBudget {\"full_detail_bodies\": 10000} posé sur une entité de la scène (0 : jamais). `solver` : le solveur de cette scène, `rapier` ou `simple` ; il se choisit avec le même composant, PhysicsBudget {\"solver\": \"simple\"}, et se compare avec `physics_reference`, `physics_trials` et `physics_load`.",
+            description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles. `reduced: true` : trop de corps bougent (plus que `full_detail_bodies`), la physique fait moins de sous-pas pour tenir la cadence ; ce seuil se règle avec le composant PhysicsBudget {\"full_detail_bodies\": 10000} posé sur une entité de la scène (0 : jamais). `solver` : le solveur de cette scène, `auto` (par défaut : `simple` dans une foule de plus de mille objets éveillés en plusieurs groupes, `rapier` sinon), `rapier` ou `simple` ; `solver_now` : celui du dernier tick. Il se choisit avec le même composant, PhysicsBudget {\"solver\": \"simple\"}, et se compare avec `physics_reference`, `physics_trials` et `physics_load`.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
             hints: ToolHints::READ,
@@ -311,6 +311,7 @@ impl ToolContext<'_> {
             let s = p.stats();
             json!({
                 "solver": chosen.unwrap_or(project),
+                "solver_now": if s.own_solver { "simple" } else { "rapier" },
                 "bodies": p.body_count(),
                 "active_bodies": p.active_body_count(),
                 "static_parts": p.static_count(),
@@ -344,6 +345,7 @@ impl ToolContext<'_> {
             Some(v) => match v.as_str() {
                 Some("rapier") => Ok(vec![with(SolverKind::Rapier)]),
                 Some("simple") => Ok(vec![with(SolverKind::Simple)]),
+                Some("auto") => Ok(vec![with(SolverKind::Auto)]),
                 Some("both") => Ok([SolverKind::Rapier, SolverKind::Simple].map(with).to_vec()),
                 _ => Err(format!(
                     "« solver » : {v} inconnu ; possibles : {}",

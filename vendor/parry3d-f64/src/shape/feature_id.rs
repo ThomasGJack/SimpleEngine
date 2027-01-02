@@ -560,24 +560,26 @@ impl PackedFeatureId {
 
     #[cfg(feature = "dim3")]
     /// Converts an array of vertex feature ids into an array of packed feature ids.
-    pub(crate) fn vertices(code: [u32; 4]) -> [Self; 4] {
-        [
+    pub(crate) fn vertices(code: [u32; 4]) -> [Self; crate::shape::FACE_VERTICES] {
+        let known = [
             Self::vertex(code[0]),
             Self::vertex(code[1]),
             Self::vertex(code[2]),
             Self::vertex(code[3]),
-        ]
+        ];
+        crate::shape::padded(known, Self::UNKNOWN)
     }
 
     #[cfg(feature = "dim3")]
     /// Converts an array of edge feature ids into an array of packed feature ids.
-    pub(crate) fn edges(code: [u32; 4]) -> [Self; 4] {
-        [
+    pub(crate) fn edges(code: [u32; 4]) -> [Self; crate::shape::FACE_VERTICES] {
+        let known = [
             Self::edge(code[0]),
             Self::edge(code[1]),
             Self::edge(code[2]),
             Self::edge(code[3]),
-        ]
+        ];
+        crate::shape::padded(known, Self::UNKNOWN)
     }
 
     /// Unpacks this feature ID into the full `FeatureId` enum.

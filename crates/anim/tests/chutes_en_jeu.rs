@@ -24,7 +24,19 @@ fn play(fall: ReferenceFall, yaw: f32) -> BodyReport {
 }
 
 fn play_scene(scene: &se_anim::FallScene, yaw: f32) -> BodyReport {
+    play_with(scene, yaw, None)
+}
+
+fn play_with(
+    scene: &se_anim::FallScene,
+    yaw: f32,
+    solver: Option<se_physics::SolverKind>,
+) -> BodyReport {
     let mut engine = engine();
+    engine.world.spawn(se_physics::PhysicsBudget {
+        solver,
+        ..se_physics::PhysicsBudget::default()
+    });
     let run = |engine: &mut Engine, command: Command| {
         let registry = engine.registry.clone();
         command.apply_forward(&mut engine.world, &registry).unwrap();
@@ -129,4 +141,17 @@ fn how_much_a_fall_depends_on_rounding() {
             line(&|r| (r.peak_ground_force / scene.ground_force - 1.0) * 100.0)
         );
     }
+}
+
+/// Les muscles sont réglés avec Rapier : une scène qui impose le solveur maison garde la même
+/// chute, au chiffre près (phase 174).
+#[test]
+fn a_fall_is_the_same_whatever_solver_the_scene_picks() {
+    let scene = ReferenceFall::Faint.scene();
+    let fall = |solver| play_with(&scene, 0.0, Some(solver));
+    let (rapier, own) = (
+        fall(se_physics::SolverKind::Rapier),
+        fall(se_physics::SolverKind::Simple),
+    );
+    assert_eq!(format!("{own:?}"), format!("{rapier:?}"));
 }

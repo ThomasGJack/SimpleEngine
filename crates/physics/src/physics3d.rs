@@ -295,11 +295,16 @@ pub struct Physics3dConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SolverKind {
-    /// Celui de Rapier : contacts recherchés à chaque sous-pas, une couleur à la fois.
+    /// Le plus rapide des deux à chaque tick : celui de SimpleEngine dans une foule d'objets
+    /// (plus de mille éveillés, en plusieurs groupes), celui de Rapier sinon.
     #[default]
+    Auto,
+    /// Celui de Rapier : contacts recherchés à chaque sous-pas, une couleur à la fois.
     Rapier,
     /// Celui de SimpleEngine (`se_solver`) : un groupe d'objets à la fois, articulations
-    /// et charges lourdes résolues d'un coup ; dans une foule, contacts recherchés une fois par tick.
+    /// et charges lourdes résolues d'un coup ; dans une foule, contacts recherchés une fois par
+    /// tick. Les corps souples et les corps à muscles (ragdolls, créatures) y gardent le calcul de
+    /// Rapier, avec ce qu'ils touchent.
     Simple,
 }
 
@@ -309,6 +314,10 @@ const DETECTION_RATE: f32 = 20.0;
 /// Corps éveillés jusqu'auxquels le solveur maison cherche les contacts à chaque pas, comme
 /// `rapier3d` : objets rapides, chocs et frottements y gagnent, et le temps ne manque pas.
 const CLOSE_LOOK_BODIES: usize = 1_000;
+
+/// Part des corps éveillés que peut tenir un seul groupe pour que [`SolverKind::Auto`] prenne le
+/// solveur maison : il résout un groupe sur un seul fil, `rapier3d` le partage.
+const LARGEST_GROUP: usize = 4;
 
 /// Corps éveillés simulés en pleine finesse, par défaut.
 const FULL_DETAIL_BODIES: usize = 10_000;
@@ -320,7 +329,7 @@ pub struct PhysicsBudget {
     /// Corps en mouvement simulés en pleine finesse ; au-delà, la physique fait moins de
     /// sous-pas par tick. 0 : toujours la pleine finesse.
     pub full_detail_bodies: u32,
-    /// Solveur de ce monde (phase 174) ; sans ce champ, celui du projet.
+    /// Solveur de ce monde (phase 174) ; sans ce champ, celui du projet (`auto` au départ).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub solver: Option<SolverKind>,
 }
@@ -418,6 +427,8 @@ pub struct Physics3dStats {
     /// Trop de corps bougent : le dernier tick a fait moins de sous-pas (voir
     /// [`Physics3dConfig::full_detail_bodies`]).
     pub reduced: bool,
+    /// Le dernier tick est passé par le solveur de SimpleEngine (voir [`SolverKind`]).
+    pub own_solver: bool,
     /// Morceaux de décor fixe (terrain, bâtiments générés).
     pub statics: usize,
     /// Temps de la synchronisation ECS → `rapier3d` (ms).
@@ -1359,6 +1370,7 @@ impl Physics3d {
             glided: self.stats.glided,
             threads: self.stats.threads,
             reduced: self.stats.reduced,
+            own_solver: self.stats.own_solver,
             statics: self.static_count(),
             sync_ms: (synced_at - started).as_secs_f32() * 1000.0,
             step_ms: (stepped - synced_at).as_secs_f32() * 1000.0,
@@ -1836,13 +1848,19 @@ impl Physics3d {
         let iterations = config.solver_iterations.max(1);
         // Le solveur maison garde la même cadence de calcul avec moins de recherches de contacts.
         // Il calcule sur plusieurs cœurs : le navigateur, qui n'a qu'un fil, garde Rapier.
-        let own = config.solver == SolverKind::Simple && cfg!(not(target_arch = "wasm32"));
-        let (count, iterations) = if own {
-            let searches = if busy <= CLOSE_LOOK_BODIES {
-                count
-            } else {
-                steps(DETECTION_RATE).max(steps(needed)).min(count)
+        let searches = if busy <= CLOSE_LOOK_BODIES {
+            count
+        } else {
+            steps(DETECTION_RATE).max(steps(needed)).min(count)
+        };
+        let own = cfg!(not(target_arch = "wasm32"))
+            && match config.solver {
+                SolverKind::Auto => searches < count && self.scattered(),
+                SolverKind::Rapier => false,
+                SolverKind::Simple => true,
             };
+        self.stats.own_solver = own;
+        let (count, iterations) = if own {
             (searches, (count * iterations).div_ceil(searches))
         } else {
             (count, iterations)
@@ -1866,6 +1884,20 @@ impl Physics3d {
         // Résolution directe jusqu'aux plus gros maillages permis : elle est gardée d'un pas à l'autre.
         p.soft_bodies.fem.max_dense_dofs = 4000;
         count
+    }
+
+    /// Vrai si aucun groupe d'objets qui se touchent ne tient plus du quart des corps éveillés.
+    fn scattered(&self) -> bool {
+        let (islands, bodies) = (&self.world.islands, &self.world.bodies);
+        let most = islands.num_active_bodies() / LARGEST_GROUP;
+        let mut sizes: HashMap<u32, usize> = HashMap::new();
+        islands.active_bodies().all(|h| {
+            islands.persistent_island_of(bodies, h).is_none_or(|group| {
+                let size = sizes.entry(group).or_default();
+                *size += 1;
+                *size <= most
+            })
+        })
     }
 
     /// Tick où rien d'autre que des corps cinématiques n'est éveillé, et où ils ne s'approchent

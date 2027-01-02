@@ -257,7 +257,7 @@ C'est du décor : chaque joueur calcule son tas sur sa carte graphique. Il ne bl
 
 ## Choisir le solveur
 
-Le **solveur** calcule comment les objets se poussent. Celui de départ convient presque toujours. L'autre tient mieux les charges très lourdes posées sur des objets légers : pose `PhysicsBudget` sur un objet de la scène, avec `"solver": "simple"`. Pour comparer, demande à ton IA « compare les deux solveurs ».
+Le **solveur** calcule comment les objets se poussent. Il y en a deux, et le moteur prend le plus rapide à chaque instant : le sien dans une foule de plus de mille objets en mouvement, celui de Rapier sinon. Tu n'as rien à régler. Le solveur du moteur tient aussi mieux les charges très lourdes posées sur des objets légers et les longues chaînes : pour l'imposer, pose `PhysicsBudget` sur un objet de la scène, avec `"solver": "simple"`. Pour comparer, demande à ton IA « compare les deux solveurs ».
 
 ## Limites
 

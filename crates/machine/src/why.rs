@@ -144,7 +144,14 @@ impl Machine {
             .iter()
             .zip(&self.kinds)
             .find_map(|(r, k)| match k {
-                RowKind::Stop { at, high } if *at == i && r.on && r.force.abs() > 1e-9 => {
+                RowKind::Stop { at, high }
+                    if *at == i
+                        && r.on
+                        // Arrivée au bout, la pièce peut y être tenue un instant par son frottement
+                        // seul, sans appuyer sur la butée.
+                        && (r.force.abs() > 1e-9
+                            || (*high && r.aim == 0.0 && self.speed(i).abs() < 1e-4)) =>
+                {
                     Some(if *high {
                         "en butée, au bout de sa course".into()
                     } else {

@@ -1102,6 +1102,9 @@ pub struct RigidBodyCcd {
     /// By default angular velocity is clamped each substep to ~45°/step to keep CCD reliable;
     /// set `true` for bodies that must spin fast (e.g. wheels).
     pub allow_fast_rotation: bool,
+    /// SimpleEngine (phase 174): the grouped solver moved this body at the last step. Its contacts
+    /// held all along, so the continuous pass leaves them out.
+    pub(crate) contacts_held: bool,
 }
 
 impl Default for RigidBodyCcd {
@@ -1112,6 +1115,7 @@ impl Default for RigidBodyCcd {
             ccd_enabled: false,
             soft_ccd_prediction: 0.0,
             allow_fast_rotation: false,
+            contacts_held: false,
         }
     }
 }

@@ -62,10 +62,11 @@ impl Joints {
     }
 }
 
-/// Whether the grouped solver knows this joint: every kind but the cone (two coupled rotations).
+/// Whether the grouped solver takes this joint: every kind but the cone (two coupled rotations)
+/// and the muscles tuned with the staged solver.
 pub(crate) fn supports_joint(joint: &GenericJoint) -> bool {
     let coupled = joint.coupled_axes;
-    coupled.is_empty() || coupled == JointAxesMask::LIN_AXES
+    !joint.staged && (coupled.is_empty() || coupled == JointAxesMask::LIN_AXES)
 }
 
 /// Working memory of the grouped solver.
@@ -83,7 +84,7 @@ pub(crate) struct GroupedSolver {
     jointed: Vec<bool>,
     /// Islands of the staged solver, with their contacts and joints.
     foreign: Vec<bool>,
-    rest_bodies: usize,
+    rest_bodies: Vec<RigidBodyHandle>,
     rest_contacts: SolverContactGraph,
     rest_joints: Vec<JointIndex>,
     used: usize,
@@ -102,7 +103,7 @@ impl Default for GroupedSolver {
             group_of: Vec::new(),
             jointed: Vec::new(),
             foreign: Vec::new(),
-            rest_bodies: 0,
+            rest_bodies: Vec::new(),
             rest_contacts: SolverContactGraph::new(),
             rest_joints: Vec::new(),
             used: 0,
@@ -112,7 +113,7 @@ impl Default for GroupedSolver {
 
 impl GroupedSolver {
     /// Shares the awake bodies out, reads and solves their groups. Whole islands with something this
-    /// solver does not know (soft bodies, multibodies, cone joints) are left aside, for the staged
+    /// solver does not know (soft bodies, multibodies, cone joints, muscles) are left aside, for the staged
     /// solver: see [`Self::rest`]. The results wait for [`Self::commit`].
     pub(crate) fn solve(
         &mut self,
@@ -145,7 +146,7 @@ impl GroupedSolver {
 
     /// The contacts and joints left to the staged solver, if any body needs it.
     pub(crate) fn rest(&self) -> Option<(&SolverContactGraph, &[JointIndex])> {
-        (self.rest_bodies > 0).then_some((&self.rest_contacts, &self.rest_joints))
+        (!self.rest_bodies.is_empty()).then_some((&self.rest_contacts, &self.rest_joints))
     }
 
     /// Writes the results back; returns whether a body moves fast enough for the continuous
@@ -157,6 +158,9 @@ impl GroupedSolver {
         store: &ManifoldStore,
         joints: &mut [JointGraphEdge],
     ) -> bool {
+        for handle in &self.rest_bodies {
+            bodies.index_mut_internal(*handle).ccd.contacts_held = false;
+        }
         let joints = Joints(joints.as_mut_ptr(), joints.len());
         let any_fast = AtomicBool::new(false);
         let bodies = AtomicPtr::new(bodies as *mut RigidBodySet);
@@ -298,13 +302,13 @@ impl GroupedSolver {
             job.joints.clear();
         }
         self.local.clear();
-        self.rest_bodies = 0;
+        self.rest_bodies.clear();
         for (handle, island) in awake.iter().zip(&self.island_of) {
             let Some(job) = self
                 .jobs
                 .get_mut(self.group_of[*island as usize] as usize)
             else {
-                self.rest_bodies += 1;
+                self.rest_bodies.push(*handle);
                 self.local.push(0);
                 continue;
             };
@@ -327,7 +331,7 @@ impl GroupedSolver {
                 None => self.rest_joints.push(*index),
             }
         }
-        if self.rest_bodies > 0 {
+        if !self.rest_bodies.is_empty() {
             self.rest_contacts.empty();
             let mut owners = self.owners.iter();
             for (color, bucket) in graph.buckets() {
@@ -627,6 +631,7 @@ fn write_body(
         rb.mprops.max_extent(),
     );
     rb.ccd.ccd_active = fast;
+    rb.ccd.contacts_held = true;
     fast
 }
 

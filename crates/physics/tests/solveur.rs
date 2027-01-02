@@ -10,8 +10,8 @@ use se_ecs::Transform3d;
 use se_physics::load::{LoadScene, run};
 use se_physics::reference::{self, ReferenceMatter};
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, Joint3d, JointKind, Joints3d, Physics3dConfig,
-    PhysicsBudget, RigidBody3d, SolverKind, install_physics3d,
+    BodyKind, Collider3d, ColliderShape3d, Joint3d, JointKind, Joints3d, Physics3d,
+    Physics3dConfig, PhysicsBudget, RigidBody3d, SolverKind, install_physics3d,
 };
 
 fn simple(threads: usize) -> Physics3dConfig {
@@ -83,6 +83,55 @@ fn a_crowd_is_the_same_on_any_number_of_threads() {
             assert_eq!(many, one, "{active} actifs, {n} fils");
         }
     }
+}
+
+/// Sans choix, le solveur maison prend les foules en plusieurs groupes, Rapier le reste.
+#[test]
+fn the_project_default_takes_the_faster_solver() {
+    let play = |active: usize, solver: SolverKind| {
+        let scene = LoadScene {
+            bodies: active,
+            active,
+            warmup: 10,
+            ticks: 10,
+            sounds: false,
+        };
+        let config = Physics3dConfig {
+            solver,
+            ..Physics3dConfig::default()
+        };
+        run(&scene, &config).fingerprint
+    };
+    assert_eq!(Physics3dConfig::default().solver, SolverKind::Auto);
+    let crowd = play(1600, SolverKind::Auto);
+    assert_eq!(crowd, play(1600, SolverKind::Simple), "foule");
+    assert_ne!(crowd, play(1600, SolverKind::Rapier), "foule");
+    let few = play(600, SolverKind::Auto);
+    assert_eq!(few, play(600, SolverKind::Rapier), "peu d'objets");
+
+    // Autant d'objets, en un seul tas : un groupe ne se partage pas entre les fils.
+    let heap = |solver: SolverKind| {
+        let mut engine = Engine::new(20.0).unwrap();
+        let config = Physics3dConfig {
+            solver,
+            ..Physics3dConfig::default()
+        };
+        install_physics3d(&mut engine, config).unwrap();
+        floor(&mut engine);
+        for i in 0..1600u64 {
+            let (x, y, z) = (i % 20, i / 400, i / 20 % 20);
+            let at = Vec3::new(x as f32 * 0.5, 0.25 + y as f32 * 0.5, z as f32 * 0.5);
+            let half_extents = Vec3::splat(0.25);
+            let free = RigidBody3d::new(BodyKind::Dynamic);
+            let shape = ColliderShape3d::Box { half_extents };
+            spawn(&mut engine, 10 + i, at, free, shape);
+        }
+        engine.run_ticks(6);
+        no_fault(&engine);
+        engine.world.resource::<Physics3d>().stats().own_solver
+    };
+    assert!(!heap(SolverKind::Auto));
+    assert!(heap(SolverKind::Simple));
 }
 
 /// Des chaînes qui tombent dans des caisses et des boules : articulations et contacts ensemble.
@@ -174,7 +223,7 @@ fn a_scene_picks_its_solver_and_may_change_it_while_running() {
         scene_to_string(&mut engine.world, &engine.registry).unwrap()
     };
     let rapier = play(Some(SolverKind::Rapier), false);
-    assert_eq!(play(None, false), rapier, "sans choix, celui du projet");
+    assert_eq!(play(None, false), rapier, "sans choix, peu d'objets");
     assert_ne!(play(Some(SolverKind::Simple), false), rapier);
     play(Some(SolverKind::Simple), true);
 }
@@ -214,4 +263,42 @@ fn balls_roll_at_their_height_in_a_crowd() {
         .map(|b| b.velocity.x)
         .fold(f32::MAX, f32::min);
     assert!(slowest > 0.95 * speed, "{slowest} m/s");
+}
+
+/// Une plaque à huit coins se pose à plat : les contacts voient tous ses coins. Avec les quatre
+/// premiers seulement, son centre n'était pas porté et elle basculait sans fin.
+#[test]
+fn a_plate_with_eight_corners_lies_flat() {
+    for solver in [SolverKind::Simple, SolverKind::Rapier] {
+        let mut engine = Engine::new(20.0).unwrap();
+        let config = Physics3dConfig {
+            solver,
+            ..Physics3dConfig::default()
+        };
+        install_physics3d(&mut engine, config).unwrap();
+        floor(&mut engine);
+        let points: Vec<Vec3> = (0..16)
+            .map(|i| {
+                let angle = (i / 2) as f32 * std::f32::consts::FRAC_PI_4;
+                let y = if i % 2 == 0 { -0.05 } else { 0.05 };
+                Vec3::new(angle.cos(), y, angle.sin())
+            })
+            .collect();
+        let shape = ColliderShape3d::Convex {
+            points: points.into(),
+        };
+        let free = RigidBody3d::new(BodyKind::Dynamic);
+        spawn(&mut engine, 10, Vec3::new(0.0, 0.06, 0.0), free, shape);
+        let mut lowest = f32::MAX;
+        for _ in 0..60 {
+            engine.run_ticks(1);
+            lowest = lowest.min(lowest_and_fastest(&mut engine).0);
+        }
+        let (high, fast) = lowest_and_fastest(&mut engine);
+        assert!(
+            lowest > 0.045 && (high - 0.05).abs() < 0.005 && fast < 0.01,
+            "{solver:?} : au plus bas {lowest} m, puis {high} m et {fast} m/s"
+        );
+        no_fault(&engine);
+    }
 }

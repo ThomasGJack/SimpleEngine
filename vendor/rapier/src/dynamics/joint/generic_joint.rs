@@ -311,6 +311,9 @@ pub struct GenericJoint {
     pub enabled: JointEnabled,
     /// User-defined data associated to this joint.
     pub user_data: u128,
+    /// SimpleEngine (phase 174): the motors of this joint were tuned with the staged solver. The
+    /// island it belongs to stays there when the grouped solver is on.
+    pub staged: bool,
 }
 
 impl Default for GenericJoint {
@@ -328,6 +331,7 @@ impl Default for GenericJoint {
             contacts_enabled: true,
             enabled: JointEnabled::Enabled,
             user_data: 0,
+            staged: false,
         }
     }
 }
@@ -849,6 +853,13 @@ impl GenericJointBuilder {
     /// An arbitrary user-defined 128-bit integer associated to the joints built by this builder.
     pub fn user_data(mut self, data: u128) -> Self {
         self.0.user_data = data;
+        self
+    }
+
+    /// Keeps the island of this joint on the staged solver (see [`GenericJoint::staged`]).
+    #[must_use]
+    pub fn staged(mut self) -> Self {
+        self.0.staged = true;
         self
     }
 
