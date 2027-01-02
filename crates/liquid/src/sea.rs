@@ -417,7 +417,9 @@ fn solve(seen: &Seabed, scenery: &[(Bounds, Scenery3d)]) -> Option<Coast> {
     let (cell, _, found) = survey(low, high, COARSE, FINEST);
     let step = f64::from(cell);
     let mut near: Option<(DVec2, DVec2)> = None;
-    let mut wet = false;
+    // Une île dont tout le dessus est au sec arrête les vagues aussi bien qu'une plage, même posée
+    // pile au niveau de la mer ; un pont au-dessus de l'eau, non.
+    let mut wet = scenery.iter().any(|(b, _)| b.min.y < level);
     for (z, row) in found.iter().enumerate() {
         for (x, top) in row.iter().enumerate() {
             let Some(top) = top.filter(|t| (level - DEEP..level + DRY).contains(t)) else {

@@ -35,6 +35,10 @@ const TONGUE: f32 = 0.15;
 /// Distance (m) sur le sable au bout de laquelle une vague s'épuise. La loi de montée fixe déjà sa
 /// hauteur : ceci n'éteint que ce qui irait bien plus loin.
 const SPENT: f32 = 200.0;
+/// Même distance (m) sur un sol sec et plat : rien ne fait redescendre l'eau, elle s'y étale.
+const SPREAD: f32 = 8.0;
+/// Pentes entre lesquelles un sol sec passe du plat à la plage.
+const FLAT: [f32; 2] = [0.002, 0.01];
 /// Bande du bord de la carte où elle rejoint le large.
 const MARGIN: f32 = 0.06;
 /// Vague la plus renforcée qu'on garde.
@@ -311,6 +315,7 @@ impl CoastPlan {
                 direction[i] = gradient(&psi, (w, h), (i % w, i / w), NEVER).normalize_or_zero();
             }
         }
+        let spent: Vec<f32> = (0..w * h).map(|i| self.spent(i % w, i / w)).collect();
         for turn in 0..8 {
             let (fx, fz) = match turn % 4 {
                 0 => (first[0], first[1]),
@@ -351,8 +356,8 @@ impl CoastPlan {
                     face((z > 0).then(|| i - w), Vec2::NEG_Y);
                     face((z + 1 < h).then(|| i + w), Vec2::Y);
                     let mut next = come / leave.max(0.2);
-                    if self.depth[i] < 0.0 {
-                        next *= (-self.cell / SPENT).exp();
+                    if self.depth[i] <= 0.0 {
+                        next *= (-self.cell / spent[i]).exp();
                     }
                     flux[i] = next.min(deep_speed * 40.0);
                 }
@@ -373,6 +378,26 @@ impl CoastPlan {
             .map(|i| (flux[i] / laws[i].1.max(0.1)).sqrt().min(STRONGEST))
             .collect();
         Path { late, gain }
+    }
+
+    /// Distance (m) au bout de laquelle une vague s'épuise sur ce sol, s'il est sec.
+    fn spent(&self, x: usize, z: usize) -> f32 {
+        let [w, h] = self.size;
+        let here = self.depth[z * w + x];
+        if here > 0.0 {
+            return SPENT;
+        }
+        let near = [
+            (x.saturating_sub(1), z),
+            ((x + 1).min(w - 1), z),
+            (x, z.saturating_sub(1)),
+            (x, (z + 1).min(h - 1)),
+        ];
+        let steep = (near.into_iter())
+            .map(|(x, z)| (self.depth[z * w + x] - here).abs() / self.cell)
+            .fold(0.0, f32::max);
+        let t = ((steep - FLAT[0]) / (FLAT[1] - FLAT[0])).clamp(0.0, 1.0);
+        SPREAD + (SPENT - SPREAD) * t
     }
 
     /// Sur le sable, l'eau monte et redescend d'un bloc, vagues courtes et longues ensemble : elle
