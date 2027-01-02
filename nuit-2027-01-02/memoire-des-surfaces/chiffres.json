@@ -1,0 +1,1458 @@
+{
+ "piste": "memoire-des-surfaces",
+ "titre": "Mémoire des surfaces : gain maximal possible",
+ "versions": {
+  "essai": "9be293f29bbf1ee844fff1bf10bf63780e288e00"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "ville-plafond-tout": {
+   "image (ms)": {
+    "mediane": 21.634999999999998,
+    "min": 21.59,
+    "max": 21.68,
+    "passages": 2
+   },
+   "pire image (ms)": {
+    "mediane": 36.8,
+    "min": 36.6,
+    "max": 37.0,
+    "passages": 2
+   }
+  },
+  "ville-plafond-soleil": {
+   "image (ms)": {
+    "mediane": 24.555,
+    "min": 24.42,
+    "max": 24.69,
+    "passages": 2
+   },
+   "pire image (ms)": {
+    "mediane": 67.5,
+    "min": 40.3,
+    "max": 94.7,
+    "passages": 2
+   }
+  },
+  "ville-plafond-lumiere": {
+   "image (ms)": {
+    "mediane": 24.4,
+    "min": 24.39,
+    "max": 24.41,
+    "passages": 2
+   },
+   "pire image (ms)": {
+    "mediane": 41.650000000000006,
+    "min": 40.2,
+    "max": 43.1,
+    "passages": 2
+   }
+  },
+  "ville-avec": {
+   "image (ms)": {
+    "mediane": 29.494999999999997,
+    "min": 29.4,
+    "max": 29.59,
+    "passages": 2
+   },
+   "pire image (ms)": {
+    "mediane": 45.099999999999994,
+    "min": 43.9,
+    "max": 46.3,
+    "passages": 2
+   }
+  },
+  "ville-sans": {
+   "image (ms)": {
+    "mediane": 29.34,
+    "min": 29.29,
+    "max": 29.39,
+    "passages": 2
+   },
+   "pire image (ms)": {
+    "mediane": 44.8,
+    "min": 44.5,
+    "max": 45.1,
+    "passages": 2
+   }
+  },
+  "lac-plafond-tout": {
+   "carte graphique (ms)": {
+    "mediane": 8.555,
+    "min": 8.55,
+    "max": 8.56,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 7.605,
+    "min": 7.58,
+    "max": 7.63,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 0.6555,
+    "min": 0.653,
+    "max": 0.658,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 2
+   }
+  },
+  "lac-plafond-soleil": {
+   "carte graphique (ms)": {
+    "mediane": 9.059999999999999,
+    "min": 9.04,
+    "max": 9.08,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 7.960000000000001,
+    "min": 7.94,
+    "max": 7.98,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 0.8505,
+    "min": 0.835,
+    "max": 0.866,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 2
+   }
+  },
+  "lac-plafond-lumiere": {
+   "carte graphique (ms)": {
+    "mediane": 9.145,
+    "min": 9.13,
+    "max": 9.16,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 8.035,
+    "min": 7.99,
+    "max": 8.08,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 0.9265000000000001,
+    "min": 0.922,
+    "max": 0.931,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 2
+   }
+  },
+  "lac-avec": {
+   "carte graphique (ms)": {
+    "mediane": 9.375,
+    "min": 9.37,
+    "max": 9.38,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 8.03,
+    "min": 8.02,
+    "max": 8.04,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 1.1524999999999999,
+    "min": 1.127,
+    "max": 1.178,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 67.0,
+    "min": 67.0,
+    "max": 67.0,
+    "passages": 2
+   }
+  },
+  "lac-sans": {
+   "carte graphique (ms)": {
+    "mediane": 9.305,
+    "min": 9.27,
+    "max": 9.34,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 8.045,
+    "min": 8.04,
+    "max": 8.05,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 1.1179999999999999,
+    "min": 1.115,
+    "max": 1.121,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 2
+   }
+  },
+  "course-plafond-tout": {
+   "carte graphique (ms)": {
+    "mediane": 6.285,
+    "min": 6.28,
+    "max": 6.29,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 3.99,
+    "min": 3.98,
+    "max": 4.0,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 1.206,
+    "min": 1.203,
+    "max": 1.209,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 2
+   }
+  },
+  "course-plafond-soleil": {
+   "carte graphique (ms)": {
+    "mediane": 7.805,
+    "min": 7.79,
+    "max": 7.82,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 3.99,
+    "min": 3.98,
+    "max": 4.0,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 1.5955,
+    "min": 1.585,
+    "max": 1.606,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 2
+   }
+  },
+  "course-plafond-lumiere": {
+   "carte graphique (ms)": {
+    "mediane": 8.525,
+    "min": 8.5,
+    "max": 8.55,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 3.995,
+    "min": 3.99,
+    "max": 4.0,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 2.3505000000000003,
+    "min": 2.339,
+    "max": 2.362,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 2
+   }
+  },
+  "course-avec": {
+   "carte graphique (ms)": {
+    "mediane": 9.38,
+    "min": 9.38,
+    "max": 9.38,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 4.005,
+    "min": 3.95,
+    "max": 4.06,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 3.1775,
+    "min": 3.175,
+    "max": 3.18,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 60.0,
+    "min": 60.0,
+    "max": 60.0,
+    "passages": 2
+   }
+  },
+  "course-sans": {
+   "carte graphique (ms)": {
+    "mediane": 9.125,
+    "min": 9.1,
+    "max": 9.15,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 4.01,
+    "min": 3.98,
+    "max": 4.04,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 2.9055,
+    "min": 2.892,
+    "max": 2.919,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 2
+   }
+  },
+  "parking-plafond-tout": {
+   "carte graphique (ms)": {
+    "mediane": 7.32,
+    "min": 7.29,
+    "max": 7.35,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 6.175,
+    "min": 6.1,
+    "max": 6.25,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 1.0615,
+    "min": 1.06,
+    "max": 1.063,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 2
+   }
+  },
+  "parking-plafond-soleil": {
+   "carte graphique (ms)": {
+    "mediane": 9.344999999999999,
+    "min": 9.29,
+    "max": 9.4,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 7.035,
+    "min": 6.74,
+    "max": 7.33,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 1.7495,
+    "min": 1.735,
+    "max": 1.764,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 2
+   }
+  },
+  "parking-plafond-lumiere": {
+   "carte graphique (ms)": {
+    "mediane": 10.5,
+    "min": 10.5,
+    "max": 10.5,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 6.74,
+    "min": 6.65,
+    "max": 6.83,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 2.9050000000000002,
+    "min": 2.896,
+    "max": 2.914,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 2
+   }
+  },
+  "parking-avec": {
+   "carte graphique (ms)": {
+    "mediane": 17.865,
+    "min": 17.83,
+    "max": 17.9,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 7.23,
+    "min": 7.16,
+    "max": 7.3,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 10.307,
+    "min": 10.279,
+    "max": 10.335,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 53.0,
+    "min": 53.0,
+    "max": 53.0,
+    "passages": 2
+   }
+  },
+  "parking-sans": {
+   "carte graphique (ms)": {
+    "mediane": 17.759999999999998,
+    "min": 17.73,
+    "max": 17.79,
+    "passages": 2
+   },
+   "processeur (ms)": {
+    "mediane": 7.3,
+    "min": 7.29,
+    "max": 7.31,
+    "passages": 2
+   },
+   "scène (ms)": {
+    "mediane": 10.21,
+    "min": 10.172,
+    "max": 10.248,
+    "passages": 2
+   },
+   "surfaces reprises (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 2
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "parking-sans",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 17.78,
+    "processeur (ms)": 7.35,
+    "scène (ms)": 10.227,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 59.1
+  },
+  {
+   "mesure": "parking-avec",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 17.87,
+    "processeur (ms)": 7.06,
+    "scène (ms)": 10.3,
+    "surfaces reprises (%)": 53.0
+   },
+   "secondes": 55.5
+  },
+  {
+   "mesure": "parking-plafond-lumiere",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 10.57,
+    "processeur (ms)": 6.69,
+    "scène (ms)": 2.942,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 50.4
+  },
+  {
+   "mesure": "parking-plafond-soleil",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.29,
+    "processeur (ms)": 6.56,
+    "scène (ms)": 1.728,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 51.1
+  },
+  {
+   "mesure": "parking-plafond-tout",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.34,
+    "processeur (ms)": 6.23,
+    "scène (ms)": 1.06,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 48.9
+  },
+  {
+   "mesure": "course-sans",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 62 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.1,
+    "processeur (ms)": 4.03,
+    "scène (ms)": 2.893,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 30.9
+  },
+  {
+   "mesure": "course-avec",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.35,
+    "processeur (ms)": 4.03,
+    "scène (ms)": 3.161,
+    "surfaces reprises (%)": 60.0
+   },
+   "secondes": 30.9
+  },
+  {
+   "mesure": "course-plafond-lumiere",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 8.54,
+    "processeur (ms)": 4.0,
+    "scène (ms)": 2.353,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 29.0
+  },
+  {
+   "mesure": "course-plafond-soleil",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2868 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.81,
+    "processeur (ms)": 3.97,
+    "scène (ms)": 1.591,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 29.0
+  },
+  {
+   "mesure": "course-plafond-tout",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.38,
+    "processeur (ms)": 3.98,
+    "scène (ms)": 1.272,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 29.1
+  },
+  {
+   "mesure": "lac-sans",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.31,
+    "processeur (ms)": 7.91,
+    "scène (ms)": 1.082,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "lac-avec",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.37,
+    "processeur (ms)": 7.98,
+    "scène (ms)": 1.177,
+    "surfaces reprises (%)": 67.0
+   },
+   "secondes": 20.1
+  },
+  {
+   "mesure": "lac-plafond-lumiere",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.17,
+    "processeur (ms)": 7.99,
+    "scène (ms)": 0.957,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 20.3
+  },
+  {
+   "mesure": "lac-plafond-soleil",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.15,
+    "processeur (ms)": 7.93,
+    "scène (ms)": 0.877,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "lac-plafond-tout",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 59 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 8.59,
+    "processeur (ms)": 7.62,
+    "scène (ms)": 0.66,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 17.3
+  },
+  {
+   "mesure": "ville-sans",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 29.16,
+    "pire image (ms)": 44.4
+   },
+   "secondes": 26.6
+  },
+  {
+   "mesure": "ville-avec",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 29.51,
+    "pire image (ms)": 46.0
+   },
+   "secondes": 25.7
+  },
+  {
+   "mesure": "ville-plafond-lumiere",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2820 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 24.76,
+    "pire image (ms)": 93.3
+   },
+   "secondes": 23.0
+  },
+  {
+   "mesure": "ville-plafond-soleil",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2805 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 24.41,
+    "pire image (ms)": 39.5
+   },
+   "secondes": 22.9
+  },
+  {
+   "mesure": "ville-plafond-tout",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2782 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.43,
+    "pire image (ms)": 35.8
+   },
+   "secondes": 22.8
+  },
+  {
+   "mesure": "ville-plafond-tout",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 44% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2385 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.69,
+    "pire image (ms)": 36.1
+   },
+   "secondes": 22.9
+  },
+  {
+   "mesure": "ville-plafond-tout",
+   "passage": 1,
+   "essai": 1,
+   "fausse": "mémoire de la carte ralentie pendant 14% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2752 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.69,
+    "pire image (ms)": 38.4
+   },
+   "secondes": 23.0
+  },
+  {
+   "mesure": "ville-plafond-tout",
+   "passage": 1,
+   "essai": 2,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2715 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.68,
+    "pire image (ms)": 36.6
+   },
+   "secondes": 22.9
+  },
+  {
+   "mesure": "ville-plafond-soleil",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 24.42,
+    "pire image (ms)": 40.3
+   },
+   "secondes": 22.9
+  },
+  {
+   "mesure": "ville-plafond-lumiere",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 24.41,
+    "pire image (ms)": 43.1
+   },
+   "secondes": 22.9
+  },
+  {
+   "mesure": "ville-avec",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 29.59,
+    "pire image (ms)": 46.3
+   },
+   "secondes": 25.9
+  },
+  {
+   "mesure": "ville-sans",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 29.39,
+    "pire image (ms)": 44.5
+   },
+   "secondes": 25.7
+  },
+  {
+   "mesure": "lac-plafond-tout",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 59 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 8.56,
+    "processeur (ms)": 7.63,
+    "scène (ms)": 0.653,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 17.3
+  },
+  {
+   "mesure": "lac-plafond-soleil",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.08,
+    "processeur (ms)": 7.98,
+    "scène (ms)": 0.866,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 20.0
+  },
+  {
+   "mesure": "lac-plafond-lumiere",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.16,
+    "processeur (ms)": 8.08,
+    "scène (ms)": 0.931,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "lac-avec",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.38,
+    "processeur (ms)": 8.02,
+    "scène (ms)": 1.178,
+    "surfaces reprises (%)": 67.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "lac-sans",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.27,
+    "processeur (ms)": 8.05,
+    "scène (ms)": 1.115,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 20.4
+  },
+  {
+   "mesure": "course-plafond-tout",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.29,
+    "processeur (ms)": 4.0,
+    "scène (ms)": 1.209,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 29.3
+  },
+  {
+   "mesure": "course-plafond-soleil",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.79,
+    "processeur (ms)": 3.98,
+    "scène (ms)": 1.585,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 29.1
+  },
+  {
+   "mesure": "course-plafond-lumiere",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 8.55,
+    "processeur (ms)": 4.0,
+    "scène (ms)": 2.362,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 29.2
+  },
+  {
+   "mesure": "course-avec",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.38,
+    "processeur (ms)": 4.06,
+    "scène (ms)": 3.175,
+    "surfaces reprises (%)": 60.0
+   },
+   "secondes": 31.2
+  },
+  {
+   "mesure": "course-sans",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.1,
+    "processeur (ms)": 4.04,
+    "scène (ms)": 2.892,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 31.2
+  },
+  {
+   "mesure": "parking-plafond-tout",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.29,
+    "processeur (ms)": 6.25,
+    "scène (ms)": 1.06,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 47.9
+  },
+  {
+   "mesure": "parking-plafond-soleil",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.29,
+    "processeur (ms)": 6.74,
+    "scène (ms)": 1.735,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 50.8
+  },
+  {
+   "mesure": "parking-plafond-lumiere",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 10.5,
+    "processeur (ms)": 6.83,
+    "scène (ms)": 2.896,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 51.2
+  },
+  {
+   "mesure": "parking-avec",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 17.9,
+    "processeur (ms)": 7.16,
+    "scène (ms)": 10.335,
+    "surfaces reprises (%)": 53.0
+   },
+   "secondes": 56.3
+  },
+  {
+   "mesure": "parking-sans",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 17.73,
+    "processeur (ms)": 7.29,
+    "scène (ms)": 10.172,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 56.9
+  },
+  {
+   "mesure": "parking-sans",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 17.79,
+    "processeur (ms)": 7.31,
+    "scène (ms)": 10.248,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 56.5
+  },
+  {
+   "mesure": "parking-avec",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 17.83,
+    "processeur (ms)": 7.3,
+    "scène (ms)": 10.279,
+    "surfaces reprises (%)": 53.0
+   },
+   "secondes": 56.6
+  },
+  {
+   "mesure": "parking-plafond-lumiere",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 10.5,
+    "processeur (ms)": 6.65,
+    "scène (ms)": 2.914,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 51.2
+  },
+  {
+   "mesure": "parking-plafond-soleil",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.4,
+    "processeur (ms)": 7.33,
+    "scène (ms)": 1.764,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 52.1
+  },
+  {
+   "mesure": "parking-plafond-tout",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.35,
+    "processeur (ms)": 6.1,
+    "scène (ms)": 1.063,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 49.2
+  },
+  {
+   "mesure": "course-sans",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 59 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.15,
+    "processeur (ms)": 3.98,
+    "scène (ms)": 2.919,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 31.0
+  },
+  {
+   "mesure": "course-avec",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.38,
+    "processeur (ms)": 3.95,
+    "scène (ms)": 3.18,
+    "surfaces reprises (%)": 60.0
+   },
+   "secondes": 30.9
+  },
+  {
+   "mesure": "course-plafond-lumiere",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 8.5,
+    "processeur (ms)": 3.99,
+    "scène (ms)": 2.339,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 29.0
+  },
+  {
+   "mesure": "course-plafond-soleil",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2868 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.82,
+    "processeur (ms)": 4.0,
+    "scène (ms)": 1.606,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 29.0
+  },
+  {
+   "mesure": "course-plafond-tout",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.28,
+    "processeur (ms)": 3.98,
+    "scène (ms)": 1.203,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 29.1
+  },
+  {
+   "mesure": "lac-sans",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.34,
+    "processeur (ms)": 8.04,
+    "scène (ms)": 1.121,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 20.0
+  },
+  {
+   "mesure": "lac-avec",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.37,
+    "processeur (ms)": 8.04,
+    "scène (ms)": 1.127,
+    "surfaces reprises (%)": 67.0
+   },
+   "secondes": 20.1
+  },
+  {
+   "mesure": "lac-plafond-lumiere",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.13,
+    "processeur (ms)": 7.99,
+    "scène (ms)": 0.922,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 20.0
+  },
+  {
+   "mesure": "lac-plafond-soleil",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.04,
+    "processeur (ms)": 7.94,
+    "scène (ms)": 0.835,
+    "surfaces reprises (%)": 100.0
+   },
+   "secondes": 19.9
+  },
+  {
+   "mesure": "lac-plafond-tout",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 61 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 8.55,
+    "processeur (ms)": 7.58,
+    "scène (ms)": 0.658,
+    "surfaces reprises (%)": 0.0
+   },
+   "secondes": 19.6
+  },
+  {
+   "mesure": "ville-sans",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 29.29,
+    "pire image (ms)": 45.1
+   },
+   "secondes": 26.0
+  },
+  {
+   "mesure": "ville-avec",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 29.4,
+    "pire image (ms)": 43.9
+   },
+   "secondes": 25.6
+  },
+  {
+   "mesure": "ville-plafond-lumiere",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2831 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 24.39,
+    "pire image (ms)": 40.2
+   },
+   "secondes": 23.1
+  },
+  {
+   "mesure": "ville-plafond-soleil",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 24.69,
+    "pire image (ms)": 94.7
+   },
+   "secondes": 23.0
+  },
+  {
+   "mesure": "ville-plafond-tout",
+   "passage": 2,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 12% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2614 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.62,
+    "pire image (ms)": 37.1
+   },
+   "secondes": 22.9
+  },
+  {
+   "mesure": "ville-plafond-tout",
+   "passage": 2,
+   "essai": 1,
+   "fausse": "mémoire de la carte ralentie pendant 12% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2778 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.61,
+    "pire image (ms)": 36.3
+   },
+   "secondes": 22.8
+  },
+  {
+   "mesure": "ville-plafond-tout",
+   "passage": 2,
+   "essai": 2,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2411 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.59,
+    "pire image (ms)": 37.0
+   },
+   "secondes": 22.8
+  }
+ ]
+}
