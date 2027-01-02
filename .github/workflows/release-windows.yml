@@ -21,12 +21,12 @@ on:
         description: "Avec « installeur » : machine qui compile ; se-interne = PC fixe, vide = GitHub"
         type: string
         default: ""
-  # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
+  # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main) : il ne contient
+  # que les dépendances, inutile de le refaire tant qu'elles ne changent pas.
   push:
     branches: [main]
     paths:
       - "Cargo.lock"
-      - "crates/**"
       - ".github/workflows/release-windows.yml"
   pull_request:
     branches: [main]
@@ -40,8 +40,33 @@ on:
       - ".github/workflows/release-windows.yml"
 
 jobs:
+  deja-construit:
+    # Lancé à la main en même temps que la suite de la PR, sur le même contenu : inutile de
+    # recommencer quand la PR devient prête.
+    name: Contenu déjà construit
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      oui: ${{ steps.compare.outputs.oui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-deja-teste.sh release-windows.yml
+
   build:
-    if: ${{ !inputs.ville_rp && !inputs.installeur && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: deja-construit
+    if: >-
+      ${{ !cancelled() && needs.deja-construit.outputs.oui != 'true' && !inputs.ville_rp && !inputs.installeur
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
