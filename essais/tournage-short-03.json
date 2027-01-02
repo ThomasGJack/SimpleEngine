@@ -1,0 +1,261 @@
+{
+ "titre": "Films du short 0.3 en vrai 60 images par seconde",
+ "versions": {
+  "short": "fef0838bd313541801b95c7442e3c19bbdd16b0a"
+ },
+ "cibles": [
+  "client/tournage",
+  "client/mecanique",
+  "client/emotions",
+  "editor/tournage_editeur"
+ ],
+ "qualite": true,
+ "mesures": [
+  {
+   "nom": "rouille-essai",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/rouille.json",
+    "{sortie}/rouille-essai"
+   ],
+   "env": {
+    "FRAMES": "2"
+   },
+   "carte": false,
+   "chiffres": {
+    "une image filmée (s)": "film rouille : .* ([\\d.]+) s par image"
+   }
+  }
+ ],
+ "images": [
+  {
+   "nom": "coupe",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/coupe.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "lac",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/lac.json",
+    "{images}"
+   ],
+   "delai": 5400,
+   "env": {
+    "FILM_LIEU": "demos/lac-de-montagne"
+   }
+  },
+  {
+   "nom": "riviere",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/riviere.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "arbres",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/arbres.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "mer",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/mer.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "voilier",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/voilier.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "cerfs",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/cerfs.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "nuee",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/nuee.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "creatures",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/creatures.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "neige",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/neige.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "sable",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/sable.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "choc",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/choc.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "pluie",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/pluie.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "rouille",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/rouille.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "break",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/break.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "feu",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/feu.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "caisse",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/caisse.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "tenues",
+   "version": "short",
+   "banc": "tournage",
+   "args": [
+    "tools/tournage/tenues.json",
+    "{images}"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "mecanique",
+   "version": "short",
+   "banc": "mecanique",
+   "args": [
+    "--images",
+    "tools/tournage/mecanique.json",
+    "{images}",
+    "1296x1080"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "visage",
+   "version": "short",
+   "banc": "emotions",
+   "args": [
+    "--out",
+    "{images}",
+    "--who",
+    "femme noire de 30 ans aux longs cheveux noirs",
+    "--size",
+    "1296",
+    "1080",
+    "--fps",
+    "60",
+    "--say",
+    "Oh, c'est toi ? Je suis tellement contente de te voir !",
+    "--lang",
+    "fr",
+    "--play",
+    "surprise puis joie"
+   ],
+   "delai": 5400
+  },
+  {
+   "nom": "editeur",
+   "version": "short",
+   "banc": "tournage_editeur",
+   "args": [
+    "{images}"
+   ],
+   "delai": 5400
+  }
+ ],
+ "passages": 1
+}
