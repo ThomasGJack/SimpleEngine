@@ -1,0 +1,11 @@
+{
+ "piste": "lueur-rayons-utiles-eclair",
+ "titre": "Lueur : plus de rayons lancés pour rien en qualité moyenne",
+ "versions": {
+  "avant": "13cdff1aa2cf6caa4e60f87a52661e350e037cfa",
+  "apres": "9f30a1c669391d979680b85c1148a898e14ffe4b"
+ },
+ "etat": "interrompu",
+ "mesures": {},
+ "passages": []
+}
