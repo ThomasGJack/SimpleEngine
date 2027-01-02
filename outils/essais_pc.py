@@ -606,7 +606,8 @@ def envoyer(piste, dossier, lot):
     fichiers = sorted((f for f in dossier.iterdir() if f.is_file()), key=lambda f: f.suffix in (".png", ".jpg"))
     for groupe in sorted((dossier / "images").glob("*")):
         toutes = sorted(f for f in groupe.rglob("*") if f.suffix in (".png", ".jpg", ".mp4"))
-        fichiers += toutes if len(toutes) < 3 else [toutes[0], toutes[len(toutes) // 2], toutes[-1]]
+        # Un banc de lumière fait quelques images par scène : toutes servent. Un travelling en fait des dizaines.
+        fichiers += toutes if len(toutes) <= 18 else [toutes[0], toutes[len(toutes) // 2], toutes[-1]]
     total = 0
     for f in fichiers:
         total += f.stat().st_size
@@ -693,7 +694,7 @@ def file():
             subprocess.run(["cmd", "/c", "mklink", "/J", str(LIEN), str(RACINE)], check=True)
         # Ni veille ni écran éteint tant que ce programme tourne ; rien n'est changé dans Windows.
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)
-    rate, debut, ecartees = False, time.time(), set()
+    rate, debut, ecartees, renvoyees = False, time.time(), set(), set()
     while True:
         if pause_demandee():
             print("::warning::file arrêtée : PAUSE demandée (essais/PAUSE)")
@@ -706,6 +707,10 @@ def file():
         if not re.fullmatch(r"[a-z0-9-]+", lot):
             sys.exit("file.json : « lot » en minuscules, chiffres et tirets")
         sorties = RACINE / "sorties" / lot
+        for p in demande.get("renvoyer", []):  # images restées sur le PC, sans rien mesurer
+            if p not in renvoyees and re.fullmatch(r"[a-z0-9-]+", p) and (sorties / p / "chiffres.json").exists():
+                renvoyees.add(p)
+                envoyer(p, sorties / p, lot)
         # Tous les essais éclair d'abord : ils disent quelles pistes méritent un essai complet.
         prete, tardive, court, attendues = None, None, None, []
         for p in demande["ordre"]:
