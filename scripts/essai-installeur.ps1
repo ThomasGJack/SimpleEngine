@@ -234,7 +234,7 @@ $env:WGPU_BACKEND = "dx12"
 $editor = Start-Process $exe -PassThru
 Start-Sleep 20
 $editor.Refresh()
-Check "sans cette DLL, un message l'explique" ([bool](-not $editor.HasExited -and $editor.MainWindowTitle -eq "SimpleEngine")) $(if ($editor.HasExited) { "fermé sans rien dire" } else { "fenêtre « $($editor.MainWindowTitle) »" })
+Check "sans cette DLL, un message l'explique" ([bool](-not $editor.HasExited -and $editor.MainWindowTitle -like "*démarrage impossible*")) $(if ($editor.HasExited) { "fermé sans rien dire" } else { "fenêtre « $($editor.MainWindowTitle) »" })
 Photo "sans-dxc"
 Close $editor
 $env:WGPU_BACKEND = $null
