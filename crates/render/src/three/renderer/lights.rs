@@ -789,6 +789,9 @@ impl Renderer3d {
         let pool = (frame.water.iter())
             .filter(|w| !w.river)
             .min_by(|a, b| to_camera(a).total_cmp(&to_camera(b)));
+        let drowned = (frame.water.iter())
+            .filter(|w| w.flowing.is_none())
+            .min_by(|a, b| to_camera(a).total_cmp(&to_camera(b)));
         let uniform = LightsUniform {
             sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
             sun_color: (light.color * light.intensity.max(0.0))
@@ -849,6 +852,8 @@ impl Renderer3d {
                     .extend(POOL_ALBEDO)
                     .to_array()
             }),
+            drowned: drowned.map_or([0.0; 4], |w| [w.center.x, w.center.z, w.center.y, 1.0]),
+            drowned_half: drowned.map_or([0.0; 4], |w| [w.size.x * 0.5, w.size.y * 0.5, 0.0, 0.0]),
         };
         LightingPlan {
             uniform,
