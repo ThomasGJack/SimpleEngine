@@ -489,6 +489,26 @@ impl CommandHistory {
         self.undo.back().map(|d| d.serial)
     }
 
+    /// Numéro que prendra la prochaine commande.
+    #[must_use]
+    pub fn next_serial(&self) -> u64 {
+        self.next_serial
+    }
+
+    /// Commandes sur le monde passées depuis `serial` ([`Self::next_serial`]), dans l'ordre et
+    /// sans celles qui ont été annulées. Les écritures de fichiers n'y sont pas.
+    pub fn done_since(&self, serial: u64) -> impl Iterator<Item = AppliedCommand> + '_ {
+        self.undo
+            .iter()
+            .filter(move |d| d.serial >= serial && touches_world(&d.command))
+            .map(|d| AppliedCommand {
+                command: d.command.clone(),
+                inverse: d.inverse.clone(),
+                source: d.source.clone(),
+                serial: d.serial,
+            })
+    }
+
     /// `true` si la commande `serial` ([`Self::last_serial`]) est annulée et peut encore être
     /// rétablie.
     #[must_use]

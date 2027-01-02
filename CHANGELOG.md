@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Le jeu sur un écran, l'éditeur sur l'autre.** Le nouveau bouton à côté de « Jouer » affiche le jeu dans la scène, à côté d'elle ou dans sa propre fenêtre, ouverte sur le deuxième écran s'il y en a un. F11 pour le plein écran ; l'éditeur retient la place de la fenêtre.
+- **Changer le jeu pendant qu'il tourne.** Déplacer un objet, changer un réglage, ajouter ou supprimer : la partie suit aussitôt. À l'arrêt, l'éditeur liste tes changements et tu choisis ceux à garder, annulables d'un seul Ctrl+Z. Outils MCP `set_game_view`, `list_play_changes`, `keep_play_changes` et `discard_play_changes`.
 - **Boîte noire : « pourquoi mon jeu a ramé ? » (phase 228).** L'éditeur note seul, deux fois par seconde, les FPS, la durée des images, le processeur, la RAM, la carte graphique, les objets et la physique. Une IA relit la partie et répond : RAM pleine au moment où les FPS tombent, carte graphique à sa limite, à-coup et sa cause, mémoire qui monte sans redescendre. Outils MCP `performance_report`, `performance_timeline`, `performance_memory`, `performance_compare`, `performance_recordings`, `performance_record` et `get_hardware`.
 - **Ce qui remplit la mémoire**, par famille puis par fichier : modèles, textures, sons, objets du monde.
 - **Courbes en direct dans le panneau Profileur**, avec les constats de la partie en cours ou de la dernière. Chaque partie est un fichier `.seblackbox` du projet ; les 20 dernières sont gardées.

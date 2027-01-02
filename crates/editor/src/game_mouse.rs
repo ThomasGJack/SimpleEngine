@@ -38,6 +38,12 @@ impl GameMouse {
         self.call_window = true;
     }
 
+    /// La personne elle-même a lancé l'essai, ou joue.
+    #[must_use]
+    pub fn asked(&self) -> bool {
+        self.grip == Grip::Game
+    }
+
     /// Rend la souris et le clavier à l'éditeur, jusqu'au prochain clic dans le jeu.
     pub fn free(&mut self) {
         self.grip = Grip::Editor;

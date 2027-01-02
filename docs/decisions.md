@@ -4483,3 +4483,19 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Valeur absente | Dite « non mesuré » | Certains pilotes ne donnent ni charge ni mémoire vidéo. |
 | Mémoire non nommée | Séparée en deux : ce qu'occupait le moteur à l'ouverture, et « non détaillé », apparu depuis ; le nombre de shaders compilés est donné à côté, sans Mo | La seconde seule peut révéler une fuite. Le pilote ne dit pas ce qu'il garde : compter la montée pendant une compilation attribuait aux shaders ce qui venait des images de travail. |
 | Mémoire vidéo d'une puce intégrée | Comptée aussi dans la mémoire vive | Elle est prise sur la même mémoire, et le système la compte au programme. |
+
+## Le jeu sur un deuxième écran, changements pendant la partie (2 janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Où le jeu s'affiche | Dans la scène (par défaut), à côté, ou dans sa fenêtre | Rien ne change pour qui a un seul écran. Le choix est gardé sur l'ordinateur, pas dans le projet. |
+| Première ouverture de la fenêtre | Agrandie sur l'autre écran s'il existe, sinon décalée devant l'éditeur | C'est l'usage attendu avec deux écrans. Une place sur un écran débranché est oubliée. |
+| Fermer la fenêtre du jeu | Arrête la partie | Un jeu qui continue sans fenêtre perdrait un débutant. |
+| Changements faits pendant la partie | La scène revient à son état de départ, puis une liste propose de garder ou d'abandonner | Un essai ne doit jamais abîmer la scène, et un bon réglage ne doit pas être refait à la main. |
+| Ce qui est gardé | Seulement les champs touchés par la personne, à leur valeur finale, en un seul pas annulable | Ce que la physique ou un script a changé sur le même objet n'est pas un choix de la personne. |
+| Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
+| Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
+| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Gain non mesuré sur la carte du PC fixe. |
+| Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
+| Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
+| Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |

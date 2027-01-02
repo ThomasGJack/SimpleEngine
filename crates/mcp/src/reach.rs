@@ -37,6 +37,22 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("run", "play, start game"),
     ("get_logs", "errors, console, debug output"),
     ("screenshot", "capture image, see the scene"),
+    (
+        "set_game_view",
+        "second monitor, dual screen, game window, play mode view",
+    ),
+    (
+        "list_play_changes",
+        "live edit, play mode changes, tweak while playing",
+    ),
+    (
+        "keep_play_changes",
+        "apply play mode changes, save live edits",
+    ),
+    (
+        "discard_play_changes",
+        "revert play mode changes, drop live edits",
+    ),
     ("press_action", "simulate input, keyboard, play the game"),
     ("record_video", "capture gameplay clip"),
     ("tester_", "automatic playtest, qa bot, find bugs"),
@@ -522,6 +538,10 @@ mod tests {
             "admin_",
             "collab_",
             "team_",
+            "set_game_view",
+            "list_play_changes",
+            "keep_play_changes",
+            "discard_play_changes",
         ];
         let defs = crate::tool_defs();
         for (start, _) in KEYWORDS {

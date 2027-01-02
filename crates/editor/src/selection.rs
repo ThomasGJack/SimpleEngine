@@ -490,7 +490,7 @@ fn shift(components: &mut SerializedComponents, by: DVec3) {
 }
 
 /// Recopie dans `target` les valeurs qui diffèrent entre `before` et `after`.
-fn copy_changes(target: &mut Value, before: &Value, after: &Value) {
+pub(crate) fn copy_changes(target: &mut Value, before: &Value, after: &Value) {
     match (target, before, after) {
         (Value::Object(target), Value::Object(before), Value::Object(after)) => {
             for (key, new) in after {

@@ -15,8 +15,10 @@ use se_mcp::{McpRequest, Permission, ToolContent, ToolDef, ToolHints};
 use serde_json::{Map, Value, json};
 
 use crate::journey::{BUILTIN, Journey, Step};
+use crate::live_edits::ChangeKind;
 use crate::orbit::Side;
 use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
+use crate::play_place::PlayPlace;
 use crate::shot::{ShotSize, Wanted};
 use crate::state::{EditorState, PlayMode, Severity};
 
@@ -745,6 +747,36 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::SET,
         },
         ToolDef {
+            name: "set_game_view",
+            description: "Où le jeu s'affiche quand on le lance dans l'éditeur : here, à la place de la scène (défaut) ; beside, dans un panneau à côté ; window, dans sa propre fenêtre, sur le deuxième écran s'il y en a un. Avec beside et window, la scène reste modifiable pendant que le jeu tourne. S'applique tout de suite si une partie tourne. Sans argument : lit le réglage.",
+            schema: object(json!({
+                "place": { "type": "string", "enum": PlayPlace::CHOICES.map(|c| c.1) }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "list_play_changes",
+            description: "Changements faits à la scène pendant que le jeu tournait (objets déplacés, réglés, ajoutés, supprimés), par la personne ou par toi. stop remet toujours la scène d'avant la partie : ces changements attendent alors keep_play_changes ou discard_play_changes. Ce que le jeu a fait lui-même (chute, script) n'y est pas. Pendant la partie : ce qui attendrait si on l'arrêtait maintenant.",
+            schema: object(json!({})),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "keep_play_changes",
+            description: "Garde dans la scène des changements faits pendant la partie, une fois celle-ci arrêtée (stop) : en une seule annulation (undo). Seuls les champs changés sont repris, pas ce que la physique ou les scripts ont fait bouger. Sans `ids` : tous, ceux de la personne compris.",
+            schema: object(json!({ "ids": change_ids("à garder") })),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
+        },
+        ToolDef {
+            name: "discard_play_changes",
+            description: "Abandonne des changements faits pendant la partie et en attente (list_play_changes). La scène ne change pas. Sans `ids` : tous, ceux de la personne compris ; elle ne pourra plus les garder.",
+            schema: object(json!({ "ids": change_ids("à abandonner") })),
+            permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
+        },
+        ToolDef {
             name: "clear_console",
             description: "Vide la console de l'éditeur (les logs restent lisibles par get_logs).",
             schema: object(json!({})),
@@ -764,6 +796,38 @@ fn ids_schema(mut properties: Value) -> Value {
         "maxItems": 1000
     });
     json!({ "type": "object", "properties": properties, "required": ["ids"] })
+}
+
+fn change_ids(what: &str) -> Value {
+    json!({
+        "type": "array",
+        "items": { "type": "integer", "minimum": 1 },
+        "maxItems": 1000,
+        "description": format!("Numéros `id` rendus par list_play_changes, {what}. Par défaut : tous")
+    })
+}
+
+/// Argument `ids` facultatif des changements d'une partie.
+fn chosen_changes(
+    state: &mut EditorState,
+    args: &Map<String, Value>,
+) -> Result<Vec<EntityId>, String> {
+    let waiting: Vec<EntityId> = state.play_changes().iter().map(|c| c.id).collect();
+    if args.get("ids").is_none_or(Value::is_null) {
+        return Ok(waiting);
+    }
+    let ids = id_list(args)?;
+    match ids.iter().find(|id| !waiting.contains(id)) {
+        Some(id) => Err(format!(
+            "aucun changement en attente sur {id} ; en attente : {}",
+            raw(&waiting)
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+        None => Ok(ids),
+    }
 }
 
 /// Argument `ids`.
@@ -1141,7 +1205,16 @@ impl EditorState {
                     return Ok("déjà en mode édition : rien à restaurer".into());
                 }
                 self.stop();
-                Ok("simulation arrêtée, scène restaurée".into())
+                let mut text = "simulation arrêtée, scène restaurée".to_owned();
+                let waiting = self.play_changes().len();
+                if waiting > 0 {
+                    text.push_str(&format!(
+                        " ; {} faits pendant la partie en attente : keep_play_changes pour les \
+                         garder (list_play_changes pour les voir)",
+                        se_command::count(waiting, "changement")
+                    ));
+                }
+                Ok(text)
             }
             "select_entity" => {
                 let id = opt_id(args)?;
@@ -1231,6 +1304,59 @@ impl EditorState {
                     "play": crate::quality::name(quality.play),
                 })
                 .to_string())
+            }
+            "set_game_view" => {
+                if let Some(name) = text(args, "place")? {
+                    self.set_play_place(PlayPlace::parse(name)?);
+                }
+                let now = self.play_place();
+                let name = PlayPlace::CHOICES.iter().find(|c| c.0 == now).map(|c| c.1);
+                Ok(json!({ "place": name, "running": self.mode() != PlayMode::Edit }).to_string())
+            }
+            "list_play_changes" => {
+                let running = self.mode() != PlayMode::Edit;
+                let changes: Vec<Value> = self
+                    .play_changes()
+                    .iter()
+                    .map(|c| {
+                        let (kind, fields) = match &c.kind {
+                            ChangeKind::Created(parts) => ("created", json!(parts)),
+                            ChangeKind::Removed => ("removed", Value::Null),
+                            ChangeKind::Changed(parts) => (
+                                "changed",
+                                parts
+                                    .iter()
+                                    .map(|(name, before, after)| {
+                                        json!({ "component": name, "before": before, "after": after })
+                                    })
+                                    .collect(),
+                            ),
+                        };
+                        json!({
+                            "id": c.id, "name": c.name, "kind": kind, "summary": c.summary(),
+                            "by": if c.by_ai { "ai" } else { "person" }, "components": fields,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "running": running,
+                    "changes": changes,
+                    "not_keepable": if running { 0 } else { self.lost_changes() },
+                })
+                .to_string())
+            }
+            "keep_play_changes" => {
+                let ids = chosen_changes(self, args)?;
+                let done = self.keep_play_changes(|c| ids.contains(&c.id))?;
+                Ok(json!({ "kept": done.kept, "gone": done.gone }).to_string())
+            }
+            "discard_play_changes" => {
+                if self.mode() != PlayMode::Edit {
+                    return Err("la partie tourne encore : stop d'abord, ou undo pour défaire un changement".into());
+                }
+                let ids = chosen_changes(self, args)?;
+                let count = self.discard_play_changes(|c| ids.contains(&c.id));
+                Ok(json!({ "discarded": count }).to_string())
             }
             "set_snap" => {
                 let mut snap = self.snap;
