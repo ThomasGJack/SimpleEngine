@@ -10,8 +10,8 @@ use se_ecs::Transform3d;
 use se_physics::load::{LoadScene, run};
 use se_physics::reference::{self, ReferenceMatter};
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, Joint3d, JointKind, Joints3d, Physics3dConfig,
-    PhysicsBudget, RigidBody3d, SolverKind, install_physics3d,
+    BodyKind, Collider3d, ColliderShape3d, Joint3d, JointKind, Joints3d, Physics3d,
+    Physics3dConfig, PhysicsBudget, RigidBody3d, SolverKind, install_physics3d,
 };
 
 fn simple(threads: usize) -> Physics3dConfig {
@@ -83,6 +83,56 @@ fn a_crowd_is_the_same_on_any_number_of_threads() {
             assert_eq!(many, one, "{active} actifs, {n} fils");
         }
     }
+}
+
+/// Sans choix, le solveur maison prend les foules en plusieurs groupes, Rapier le reste.
+#[test]
+fn the_project_default_takes_the_faster_solver() {
+    let play = |active: usize, solver: SolverKind| {
+        let scene = LoadScene {
+            bodies: active,
+            active,
+            warmup: 10,
+            ticks: 10,
+            sounds: false,
+        };
+        let config = Physics3dConfig {
+            solver,
+            ..Physics3dConfig::default()
+        };
+        run(&scene, &config)
+    };
+    assert_eq!(Physics3dConfig::default().solver, SolverKind::Auto);
+    assert!(play(1600, SolverKind::Auto).own_solver, "foule");
+    assert!(!play(1600, SolverKind::Rapier).own_solver, "imposé");
+    let few = play(600, SolverKind::Auto);
+    assert!(!few.own_solver, "peu d'objets");
+    let rapier = play(600, SolverKind::Rapier);
+    assert_eq!(few.fingerprint, rapier.fingerprint, "peu d'objets");
+
+    // Autant d'objets, en un seul tas : un groupe ne se partage pas entre les fils.
+    let heap = |solver: SolverKind| {
+        let mut engine = Engine::new(20.0).unwrap();
+        let config = Physics3dConfig {
+            solver,
+            ..Physics3dConfig::default()
+        };
+        install_physics3d(&mut engine, config).unwrap();
+        floor(&mut engine);
+        for i in 0..1600u64 {
+            let (x, y, z) = (i % 20, i / 400, i / 20 % 20);
+            let at = Vec3::new(x as f32 * 0.5, 0.25 + y as f32 * 0.5, z as f32 * 0.5);
+            let half_extents = Vec3::splat(0.25);
+            let free = RigidBody3d::new(BodyKind::Dynamic);
+            let shape = ColliderShape3d::Box { half_extents };
+            spawn(&mut engine, 10 + i, at, free, shape);
+        }
+        engine.run_ticks(6);
+        no_fault(&engine);
+        engine.world.resource::<Physics3d>().stats().own_solver
+    };
+    assert!(!heap(SolverKind::Auto));
+    assert!(heap(SolverKind::Simple));
 }
 
 /// Des chaînes qui tombent dans des caisses et des boules : articulations et contacts ensemble.
@@ -174,7 +224,7 @@ fn a_scene_picks_its_solver_and_may_change_it_while_running() {
         scene_to_string(&mut engine.world, &engine.registry).unwrap()
     };
     let rapier = play(Some(SolverKind::Rapier), false);
-    assert_eq!(play(None, false), rapier, "sans choix, celui du projet");
+    assert_eq!(play(None, false), rapier, "sans choix, peu d'objets");
     assert_ne!(play(Some(SolverKind::Simple), false), rapier);
     play(Some(SolverKind::Simple), true);
 }

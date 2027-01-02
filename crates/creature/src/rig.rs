@@ -511,6 +511,8 @@ fn muscle(
 ) -> rp::GenericJoint {
     let stiffness = torque / FULL_EFFORT;
     let damping = stiffness * DAMPING * (scale / 9.81).sqrt();
+    // Les cerveaux ont appris avec le solveur de Rapier.
+    joint = joint.staged();
     for axis in axes {
         joint = joint
             .motor_model(*axis, rp::MotorModel::ForceBased)

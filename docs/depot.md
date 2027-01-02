@@ -71,7 +71,7 @@ La seconde commande demande `gh` avec le droit « project » (`gh auth refresh -
    git push origin vX.Y.Z
    ```
    Pour une préversion : `vX.Y.Z-beta.1` (la release est marquée « Pre-release » et n'apparaît que sur le canal Préversion du hub).
-5. Le workflow **Release** (`.github/workflows/release.yml`) prépare en une heure environ la release, en brouillon (visible du mainteneur seul), avec :
+5. Le workflow **Release** (`.github/workflows/release.yml`) prépare en deux heures environ la release, en brouillon (visible du mainteneur seul), avec :
 
 | Fichier | Contenu |
 |---|---|

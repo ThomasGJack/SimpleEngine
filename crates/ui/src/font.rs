@@ -338,6 +338,7 @@ impl Font {
     ) -> Result<TextImage, UiError> {
         let base = ink.base;
         let layout = self.layout(request);
+        let scale = scale * shrink(layout.width * scale, layout.height * scale);
         let mut outlines = Vec::with_capacity(layout.glyphs.len());
         // Zone de l'image : les lignes, plus les signes qui en dépassent (voyelles arabes et
         // hindies au-dessus et au-dessous).
@@ -389,6 +390,7 @@ impl Font {
         Ok(TextImage {
             image: canvas.into_image()?,
             origin,
+            scale,
         })
     }
 }
@@ -421,6 +423,22 @@ impl Ink {
 pub(crate) struct TextImage {
     pub(crate) image: ImageData,
     pub(crate) origin: (f32, f32),
+    /// Pixels par unité de l'image : moins que demandé pour un texte démesuré.
+    pub(crate) scale: f32,
+}
+
+/// Plus long côté d'une image de texte, et plus grande surface (pixels). Au-delà, la mémoire
+/// manque et le programme entier s'arrête : mieux vaut un texte flou.
+#[cfg(feature = "render")]
+const LARGEST_IMAGE: (f32, f32) = (8_000.0, 16e6);
+
+/// Réduction d'une image de `width` × `height` pixels pour tenir dans [`LARGEST_IMAGE`] ; 1 pour un
+/// texte ordinaire.
+#[cfg(feature = "render")]
+fn shrink(width: f32, height: f32) -> f32 {
+    let (side, area) = LARGEST_IMAGE;
+    let longest = (side / width.max(height).max(1.0)).min(1.0);
+    longest.min((area / (width * height).max(1.0)).sqrt())
 }
 
 #[cfg(feature = "render")]
@@ -495,6 +513,30 @@ mod ink_tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// Une taille démesurée demandait des millions de gigaoctets et fermait le programme.
+    #[test]
+    fn a_huge_text_stays_drawable() {
+        let (_, bytes) = engine_fonts().next().unwrap();
+        let font = Font::from_bytes(bytes.to_vec(), "essai").unwrap();
+        let drawn = |size: f32, text: &str| {
+            let request = TextRequest::line(RichText::plain(text), size);
+            font.draw(&request, Ink::WHITE, 1.5).unwrap()
+        };
+        assert_eq!(drawn(40.0, "Bonjour").scale, 1.5);
+        for (size, text) in [
+            (1e9, "Bonjour"),
+            (f32::MAX, "Bonjour"),
+            (40.0, &"mot ".repeat(5_000)),
+        ] {
+            let text = drawn(size, text);
+            let (w, h) = (text.image.width(), text.image.height());
+            assert!(
+                text.scale > 0.0 && w <= 8_192 && h <= 8_192,
+                "{size} : {w} × {h}"
+            );
+        }
+    }
 
     /// Un texte sombre garde des bords aussi marqués qu'un texte clair.
     #[test]

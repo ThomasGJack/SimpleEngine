@@ -277,6 +277,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Model3d>("Model3d");
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<crate::PlayerCamera>("PlayerCamera");
+        let _ = registry.register::<crate::CameraLook>("CameraLook");
         let _ = registry.register::<crate::PhotoCamera>("PhotoCamera");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
         let _ = registry.register::<Animator>("Animator");

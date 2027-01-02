@@ -2023,6 +2023,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         lighter: "Couper `depth_blur` et `motion_blur` en jeu.",
         avoid: &[
             "Ne pas faire suivre le joueur par un script de caméra : PlayerCamera gère murs, vitesse et chocs.",
+            "Un script qui tourne quand même la caméra avec input.motion a un tick de retard (50 ms) : poser CameraLook sur la caméra, avec les mêmes actions, et le regard devient immédiat.",
         ],
         check: "photo_capture rend la photo et ses réglages ; cine_preview montre un instant de la cinématique.",
         also: &[

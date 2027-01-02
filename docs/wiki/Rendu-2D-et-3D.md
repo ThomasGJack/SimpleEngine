@@ -191,6 +191,31 @@ L'agrandissement `temporal` est le plus fidèle, `fsr` le plus simple. `target_f
 - **Menu d'options sans script** : un écran dont les réglages s'appellent `options.camera.shake`, `fov`, `motion_blur`, `crash`, `sensitivity` et `invert_y` règle la caméra du joueur.
 - **Vue intérieure** : par défaut, sa propre voiture n'y est pas dessinée, car les vitres d'un modèle sont opaques. Si le tien a un habitacle et un pare-brise ouvert, mets `cabin` à `true`.
 - Un script qui prend la caméra (`camera.place`, `camera.follow`) garde la main.
+- **Regard immédiat** : à pied, la vue tourne avec la souris à chaque image, sans attendre la logique du jeu. Rien à régler.
+
+**Ta caméra est tournée par un script ?** Ajoute-lui `CameraLook` : le moteur montre d'avance ce que le script fera au prochain tick. Le script ne change pas et garde la main.
+
+## Images créées : plus fluide, sans être plus rapide
+
+Si l'écran affiche 120 ou 144 images par seconde et que le jeu en calcule 60, le moteur peut en ajouter une entre chaque paire, calculée à partir du mouvement. C'est coupé par défaut.
+
+- **L'activer** : demande à l'IA « ajoute des images créées » (outil `set_frame_pacing`, `created_frames`), ou lance le jeu avec `--created-frames on`.
+- **Le prix** : la vue finit de tourner jusqu'à une image plus tard. À éviter pour un jeu de tir, agréable pour une balade ou une course.
+- **Le compteur** les écrit à part, par exemple « 60 FPS (+ 60 images créées) » : les vraies images par seconde ne changent pas.
+- **Quand il ne se passe rien** : l'écran n'a pas la place de deux images par vraie image (jeu à 50 sur un écran à 60 Hz), ou plusieurs joueurs partagent l'écran.
+
+```json
+{ "CameraLook": { "player": 1, "left": "look_left", "right": "look_right", "up": "look_up", "down": "look_down", "scale": 1, "pitch": [-80, 80], "pivot": [0, 0, 0] } }
+```
+
+| Réglage | Sens |
+|---|---|
+| `left`, `right`, `up`, `down` | Actions d'`input.toml` que le script lit avec `input.motion` |
+| `scale` | Degrés tournés par le script pour un degré de `input.motion` |
+| `pitch` | Limites vers le bas et vers le haut, les mêmes que dans le script (degrés) |
+| `pivot` | Point autour duquel la caméra tourne, dans son repère (m) : `[0, 0, 0]` pour une vue dans les yeux, `[0, 0, -4]` pour un personnage 4 m devant elle |
+
+Si la caméra ne tourne pas comme la souris (cinématique, joueur à terre), le moteur le voit et la laisse à sa place. L'exemple `arène` s'en sert pour ses quatre joueurs.
 
 ### Appareil photo
 

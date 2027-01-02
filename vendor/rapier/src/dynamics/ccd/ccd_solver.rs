@@ -181,7 +181,8 @@ impl CCDSolver {
     ) {
         let dt = params.dt;
         let linear_slop = params.allowed_linear_error();
-        // SimpleEngine: the grouped solver's contacts hold for the whole step.
+        // SimpleEngine: the grouped solver's contacts hold for the whole step; the staged solver's
+        // are swept as usual.
         #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
         let solved = params.grouped_solver.then_some(narrow_phase);
         #[cfg(not(all(feature = "grouped-solver", feature = "dim3")))]
@@ -239,7 +240,7 @@ impl CCDSolver {
                     dt,
                     linear_slop,
                     PseudoHitMode::Record,
-                    solved,
+                    solved.filter(|_| bodies[handle].ccd.contacts_held),
                 )
             });
             all_results.extend(results);
@@ -269,7 +270,7 @@ impl CCDSolver {
                         dt,
                         linear_slop,
                         PseudoHitMode::Record,
-                    solved,
+                    solved.filter(|_| bodies[handle].ccd.contacts_held),
                     )
                 })
             };
