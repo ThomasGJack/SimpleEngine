@@ -36,6 +36,8 @@ REPRISES = 1
 # 3,3 % au pire sur 48 passages de la nuit du 1er janvier 2027. Au-delà, jusqu'à 115 %.
 LENTEUR = 0.4
 PRIORITE = [0x20]  # normale ; plus basse sur un PC dont quelqu'un se sert
+TOUCHE = "clavier ou souris utilisés"
+CALME = 15  # secondes sans geste avant une mesure de vitesse : ne pas démarrer sous les doigts de quelqu'un
 LIMITE_ENVOI = 80_000_000
 
 
@@ -347,21 +349,46 @@ def pause_demandee():
     return bool(git("ls-tree", "FETCH_HEAD", "essais/PAUSE", ou=RACINE / "depot").strip())
 
 
-def attendre_le_calme(repos_voulu=120):
+def charge_des_autres():
+    """Ce qui occupe déjà le PC (jeu, calcul), lu quand aucun banc ne tourne, ou rien."""
+    if os.name != "nt" or not shutil.which("nvidia-smi"):
+        return ""
+
+    def horloges():
+        t = [ctypes.c_uint64() for _ in range(3)]
+        ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref, t))
+        return [x.value for x in t]
+
+    avant, carte = horloges(), []
+    for _ in range(3):
+        sortie = subprocess.run(["nvidia-smi", "--query-gpu=clocks.mem,utilization.gpu", "--format=csv,noheader,nounits"],
+                                capture_output=True, text=True).stdout
+        carte.append([float(x) for x in re.findall(r"[\d.]+", sortie)][:2])
+        time.sleep(1)
+    libre, noyau, programmes_ = (b - a for a, b in zip(avant, horloges()))
+    # Au bureau la carte baisse sa fréquence : son occupation paraît forte alors qu'elle ne fait presque rien.
+    if all(len(x) == 2 and x[0] >= MEMOIRE_MIN and x[1] >= 20 for x in carte):
+        return "un jeu ou un calcul occupe la carte graphique"
+    if noyau + programmes_ and 1 - libre / (noyau + programmes_) > 0.5:
+        return "un calcul occupe le processeur"
+    return ""
+
+
+def attendre_le_calme(repos_voulu=CALME):
     debut, dit = time.time(), ""
     while True:
         if pause_demandee():
             raise Arret("PAUSE demandée (essais/PAUSE)")
         compilateurs, repos = actifs()
-        if not compilateurs and repos > repos_voulu:
+        raison = ", ".join(sorted(compilateurs)) or ("" if repos >= repos_voulu else TOUCHE) or charge_des_autres()
+        if not raison:
             return
-        raison = ", ".join(sorted(compilateurs)) or "clavier ou souris utilisés"
         if raison != dit:
             print(f"  attente : {raison}")
             dit = raison
-        if time.time() - debut > 3600:
-            raise Arret(f"PC occupé depuis une heure ({raison})")
-        time.sleep(30)
+        if time.time() - debut > 6 * 3600:
+            raise Arret(f"PC occupé depuis six heures ({raison})")
+        time.sleep(5 if raison == TOUCHE and repos_voulu <= CALME else 30)
 
 
 def lancer(m, d, dossier, nom):
@@ -428,8 +455,8 @@ def lancer(m, d, dossier, nom):
     compilateurs, repos = actifs()
     if compilateurs:
         raison = "compilation pendant le passage"
-    elif repos < duree:
-        raison = "clavier ou souris utilisés"
+    elif repos < duree and not d.get("qualite"):
+        raison = TOUCHE  # gardé si un autre lancement donne le même chiffre (confirmer)
     texte = journal.read_text(encoding="utf-8", errors="replace")
     if code != 0:
         raison = f"échec : {PERDUE}" if "Device is lost" in texte or "GPU a été perdu" in texte else f"échec : code {code}"
@@ -506,6 +533,18 @@ def assez(d, m, passages):
     return len(lus) > 1 and lus[-1][0] > 0 and any(abs(lus[-1][1] - x) <= 0.01 * abs(x) for _, x in lus[:-1])
 
 
+def confirmer(d, m, passages):
+    """Quelqu'un s'est servi du PC pendant le passage : il compte si un autre lancement donne le même chiffre à 1 % près."""
+    quoi = principal(d, m)
+    siens = [p for p in passages if p["mesure"] == m["nom"] and quoi in p["chiffres"]]
+    for p in siens:
+        if p["fausse"] == TOUCHE and any(
+                q is not p and q["fausse"] in (None, TOUCHE) and abs(q["chiffres"][quoi] - p["chiffres"][quoi])
+                <= 0.01 * abs(p["chiffres"][quoi]) for q in siens):
+            p["fausse"] = None
+            p["notes"].append("PC utilisé pendant ce passage, chiffre confirmé par un autre")
+
+
 def bilan(piste, d, passages, dossier, fini):
     par_mesure = {}
     for p in passages:
@@ -543,7 +582,7 @@ def mesurer(piste, dossier, d=None, acquis=()):
     rates, ralenties = [], set()
     # « prudent » : essai qui peut bloquer la carte. Personne au clavier depuis un quart d'heure, et arrêt au premier échec.
     prudent = bool(d.get("prudent"))
-    repos_voulu = 900 if prudent else 120
+    repos_voulu = 900 if prudent else 0 if d.get("qualite") else CALME
     try:
         nombre = int(d.get("passages", 3))
         for passage in range(nombre + 1):
@@ -561,6 +600,8 @@ def mesurer(piste, dossier, d=None, acquis=()):
                     raison, notes, chiffres, duree = lancer(m, d, dossier, nom)
                     passages.append({"mesure": m["nom"], "passage": passage, "essai": essai, "fausse": raison,
                                      "notes": notes, "chiffres": chiffres, "secondes": round(duree, 1)})
+                    confirmer(d, m, passages)
+                    raison = passages[-1]["fausse"]
                     print(f"  {nom} : {raison or 'bon'} ; {' ; '.join(notes)} ; {chiffres} ; {duree:.0f} s")
                     if raison and raison.startswith("échec"):
                         perdues.add(m["nom"])  # la rejouer donnerait la même erreur
@@ -580,9 +621,12 @@ def mesurer(piste, dossier, d=None, acquis=()):
             if acquis and deja.exists():
                 shutil.copytree(deja, dossier / "images" / m["nom"], dirs_exist_ok=True)
                 continue
-            attendre_le_calme(repos_voulu)
+            # Une image ne mesure rien : elle se fait pendant que quelqu'un travaille, en priorité basse.
+            attendre_le_calme(repos_voulu if prudent else 0)
+            PRIORITE[0] = 0x4000
             (dossier / "images" / m["nom"]).mkdir(parents=True, exist_ok=True)
             raison, *_ = lancer({**m, "carte": False}, d, dossier, f"images-{m['nom']}")
+            PRIORITE[0] = 0x20
             print(f"  images {m['nom']} : {raison or 'bon'}")
             if raison and raison.startswith("échec"):
                 rates.append(f"images {m['nom']} : {raison}")

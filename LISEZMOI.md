@@ -58,9 +58,14 @@ Aucun chiffre de vitesse n'en sort, et une demande `prudent` y est refusée.
 
 ## Ce que fait la file
 
-Versions alternées, ordre renversé un passage sur deux, mémoire de la carte notée deux fois par seconde. Un
-passage est refait une fois au plus si cette mémoire ralentit (sous sa fréquence normale pendant plus de 40 % du temps), si une compilation tourne ou si
-quelqu'un touche au clavier. Rien ne démarre tant que le PC n'est pas au calme.
+Versions alternées, ordre renversé un passage sur deux, mémoire de la carte notée deux fois par seconde. Un passage est
+refait une fois au plus si cette mémoire reste sous sa fréquence normale plus de 40 % du temps, ou si une compilation
+tourne. Se servir du PC n'arrête pas la file : une mesure part après 15 secondes sans geste, et un passage pendant lequel
+quelqu'un a touché au clavier compte si un autre lancement donne le même chiffre à 1 % près. Les images se font à tout
+moment, en priorité basse. Seuls un jeu, un calcul ou une compilation la font attendre.
+
+`"qualite": true` à la racine : la demande ne mesure aucune vitesse (écart à l'image exacte, mémoire, plantage) et part
+sans attendre les 15 secondes.
 
 La file relit `file.json` avant chaque piste : on change l'ordre sans la relancer. Une piste déjà mesurée ne repasse que
 si sa demande change.
