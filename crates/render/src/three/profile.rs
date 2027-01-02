@@ -408,6 +408,19 @@ impl GpuTimer {
         self.opened = true;
     }
 
+    /// Referme un travail soumis à part après [`Self::open_frame`] ; `label` le nomme. Ce que la
+    /// carte attend ensuite avant le reste de l'image n'est plus compté avec lui.
+    pub fn close_work(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, label: &'static str) {
+        if !self.recording {
+            return;
+        }
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("se_render.profile_close"),
+        });
+        self.mark(&mut encoder, label);
+        queue.submit(std::iter::once(encoder.finish()));
+    }
+
     /// Lit les images prêtes, de la plus ancienne à la plus récente.
     fn read_mapped(&mut self) {
         let mut ready: Vec<usize> = (0..self.slots.len())

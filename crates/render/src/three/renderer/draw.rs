@@ -110,10 +110,8 @@ impl Renderer3d {
                 })
         });
         // La première marque ouvre l'image : son nom ne sert que si un calcul la précède.
-        self.timer.mark(
-            early.as_mut().unwrap_or(&mut *encoder),
-            "feux et fumées (calcul)",
-        );
+        self.timer
+            .mark(early.as_mut().unwrap_or(&mut *encoder), FIRE_WAIT_PASS);
         let rt_light = self.path_lit(frame, &settings);
         if rt_light {
             settings.msaa = 1;
