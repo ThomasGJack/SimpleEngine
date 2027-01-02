@@ -1,0 +1,19 @@
+scène « assets\scenes/ville_rp.sescene » : 1 entités répliquées
+ville vivante : 431 bâtiments, 40 commerces, 1500 piétons, 400 voitures, 40 à conduire
+scène « assets\scenes/ville_rp.sescene » : 1 entités répliquées
+ville vivante : 431 bâtiments, 40 commerces, 1500 piétons, 400 voitures, 40 à conduire
+scène « assets\scenes/ville_rp.sescene » : 1 entités répliquées
+ville vivante : 431 bâtiments, 40 commerces, 1500 piétons, 400 voitures, 40 à conduire
+Never   médiane 1.494 ms, 95 % sous 1.798 ms
+  dont 1.098 ms dans les systèmes, ECS autour d'eux compris (0.015 ms) :
+    0.323 ms  nav_read_style + nav_sync_obstacles + nav_step_queues + nav_step_groups + nav_step_cover + nav_step_press + nav_step_agents
+    0.188 ms  city_step
+    0.182 ms  traffic_step
+    0.096 ms  run_scripts
+    0.067 ms  race_before + vehicle_step_system
+    0.051 ms  anim_step
+    0.030 ms  craft_system + job_system + survival_system + rp_system + life_system + mmo_system + lives_system + npc_system + director_system + quest_system + crowd_players_system
+    0.029 ms  update_reach
+    0.028 ms  physics_step
+Always  médiane 1.507 ms, 95 % sous 1.817 ms
+Auto    médiane 1.481 ms, 95 % sous 1.784 ms

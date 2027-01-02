@@ -1,0 +1,313 @@
+{
+ "piste": "pgo",
+ "titre": "Compilation guidée par de vraies parties (PGO), calculs du serveur",
+ "versions": {
+  "normale": "40587383ad1cd6447a58598a2140629e0d8cf105",
+  "guidee": "40587383ad1cd6447a58598a2140629e0d8cf105"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "foule-et-caisses-guidee": {
+   "tick moyen (ms)": {
+    "mediane": 1.42,
+    "min": 1.4,
+    "max": 1.46,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 4.71,
+    "min": 4.67,
+    "max": 5.37,
+    "passages": 3
+   },
+   "physique (ms)": {
+    "mediane": 1.0,
+    "min": 0.99,
+    "max": 1.04,
+    "passages": 3
+   }
+  },
+  "foule-et-caisses-normale": {
+   "tick moyen (ms)": {
+    "mediane": 1.51,
+    "min": 1.44,
+    "max": 1.52,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 5.53,
+    "min": 4.88,
+    "max": 5.62,
+    "passages": 3
+   },
+   "physique (ms)": {
+    "mediane": 1.05,
+    "min": 0.99,
+    "max": 1.05,
+    "passages": 3
+   }
+  },
+  "ville-vivante-guidee": {
+   "tick médian (ms)": {
+    "mediane": 1.503,
+    "min": 1.481,
+    "max": 1.514,
+    "passages": 3
+   },
+   "95 % (ms)": {
+    "mediane": 1.836,
+    "min": 1.784,
+    "max": 1.871,
+    "passages": 3
+   }
+  },
+  "ville-vivante-normale": {
+   "tick médian (ms)": {
+    "mediane": 1.657,
+    "min": 1.651,
+    "max": 1.671,
+    "passages": 3
+   },
+   "95 % (ms)": {
+    "mediane": 1.988,
+    "min": 1.967,
+    "max": 1.988,
+    "passages": 3
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "ville-vivante-normale",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.663,
+    "95 % (ms)": 1.979
+   },
+   "secondes": 3.8
+  },
+  {
+   "mesure": "ville-vivante-guidee",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.485,
+    "95 % (ms)": 1.785
+   },
+   "secondes": 3.4
+  },
+  {
+   "mesure": "foule-et-caisses-normale",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.48,
+    "pire (ms)": 4.72,
+    "physique (ms)": 1.01
+   },
+   "secondes": 1.0
+  },
+  {
+   "mesure": "foule-et-caisses-guidee",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.42,
+    "pire (ms)": 4.88,
+    "physique (ms)": 1.0
+   },
+   "secondes": 1.1
+  },
+  {
+   "mesure": "foule-et-caisses-guidee",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.42,
+    "pire (ms)": 5.37,
+    "physique (ms)": 1.0
+   },
+   "secondes": 0.8
+  },
+  {
+   "mesure": "foule-et-caisses-normale",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.51,
+    "pire (ms)": 5.53,
+    "physique (ms)": 1.05
+   },
+   "secondes": 0.7
+  },
+  {
+   "mesure": "ville-vivante-guidee",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.514,
+    "95 % (ms)": 1.836
+   },
+   "secondes": 3.2
+  },
+  {
+   "mesure": "ville-vivante-normale",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.651,
+    "95 % (ms)": 1.988
+   },
+   "secondes": 3.4
+  },
+  {
+   "mesure": "ville-vivante-normale",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.671,
+    "95 % (ms)": 1.988
+   },
+   "secondes": 3.4
+  },
+  {
+   "mesure": "ville-vivante-guidee",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.503,
+    "95 % (ms)": 1.871
+   },
+   "secondes": 3.1
+  },
+  {
+   "mesure": "foule-et-caisses-normale",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.44,
+    "pire (ms)": 4.88,
+    "physique (ms)": 0.99
+   },
+   "secondes": 0.8
+  },
+  {
+   "mesure": "foule-et-caisses-guidee",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.4,
+    "pire (ms)": 4.71,
+    "physique (ms)": 0.99
+   },
+   "secondes": 0.7
+  },
+  {
+   "mesure": "foule-et-caisses-guidee",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.46,
+    "pire (ms)": 4.67,
+    "physique (ms)": 1.04
+   },
+   "secondes": 0.7
+  },
+  {
+   "mesure": "foule-et-caisses-normale",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 1.52,
+    "pire (ms)": 5.62,
+    "physique (ms)": 1.05
+   },
+   "secondes": 0.7
+  },
+  {
+   "mesure": "ville-vivante-guidee",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.481,
+    "95 % (ms)": 1.784
+   },
+   "secondes": 3.1
+  },
+  {
+   "mesure": "ville-vivante-normale",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "tick médian (ms)": 1.657,
+    "95 % (ms)": 1.967
+   },
+   "secondes": 3.4
+  }
+ ]
+}

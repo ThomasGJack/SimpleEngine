@@ -1,0 +1,15 @@
+{
+navmesh : {
+{
+72017 entités construites en 0.4 s ; chauffe 5 ticks…
+tick : moyenne 1.52 ms, p95 4.49 ms, max 5.62 ms (budget 50 ms à 20 Hz)
+allocations : 1524.0 par tick une fois chaud
+      1.05 ms     675.7 alloc.  physics3d_step
+      0.45 ms     848.3 alloc.  nav_read_style + nav_sync_obstacles + nav_step_queues + nav_step_groups + nav_step_cover + nav_step_press + nav_step_agents
+      0.01 ms       0.0 alloc.  snapshot_previous_transforms
+      0.00 ms       0.0 alloc.  advance_animators
+      0.00 ms       0.0 alloc.  advance_environment
+      0.00 ms       0.0 alloc.  sim_lod
+physique : 6000 corps, 0 éveillés, 0 relus, 0 réécrits (synchro 0.01 ms, pas 0.00 ms, réécriture 0.00 ms)
+empreinte de l'état : 4f759cf100683ac6
+rapport : banc_cpu.json
