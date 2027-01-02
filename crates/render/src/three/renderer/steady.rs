@@ -327,6 +327,9 @@ impl Sorted {
     }
 }
 
+/// Objet passé d'une part de carré à une autre.
+pub(super) type Move = (u32, Option<HlodInfo>, Option<HlodInfo>);
+
 /// État gardé d'une image à l'autre.
 #[derive(Debug, Default)]
 pub(super) struct Steady {
@@ -353,6 +356,11 @@ pub(super) struct Steady {
     pub(super) list: Sorted,
     /// Objets dont le carré a changé depuis le dernier choix des objets gardés.
     regrouped: Option<Vec<u32>>,
+    /// Objets dont la part dans les carrés vient de changer : place, avant, après. `None` : on ne
+    /// sait pas, ou trop.
+    pub(super) moves: Option<Vec<Move>>,
+    /// Objets d'un carré fusionné dessinés à part, triés.
+    pub(super) extras: Vec<u32>,
     /// Carrés fusionnés dessinés à la dernière image.
     active: Vec<(i32, i32)>,
 }
@@ -548,6 +556,7 @@ impl Steady {
         let all = frame.instances;
         let read = |k: usize| hlod_info(&all[k], models.get(all[k].model.0 as usize));
         let known = std::mem::take(&mut self.surveyed);
+        self.moves = None;
         if !hlod {
             return;
         }
@@ -556,8 +565,10 @@ impl Steady {
         if let (true, Some(places)) = (known, places) {
             let mut regrouped = self.regrouped.take().unwrap_or_default();
             let mut fits = true;
-            for gone in self.info.get(all.len()..).unwrap_or_default() {
+            let mut moves: Vec<Move> = Vec::new();
+            for (k, gone) in (0..).zip(&self.info).skip(all.len()) {
                 fits &= self.cells.replace(gone.as_ref(), None);
+                moves.push((k, *gone, None));
             }
             self.info.resize(all.len(), None);
             self.restless.retain(|k, _| (*k as usize) < all.len());
@@ -568,9 +579,11 @@ impl Steady {
                 if old != new {
                     fits &= self.cells.replace(old.as_ref(), new.as_ref());
                     regrouped.push(k);
+                    moves.push((k, old, new));
                 }
             }
             self.regrouped = Some(regrouped);
+            self.note(moves);
             if fits {
                 return;
             }
@@ -593,20 +606,41 @@ impl Steady {
             let changed: Vec<u32> = (changed.into_iter())
                 .filter(|&k| (k as usize) < all.len())
                 .collect();
+            let mut moves = None;
             // Une liste remaniée n'est pas une foule qui bouge.
             if changed.len() > all.len() / MOST_RESTLESS + 64 {
                 self.restless.clear();
             } else {
+                let gone = (0..).zip(&before).skip(all.len());
+                let mut found: Vec<Move> = gone.map(|(k, old)| (k, *old, None)).collect();
                 for k in changed {
                     let new = self.info[k as usize];
                     self.info[k as usize] = before[k as usize];
                     self.info[k as usize] = self.settle(k, new);
+                    found.push((k, before[k as usize], self.info[k as usize]));
                 }
+                let born = (0..).zip(&self.info).skip(before.len());
+                found.extend(born.map(|(k, new)| (k, None, *new)));
+                moves = known.then_some(found);
             }
             self.before = before;
+            if let Some(moves) = moves {
+                self.note(moves);
+            }
         }
         self.regrouped = None;
         self.cells = Cells::of(&self.info);
+    }
+
+    /// Retient ce qui a changé de part, tant que réparer les carrés coûte moins que les refaire.
+    fn note(&mut self, mut moves: Vec<Move>) {
+        moves.retain(|(_, old, new)| old != new);
+        self.moves = (moves.len() <= self.info.len() / MOST_RESTLESS + 64).then_some(moves);
+    }
+
+    /// Les objets à part ne sont plus les mêmes : ceux à dessiner sont à choisir de nouveau.
+    pub(super) fn choose_again(&mut self) {
+        self.regrouped = None;
     }
 
     /// Ce que l'objet `k`, lu `new`, donne à son carré : rien tant qu'il bouge. Sinon, un seul
@@ -654,8 +688,10 @@ impl Steady {
         for cell in active {
             hidden[self.cells.slot(*cell)] = true;
         }
-        let keeps = |i: &Option<HlodInfo>| {
-            active.is_empty() || i.as_ref().is_none_or(|i| !hidden[self.cells.slot(i.0)])
+        let keeps = |k: usize, i: &Option<HlodInfo>| {
+            active.is_empty()
+                || i.as_ref().is_none_or(|i| !hidden[self.cells.slot(i.0)])
+                || self.extras.binary_search(&(k as u32)).is_ok()
         };
         if active == before
             && self.list.valid
@@ -668,7 +704,7 @@ impl Steady {
                         .get(k as usize)
                         .is_some_and(|p| *p != u32::MAX);
                     active.is_empty()
-                        || (self.info.get(k as usize)).is_some_and(|i| keeps(i) == was)
+                        || (self.info.get(k as usize)).is_some_and(|i| keeps(k as usize, i) == was)
                 })
             })
         {
@@ -677,7 +713,7 @@ impl Steady {
         let kept = par_chunks(&self.prepared, |part, start| {
             let kept = (start..)
                 .zip(part)
-                .filter(|(k, p)| !p.absent() && (active.is_empty() || keeps(&self.info[*k])));
+                .filter(|(k, p)| !p.absent() && (active.is_empty() || keeps(*k, &self.info[*k])));
             kept.map(|(k, _)| k as u32).collect::<Vec<u32>>()
         })
         .concat();

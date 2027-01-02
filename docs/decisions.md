@@ -4475,14 +4475,17 @@ Le rendu relisait, triait et comparait tous les objets à chaque image, même im
 | Liste des objets | `InstanceList` remplace `Vec<ModelInstance>` et note chaque place écrite. **Toute écriture passe par elle** ; un lecteur compare seulement les places notées depuis sa dernière lecture (`Unchanged`) | Comparer 200 000 objets coûte autant que les relire. Sans `Unchanged`, le rendu relit tout, comme avant. |
 | Preuve | En debug, chaque image est refaite en entier et comparée (`Steady::verify`) ; `tests/remanence.rs` compare deux rendus au pixel près sur une suite de changements | Un oubli de mise à jour se verrait par un objet figé, rare et difficile à reproduire. |
 | Objets remuants | Un objet qui a bougé depuis moins de 600 images reste hors du carré fusionné de son quartier | Avant, il défaisait le carré à chaque image : tout le quartier était redessiné objet par objet. Conséquence acceptée : au loin, le décor autour d'un objet mobile est la version fusionnée, celle qu'on voit quand rien ne bouge. |
+| Carré réparé | Un objet qui quitte un carré fusionné y est effacé (ses sommets ramenés en un point), un objet qui arrive est dessiné à part ; nouvelle fusion au calme, ou quand un quart du maillage est effacé | Défaire le carré coûtait une cinquantaine d'images lentes quand 500 objets démarraient ensemble. Le contenu est suivi par empreinte : un changement inconnu défait le carré comme avant. `tests/remanence.rs` compare un carré réparé à un carré neuf. |
 | Objet supprimé ou créé | Une suppression laisse une place vide (`ModelInstance::ABSENT`), une création reprend la sienne ; la liste est refaite quand il y a trop de places vides | Décaler la liste obligeait à tout relire. L'ordre de dessin ne change pas. |
 | Images intermédiaires | La copie rendue au tick suivant est rattrapée (`InstanceList::follow`) au lieu d'être recopiée ; seules les entités qui ont changé de place passent par une table (`Origins`) | La copie de 200 000 objets coûtait plus que leur lecture. |
 
-Mesures du 1er janvier dans un conteneur Linux à quatre cœurs, sans carte graphique, avant et après à la suite (`tamis --scene ville --objects 200000 --low --no-lueur`) ; celles du PC fixe restent à faire :
+Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages valides, avant la réparation des carrés) :
 
-| Ville de 200 000 objets | Avant | Après |
+| Temps par image | Avant | Après |
 |---|---|---|
-| Rien ne bouge, 320x180 : processeur par image | 12,28 ms | 2,86 ms |
-| dont carrés fusionnés, tri | 6,90 et 2,03 ms | 0,21 et 0,07 ms |
-| 500 objets en mouvement, 160x90 : processeur par image | 26,52 ms | 4,24 ms |
-| dont objets dessinés un par un | 170 449 | 15 904 |
+| Ville de 200 000 objets, 500 en mouvement | 64,4 ms | 8,9 ms |
+| Même ville, rien ne bouge | 11,0 ms | 7,7 ms |
+| Ville RP, midi | 25,4 ms | 21,5 ms |
+| Lac et course (temps de la carte graphique) | 9,4 et 9,3 ms | inchangé |
+
+Images avant et après : au plus un niveau sur 255 d'écart sur le lac et la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.

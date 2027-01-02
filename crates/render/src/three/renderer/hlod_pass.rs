@@ -36,6 +36,9 @@ impl Renderer3d {
         } else {
             Vec::new()
         };
+        if active.is_empty() {
+            steady.extras.clear();
+        }
         let same = steady.choose(&active);
         let merged = steady.list.kept.as_ref();
         let merged = merged.map_or(0, |kept| frame.instances.len() - steady.absent - kept.len());
@@ -68,6 +71,7 @@ impl Renderer3d {
         (settings, focal): (&PostSettings, f32),
     ) -> Result<Vec<(i32, i32)>, RenderError> {
         let distance = settings.culling.hlod_distance;
+        self.repair_cells(gpu, steady);
         self.hlod.pending = PendingGrid::new(steady.cells.min, steady.cells.size);
         // Un carré que des objets ont quitté garde une boîte trop grande : elle ne compte qu'une
         // fois son contenu stable, et n'est refaite qu'à ce moment.
@@ -82,6 +86,7 @@ impl Renderer3d {
             .collect();
         steady.cells.tighten(&steady.info, &settled);
         let (seen, info) = (&steady.cells.sums, &steady.info);
+        let mut rechosen = false;
         // Phase 113 : l'origine a changé, pas les objets : les fusions restent bonnes.
         for (key, sum) in seen {
             let moved = self
@@ -129,6 +134,17 @@ impl Renderer3d {
             if d <= distance || sum.count < 2 {
                 continue;
             }
+            if cell.whole() {
+                // Fusion à jour ou réparée ; refaite si la caméra a beaucoup bougé ou si elle est
+                // trop usée (gardée en attendant).
+                active.push(*key);
+                let worn = cell.stable >= hlod::STABLE_FRAMES && cell.content.worn();
+                if worn || !cell.fits(d) {
+                    to_build.push(*key);
+                }
+                continue;
+            }
+            rechosen |= cell.content.forget_extras();
             if cell.stable < hlod::STABLE_FRAMES {
                 // Décor tout juste apparu : il sera fusionné dans quelques images, ses objets
                 // attendent déjà hors de la structure des rayons (y mettre 200 000 objets pour
@@ -139,19 +155,8 @@ impl Renderer3d {
                 }
                 continue;
             }
-            match cell.built {
-                // Fusion à jour ; refaite si la caméra a beaucoup bougé (gardée en attendant).
-                Some((built, _)) if built == *signature => {
-                    active.push(*key);
-                    if !cell.fits(d) {
-                        to_build.push(*key);
-                    }
-                }
-                _ => {
-                    to_build.push(*key);
-                    pending.set(*key, true);
-                }
-            }
+            to_build.push(*key);
+            pending.set(*key, true);
         }
         // Nouveaux carrés d'abord, puis les plus proches : ce sont ceux qui coûtent le plus
         // en objets séparés.
@@ -177,14 +182,14 @@ impl Renderer3d {
         }
         for merge in done {
             let key = merge.cell;
-            let Some(result) = merge.result.wait() else {
+            let Some((result, content)) = merge.result.wait() else {
                 continue;
             };
             let current = self
                 .hlod
                 .cells
                 .get(&key)
-                .filter(|c| c.signature == merge.signature)
+                .filter(|c| c.signature == merge.signature && !merge.stale)
                 .map(|c| c.built.map(|(_, id)| id).filter(|id| *id != hlod::EMPTY));
             let Some(old) = current else {
                 continue; // le carré a changé ou disparu pendant la fusion
@@ -205,6 +210,8 @@ impl Renderer3d {
             if let Some(cell) = self.hlod.cells.get_mut(&key) {
                 cell.built = Some((merge.signature, id));
                 cell.built_distance = merge.distance;
+                cell.content = content;
+                rechosen = true;
                 if !active.contains(&key) {
                     active.push(key);
                 }
@@ -215,24 +222,26 @@ impl Renderer3d {
         to_build.truncate(hlod::MERGES_AT_ONCE.saturating_sub(running.len()));
         // Objets des carrés choisis, en un seul parcours, dans l'ordre de la scène.
         let mut members: Vec<Vec<ModelInstance>> = vec![Vec::new(); to_build.len()];
+        let mut places: Vec<Vec<(u32, u64)>> = vec![Vec::new(); to_build.len()];
         if !to_build.is_empty() {
             let found = par_chunks(info, |part, start| {
-                let mut found: Vec<(usize, usize)> = Vec::new();
+                let mut found: Vec<(usize, usize, u64)> = Vec::new();
                 for (index, i) in part.iter().enumerate() {
                     if let Some(i) = i
                         && let Some(k) = to_build.iter().position(|key| *key == i.0)
                     {
-                        found.push((k, start + index));
+                        found.push((k, start + index, i.1));
                     }
                 }
                 found
             });
-            for (k, index) in found.into_iter().flatten() {
+            for (k, index, hash) in found.into_iter().flatten() {
                 members[k].push(frame.instances[index]);
+                places[k].push((index as u32, hash));
             }
         }
         let min_screen_px = settings.culling.min_screen_px;
-        for (key, members) in to_build.into_iter().zip(members) {
+        for ((key, members), places) in to_build.into_iter().zip(members).zip(places) {
             let Some(cell) = self.hlod.cells.get(&key) else {
                 continue;
             };
@@ -267,9 +276,14 @@ impl Renderer3d {
                 signature: cell.signature,
                 distance: d,
                 age: 0,
+                stale: false,
                 result: BackgroundJob::spawn(move || {
-                    let merged =
-                        hlod::merge_cell(&members, |id| sources.get(&id).cloned(), origin, sizes)?;
+                    let (merged, shares) =
+                        hlod::merge_cell(&members, |id| sources.get(&id).cloned(), origin, sizes);
+                    let content = hlod::Content::new(&places, &shares);
+                    let Some(merged) = merged else {
+                        return (None, content);
+                    };
                     let parts = hlod::MergedParts {
                         color: hlod::mean_color(&merged),
                         buffers: merged
@@ -280,12 +294,81 @@ impl Renderer3d {
                             .collect(),
                         bounds: merged.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
                     };
-                    Some((merged, parts))
+                    (Some((merged, parts)), content)
                 }),
             });
         }
         self.hlod.merges = running;
         active.sort_unstable();
+        let extras = active.iter().filter_map(|key| self.hlod.cells.get(key));
+        let extras = extras.flat_map(|cell| cell.content.extras());
+        steady.extras = extras.collect();
+        steady.extras.sort_unstable();
+        if rechosen {
+            steady.choose_again();
+        }
+        #[cfg(debug_assertions)]
+        for (k, i) in (0_u32..).zip(&steady.info) {
+            if let Some((cell, hash, ..)) = i
+                && active.binary_search(cell).is_ok()
+            {
+                let merged = self.hlod.cells[cell].content.holds(k, *hash);
+                let apart = steady.extras.binary_search(&k).is_ok();
+                assert!(
+                    merged != apart,
+                    "objet {k} : fusionné {merged}, à part {apart}"
+                );
+            }
+        }
         Ok(active)
+    }
+
+    /// Répare les carrés fusionnés dont le contenu vient de changer, sans les défaire : sinon, un
+    /// objet qui démarre ferait dessiner un par un tous ceux de son carré jusqu'à la fusion
+    /// suivante.
+    fn repair_cells(&mut self, gpu: &GpuContext, steady: &mut steady::Steady) {
+        let Some(moves) = steady.moves.take() else {
+            let forget = |cell: &mut hlod::HlodCell| cell.content.forget_extras();
+            if self
+                .hlod
+                .cells
+                .values_mut()
+                .fold(false, |any, c| forget(c) | any)
+            {
+                steady.choose_again();
+            }
+            for merge in &mut self.hlod.merges {
+                merge.stale = true;
+            }
+            return;
+        };
+        let mut wiped: Vec<(i32, i32)> = Vec::new();
+        for (k, old, new) in moves {
+            let hash = |i: Option<HlodInfo>| i.map(|i| i.1);
+            let (from, to) = (old.map(|i| i.0), new.map(|i| i.0));
+            for merge in &mut self.hlod.merges {
+                merge.stale |= from == Some(merge.cell) || to == Some(merge.cell);
+            }
+            if let Some(cell) = from.and_then(|key| self.hlod.cells.get_mut(&key)) {
+                cell.repair(k, hash(old), hash(new).filter(|_| to == from));
+                wiped.extend(from.filter(|_| !cell.content.wipe.is_empty()));
+            }
+            if to != from
+                && let Some(cell) = to.and_then(|key| self.hlod.cells.get_mut(&key))
+            {
+                cell.repair(k, None, hash(new));
+            }
+        }
+        wiped.sort_unstable();
+        wiped.dedup();
+        for key in wiped {
+            let Some(cell) = self.hlod.cells.get_mut(&key) else {
+                continue;
+            };
+            let shares = std::mem::take(&mut cell.content.wipe);
+            if let Some((_, id)) = cell.built.filter(|(_, id)| *id != hlod::EMPTY) {
+                self.wipe_vertices(gpu, id, &shares);
+            }
+        }
     }
 }

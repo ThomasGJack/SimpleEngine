@@ -1701,6 +1701,34 @@ impl Renderer3d {
         Ok(())
     }
 
+    /// Efface des objets du carré fusionné `id` : leurs triangles, ramenés en un point, n'ont plus
+    /// de surface. Ombres et rayons suivent.
+    pub(super) fn wipe_vertices(&mut self, gpu: &GpuContext, id: ModelId, shares: &[hlod::Share]) {
+        let Some(model) = self.models.get_mut(id.0 as usize) else {
+            return;
+        };
+        let Some(Span {
+            buffer,
+            start,
+            size,
+        }) = model.meshes.first().map(|m| &m.vertices)
+        else {
+            return;
+        };
+        let step = std::mem::size_of::<Vertex3d>() as u64;
+        for &[first, count] in shares {
+            let (at, len) = (u64::from(first) * step, u64::from(count) * step);
+            if at + len <= *size {
+                gpu.queue
+                    .write_buffer(buffer, start + at, &vec![0; len as usize]);
+            }
+        }
+        model.revision = model.revision.wrapping_add(1);
+        if let Some(rt) = self.rt.as_mut() {
+            rt.tracer.mesh_changed((id.0, 0));
+        }
+    }
+
     /// Remplace la boîte englobante d'un modèle (maillage déformé : cadrage, ombres).
     pub fn set_model_bounds(&mut self, id: ModelId, bounds: (Vec3, Vec3)) {
         if let Some(model) = self.models.get_mut(id.0 as usize) {

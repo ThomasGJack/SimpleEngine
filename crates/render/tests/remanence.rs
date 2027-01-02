@@ -73,7 +73,7 @@ fn reading_only_what_changed_gives_the_same_image() {
     list.settle(list.len());
     let mut post = PostSettings::preset(Quality::Low);
     post.culling.hlod_distance = 120.0;
-    let mut merged = 0;
+    let (mut merged, mut least) = (0, u32::MAX);
     for step in 0..70 {
         // Des objets bougent, apparaissent, disparaissent, changent de matière.
         for k in 0..5 {
@@ -99,7 +99,21 @@ fn reading_only_what_changed_gives_the_same_image() {
                     list[k * 3] = dice.object();
                 }
             }
+            // Des objets fusionnés démarrent, d'autres arrivent : leur carré est réparé.
+            55 | 60 => {
+                for k in 0..25 {
+                    let at = 2001 + k * 31 + step;
+                    list[at].transform = Mat4::from_translation(Vec3::Y * 0.2) * list[at].transform;
+                }
+                for k in 0..5 {
+                    list[2500 + k * 9 + step] = dice.object();
+                }
+            }
             _ => {}
+        }
+        if matches!(step, 50..70) {
+            let now = kept.gpu_and_renderer_3d().unwrap().1.profile().hlod_merged;
+            least = least.min(now);
         }
         let turn = step as f32 * 0.03;
         let eye = Vec3::new(turn * 20.0, 12.0, 0.0);
@@ -126,4 +140,59 @@ fn reading_only_what_changed_gives_the_same_image() {
         merged > 1000,
         "le décor lointain n'a pas été fusionné : {merged}"
     );
+    // Le décor ne se défait pas quand des objets démarrent.
+    assert!(least > merged / 2, "{least} objets fusionnés sur {merged}");
+}
+
+/// Un carré fusionné réparé montre la même chose qu'un carré fusionné sans l'objet parti.
+#[test]
+fn a_repaired_cell_shows_what_a_fresh_one_would() {
+    let (Some(mut repaired), Some(mut fresh)) = (renderer(), renderer()) else {
+        return;
+    };
+    // Un mur de cubes au loin, dans un seul carré ; ceux du milieu s'en vont.
+    let cube = |k: usize| {
+        let at = Vec3::new((k % 20) as f32 * 2.0 + 4.0, (k / 20) as f32 * 2.0, -190.0);
+        let size = Mat4::from_scale(Vec3::splat(1.8));
+        let model = se_render::ModelId((k % 2) as u32);
+        ModelInstance::new(model, Mat4::from_translation(at) * size)
+    };
+    let full: InstanceList = (0..200).map(cube).collect();
+    let mut holed = full.clone();
+    for k in [48, 49, 50, 68, 69, 70, 88, 89, 90, 110] {
+        holed[k] = ModelInstance::ABSENT;
+    }
+    let mut post = PostSettings::preset(Quality::Low);
+    post.culling.hlod_distance = 100.0;
+    let eye = Vec3::new(24.0, 10.0, -60.0);
+    let draw = |r: &mut OffscreenRenderer, list: &InstanceList| {
+        let image = r.render_3d(&Frame3d {
+            continuous: true,
+            dt: 1.0 / 60.0,
+            post: post.clone(),
+            unchanged: Some(list.into()),
+            ..Frame3d::new(Camera3d::look_at(eye, eye - Vec3::Z), list)
+        });
+        let profile = r.gpu_and_renderer_3d().unwrap().1.profile();
+        (image.unwrap(), profile.hlod_merged)
+    };
+    let (mut whole, mut a, mut b) = (None, None, None);
+    for step in 0..90 {
+        let list = if step < 40 { &full } else { &holed };
+        let (image, merged) = draw(&mut repaired, list);
+        if step >= 30 {
+            assert_eq!(merged, if step < 40 { 200 } else { 190 }, "image {step}");
+        }
+        if step == 39 {
+            whole = Some(image);
+        } else {
+            a = Some(image);
+        }
+        b = Some(draw(&mut fresh, &holed).0);
+    }
+    let bytes = |i: &Option<se_render::ImageData>| i.as_ref().unwrap().rgba().to_vec();
+    let (whole, a, b) = (bytes(&whole), bytes(&a), bytes(&b));
+    let far = |x: &[u8], y: &[u8]| x.iter().zip(y).filter(|(x, y)| x.abs_diff(**y) > 3).count();
+    assert!(far(&whole, &a) > 200, "{}", far(&whole, &a));
+    assert_eq!(far(&a, &b), 0);
 }
