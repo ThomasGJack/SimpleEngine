@@ -1,0 +1,55 @@
+{
+ "titre": "Envois réseau par lots, avec arrivée de tous les paquets",
+ "versions": {
+  "apres": "40587383ad1cd6447a58598a2140629e0d8cf105"
+ },
+ "cibles": [
+  "se_net/banc_envoi"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "envois-200-joueurs",
+   "version": "apres",
+   "banc": "banc_envoi",
+   "args": [
+    "200",
+    "800",
+    "200"
+   ],
+   "carte": false,
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": "un par un, temps pris au tick : médiane ([\\d.]+) ms",
+    "un par un, dernier paquet reçu, médiane (ms)": "un par un, dernier paquet reçu : médiane ([\\d.]+) ms",
+    "un par un, dernier paquet reçu, 99 % (ms)": "un par un, dernier paquet reçu : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms",
+    "un par un, reçus (%)": "un par un, reçus : ([\\d.]+) %",
+    "par lots, pris au tick, médiane (ms)": "par lots, temps pris au tick : médiane ([\\d.]+) ms",
+    "par lots, dernier paquet reçu, médiane (ms)": "par lots, dernier paquet reçu : médiane ([\\d.]+) ms",
+    "par lots, dernier paquet reçu, 99 % (ms)": "par lots, dernier paquet reçu : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms",
+    "par lots, reçus (%)": "par lots, reçus : ([\\d.]+) %"
+   }
+  },
+  {
+   "nom": "envois-1000-joueurs",
+   "version": "apres",
+   "banc": "banc_envoi",
+   "args": [
+    "1000",
+    "800",
+    "200"
+   ],
+   "carte": false,
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": "un par un, temps pris au tick : médiane ([\\d.]+) ms",
+    "un par un, dernier paquet reçu, médiane (ms)": "un par un, dernier paquet reçu : médiane ([\\d.]+) ms",
+    "un par un, dernier paquet reçu, 99 % (ms)": "un par un, dernier paquet reçu : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms",
+    "un par un, reçus (%)": "un par un, reçus : ([\\d.]+) %",
+    "par lots, pris au tick, médiane (ms)": "par lots, temps pris au tick : médiane ([\\d.]+) ms",
+    "par lots, dernier paquet reçu, médiane (ms)": "par lots, dernier paquet reçu : médiane ([\\d.]+) ms",
+    "par lots, dernier paquet reçu, 99 % (ms)": "par lots, dernier paquet reçu : médiane [\\d.]+ ms, 99 % ([\\d.]+) ms",
+    "par lots, reçus (%)": "par lots, reçus : ([\\d.]+) %"
+   }
+  }
+ ]
+}
