@@ -4,7 +4,7 @@
 //
 // La lumière d'un pixel est recalculée quand elle a pu changer : surface qui vient d'apparaître,
 // lampe qui change, objet mobile entre une lampe et le point (`zones`), reflet vu sous un autre
-// angle (`spent`), lumière inégale autour du point (`even_around`), et à son tour de rôle.
+// angle (`spent`), lumière trop inégale autour du point (`read_between`), et à son tour de rôle.
 //
 // Lignes de `rt_shadow_rows` à partir de `SURFACE_ROWS` : x = 1 si la mémoire sert, 2 si
 // l'image d'avant l'a écrite, y = nombre de zones,
@@ -18,8 +18,8 @@ struct SurfaceNote {
 };
 
 const SURFACE_ROWS: u32 = 167u;
-// Écart relatif de lumière accepté entre un point et ses voisins quand la caméra bouge.
-const EVEN: f32 = 0.08;
+// Écart relatif de lumière accepté entre les pixels mélangés quand la caméra bouge.
+const UNEVEN: f32 = 0.3;
 const SURFACE_OLDEST: u32 = 7u;
 
 // Lumière reprise, et celle que ce pixel vient de calculer.
@@ -88,33 +88,48 @@ fn in_a_zone(p: vec3<f32>) -> bool {
     return crossed;
 }
 
-fn near_light(a: vec3<f32>, b: vec3<f32>) -> bool {
-    return all(abs(a - b) <= EVEN * max(a, b) + 1e-4);
-}
-
-// La lumière varie-t-elle assez peu autour du point pour qu'un décalage d'une fraction de pixel ne se
-// voie pas ?
-fn even_around(cell: vec2<i32>, here: SurfaceNote) -> bool {
+// Lumière relue entre les quatre pixels de l'image d'avant autour de `at`, sans ceux d'une autre
+// surface. Faux si elle y varie trop pour être mélangée : bord d'ombre, lumière toute proche.
+fn read_between(at: vec2<f32>, depth: f32, slack: f32, side: vec3<f32>) -> bool {
     let size = vec2<i32>(rt_shadow_rows[MEMORY_ROWS].yz);
-    let lamps = decode_light(here.lamps);
-    let bounced = decode_light(here.bounced);
-    var even = true;
+    let corner = floor(at - 0.5);
+    let part = at - 0.5 - corner;
+    var lamps = vec3<f32>(0.0);
+    var bounced = vec3<f32>(0.0);
+    var sum = 0.0;
+    var least = 1e9;
+    var most = 0.0;
     for (var i = 0u; i < 4u; i++) {
-        let s = select(-1, 1, (i & 1u) == 1u);
-        let step = select(vec2<i32>(0, s), vec2<i32>(s, 0), i < 2u);
-        let at = cell + step;
-        if any(at < vec2<i32>(0)) || any(at >= size) {
+        let step = vec2<u32>(i & 1u, i >> 1u);
+        let cell = vec2<i32>(corner) + vec2<i32>(step);
+        let sides = select(1.0 - part, part, step == vec2<u32>(1u));
+        let weight = sides.x * sides.y;
+        if weight < 0.02 || any(cell < vec2<i32>(0)) || any(cell >= size) {
             continue;
         }
-        let there = read_surface(at);
-        // Un pixel d'une autre image, vide ou non, n'a pas de marque à cette place.
-        if shadow_notes[notes_start(false) + u32(at.y * size.x + at.x)].word == 0u {
+        let old = shadow_notes[notes_start(false) + u32(cell.y * size.x + cell.x)];
+        if old.word == 0u || abs(old.depth - depth) > 2.0 * slack {
             continue;
         }
-        even = even && (there.tag >> 31u) != 0u && near_light(lamps, decode_light(there.lamps))
-            && near_light(bounced, decode_light(there.bounced));
+        let there = read_surface(cell);
+        if (there.tag >> 31u) == 0u || dot(unpack_side(there.tag), side) < 0.98 {
+            continue;
+        }
+        let a = decode_light(there.lamps);
+        let b = decode_light(there.bounced);
+        lamps += a * weight;
+        bounced += b * weight;
+        sum += weight;
+        let light = dot(a + b / PI, LUMA);
+        least = min(least, light);
+        most = max(most, light);
     }
-    return even;
+    if sum < 0.2 || most - least > UNEVEN * most + 1e-4 {
+        return false;
+    }
+    kept.lamps = encode_rgb9e5(lamps / sum);
+    kept.bounced = encode_rgb9e5(bounced / sum);
+    return true;
 }
 
 // À appeler avant la lumière des lampes. `shine` : part du reflet dans ce que renvoie la matière.
@@ -148,7 +163,8 @@ fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x
     let cell = vec2<i32>(at);
     let old = shadow_notes[notes_start(false) + u32(cell.y) * u32(row.y) + u32(cell.x)];
     let slack = 1.5 * (length(footprint[0]) + length(footprint[1]));
-    if old.word == 0u || abs(old.depth - clip.w) > min(slack, 0.02 * clip.w) + 0.0005 * clip.w {
+    let gap = min(slack, 0.02 * clip.w) + 0.0005 * clip.w;
+    if old.word == 0u || abs(old.depth - clip.w) > gap {
         return;
     }
     let note = read_surface(cell);
@@ -165,18 +181,20 @@ fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x
     let spent = ((note.tag >> 22u) & 63u) + select(u32(min(ceil(turned * 63.0), 63.0)), 0u, still);
     let age = (note.tag >> 28u) & 7u;
     kept = note;
-    // Au repos, chaque nouveau calcul affine la moyenne ; en mouvement il la remplace.
-    moved_share = select(1.0, 1.0 / f32(min(age, SURFACE_OLDEST) + 2u), still);
-    surface_tag |= select(0u, min(age + 1u, SURFACE_OLDEST) << 28u, still);
+    let even = still || read_between(at, clip.w, gap, n);
+    // Chaque nouveau calcul affine la moyenne, longue au repos, courte en mouvement.
+    let known = min(age, select(1u, SURFACE_OLDEST, still));
+    moved_share = select(1.0, 1.0 / f32(known + 2u), even);
+    surface_tag |= select(0u, min(known + 1u, SURFACE_OLDEST) << 28u, even);
     let tile = vec2<u32>(pixel) / 8u;
     let turn = (tile.x * 5u + tile.y * 3u + u32(rt_shadow_rows[0].z)) % NOTE_REFRESH == 0u;
-    if turn || spent >= 63u || !(still || even_around(cell, note)) {
+    if turn || spent >= 63u || !even {
         return;
     }
     surface_tag = pack_side(unpack_side(note.tag)) | 0x80000000u | (spent << 22u) | (age << 28u);
     lamps_kept = true;
     bounced_kept = true;
-    kept_bounced = decode_light(note.bounced);
+    kept_bounced = decode_light(kept.bounced);
 }
 
 // Lumière des lampes, reprise. Leurs ombres notées sont reprises avec elle.
@@ -195,7 +213,8 @@ fn keep_lamps(light: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
     if moved_share < 1.0 {
         let old = decode_light(kept.lamps);
         // Un vrai changement de lumière se montre tout de suite.
-        if all(abs(bare - old) <= 0.5 * max(bare, old) + 1e-3) {
+        let whole = dot(max(bare, old) + decode_light(kept.bounced) / PI, LUMA);
+        if all(abs(bare - old) <= 0.5 * max(bare, old) + 0.1 * whole + 1e-3) {
             bare = mix(old, bare, moved_share);
         }
     }

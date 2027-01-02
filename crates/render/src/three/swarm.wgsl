@@ -69,7 +69,7 @@ fn fs_swarm(in: SwarmOut, @builtin(front_facing) front: bool) -> FragmentOut {
     let clustered = myriade_active();
     var direct = vec3<f32>(0.0);
     if clustered {
-        direct = myriade_shade(in.clip.xy, in.world_pos, n, v, m);
+        direct = myriade_shade(in.clip.xy, in.world_pos, n, v, m, false);
     }
     let l = normalize(-scene.light_dir.xyz);
     let sun = brdf_eval(m, n, v, l);

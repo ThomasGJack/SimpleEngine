@@ -233,3 +233,27 @@ fn a_lamp_switched_off_goes_dark_at_once() {
         "{gaps:?} {grain:?}"
     );
 }
+
+/// Au-delà de seize, les lampes passent par Myriade : leur lumière est gardée aussi.
+#[test]
+fn a_street_of_lamps_keeps_its_image() {
+    let Some((share, gaps, grain)) = compare("rue", 32, |k, _| {
+        let lamps = (0..40_u8).map(|i| PointLight {
+            range: 6.0,
+            intensity: 0.7,
+            ..lamp(Vec3::new(
+                -14.0 + 4.0 * f32::from(i % 8),
+                2.2,
+                4.0 - 4.0 * f32::from(i / 8),
+            ))
+        });
+        (eye(f32::from(k) * 0.06), NIGHT, lamps.collect())
+    }) else {
+        return;
+    };
+    assert!(share > 0.5, "{share}");
+    assert!(
+        gaps.0 < grain.0 + 0.2 && gaps.1 < grain.1 + 0.004,
+        "{gaps:?} {grain:?}"
+    );
+}

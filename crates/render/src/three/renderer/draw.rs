@@ -931,13 +931,13 @@ impl Renderer3d {
                 None => rt.memory.rest(),
             };
             let surface_rows = if kept.is_some() && rt.memory.holds_surfaces() {
-                let lamps = important_lights(frame.point_lights, frame.camera.position)
-                    .into_iter()
-                    .map(|(i, p)| SurfaceLamp {
+                let lamps = (frame.point_lights.iter())
+                    .filter(|p| p.intensity > 0.0 && p.range > 0.0)
+                    .map(|p| SurfaceLamp {
                         aimed: (p.position, p.shape),
                         range: p.range,
                         light: p.color * p.intensity,
-                        mapped: plan.shadow_mapped.contains(&i),
+                        shadows: p.shadows,
                     })
                     .collect();
                 // Les corps animés manquent aux rayons : leurs boules s'ajoutent.

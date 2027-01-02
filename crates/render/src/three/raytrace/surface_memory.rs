@@ -9,7 +9,7 @@ use crate::three::lamp::LampKind;
 
 pub(crate) const SURFACE_MEMORY_WGSL: &str = include_str!("surface_memory.wgsl");
 
-/// Endroits à refaire suivis un par un ; au-delà, l'image entière est refaite.
+/// Endroits à refaire suivis un par un, les plus proches ; les autres attendent leur tour de rôle.
 const MOST_ZONES: usize = 24;
 /// Lignes ajoutées à l'uniforme des ombres par rayons, après celles de la mémoire des ombres.
 pub(crate) const SURFACE_ROWS: usize = 2 + 2 * MOST_ZONES;
@@ -27,8 +27,7 @@ pub(crate) struct SurfaceLamp {
     pub aimed: Aimed,
     pub range: f32,
     pub light: Vec3,
-    /// Elle a une carte d'ombre, donc cette mémoire la compte.
-    pub mapped: bool,
+    pub shadows: bool,
 }
 
 /// Ce qui a bougé (centre, rayon), et la lampe dont il coupe la lumière (centre, portée).
@@ -99,14 +98,19 @@ impl SurfaceMemory {
     ) -> [[f32; 4]; SURFACE_ROWS] {
         let mut rows = [[0.0; 4]; SURFACE_ROWS];
         let moving = [stirred, posed, &self.posed].concat();
-        let zones = zones(&self.lamps, &lamps, &moving, changed);
+        let mut zones = zones(&self.lamps, &lamps, &moving, changed);
         self.posed = posed.to_vec();
         let before = self.eye.replace(eye);
         let old = std::mem::replace(&mut self.jitter, jitter);
         self.lamps = lamps;
         if zones.len() > MOST_ZONES {
-            // Trop de changements : la lumière est recalculée partout, et rien n'est gardé.
-            return self.rest();
+            // Le plus grand vu de la caméra d'abord.
+            let seen = |zone: &Zone| {
+                let [x, y, z, radius] = zone[0];
+                radius / (Vec3::new(x, y, z).distance(eye) - radius).max(0.1)
+            };
+            zones.select_nth_unstable_by(MOST_ZONES, |a, b| seen(b).total_cmp(&seen(a)));
+            zones.truncate(MOST_ZONES);
         }
         rows[0] = [
             // 2 : l'image d'avant a écrit sa lumière, elle peut être relue.
@@ -125,12 +129,17 @@ impl SurfaceMemory {
 
 /// Endroits dont la lumière a pu changer depuis l'image d'avant.
 fn zones(old: &[SurfaceLamp], new: &[SurfaceLamp], moving: &[Box3], changed: &[Box3]) -> Vec<Zone> {
-    let gone = old.iter().filter(|l| !new.contains(l));
-    let mut zones: Vec<Zone> = gone.map(SurfaceLamp::whole).collect();
-    for lamp in new {
-        if !old.contains(lamp) || changed.iter().any(|b| lamp.touches(b)) {
+    // Des milliers de lampes gardent leur rang : chercher chacune dans toute la liste coûterait cher.
+    let many = old.len().max(new.len()) > 256;
+    let same = |list: &[SurfaceLamp], k: usize, lamp: &SurfaceLamp| {
+        list.get(k) == Some(lamp) || (!many && list.contains(lamp))
+    };
+    let gone = old.iter().enumerate().filter(|(k, l)| !same(new, *k, l));
+    let mut zones: Vec<Zone> = gone.map(|(_, l)| l.whole()).collect();
+    for (k, lamp) in new.iter().enumerate() {
+        if !same(old, k, lamp) || changed.iter().any(|b| lamp.touches(b)) {
             zones.push(lamp.whole());
-        } else {
+        } else if lamp.shadows {
             zones.extend(lamp.behind(moving));
         }
     }
@@ -147,7 +156,7 @@ mod tests {
             aimed: (Vec3::new(x, 3.0, 0.0), LampShape::default()),
             range: 5.0,
             light: Vec3::splat(light),
-            mapped: true,
+            shadows: true,
         }
     }
 
@@ -191,13 +200,26 @@ mod tests {
     }
 
     #[test]
-    fn too_many_changes_switch_the_memory_off_for_one_image() {
+    fn too_many_changes_keep_the_closest() {
         let mut memory = SurfaceMemory::default();
-        let many = |light| (0..16).map(|k| lamp(k as f32, light)).collect::<Vec<_>>();
+        let many = |light| {
+            (0..16)
+                .map(|k| lamp(3.0 * k as f32, light))
+                .collect::<Vec<_>>()
+        };
         let view = (Vec3::ZERO, [0.0; 2]);
-        // La première image, puis celle qui suit une coupure, écrivent sans relire.
-        let reads = [1.0, 1.0, 2.0, 2.0, 1.0]
-            .map(|light| memory.prepare(view, many(light), ([&[], &[]], &[]))[0][0]);
-        assert_eq!(reads, [1.0, 2.0, 0.0, 1.0, 0.0]);
+        // La première image écrit sans relire.
+        assert_eq!(
+            memory.prepare(view, many(1.0), ([&[], &[]], &[]))[0][0],
+            1.0
+        );
+        let rows = memory.prepare(view, many(2.0), ([&[], &[]], &[]));
+        assert_eq!(rows[0][..2], [2.0, MOST_ZONES as f32]);
+        // La lampe la plus proche de la caméra est refaite, la plus lointaine attend.
+        let centres: Vec<f32> = rows[2..].iter().step_by(2).map(|r| r[0]).collect();
+        assert!(
+            centres.contains(&0.0) && !centres.contains(&45.0),
+            "{centres:?}"
+        );
     }
 }
