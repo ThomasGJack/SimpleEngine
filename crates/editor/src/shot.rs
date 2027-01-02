@@ -605,6 +605,20 @@ pub fn render_view(
     state: &mut EditorState,
     size: (u32, u32),
 ) -> Result<(), String> {
+    viewport.sort = state.sort_view.take();
+    let drawn = render_views(viewport, gpu, egui_renderer, state, size);
+    state.sort_view = viewport.sort.take();
+    drawn
+}
+
+/// La scène seule, ou la scène puis le jeu quand il a sa propre vue.
+fn render_views(
+    viewport: &mut Viewport,
+    gpu: &GpuContext,
+    egui_renderer: &mut egui_wgpu::Renderer,
+    state: &mut EditorState,
+    size: (u32, u32),
+) -> Result<(), String> {
     if state.game_apart().is_none() {
         if state.play_place() == crate::play_place::PlayPlace::Here {
             viewport.drop_game(egui_renderer);

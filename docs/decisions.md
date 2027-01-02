@@ -3810,6 +3810,8 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
 | Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
+| Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
 | Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
 | Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
 | Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
@@ -4496,7 +4498,8 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Ce qui est gardé | Seulement les champs touchés par la personne, à leur valeur finale, en un seul pas annulable | Ce que la physique ou un script a changé sur le même objet n'est pas un choix de la personne. |
 | Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
 | Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
-| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Gain non mesuré sur la carte du PC fixe. |
+| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Course de Dernier Virage sur la RTX 5070 Ti : 73 images par seconde dans sa fenêtre (1920 × 1009, écran à 75 Hz) avec la scène à côté, carte à 90 % ; 60 dans la scène seule (1963 × 738, écran à 60 Hz), carte à 53 %. |
+| Bouton « Jouer » | Largeur fixe, « Un pas » après « Arrêter » | « Arrêter » glissait sous la souris au lancement, et un clic tombait sur « Pause ». |
 | Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
 | Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
 | Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |
@@ -4536,3 +4539,15 @@ Les chiffres viennent d'un rendu sur processeur, sans carte graphique.
 | Soleil qui tourne | La direction des cartes avance par pas de 0,03° à 0,14° selon la cascade | Une ombre avance d'un centimètre par pas au plus près. Moins d'un quart des cartes est refait, sans à-coup commun. |
 | Textures virtuelles | Par image entière et non par morceaux | Mesurer les pixels d'image par mètre suffit : l'écran n'a besoin que de 186 des 785 Mo de la vallée. Découper chaque image ajouterait une lecture indirecte à chaque pixel, et ne servirait qu'aux très grandes textures uniques. |
 | Quand réduire une texture | Seulement si la mémoire manque | Sinon, tout garder évite un envoi quand on s'approche. |
+
+## Montrer ce que le moteur dessine (1er janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Le tri montré | Refait à part pour la caméra observée, avec la même grille, les mêmes seuils et le même test d'occlusion | L'image du jeu ne change pas et ne coûte rien de plus quand la vue est fermée. Un test compare le bilan aux compteurs de l'image. |
+| Deux présentations | « En couleurs » (rouge hors du champ, jaune caché, violet trop petit) et « Retirés » | La première explique pourquoi, la seconde montre ce qui reste. |
+| Caméra observée | Figée, ou celle du jeu suivie en direct | Figée pour regarder en détail, suivie pour voir la ville apparaître et disparaître. |
+| Pendant une partie | La souris est à la vue, le clavier reste au jeu, sauf si le jeu tient la souris | On peut conduire et regarder le tri en même temps. |
+| Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
+| Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
+| Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |

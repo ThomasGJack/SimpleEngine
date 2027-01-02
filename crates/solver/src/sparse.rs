@@ -13,7 +13,10 @@ const ZERO: Mat6 = [[0.0; 6]; 6];
 #[derive(Debug, Clone, Copy)]
 struct Below {
     row: u32,
+    /// Rangé par colonnes : chaque calcul avance alors sur des lignes entières de mémoire.
     value: Mat6,
+    /// Faux : le bloc est nul (aucun appui fermé entre ces deux corps), rien à calculer.
+    filled: bool,
 }
 
 #[derive(Debug, Default)]
@@ -22,6 +25,8 @@ pub(crate) struct Sparse {
     order: Vec<u32>,
     rank: Vec<u32>,
     diagonal: Vec<Mat6>,
+    /// Ce que vaut au moins chaque pivot : celui de la masse du corps seul.
+    floors: Vec<Vec6>,
     /// Blocs sous la diagonale de chaque colonne, triés par rang.
     columns: Vec<Vec<Below>>,
 }
@@ -77,6 +82,7 @@ impl Sparse {
             self.columns[body as usize].extend(around.iter().map(|row| Below {
                 row: *row,
                 value: ZERO,
+                filled: false,
             }));
         }
         for column in &mut self.columns {
@@ -88,13 +94,29 @@ impl Sparse {
     pub fn clear(&mut self) {
         self.diagonal.clear();
         self.diagonal.resize(self.order.len(), ZERO);
+        self.floors.clear();
+        self.floors.resize(self.order.len(), [f64::MIN_POSITIVE; 6]);
         for b in self.columns.iter_mut().flatten() {
-            b.value = ZERO;
+            if std::mem::take(&mut b.filled) {
+                b.value = ZERO;
+            }
         }
     }
 
     pub fn diagonal(&mut self, body: u32) -> &mut Mat6 {
         &mut self.diagonal[body as usize]
+    }
+
+    /// Masse d'un corps, avant toute équation.
+    ///
+    /// Une équation ne peut que raidir le système : un pivot ne descend jamais sous celui de la
+    /// masse seule. Sans ce plancher, deux appuis confondus laissaient un pivot nul à l'arrondi
+    /// près, et tout l'ensemble partait à l'infini.
+    pub fn weigh(&mut self, body: u32, mass: Mat6) {
+        let mut alone = mass;
+        cholesky(&mut alone, &[f64::MIN_POSITIVE; 6]);
+        self.floors[body as usize] = std::array::from_fn(|i| alone[i][i].powi(-2));
+        self.diagonal[body as usize] = mass;
     }
 
     /// Ajoute `weight * a * bᵀ` au bloc (corps de `a`, corps de `b`).
@@ -105,7 +127,8 @@ impl Sparse {
             ((b, jb), (a, ja))
         };
         if let Some(block) = self.columns[col as usize].iter_mut().find(|c| c.row == row) {
-            add_outer(&mut block.value, jr, jc, weight);
+            add_outer(&mut block.value, jc, jr, weight);
+            block.filled = true;
         }
     }
 
@@ -114,22 +137,21 @@ impl Sparse {
         for k in 0..self.order.len() {
             let body = self.order[k] as usize;
             let mut column = std::mem::take(&mut self.columns[body]);
-            cholesky(&mut self.diagonal[body]);
+            cholesky(&mut self.diagonal[body], &self.floors[body]);
             let d = self.diagonal[body];
-            for b in &mut column {
-                // L_ik = H_ik D⁻ᵀ, ligne par ligne.
-                for row in &mut b.value {
-                    forward(&d, row);
-                }
+            for b in column.iter_mut().filter(|b| b.filled) {
+                // L_ik = H_ik D⁻ᵀ.
+                forward_all(&d, &mut b.value);
             }
-            for (i, a) in column.iter().enumerate() {
+            for (i, a) in column.iter().enumerate().filter(|(_, a)| a.filled) {
                 subtract_product(&mut self.diagonal[a.row as usize], &a.value, &a.value);
-                for b in &column[i + 1..] {
+                for b in column[i + 1..].iter().filter(|b| b.filled) {
                     // `a` s'élimine avant `b`.
                     if let Some(t) =
                         (self.columns[a.row as usize].iter_mut()).find(|t| t.row == b.row)
                     {
-                        subtract_product(&mut t.value, &b.value, &a.value);
+                        subtract_product(&mut t.value, &a.value, &b.value);
+                        t.filled = true;
                     }
                 }
             }
@@ -144,21 +166,22 @@ impl Sparse {
             let mut v = x[body];
             forward(&self.diagonal[body], &mut v);
             x[body] = v;
-            for b in &self.columns[body] {
-                for (row, out) in b.value.iter().zip(&mut x[b.row as usize]) {
-                    *out -= dot(row, &v);
+            for b in self.columns[body].iter().filter(|b| b.filled) {
+                let out = &mut x[b.row as usize];
+                for (column, v) in b.value.iter().zip(v) {
+                    for (out, l) in out.iter_mut().zip(column) {
+                        *out -= l * v;
+                    }
                 }
             }
         }
         for body in self.order.iter().rev() {
             let body = *body as usize;
             let mut v = x[body];
-            for b in &self.columns[body] {
-                let below = x[b.row as usize];
-                for (row, s) in b.value.iter().zip(below) {
-                    for (out, l) in v.iter_mut().zip(row) {
-                        *out -= l * s;
-                    }
+            for b in self.columns[body].iter().filter(|b| b.filled) {
+                let below = &x[b.row as usize];
+                for (out, column) in v.iter_mut().zip(&b.value) {
+                    *out -= dot(column, below);
                 }
             }
             backward(&self.diagonal[body], &mut v);
@@ -183,17 +206,23 @@ pub(crate) fn add_outer(m: &mut Mat6, a: &Vec6, b: &Vec6, weight: f64) {
     }
 }
 
-/// `m -= a * bᵀ`.
+/// `m -= aᵀ * b`.
+#[inline(always)]
 fn subtract_product(m: &mut Mat6, a: &Mat6, b: &Mat6) {
-    for (row, a) in m.iter_mut().zip(a) {
-        for (out, b) in row.iter_mut().zip(b) {
-            *out -= dot(a, b);
+    for (i, out) in m.iter_mut().enumerate() {
+        let mut row = *out;
+        for (a, b) in a.iter().zip(b) {
+            for (x, b) in row.iter_mut().zip(b) {
+                *x -= a[i] * b;
+            }
         }
+        *out = row;
     }
 }
 
 /// Cholesky d'un bloc, dans son triangle bas ; la diagonale garde l'inverse de ses termes.
-fn cholesky(m: &mut Mat6) {
+/// Aucun pivot ne descend sous `floor`.
+fn cholesky(m: &mut Mat6, floor: &Vec6) {
     for i in 0..6 {
         for j in 0..=i {
             let mut s = m[i][j];
@@ -201,10 +230,27 @@ fn cholesky(m: &mut Mat6) {
                 s -= m[i][k] * m[j][k];
             }
             m[i][j] = if i == j {
-                1.0 / s.max(1e-300).sqrt()
+                1.0 / s.max(floor[i]).sqrt()
             } else {
                 s * m[j][j]
             };
+        }
+    }
+}
+
+/// `m ← L⁻¹ m`, toutes les colonnes à la fois.
+#[inline(always)]
+fn forward_all(l: &Mat6, m: &mut Mat6) {
+    for (i, lower) in l.iter().enumerate() {
+        let (done, rest) = m.split_at_mut(i);
+        let row = &mut rest[0];
+        for (before, l) in done.iter().zip(lower) {
+            for (x, b) in row.iter_mut().zip(before) {
+                *x -= l * b;
+            }
+        }
+        for x in row {
+            *x *= lower[i];
         }
     }
 }

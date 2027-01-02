@@ -44,6 +44,8 @@ pub struct SceneModels {
     pub rubble: se_look::RubbleViews,
     /// Formes de collision affichées.
     pub collisions: crate::collision_view::CollisionViews,
+    /// Arête du champ d'une caméra observée ([`crate::sort_view`]).
+    pub(crate) field_beam: Option<ModelId>,
     /// Charge de chaque roue, sous les voitures.
     pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Cordes, câbles et chaînes de l'image précédente (phase 205).
@@ -693,6 +695,7 @@ impl SceneModels {
             wear: crate::wear_view::WearAtlas::default(),
             rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
+            field_beam: None,
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ropes: crate::rope_view::RopeViews::default(),

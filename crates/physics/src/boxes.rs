@@ -229,8 +229,8 @@ static FACES: std::sync::LazyLock<[Face; 6]> = std::sync::LazyLock::new(|| {
             v,
             side,
             ids: FaceIds {
-                corners: feature.vids,
-                edges: feature.eids,
+                corners: std::array::from_fn(|i| feature.vids[i]),
+                edges: std::array::from_fn(|i| feature.eids[i]),
                 face: feature.fid,
             },
         }

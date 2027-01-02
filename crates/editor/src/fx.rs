@@ -146,15 +146,21 @@ fn square(ui: &mut Ui, icon: Icon, label: &str, on: Option<bool>, sense: Sense) 
 
 /// Bouton avec une icône et un texte.
 pub fn icon_text_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
-    wide(ui, Some(icon), label, false)
+    wide(ui, Some(icon), label, false, &[])
 }
 
 /// Bouton plein couleur accent : l'action principale de l'écran. Il s'illumine au survol.
 pub fn primary_button(ui: &mut Ui, icon: Option<Icon>, label: &str) -> Response {
-    wide(ui, icon, label, true)
+    wide(ui, icon, label, true, &[])
 }
 
-fn wide(ui: &mut Ui, icon: Option<Icon>, label: &str, primary: bool) -> Response {
+/// Bouton principal dont le texte change : sa largeur tient déjà chacun des `others`, pour que
+/// ses voisins restent en place.
+pub fn steady_button(ui: &mut Ui, icon: Option<Icon>, label: &str, others: &[&str]) -> Response {
+    wide(ui, icon, label, true, others)
+}
+
+fn wide(ui: &mut Ui, icon: Option<Icon>, label: &str, primary: bool, others: &[&str]) -> Response {
     let ink = if primary {
         color::on_accent()
     } else {
@@ -165,13 +171,19 @@ fn wide(ui: &mut Ui, icon: Option<Icon>, label: &str, primary: bool) -> Response
     } else {
         egui::TextStyle::Button.resolve(ui.style())
     };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
+    let layout = |text: &str| {
+        let painter = ui.painter();
+        painter.layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER)
+    };
+    let galley = layout(label);
+    let widest = others
+        .iter()
+        .map(|text| layout(text).size().x)
+        .fold(galley.size().x, f32::max);
     let pad = if primary { 16.0 } else { 11.0 };
     let lead = if icon.is_some() { 24.0 } else { 0.0 };
     let size = vec2(
-        galley.size().x + 2.0 * pad + lead,
+        widest + 2.0 * pad + lead,
         ui.spacing().interact_size.y + 6.0,
     );
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -189,7 +201,7 @@ fn wide(ui: &mut Ui, icon: Option<Icon>, label: &str, primary: bool) -> Response
             let fill = color::panel_header().lerp_to_gamma(color::hover(), hover);
             painter.rect_filled(body, CONTROL_RADIUS, fill);
         }
-        let mut x = body.left() + pad;
+        let mut x = body.left() + pad + (widest - galley.size().x) / 2.0;
         if let Some(icon) = icon {
             let center = pos2(x + 8.0, body.center().y);
             icons::paint(
