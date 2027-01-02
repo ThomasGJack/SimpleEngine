@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 933 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -110,9 +110,13 @@ Elle est produite à partir du moteur de la branche `main` : 933 outils, en 87 g
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `asset_folder_create` | scenes | Crée un ou plusieurs dossiers dans les assets, parents compris : images, sons, scripts, scènes, modèles… `paths: ["images/ennemis", "scripts/pnj"]` |
+| `asset_folder_delete` | scenes | Supprime un dossier d'assets vide (`path`), avec ses sous-dossiers vides |
+| `asset_folders` | read | Dossiers du projet (images, sons, scripts, scènes, modèles…) avec leur nombre de fichiers, vides compris |
 | `asset_import_settings` | scenes | Règle l'import d'un asset, dans sa fiche : `compress` (auto, compressed, png ; le format suit la machine visée ; aussi pour les textures d'un .glb) et `max_size` (plus grand côté en pixels) appliqués au build, `filter` (nearest pour le pixel art, linear) appliqué tout de suite aux sprites, `layers` (un PNG par calque d'un .psd) |
 | `asset_info` | read | Fiche d'un asset (`path`) : identifiant stable, anciens chemins, réglages d'import, dernier import |
-| `asset_move` | scenes | Déplace ou renomme un fichier ou un dossier d'assets sans casser de lien : `from` → `to` (finir `to` par « / » pour garder le nom), ou plusieurs avec `moves: [{"from", "to"}]` |
+| `asset_move` | scenes | Déplace ou renomme un fichier ou un dossier d'assets sans casser de lien : `from` → `to` (finir `to` par « / » pour garder le nom ; « / » seul : la racine), ou plusieurs d'un coup avec `moves: [{"from", "to"}]`, pour ranger par dossiers |
+| `asset_organize` | scenes | Range le projet tout seul, sans casser de lien : les fichiers laissés à la racine des assets vont dans le dossier de leur genre (images, audio, models, scripts, scenes, prefabs), et un dossier de plus de 12 fichiers reçoit un sous-dossier par famille de noms (joueur_bleu, joueur_rouge → joueur/) |
 | `asset_reimport` | scenes | Réimporte les sources (.psd, .ase, .aseprite, .fbx) modifiées depuis leur dernier import, et elles seules ; `path` : cette source précise |
 | `asset_report` | read | Simule le pipeline de build sur une copie temporaire (assets inutilisés exclus, atlas, textures KTX2, JSON compactés) et renvoie les tailles avant/après, étape par étape |
 | `asset_sync` | scenes | À appeler après avoir déplacé, renommé ou ajouté des fichiers à la main : crée les fiches .semeta manquantes, retrouve les fichiers déplacés et réécrit tous les liens (scènes, prefabs, scripts, .seproj, scène ouverte) |

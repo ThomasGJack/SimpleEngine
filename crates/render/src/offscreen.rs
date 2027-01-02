@@ -16,7 +16,7 @@ pub(crate) const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg
 pub struct OffscreenRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
-    three: Option<Renderer3d>,
+    three: Option<Box<Renderer3d>>,
     /// Écran partagé (phase 131).
     split: Option<SplitScreen>,
     /// Interface dessinée par-dessus la prochaine image (comme `WindowRenderer`).
@@ -206,12 +206,12 @@ impl OffscreenRenderer {
     /// Voir [`Renderer3d::new`].
     pub fn renderer_3d(&mut self) -> Result<&mut Renderer3d, RenderError> {
         if self.three.is_none() {
-            let mut three = Renderer3d::new(&self.gpu, OFFSCREEN_FORMAT)?;
+            let mut three = Renderer3d::boxed(&self.gpu, OFFSCREEN_FORMAT)?;
             three.patient = true;
             self.three = Some(three);
         }
         self.three
-            .as_mut()
+            .as_deref_mut()
             .ok_or_else(|| RenderError::Readback("moteur 3D indisponible".to_owned()))
     }
 
@@ -439,7 +439,7 @@ impl OffscreenRenderer {
             .draw(
                 &self.gpu,
                 &mut self.sprites,
-                self.three.as_mut(),
+                self.three.as_deref_mut(),
                 &mut encoder,
                 (&view, size),
                 rects,

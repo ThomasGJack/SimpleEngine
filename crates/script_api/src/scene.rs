@@ -329,9 +329,12 @@ pub(crate) fn ui_action(world: &mut World, action: &str) {
 fn find_scene(to: &GameScenes, wanted: &str) -> Result<String, String> {
     let known = all(&to.root);
     let full = format!("scenes/{wanted}.sescene");
-    known
-        .iter()
-        .find(|s| *s == wanted || **s == full)
+    let exact = known.iter().find(|s| *s == wanted || **s == full);
+    // Le nom court suit une scène rangée dans un sous-dossier, s'il n'en désigne qu'une.
+    let inside = format!("/{wanted}.sescene");
+    let mut named = known.iter().filter(|s| s.ends_with(&inside));
+    exact
+        .or_else(|| named.next().filter(|_| named.next().is_none()))
         .cloned()
         .ok_or_else(|| {
             format!(

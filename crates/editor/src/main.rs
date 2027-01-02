@@ -245,7 +245,7 @@ impl App {
         let window = Arc::new(
             event_loop
                 .create_window(
-                    Window::default_attributes()
+                    se_render::with_app_icon(Window::default_attributes())
                         .with_title(format!("{} — éditeur", se_core::ENGINE_NAME))
                         .with_inner_size(LogicalSize::new(1440.0, 860.0))
                         .with_visible(false),
@@ -603,7 +603,10 @@ impl App {
         }
         let Some(gfx) = &self.gfx else { return };
         let d = &mut self.detached[index];
-        let response = d.gfx.egui_state.on_window_event(&d.gfx.window, event);
+        // Rien à redemander : la fenêtre principale dessine aussi celle-ci, à chaque image. Sous
+        // Windows, une fenêtre qui redemande son dessin en le recevant ne laisse plus son tour à
+        // l'autre, et l'éditeur se fige.
+        let _ = d.gfx.egui_state.on_window_event(&d.gfx.window, event);
         let wants_keyboard = d.gfx.egui.egui_wants_keyboard_input();
         match event {
             // Fermer la fenêtre ramène le panneau dans l'éditeur.
@@ -625,11 +628,6 @@ impl App {
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             _ => {}
-        }
-        if response.repaint
-            && let Some(d) = self.detached.get(index)
-        {
-            d.gfx.window.request_redraw();
         }
     }
 
@@ -741,7 +739,7 @@ fn open_detached(
     } else {
         LogicalSize::new(480.0, 640.0)
     };
-    let mut attributes = Window::default_attributes()
+    let mut attributes = se_render::with_app_icon(Window::default_attributes())
         .with_title(format!("{} — {}", se_core::ENGINE_NAME, tab.title()))
         .with_inner_size(size)
         .with_visible(false);

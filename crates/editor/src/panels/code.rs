@@ -47,6 +47,8 @@ pub struct CodePanel {
     tests: Option<TestReport>,
     new_name: String,
     cursor: usize,
+    /// Dernier déplacement du script ouvert.
+    trail: crate::folders::Trail,
 }
 
 /// État du panneau Git.
@@ -203,8 +205,27 @@ impl CodePanel {
         Some(script_path(state, rel))
     }
 
+    /// Le script ouvert vient d'être rangé ailleurs : l'onglet le suit.
+    fn follow_move(&mut self, state: &EditorState) {
+        let Some(open) = self.open.as_deref().map(|rel| script_path(state, rel)) else {
+            return;
+        };
+        let Some(now) = self.trail.follow(&state.assets_root, &open) else {
+            return;
+        };
+        let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        self.open = match now.strip_prefix(scripts_root(state)) {
+            Ok(rel) => Some(text(rel)),
+            Err(_) => now
+                .strip_prefix(&state.assets_root)
+                .ok()
+                .map(|rel| format!("../{}", text(rel))),
+        };
+    }
+
     /// Enregistre le script ouvert (annulable, comme tout changement).
     pub(super) fn save(&mut self, state: &mut EditorState) {
+        self.follow_move(state);
         let Some(rel) = self.open.clone() else {
             return;
         };
@@ -225,6 +246,7 @@ impl CodePanel {
         if !self.is_dirty() {
             return;
         }
+        self.follow_move(state);
         let rel = self.open.clone().unwrap_or_default();
         match std::fs::read_to_string(script_path(state, &rel)) {
             Ok(disk) if disk != self.saved => state.say(
@@ -242,6 +264,7 @@ impl CodePanel {
     /// Relit le script ouvert s'il a changé sur le disque (écrit par une IA, annulé par
     /// Ctrl+Z…) et que l'onglet n'a rien à enregistrer.
     fn follow_disk(&mut self, state: &EditorState) {
+        self.follow_move(state);
         let Some(rel) = self.open.as_deref().filter(|_| !self.is_dirty()) else {
             return;
         };
