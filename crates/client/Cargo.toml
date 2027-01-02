@@ -139,6 +139,10 @@ required-features = ["mcp"]
 name = "acces_complet"
 required-features = ["mcp"]
 
+# Icône de l'exécutable Windows (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [lints]
 workspace = true
 

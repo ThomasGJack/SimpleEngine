@@ -558,7 +558,10 @@ fn retry_later(e: CommandError, done: Done) -> (CommandError, Option<Done>) {
 /// rend pas la scène « non enregistrée ».
 fn touches_world(command: &Command) -> bool {
     match command {
-        Command::WriteFile { .. } | Command::MoveFile { .. } => false,
+        Command::WriteFile { .. }
+        | Command::MoveFile { .. }
+        | Command::MakeFolder { .. }
+        | Command::RemoveFolder { .. } => false,
         Command::Batch { commands, .. } => commands.iter().any(touches_world),
         _ => true,
     }

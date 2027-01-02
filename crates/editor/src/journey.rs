@@ -271,6 +271,7 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "deplacer-a-la-souris",
         include_str!("../parcours/deplacer-a-la-souris.sejourney"),
     ),
+    ("dossiers", include_str!("../parcours/dossiers.sejourney")),
     (
         "dupliquer-supprimer",
         include_str!("../parcours/dupliquer-supprimer.sejourney"),

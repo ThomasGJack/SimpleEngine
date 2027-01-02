@@ -1,5 +1,6 @@
-//! Panneau Fichiers : bibliothèque intégrée et fichiers du projet en tuiles, recherche, et dépôt
-//! dans la scène (phase 145).
+//! Panneau Fichiers : bibliothèque intégrée et fichiers du projet en tuiles, dossier par dossier,
+//! recherche, et dépôt dans la scène (phase 145). Les gestes sur les dossiers sont dans
+//! [`super::folders`].
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -8,6 +9,7 @@ use egui::{Rect, RichText, Sense, Ui, vec2};
 use glam::Vec3;
 use se_ecs::Transform3d;
 
+use super::folders::{self, LIBRARY};
 use super::{DiscardAction, Viewer, list_files};
 use crate::fx;
 use crate::icons::{self, Icon};
@@ -18,15 +20,24 @@ use crate::placing::{
 use crate::state::Severity;
 use crate::theme::{self, color};
 
-/// Asset glissé depuis le panneau.
+/// Asset glissé depuis le panneau, et le reste de la sélection. Un dossier finit par « / ».
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AssetDrag(pub String);
+pub struct AssetDrag(pub String, pub Vec<String>);
+
+impl AssetDrag {
+    /// Tout ce que tient la souris.
+    pub(super) fn all(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.0).chain(&self.1).map(String::as_str)
+    }
+}
 
 /// Largeur visée d'une tuile.
 const TILE: f32 = 104.0;
 /// Hauteur d'une tuile : vignette et deux lignes de nom.
 const TILE_HEIGHT: f32 = 118.0;
 const HEADING: f32 = 30.0;
+/// Largeur visée et hauteur d'un dossier.
+const FOLDER: egui::Vec2 = vec2(168.0, 52.0);
 
 /// Ce que montre le panneau.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -87,11 +98,16 @@ fn look(asset: &str) -> (Icon, egui::Color32, &'static str) {
     }
 }
 
-/// Une tuile du panneau : modèle intégré (`@…`) ou fichier du projet.
+/// Une tuile du panneau : modèle intégré (`@…`), fichier du projet ou dossier (`…/`).
 struct Tile {
     asset: String,
     label: String,
+    /// Nombre de fichiers d'un dossier.
+    count: Option<usize>,
 }
+
+/// Dossier des modèles intégrés, comme une tuile.
+const LIBRARY_TILE: &str = "@/";
 
 enum Line {
     Heading(String),
@@ -100,10 +116,14 @@ enum Line {
 
 impl Viewer<'_> {
     pub(super) fn assets_ui(&mut self, ui: &mut Ui) {
+        // Un changement (annulation, IA) se voit vite, sans relire le disque à chaque image d'un
+        // objet qu'on déplace.
+        let changed = self.ui_state.folders.seen != self.state.history.revision();
+        let patience = Duration::from_millis(if changed { 300 } else { 2000 });
         let stale = self
             .ui_state
             .assets_refreshed
-            .is_none_or(|t| t.elapsed() > Duration::from_secs(2))
+            .is_none_or(|t| t.elapsed() > patience)
             || self.ui_state.assets_scene != self.state.scene_path;
         if stale {
             self.ui_state
@@ -112,6 +132,7 @@ impl Viewer<'_> {
             self.ui_state.assets_cache = list_files(&self.state.assets_root);
             self.ui_state.assets_refreshed = Some(Instant::now());
             self.ui_state.thumbs.refresh(&self.state.assets_root);
+            self.ui_state.folders.refresh(self.state);
         }
         ui.horizontal(|ui| {
             let kinds = Shown::ALL.map(|(kind, label)| (kind, None, label, label));
@@ -125,70 +146,140 @@ impl Viewer<'_> {
                 "Chercher un fichier : chaise, .png, mur…",
             );
         });
+        self.folder_bar(ui);
         let (tiles, groups) = self.found_assets();
         if tiles.is_empty() {
-            fx::empty_state(
-                ui,
-                Icon::Folder,
-                "Rien ici pour l'instant",
-                "Change la recherche, ou copie tes images, sons et modèles dans le dossier \
-                 « assets » du projet : ils apparaissent tout seuls.",
-            );
+            if self.flat() {
+                fx::empty_state(
+                    ui,
+                    Icon::Search,
+                    "Aucun fichier trouvé",
+                    "Change la recherche, ou clique sur « Projet » pour revoir tous les dossiers.",
+                );
+            } else {
+                fx::empty_state(
+                    ui,
+                    Icon::Folder,
+                    "Ce dossier est vide",
+                    "Glisse des fichiers sur un dossier pour les y ranger, ou copie tes images, sons \
+                     et modèles dans le dossier « assets » du projet : ils apparaissent tout seuls.",
+                );
+            }
             return;
         }
         ui.add_space(4.0);
         egui::ScrollArea::vertical()
+            .id_salt(("fichiers", self.ui_state.folders.here.clone(), self.flat()))
             .auto_shrink(false)
             .show_viewport(ui, |ui, view| self.tiles_ui(ui, view, &tiles, groups));
+        self.drag_label(ui);
     }
 
-    /// Tuiles à montrer, et leurs groupes : (titre, nombre).
+    /// Recherche ou genre choisi : tous les fichiers sous le dossier montré, sans les dossiers.
+    fn flat(&self) -> bool {
+        !self.ui_state.assets_filter.trim().is_empty() || self.ui_state.assets_shown != Shown::All
+    }
+
+    /// Tuiles à montrer, et leurs groupes : (titre, nombre). Un titre vide ne s'affiche pas.
     fn found_assets(&self) -> (Vec<Tile>, Vec<(String, usize)>) {
         let filter = &self.ui_state.assets_filter;
         let shown = self.ui_state.assets_shown;
-        let mut models: Vec<(&str, Tile)> = library()
-            .into_iter()
-            .filter(|(id, label, group)| {
+        let here = self.ui_state.folders.here.as_str();
+        let flat = self.flat();
+        let mut models: Vec<(String, Tile)> = Vec::new();
+        if here == LIBRARY || (flat && here.is_empty()) {
+            let found = library().into_iter().filter(|(id, label, group)| {
                 shown.keeps(id) && matches(&format!("{label} {group} {id}"), filter)
-            })
-            .map(|(id, label, _)| {
+            });
+            for (id, label, group) in found {
                 let tile = Tile {
                     asset: id.to_owned(),
                     label,
+                    count: None,
                 };
-                ("Prêts à poser", tile)
-            })
-            .collect();
-        let files = self.ui_state.assets_cache.iter().filter_map(|path| {
-            let rel = path.strip_prefix(&self.state.assets_root).ok()?;
-            let rel = rel.display().to_string().replace('\\', "/");
-            (shown.keeps(&rel) && matches(&rel, filter)).then(|| {
-                (
-                    "Fichiers du projet",
-                    Tile {
-                        label: rel.clone(),
-                        asset: rel,
-                    },
-                )
-            })
-        });
+                models.push((format!("Prêts à poser · {group}"), tile));
+            }
+            // Un seul titre par rayon, dans l'ordre où ils arrivent.
+            let mut order: Vec<String> = Vec::new();
+            for (group, _) in &models {
+                if !order.contains(group) {
+                    order.push(group.clone());
+                }
+            }
+            models.sort_by_key(|(group, _)| order.iter().position(|g| g == group));
+        } else if here.is_empty() {
+            let tile = Tile {
+                asset: LIBRARY_TILE.to_owned(),
+                label: "Prêts à poser".to_owned(),
+                count: Some(library().len()),
+            };
+            models.push((String::new(), tile));
+        }
         // Dans un jeu en 2D, les fichiers du projet d'abord.
-        let all: Vec<(&str, Tile)> = if self.viewport.is_3d || self.viewport.last_sprites.is_empty()
-        {
-            models.extend(files);
-            models
+        let first_3d = self.viewport.is_3d || self.viewport.last_sprites.is_empty();
+        let mut files: Vec<(String, Tile)> = Vec::new();
+        if !flat {
+            let inside = self.ui_state.folders.known.iter().filter(|f| {
+                !f.path.is_empty() && here != LIBRARY && folders::parent(&f.path) == here
+            });
+            for folder in inside {
+                let tile = Tile {
+                    asset: format!("{}/", folder.path),
+                    label: folders::last(&folder.path).to_owned(),
+                    count: Some(folder.total),
+                };
+                files.push((String::new(), tile));
+            }
+        }
+        let mut loose: Vec<(String, Tile)> = Vec::new();
+        for path in &self.ui_state.assets_cache {
+            let Ok(rel) = path.strip_prefix(&self.state.assets_root) else {
+                continue;
+            };
+            let rel = rel.display().to_string().replace('\\', "/");
+            let dir = folders::parent(&rel);
+            let inside = if flat {
+                here.is_empty() || rel.strip_prefix(here).is_some_and(|r| r.starts_with('/'))
+            } else {
+                dir == here
+            };
+            if inside
+                && !se_assetpipe::folders::is_internal(dir)
+                && shown.keeps(&rel)
+                && matches(&rel, filter)
+            {
+                let title = if flat {
+                    folders::shown(dir)
+                } else {
+                    String::new()
+                };
+                let tile = Tile {
+                    label: rel.clone(),
+                    asset: rel,
+                    count: None,
+                };
+                loose.push((title, tile));
+            }
+        }
+        if flat {
+            loose.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        if !flat && !first_3d {
+            // Avec les dossiers, avant les fichiers posés à la racine.
+            files.append(&mut models);
+        }
+        files.extend(loose);
+        let (mut all, rest) = if first_3d {
+            (models, files)
         } else {
-            files
-                .collect::<Vec<_>>()
-                .into_iter()
-                .chain(models)
-                .collect()
+            (files, models)
         };
+        all.extend(rest);
         let mut groups: Vec<(String, usize)> = Vec::new();
         for (group, _) in &all {
             match groups.last_mut() {
                 Some((title, count)) if title == group => *count += 1,
-                _ => groups.push(((*group).to_owned(), 1)),
+                _ => groups.push((group.clone(), 1)),
             }
         }
         (all.into_iter().map(|(_, tile)| tile).collect(), groups)
@@ -197,18 +288,27 @@ impl Viewer<'_> {
     /// Seules les lignes visibles sont dessinées, quel que soit le nombre de fichiers.
     fn tiles_ui(&mut self, ui: &mut Ui, view: Rect, tiles: &[Tile], groups: Vec<(String, usize)>) {
         let width = ui.available_width();
-        let columns = ((width / TILE).floor() as usize).max(1);
-        let side = width / columns as f32;
+        let columns = |wanted: f32| ((width / wanted).floor() as usize).max(1);
+        // Les dossiers tiennent sur des lignes à eux, plus basses que les vignettes.
+        let size_of = |tile: &Tile| match tile.count {
+            Some(_) => (columns(FOLDER.x), FOLDER.y),
+            None => (columns(TILE), TILE_HEIGHT),
+        };
         let mut lines = Vec::new();
         let (mut y, mut first) = (0.0, 0);
         for (title, count) in groups {
-            lines.push((y, Line::Heading(title)));
-            y += HEADING;
+            if !title.is_empty() {
+                lines.push((y, Line::Heading(title)));
+                y += HEADING;
+            }
             let end = first + count;
             while first < end {
-                let next = (first + columns).min(end);
+                let (columns, height) = size_of(&tiles[first]);
+                let folder = tiles[first].count.is_some();
+                let same = tiles[first..end].iter().take(columns);
+                let next = first + same.take_while(|t| t.count.is_some() == folder).count();
                 lines.push((y, Line::Tiles(first..next)));
-                y += TILE_HEIGHT;
+                y += height;
                 first = next;
             }
         }
@@ -229,9 +329,11 @@ impl Viewer<'_> {
                     );
                 }
                 Line::Tiles(range) => {
+                    let (columns, height) = size_of(&tiles[range.start]);
+                    let side = width / columns as f32;
                     for (column, tile) in tiles[range].iter().enumerate() {
                         let min = origin + vec2(column as f32 * side, top);
-                        let rect = Rect::from_min_size(min, vec2(side, TILE_HEIGHT)).shrink(3.0);
+                        let rect = Rect::from_min_size(min, vec2(side, height)).shrink(3.0);
                         self.tile_ui(ui, rect, tile);
                     }
                 }
@@ -250,7 +352,10 @@ impl Viewer<'_> {
         let hover = ui
             .ctx()
             .animate_bool_responsive(id.with("survol"), r.hovered() || r.has_focus());
-        let (icon, ink, kind) = look(asset);
+        let (icon, ink, kind) = match tile.count {
+            Some(_) => (Icon::Folder, color::accent(), "dossier"),
+            None => look(asset),
+        };
         // La tuile se soulève un peu sous la souris.
         let card = rect.translate(vec2(0.0, -2.0 * hover));
         let painter = ui.painter();
@@ -263,13 +368,46 @@ impl Viewer<'_> {
         );
         let fill = color::panel_header().lerp_to_gamma(color::hover(), hover);
         painter.rect_filled(card, theme::CONTROL_RADIUS, fill);
-        if hover > 0.0 {
+        let picked = self.ui_state.folders.picked.contains(asset);
+        if picked {
+            painter.rect_filled(card, theme::CONTROL_RADIUS, color::selection());
+        }
+        if hover > 0.0 || picked {
+            let strength = if picked { 1.0 } else { hover };
             painter.rect_stroke(
                 card,
                 theme::CONTROL_RADIUS,
-                egui::Stroke::new(1.0, color::accent().gamma_multiply(hover)),
+                egui::Stroke::new(1.0, color::accent().gamma_multiply(strength)),
                 egui::StrokeKind::Inside,
             );
+        }
+        if let Some(count) = tile.count {
+            let painter = ui.painter();
+            let center = card.left_center() + vec2(24.0, 0.0);
+            let place = Rect::from_center_size(center, vec2(26.0, 26.0) * (1.0 + 0.06 * hover));
+            icons::paint(painter, place, icon, ink);
+            let left = card.left() + 46.0;
+            let font = theme::bold(13.0);
+            let room = card.right() - left - 8.0;
+            let name = fx::short_text(painter, &tile.label, font, color::text(), room);
+            painter.galley(egui::pos2(left, card.top() + 6.0), name, color::text());
+            let inside = match (asset, count) {
+                (LIBRARY_TILE, n) => format!("{n} modèles"),
+                (_, 0) => "vide".to_owned(),
+                (_, n) => folders::files(n),
+            };
+            painter.text(
+                egui::pos2(left, card.bottom() - 6.0),
+                egui::Align2::LEFT_BOTTOM,
+                inside,
+                egui::FontId::proportional(11.0),
+                color::muted(),
+            );
+            if asset != LIBRARY_TILE {
+                self.drop_in_folder(ui, &r, asset.trim_end_matches('/'));
+            }
+            self.tile_actions(r, tile, kind);
+            return;
         }
         let area = Rect::from_min_max(card.min, egui::pos2(card.right(), card.bottom() - 36.0));
         let picture = self
@@ -316,29 +454,59 @@ impl Viewer<'_> {
     fn tile_actions(&mut self, r: egui::Response, tile: &Tile, kind: &str) {
         let asset = tile.asset.as_str();
         let placeable = AssetKind::of(asset).is_some();
-        if placeable {
-            r.dnd_set_drag_payload(AssetDrag(asset.to_owned()));
+        let built_in = asset.starts_with('@');
+        if asset != LIBRARY_TILE {
+            let mut with = self.ui_state.folders.with(asset);
+            with.retain(|other| other != asset);
+            r.dnd_set_drag_payload(AssetDrag(asset.to_owned(), with));
+            r.context_menu(|ui| {
+                if !built_in {
+                    self.folder_menu(ui, asset);
+                }
+                if ui.button("Copier le chemin").clicked() {
+                    ui.ctx().copy_text(asset.trim_end_matches('/').to_owned());
+                    ui.close();
+                }
+            });
         }
-        r.context_menu(|ui| {
-            if ui.button("Copier le chemin").clicked() {
-                ui.ctx().copy_text(asset.to_owned());
-                ui.close();
+        if r.clicked() && !built_in {
+            let several = r.ctx.input(|i| i.modifiers.command);
+            let picked = &mut self.ui_state.folders.picked;
+            if !several {
+                picked.clear();
             }
-        });
+            if !picked.remove(asset) {
+                picked.insert(asset.to_owned());
+            }
+        }
         let how = match extension(asset) {
+            _ if asset == LIBRARY_TILE => {
+                "Double-clic : voir les murs, meubles et arbres du moteur"
+            }
+            _ if tile.count.is_some() => {
+                "Double-clic : ouvrir\nLâche des fichiers dessus pour les y ranger"
+            }
             "sescene" => "Double-clic : ouvrir la scène",
             "sesprite" => "Double-clic : ouvrir dans le panneau Pixel art",
             "luau" => {
                 "Double-clic : ouvrir dans l'onglet Code\nGlisser sur un objet : l'y attacher"
             }
             _ if placeable => "Glisser dans la scène, ou double-clic : au centre de la vue",
-            _ => "Clic droit : copier le chemin, à utiliser dans les composants",
+            _ => "Clic droit : copier le chemin, renommer ou déplacer",
         };
         let r = r.on_hover_ui(|ui| {
             ui.label(RichText::new(&tile.label).strong());
             ui.label(RichText::new(kind).color(color::muted()).small());
             ui.label(how);
         });
+        if tile.count.is_some() {
+            // Au clavier, Entrée suffit.
+            let typed = r.clicked() && !r.clicked_by(egui::PointerButton::Primary);
+            if r.double_clicked() || typed {
+                self.ui_state.folders.open(asset);
+            }
+            return;
+        }
         if !r.double_clicked() {
             return;
         }
@@ -444,6 +612,14 @@ impl Viewer<'_> {
         let released = response.dnd_release_payload::<AssetDrag>().is_some();
         let asset = asset.0.as_str();
         let painter = ui.painter_at(rect);
+        if AssetKind::of(asset).is_none() {
+            hint(
+                &painter,
+                pos,
+                "se range dans un dossier du panneau Fichiers",
+            );
+            return;
+        }
         if AssetKind::of(asset) == Some(AssetKind::Script) {
             let target = if self.viewport.is_3d {
                 let ray = self.viewport.ray(rect, pos);

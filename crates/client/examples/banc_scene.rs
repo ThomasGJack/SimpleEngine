@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_scene -- [--size 1920x1080] [--quality high]
-//!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|tick] [--budget 16.6] [--png dossier]
+//!     [--seconds 8] [--mode cost|double|surge|image|levels|camera|sway|tick] [--budget 16.6] [--png dossier]
 //!     [--beside 4] [--repeat 8] [--present vsync|fast|immediate] [--latency 1|2|3]
 //! ```
 //!
@@ -31,6 +31,9 @@
 //!   passes qui coûtent encore ;
 //! - `camera` : la caméra s'approche puis recule ; chaque image est comparée à celle du calcul
 //!   complet, et chaque passage d'une image à la suivante au même passage du calcul complet ;
+//! - `sway` : le même trajet, calcul complet des deux côtés, mais objets mous, tissus et liquides
+//!   posés un dixième de millimètre plus loin d'un côté : l'écart que la scène se fait à elle-même,
+//!   sous lequel celui du détail variable ne veut rien dire ;
 //! - `tick` : le processeur seul, sans carte graphique : durée d'un tick, avec et sans chacun.
 
 use std::collections::BTreeMap;
@@ -50,7 +53,7 @@ use se_command::EntityId;
 use se_core::{Engine, TickProfile};
 use se_destruction::SoftBody;
 use se_detail::{Detail, DetailSettings, Pool};
-use se_ecs::prelude::With;
+use se_ecs::prelude::{Or, With};
 use se_ecs::world::World;
 use se_ecs::{
     Camera3d, DirectionalLight, LiquidSource, Model3d, RenderQuality, RenderSettings, SmokeFire,
@@ -75,6 +78,8 @@ use winit::window::{Window, WindowId, WindowLevel};
 /// Images par seconde simulées, et images jouées avant de mesurer.
 const FPS: u32 = 60;
 const WARMUP: u32 = 60;
+/// Images de la caméra avant que le rendu ait son passé.
+const SETTLED: u32 = FPS / 2;
 /// Systèmes de la scène, et combien de chacun. La chair est celle des premiers personnages.
 const SYSTEMS: [(&str, u32); 7] = [
     ("personnages", 10),
@@ -322,6 +327,18 @@ fn aim(engine: &mut Engine, away: f32) {
     for mut eye in query.iter_mut(world) {
         *eye = Transform3d::at(view(away));
         eye.rotation = Vec3::new(-12.0, 0.0, 0.0);
+    }
+}
+
+/// Écarte d'un rien ce que le détail variable simule.
+fn nudge(engine: &mut Engine) {
+    /// Un centième de pixel au plus près de la caméra, en 640x360.
+    const BY: f32 = 1e-4;
+    type Eased = Or<(With<SoftBody>, With<WindCloth>, With<LiquidSource>)>;
+    let world = &mut engine.world;
+    let mut query = world.query_filtered::<&mut Transform3d, Eased>();
+    for mut at in query.iter_mut(world) {
+        at.translate(Vec3::X * BY);
     }
 }
 
@@ -757,12 +774,27 @@ struct Live {
     moments: Vec<Moment>,
     /// Dans chacune (ms) : moteur de rendu, attente de la surface, total passé à la faire.
     parts: Vec<[f64; 3]>,
+    /// Ce qui se passe avant chacune, depuis l'image d'avant.
+    leads: Vec<Lead>,
     /// Ce que le rendu dit de chaque image.
     notes: Vec<Note>,
     /// Passage de chaque image sur la carte.
     cards: BTreeMap<u64, GpuImage>,
     /// Images montrées pendant qu'un tick se calculait.
     beside: usize,
+}
+
+/// Temps (ms) passé hors de l'image, entre celle d'avant et son début.
+#[derive(Clone, Copy, Default)]
+struct Lead {
+    /// Lecture de l'état avant le tick.
+    read: f64,
+    /// Fin du tick, une fois montrée la dernière image faite pendant ce temps.
+    tick: f64,
+    /// Attente du fil de rendu après la fin du tick.
+    join: f64,
+    /// Images commencées pendant le tick mais non montrées.
+    refused: usize,
 }
 
 /// Moment d'une image par rapport aux ticks.
@@ -793,6 +825,7 @@ impl Live {
             times: Vec::new(),
             moments: Vec::new(),
             parts: Vec::new(),
+            leads: Vec::new(),
             notes: Vec::new(),
             cards: BTreeMap::new(),
             beside: 0,
@@ -812,10 +845,19 @@ impl Live {
             };
             let [render, wait, whole] = self.parts[i];
             let note = &self.notes[i];
+            let lead = self.leads[i];
+            let lead = if moment == "après un tick" {
+                format!(
+                    "avant elle : lecture {:.1}, fin du tick {:.1}, fil de rendu {:.1}, {} refusées ; ",
+                    lead.read, lead.tick, lead.join, lead.refused
+                )
+            } else {
+                String::new()
+            };
             let before = i.checked_sub(1).map_or(0.0, |b| self.times[b]);
             format!(
                 "n° {i} {moment} {:.1} ms (image {whole:.1}, dont rendu {render:.1} et attente de \
-                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; palier {} ; image d'avant {before:.1} ; \
+                 la surface {wait:.1}, {} {:.1}, shaders {:.1} ; {lead}palier {} ; image d'avant {before:.1} ; \
                  carte {})",
                 self.times[i],
                 note.dearest.0,
@@ -840,6 +882,23 @@ impl Live {
                 Some((own.end_ms - own.start_ms, own.start_ms - before.end_ms))
             })
             .collect()
+    }
+
+    /// Durée à l'écran (ms) de chaque image suivie par la carte : sans synchronisation verticale,
+    /// une image se montre quand la carte la finit. Le processeur, lui, remet parfois deux images
+    /// coup sur coup puis attend, sans que l'écran le voie. Rend celles de `before`, puis les
+    /// suivantes ; la première d'entre elles compte depuis la fin de la dernière de `before`.
+    /// Une image non suivie allonge la suivante : l'écart n'est jamais caché.
+    fn on_screen(&self, before: &[Note]) -> [Vec<f64>; 2] {
+        let mut last: Option<f64> = None;
+        [before, &self.notes].map(|notes| {
+            let mut times = Vec::new();
+            for card in notes.iter().filter_map(|n| self.cards.get(&n.image)) {
+                times.extend(last.map(|last| card.end_ms - last));
+                last = Some(card.end_ms);
+            }
+            times
+        })
     }
 
     fn card(&self, i: usize) -> String {
@@ -905,7 +964,8 @@ impl Live {
         list.join(", ")
     }
 
-    fn count(&mut self, at: Instant, moment: Moment, (part, note): ([f64; 3], Note)) {
+    fn count(&mut self, at: Instant, moment: Moment, (part, note): ([f64; 3], Note), lead: Lead) {
+        self.leads.push(lead);
         self.notes.push(note);
         self.moments.push(moment);
         self.parts.push(part);
@@ -926,6 +986,7 @@ impl Live {
         let after = position + elapsed.as_secs_f64() / step.as_secs_f64();
         let goal = self.engine.tick_count() as f64;
         let mut ticked = None;
+        let mut lead = Lead::default();
         match self.shown.take().filter(|_| after >= goal) {
             Some(mut shown) => {
                 let started = Instant::now();
@@ -943,13 +1004,13 @@ impl Live {
                 let (clock, mut last) = (self.clock, self.last_drawn);
                 let mut parts = Vec::new();
                 let engine = &mut self.engine;
-                let (spent, images) = run_beside(
+                let mut refused = 0;
+                let (ended, images) = run_beside(
                     last + self.gap,
                     self.gap,
                     || {
-                        let started = Instant::now();
                         engine.advance(elapsed);
-                        started.elapsed()
+                        Instant::now()
                     },
                     |at| {
                         let to = clock.shown(after, at.duration_since(now), step, 1.0);
@@ -961,15 +1022,30 @@ impl Live {
                         if drawn {
                             last = at;
                             parts.push((parts_of(renderer, at), Note::new(renderer)));
+                        } else {
+                            refused += 1;
                         }
                         drawn
                     },
                 );
+                let ms = |d: Duration| d.as_secs_f64() * 1e3;
+                let since = images.last().copied().unwrap_or(started + extraction);
+                lead = Lead {
+                    read: if images.is_empty() {
+                        ms(extraction)
+                    } else {
+                        0.0
+                    },
+                    tick: ms(ended.saturating_duration_since(since)),
+                    join: ms(ended.max(since).elapsed()),
+                    refused,
+                };
+                let spent = ended.saturating_duration_since(started + extraction);
                 ticked = Some(spent + extraction * 2);
                 self.last_drawn = last;
                 self.beside += images.len();
                 for (at, part) in images.into_iter().zip(parts) {
-                    self.count(at, Moment::Beside, part);
+                    self.count(at, Moment::Beside, part, Lead::default());
                 }
                 self.shown = Some(shown);
             }
@@ -1016,7 +1092,7 @@ impl Live {
             Moment::Between
         };
         let part = (parts_of(renderer, drawn_at), Note::new(renderer));
-        self.count(Instant::now(), moment, part);
+        self.count(Instant::now(), moment, part, lead);
         for card in renderer.renderer_3d()?.take_gpu_images() {
             self.cards.insert(card.image, card);
         }
@@ -1059,6 +1135,8 @@ struct Surge {
     cases: std::vec::IntoIter<(&'static str, Counts)>,
     case: Option<(&'static str, Counts)>,
     before: Vec<f64>,
+    /// Ce que le rendu dit des mêmes images : la carte finit les dernières après le double.
+    notes_before: Vec<Note>,
     /// Temps mis à ajouter les objets, compris dans l'image qui suit.
     added: Duration,
     /// Mode `image` : ce que le rendu dit de chaque image.
@@ -1148,6 +1226,7 @@ impl Surge {
             cases: cases.into_iter(),
             case: None,
             before: Vec::new(),
+            notes_before: Vec::new(),
             added: Duration::ZERO,
             profile: (options.mode == "image").then(Profile::default),
             options,
@@ -1226,6 +1305,7 @@ impl Surge {
                 live.times.clear();
                 live.moments.clear();
                 live.parts.clear();
+                live.leads.clear();
                 live.notes.clear();
                 if let Some(profile) = &mut self.profile {
                     profile.errors = renderer.gpu().health.report().validation_errors;
@@ -1240,9 +1320,10 @@ impl Surge {
             }
             Stage::Before(since) if since.elapsed() >= length => {
                 self.before = std::mem::take(&mut live.times);
+                self.notes_before = std::mem::take(&mut live.notes);
                 live.moments.clear();
                 live.parts.clear();
-                live.notes.clear();
+                live.leads.clear();
                 match self.case {
                     Some((_, to)) => {
                         live.beside = 0;
@@ -1262,6 +1343,18 @@ impl Surge {
             Stage::After(since) if since.elapsed() >= length => {
                 if let (Some((name, _)), Some(budget)) = (self.case, self.budget) {
                     report(name, f64::from(budget), &self.before, &live.times);
+                    let [before, shown] = live.on_screen(&self.notes_before);
+                    println!(
+                        "{:<12} {} images suivies sur la carte, sur {}",
+                        "",
+                        shown.len(),
+                        live.times.len()
+                    );
+                    report("  à l'écran", f64::from(budget), &before, &shown);
+                    let longest = shown.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1));
+                    if let Some((i, ms)) = longest {
+                        println!("{:<12} la plus longue à l'écran : n° {i}, {ms:.2} ms", "");
+                    }
                     let long = |moment: Moment| {
                         let images = live.times.iter().zip(&live.moments);
                         let of = images.filter(|(_, m)| **m == moment);
@@ -1423,10 +1516,17 @@ fn gap(a: &[u8], b: &[u8]) -> (f64, f64) {
 
 fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     let counts = SYSTEMS.map(|(_, n)| n);
-    let mut games = [Game::new(o, &counts, false)?, Game::new(o, &counts, true)?];
+    let sway = o.mode == "sway";
+    let mut games = [Game::new(o, &counts, sway)?, Game::new(o, &counts, true)?];
+    if sway {
+        nudge(&mut games[0].engine);
+    }
     let mut last: [Option<ImageData>; 2] = [None, None];
     let images = o.seconds * FPS;
     let (mut worst, mut sum, mut jump) = ((0.0, 0.0, 0), 0.0, (0.0, 0.0, 0));
+    // Les premières images n'ont pas toutes le même passé (reflets, lumière reprise de l'image
+    // d'avant) : deux calculs identiques y diffèrent déjà. Elles ont leur propre ligne.
+    let (mut settled, mut settled_jump) = ((0.0, 0), (0.0, 0));
     for image in 0..images {
         let turn = f64::from(image) / f64::from(images) * std::f64::consts::TAU;
         let away = (0.5 - 0.5 * turn.cos()) as f32;
@@ -1442,16 +1542,25 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
         if seen > worst.1 {
             worst = (mean, seen, image);
         }
+        if image >= SETTLED && seen > settled.0 {
+            settled = (seen, image);
+        }
         // Un saut : le détail variable change plus d'une image à l'autre que le calcul complet.
         if let [Some(a), Some(b)] = &last {
             let more = gap(a.rgba(), now[0].rgba()).1 - gap(b.rgba(), now[1].rgba()).1;
             if more > jump.1 {
                 jump = (more, more, image);
             }
+            if image >= SETTLED && more > settled_jump.0 {
+                settled_jump = (more, image);
+            }
         }
         if let Some(dir) = o.png.as_ref().filter(|_| image % FPS == 0) {
             std::fs::create_dir_all(dir)?;
-            for (shot, name) in now.iter().zip(["variable", "complet"]) {
+            for (shot, name) in now
+                .iter()
+                .zip([if sway { "decale" } else { "variable" }, "complet"])
+            {
                 std::fs::write(
                     dir.join(format!("camera-{image:04}-{name}.png")),
                     shot.to_png()?,
@@ -1469,6 +1578,10 @@ fn camera(renderer: &mut OffscreenRenderer, o: &Options) -> Result<()> {
     println!(
         "d'une image à la suivante : au plus {:.2} % des pixels changent de plus que dans le calcul complet, image {}",
         jump.1, jump.2
+    );
+    println!(
+        "passé la première demi-seconde : au pire {:.2} % des pixels, image {} ; d'une image à la suivante {:.2} %, image {}",
+        settled.0, settled.1, settled_jump.0, settled_jump.1
     );
     Ok(())
 }
@@ -1553,10 +1666,10 @@ fn main() -> Result<()> {
         "cost" => cost(&mut renderer, &o),
         "double" => double(&mut renderer, &o),
         "levels" => levels(&mut renderer, &o),
-        "camera" => camera(&mut renderer, &o),
+        "camera" | "sway" => camera(&mut renderer, &o),
         other => {
             bail!(
-                "mode « {other} » inconnu ; modes : cost, double, surge, image, levels, camera, tick"
+                "mode « {other} » inconnu ; modes : cost, double, surge, image, levels, camera, sway, tick"
             )
         }
     }
