@@ -1,0 +1,89 @@
+# Pourquoi l'éditeur se ferme-t-il sous DirectX 12 sans carte graphique ? Version publiée et version en cours.
+name: Essais PC, fermeture DX12
+on:
+  push:
+    branches: [chore/essais-pc]
+    paths: [".github/workflows/crash-dx12.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  chercher:
+    if: github.event_name == 'push' && github.repository == 'ThomasGJack/SimpleEngine'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["publiee", "en-cours"]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      MOTEUR: 44ef2932c70d78f49cc5bb60a4380adb180e17e0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 44ef2932c70d78f49cc5bb60a4380adb180e17e0
+          sparse-checkout: |
+            tools/parcours
+            tests/temoins/0.2.3
+      - name: Moteur
+        run: |
+          mkdir -p /c/Jeux && cd /c/Jeux
+          if [ "${{ matrix.version }}" = publiee ]; then
+            gh release download v0.2.3 -R "$GITHUB_REPOSITORY" -p 'SimpleEngine-0.2.3-windows-x64.zip'
+            7z x -y -obrut SimpleEngine-0.2.3-windows-x64.zip > /dev/null
+          else
+            gh run download 53320573409 -R "$GITHUB_REPOSITORY" -n "moteur-$MOTEUR" -D brut
+          fi
+          find brut -name 'editor*.exe'
+      - name: Jouer jusqu'à la fermeture
+        run: |
+          for k in editor client; do
+            reg add "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\$k.exe" //v DumpType //t REG_DWORD //d 1 //f
+            reg add "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\$k.exe" //v DumpFolder //t REG_EXPAND_SZ //d 'C:\Jeux\dumps' //f
+          done
+          python -m pip install -q pillow
+          cat > cherche.py <<'P'
+          import sys, time, shutil
+          from pathlib import Path
+          sys.path.insert(0, "tools/parcours")
+          import parcours as p
+          moteur = next(Path("C:/Jeux/brut").rglob("bin/editor.exe"), None)
+          moteur = moteur.parent.parent
+          sortie = Path("C:/Jeux/sortie"); sortie.mkdir(exist_ok=True)
+          ed = p.Editeur(moteur, sortie, Path("C:/Jeux/maison"))
+          copie = Path("C:/Jeux/circuit")
+          shutil.copytree("tests/temoins/0.2.3/examples/circuit", copie)
+          for nom, a in [("open_project", dict(path=str(copie), discard=True)), ("screenshot", {}), ("run", {}), ("pause", {}),
+                         ("step", dict(n=40)), ("screenshot", {}), ("stop", {}), ("save_scene", {}), ("screenshot", {})]:
+              t = time.time()
+              try:
+                  r = ed.outil(nom, image=sortie / f"{nom}.png", **a)
+                  print("OK  ", nom, f"{time.time()-t:.1f} s", r[:200].replace("\n", " "))
+              except Exception as e:
+                  print("RATE", nom, f"{time.time()-t:.1f} s", type(e).__name__, str(e)[:300])
+                  break
+          time.sleep(15)
+          c = ed.p.poll()
+          print("code de sortie :", c if c is None else hex(c & 0xFFFFFFFF))
+          ed.p.kill()
+          P
+          python cherche.py
+          tail -c 2500 /c/Jeux/sortie/editeur.log
+      - name: Cause
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Get-WinEvent -LogName Application -MaxEvents 40 | Where-Object { $_.ProviderName -match 'Application Error|Windows Error|Hang' } | Format-List TimeCreated, Message
+          Get-WinEvent -LogName System -MaxEvents 30 | Where-Object { $_.Message -match 'memory|display|dxg|virtual' } | Format-List TimeCreated, Message
+          Get-CimInstance Win32_OperatingSystem | Format-List FreePhysicalMemory, TotalVisibleMemorySize
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          Test-Path $cdb
+          Get-ChildItem C:\Jeux\dumps -ErrorAction SilentlyContinue | ForEach-Object {
+            & $cdb -z $_.FullName -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -c '.ecxr;kn 60;lm;q' | Select-Object -Last 220
+          }
