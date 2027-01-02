@@ -1130,13 +1130,19 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
 // Ombres par rayon en demi-résolution horizontale : le pixel de gauche de chaque paire
 // trace, celui de droite reprend sa visibilité par la dérivée fine (même quad), sauf au
 // bord d'un objet où il trace lui-même. Appelé en flot de contrôle uniforme.
-fn myriade_shade(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
+// `known` : lumière déjà connue de ce pixel, rien à calculer.
+fn myriade_shade(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, known: bool) -> vec3<f32> {
     let right = (u32(frag.x) & 1u) == 1u;
     let dp = dpdxFine(p);
     let dn = dpdxFine(n);
     let edge = dot(dp, dp) > 0.09 || dot(dn, dn) > 0.04;
-    let full = (myriade.grid.w & 8u) != 0u;
-    let r = myriade_direct(frag, p, n, v, m, !right || edge || full);
+    // Un voisin qui ne calcule rien n'a pas de visibilité à prêter.
+    let alone = dpdxFine(select(0.0, 1.0, known)) != 0.0;
+    let full = (myriade.grid.w & 8u) != 0u || alone;
+    var r = MyriadeShade(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
+    if !known {
+        r = myriade_direct(frag, p, n, v, m, !right || edge || full);
+    }
     let dv = dpdxFine(r.vis);
     var vis = r.vis;
     if right && !edge && !full {
@@ -2187,7 +2193,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     }
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
-    let myriade_on = myriade_active() && trial() == 0u;
+    let myriade_on = myriade_active();
     // Une matière posée sur l'objet remplace celle du modèle : ce n'est plus une feuille.
     let leaf = select(0.0, max(-material.emissive.w, 0.0), DETAIL && in.material_index == 0u);
     let leaf_n = n;
@@ -2195,10 +2201,12 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         n = leaf_normal(n, normalize(scene.camera_pos.xyz - in.world_pos));
     }
     var myriade_light = vec3<f32>(0.0);
+    let mv = normalize(scene.camera_pos.xyz - in.world_pos);
+    let mm = brdf_view(base.rgb, metallic, roughness, dot(n, mv));
+    // Mémoire des surfaces : lumière des lampes et du décor reprise de l'image d'avant.
+    recall_surface(in.world_pos, n, in.clip.xy, footprint, roughness, dot(mm.specular_albedo, LUMA) / max(dot(mm.diffuse_albedo + mm.specular_albedo, LUMA), 1e-3));
     if myriade_on {
-        let mv = normalize(scene.camera_pos.xyz - in.world_pos);
-        let mm = brdf_view(base.rgb, metallic, roughness, dot(n, mv));
-        myriade_light = myriade_shade(in.clip.xy, in.world_pos, n, mv, mm);
+        myriade_light = myriade_shade(in.clip.xy, in.world_pos, n, mv, mm, lamps_kept);
     }
     if myriade_on && (myriade.grid.w & 16u) != 0u {
         return scene_out(myriade_light, 1.0, n, roughness);
@@ -2245,7 +2253,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         // Une feuille éclairée par derrière cherche son ombre du côté du soleil.
         let lit_n = select(n, leaf_n * sign(dot(leaf_n, l) + 1e-6), leaf > 0.0);
         let lit = select(max(n_dot_l_raw, 0.0), abs(dot(leaf_n, l)), leaf > 0.0);
-        if trial() >= 2u {
+        if trial() == 2u {
             shadow = vec3<f32>(sunny);
         } else {
             shadow = sun_shadow_over(in.world_pos, lit_n, lit, in.clip.xy, footprint) * sunny;
@@ -2302,16 +2310,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         let mirrored = brdf_eval(m, n, v, sent.dir);
         direct += (mirrored.diffuse + mirrored.specular) * sent.kept * scene.light_color.rgb * sunny;
     }
-    // Mémoire des surfaces : lumière des lampes et du décor reprise de l'image d'avant.
     let returned = m.diffuse_albedo + m.specular_albedo;
-    recall_surface(in.world_pos, n, in.clip.xy, footprint, roughness, dot(m.specular_albedo, LUMA) / max(dot(returned, LUMA), 1e-3));
     if lamps_kept {
         direct += kept_lamps(returned);
     } else {
-        direct += keep_lamps(mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct), returned);
-    }
-    if myriade_on {
-        direct += myriade_light;
+        direct += keep_lamps(myriade_light + mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct), returned);
     }
 
     if (lueur.frame.y & 48u) != 0u && (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5 {
