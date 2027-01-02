@@ -1074,6 +1074,10 @@ mod tests {
                 "{material:?}"
             );
         }
+        // Une teinte à demi effacée suffit.
+        let mut faded = ModelInstance::new(ModelId(0), Mat4::IDENTITY);
+        faded.tint[3] = 0.5;
+        assert!(key_transparent(pack_key(draw_key(&faded), 7) >> 32));
         // Les transparents restent après tous les opaques, styles compris.
         assert!(key(Some(glass)) > key(Some(styled)));
     }

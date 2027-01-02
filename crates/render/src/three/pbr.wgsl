@@ -73,6 +73,10 @@ struct Lights {
     pool_sigma: vec4<f32>,
     // xy : place du coin de chaque cascade dans sa carte, qui se referme sur elle-même.
     cascade_turn: array<vec4<f32>, 4>,
+    // Eau la plus proche, rivières et lacs compris : xy : milieu (X, Z), z : niveau, w : 1 si elle
+    // existe ; puis demi-largeur et demi-longueur.
+    drowned: vec4<f32>,
+    drowned_half: vec4<f32>,
 };
 
 // Point `uv` de la cascade `layer` (0 à 1, bords compris), là où sa carte le garde : à lire avec un
@@ -88,8 +92,7 @@ fn sun_map_turn(layer: i32, size: i32) -> vec2<i32> {
 }
 
 // Texel `at` de la cascade, là où sa carte le garde. `turn` : `sun_map_turn`, demandé une fois avant
-// une boucle. Pas de `%` : une division entière,
-// répétée à chaque lecture.
+// une boucle.
 fn sun_map_texel(at: vec2<i32>, turn: vec2<i32>, size: i32) -> vec2<i32> {
     let moved = clamp(at, vec2<i32>(0), vec2<i32>(size - 1)) + turn;
     return select(moved, moved - size, moved >= vec2<i32>(size));
@@ -1437,6 +1440,15 @@ fn under_water(p: vec3<f32>, up: f32, light: vec3<f32>, open: vec3<f32>) -> vec3
     return 0.934 * (from_sky / clear * seen + bounced * kept);
 }
 
+// Un fond de lac ne renvoie pas l'éclat du soleil ni des lampes : l'eau a presque le même indice que
+// lui, et un non-métal y reflète dix fois moins que dans l'air. Sans cela, le soleil bas dessinait
+// sur le fond une tache éblouissante, que l'eau traversée teintait en vert.
+fn polish_at(p: vec3<f32>, metallic: f32) -> f32 {
+    let away = abs(p.xz - lights.drowned.xy);
+    let inside = lights.drowned.w > 0.5 && p.y < lights.drowned.z && all(away < lights.drowned_half.xy);
+    return select(1.0, metallic, inside);
+}
+
 // Part de lumière réfléchie sous laquelle une matière vivante ne cherche pas son reflet par un rayon
 // (`living_pbr.wgsl`) ; 0 : elle le cherche toujours.
 var<private> mirror_least: f32;
@@ -1795,7 +1807,7 @@ fn fs_cut(in: DetailOut) {
     if material.params.z > 0.5 {
         alpha = alpha * read;
     }
-    if alpha * in.color.a < material.finish.w {
+    if alpha * in.color.a < material.finish.w * in.tint.a {
         discard;
     }
 }
@@ -2042,21 +2054,21 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     if DETAIL {
         base = base * d.color;
         if material.finish.w > 0.0 {
-            // Découpe : le pixel existe ou non, sans demi-teinte.
-            if base.a < material.finish.w {
+            // Découpe : le pixel existe ou non, sans demi-teinte. Un objet qui s'efface garde sa forme.
+            if base.a < material.finish.w * in.tint.a {
                 discard;
             }
-            base.a = 1.0;
+            base.a = in.tint.a;
         } else if material.finish.w == 0.0 {
             base.a = material.base_color.a * in.tint.a;
         }
     } else if scene.camera_pos.w > 0.5 && material.finish.w > 0.0 {
         // Sonde : un feuillage se découpe aussi, sinon le ciel se voit à travers l'arbre reflété.
         // Son image est petite et l'opacité y est moyennée : le seuil baisse.
-        if base.a < 0.6 * material.finish.w {
+        if base.a < 0.6 * material.finish.w * in.tint.a {
             discard;
         }
-        base.a = 1.0;
+        base.a = in.tint.a;
     }
     var n = normalize(in.normal);
     if !front {
@@ -2183,6 +2195,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Phase 159 : la pluie assombrit et fait briller, puis laisse des flaques qui sèchent.
     // Sous un toit, rien n'arrive.
     let open = open_sky(in.world_pos, n);
+    brdf_polish = polish_at(in.world_pos, metallic);
     let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic, open);
     let roughness = soaked.roughness;
     n = normalize(mix(n, vec3<f32>(-soaked.slope.x, 1.0, -soaked.slope.y), soaked.puddle));

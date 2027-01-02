@@ -217,7 +217,12 @@ fn online_game_is_built_with_its_server() {
 
     std::fs::write(root.join("assets/serveur.seserver"), "version = 1\n").unwrap();
     std::fs::write(root.join("server.exe"), b"fake server").unwrap();
-    let report = build(&options(project, root.join("dist"), runtime)).unwrap();
+    let report = build(&options(
+        project.clone(),
+        root.join("dist"),
+        runtime.clone(),
+    ))
+    .unwrap();
     let launch = std::fs::read_to_string(report.launch_file.unwrap()).unwrap();
     assert!(
         launch.contains("connect = \"192.168.1.20:5000\""),
@@ -233,6 +238,17 @@ fn online_game_is_built_with_its_server() {
     );
     let script = std::fs::read_to_string(server.join("Lancer le serveur.bat")).unwrap();
     assert!(script.contains("assets/serveur.seserver"), "{script}");
+
+    // Entre amis : les explications parlent de l'écran que le joueur voit, pas d'un menu.
+    let mut text = std::fs::read_to_string(&project).unwrap();
+    text.push_str("friends = true\n");
+    std::fs::write(&project, text).unwrap();
+    let report = build(&options(project, root.join("dist"), runtime)).unwrap();
+    let launch = std::fs::read_to_string(report.launch_file.unwrap()).unwrap();
+    assert!(launch.contains("menu = true"), "{launch}");
+    assert!(launch.contains("Jouer entre amis"), "{launch}");
+    let help = std::fs::read_to_string(report.server_dir.unwrap().join("LISEZ-MOI.txt")).unwrap();
+    assert!(help.contains("Rejoindre le serveur du jeu"), "{help}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

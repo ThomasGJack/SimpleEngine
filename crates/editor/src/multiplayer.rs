@@ -243,8 +243,10 @@ impl EditorState {
             "\nLe jeu compilé s'ouvre en solo : ajouter à un écran un bouton d'action « online » \
              pour rejoindre le serveur."
         } else {
-            "\nLe jeu compilé rejoint directement le serveur ; pour garder la partie solo, ajouter \
-             « menu = true » à la section [multiplayer] du .seproj."
+            "\nLe jeu compilé s'ouvre sur « Jouer entre amis » : un joueur invite, les autres tapent \
+             son code. Avec l'adresse d'un vrai serveur (address de la section [multiplayer] du \
+             .seproj, ou connect de multijoueur.toml à côté du jeu compilé), cet écran propose \
+             aussi de le rejoindre."
         });
         if !settings_keep(self, &online.scene) {
             out.push_str(&format!(

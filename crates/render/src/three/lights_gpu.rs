@@ -87,6 +87,10 @@ pub(crate) struct LightsUniform {
     pub pool_sigma: [f32; 4],
     /// Place du coin de chaque cascade dans sa carte (xy, 0 à 1) : voir `shadow_pages`.
     pub cascade_turn: [[f32; 4]; MAX_CASCADES],
+    /// Eau la plus proche, rivières et lacs compris : milieu (X, Z), niveau, 1 si elle existe.
+    pub drowned: [f32; 4],
+    /// Sa demi-largeur et sa demi-longueur.
+    pub drowned_half: [f32; 4],
 }
 
 /// Part gardée à chaque rebond tant que les rayons n'ont pas lu le bassin : un carrelage pâle.
@@ -448,7 +452,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11712);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11744);
     }
 
     #[test]

@@ -287,3 +287,80 @@ fn upgrading_an_old_project_then_going_back_changes_nothing() {
         std::fs::remove_dir_all(&work).unwrap();
     }
 }
+
+/// Réglages que l'enregistrement n'écrit pas quand ils ont leur valeur par défaut.
+const DEFAULTS: [(&str, &str); 2] = [("UiLabel.background", "true"), ("PointLight.blend", "0.3")];
+
+/// Valeurs de `old` absentes ou différentes dans `new`. Un champ ajouté depuis ne compte pas.
+fn lost(old: &serde_json::Value, new: &serde_json::Value, at: &str, out: &mut Vec<String>) {
+    use serde_json::Value;
+    match (old, new) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (key, value) in a {
+                let at = format!("{at}.{key}");
+                match b.get(key) {
+                    Some(other) => lost(value, other, &at, out),
+                    None if DEFAULTS.iter().any(|(field, usual)| {
+                        at.ends_with(field)
+                            && serde_json::from_str(usual)
+                                .is_ok_and(|usual: serde_json::Value| usual == *value)
+                    }) => {}
+                    None => out.push(format!("{at} : {value} perdu")),
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            for (i, (a, b)) in a.iter().zip(b).enumerate() {
+                lost(a, b, &format!("{at}[{i}]"), out);
+            }
+        }
+        (Value::Number(a), Value::Number(b)) => {
+            let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+            if (a - b).abs() > 1e-5 * a.abs().max(1.0) {
+                out.push(format!("{at} : {a} devenu {b}"));
+            }
+        }
+        _ if old == new => {}
+        _ => out.push(format!("{at} : {old} devenu {new}")),
+    }
+}
+
+/// Un débutant ouvre son ancien projet et enregistre : l'ouverture ne touche à aucun fichier, et
+/// la scène enregistrée garde tout ce qu'il y avait mis.
+#[test]
+fn saving_an_old_scene_keeps_everything_in_it() {
+    let mut found = Vec::new();
+    for version in witnesses() {
+        let name = version.file_name().unwrap().to_string_lossy().into_owned();
+        let work = std::env::temp_dir().join(format!("se-garde-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        copy(&version, &work.join("projet"));
+        for project in projects(&work.join("projet")) {
+            let assets = project.join("assets");
+            let mut state = EditorState::new(assets.clone(), work.join("mcp.toml")).unwrap();
+            for scene in with_extension(&assets, "sescene") {
+                let read = || std::fs::read_to_string(&scene).unwrap();
+                let before = read();
+                state.open_scene(&scene);
+                assert!(read() == before, "{} changé à l'ouverture", scene.display());
+                state.save_scene();
+                let parse = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+                let (old, new) = (parse(&before), parse(&read()));
+                let (old, new) = (
+                    old["entities"].as_array().unwrap(),
+                    new["entities"].as_array().unwrap(),
+                );
+                let place = scene.strip_prefix(&work).unwrap().display().to_string();
+                if old.len() != new.len() {
+                    found.push(format!("{name} {place} : {} → {}", old.len(), new.len()));
+                }
+                for (i, (a, b)) in old.iter().zip(new).enumerate() {
+                    let at = format!("{name} {place} {i}");
+                    lost(&a["components"], &b["components"], &at, &mut found);
+                }
+            }
+        }
+        std::fs::remove_dir_all(&work).unwrap();
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}

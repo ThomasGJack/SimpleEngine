@@ -59,6 +59,10 @@ faire avancer le jeu tick par tick sans regarder l'horloge ; le test n'a alors b
 
 La durée de chaque test est gardée avec la CI (artefacts `durees-des-tests-<part>`).
 
+Un essai qui approche de sa limite de dix minutes sur une machine GitHub laisse dans le journal, à l'étape
+« Durées des tests », ce que faisait chacun de ses fils (`scripts/ci-guet.sh`) : un gel rare ne se rejoue pas
+à la demande.
+
 ### Dépendances optimisées en debug
 
 `Cargo.toml` : `[profile.dev.package."*"] opt-level = 2`. Les dépendances (rapier, wgpu, naga,
@@ -96,15 +100,18 @@ les dépendances (leur cache n'était jamais écrit) et 18 pour assembler les 77
 2 h 20.
 
 - `scripts/ci-parts.py 3/10` donne à chaque machine ses programmes d'essai ; elle ne compile que
-  ceux-là (`SE_PART=3/10 scripts/ci-essais.sh compiler`). Les parts 1 et 2 ont les essais écrits dans
+  ceux-là (`SE_PART=3/10 scripts/ci-essais.sh compiler`). La part 1 a les essais écrits dans
   nos bibliothèques. Les autres sont équilibrées par `scripts/ci-durees.txt`, refait avec les lignes
   « DUREE » du journal. Un nouvel essai est réparti tout seul.
+- Mesuré au lot 45 : une heure du lancement à la fusion (suite 58 min, exports et Android à côté), pour 4 990
+  essais.
 - Aucun essai n'est retiré : le job « Clippy » vérifie que chaque fichier est dans une part et une
   seule (`scripts/ci-parts.py --verifier 10`).
 - Le job « Cache des essais » garnit le cache des dépendances sur `main` quand `Cargo.lock` change.
 - Les exports se lancent à la main en même temps que la suite : « Run workflow » de
   `release-windows.yml`, `release-unix.yml` et `android.yml` sur la branche du lot. Marquer la PR prête
-  ne les refait pas si le dernier commit les a déjà réussis.
+  ne les refait pas si le dernier commit les a déjà réussis. Le lot 44 est passé sans l'émulateur Android,
+  qui ne regardait que quelques fichiers, et Arène s'y bloquait : il part maintenant avec tous les lots.
 
 ### Briques non Rust
 

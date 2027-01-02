@@ -178,7 +178,7 @@ jobs:
           fi
       - name: Dépendances système
         if: runner.environment == 'github-hosted'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers gdb
       # Dépendances déjà compilées par le job « Cache des essais », après la dernière fusion qui a
       # changé Cargo.lock : seuls nos crates sont recompilés.
       - uses: actions/cache/restore@v4
@@ -220,7 +220,11 @@ jobs:
       - name: Tests, sauf les chronométrés
         id: charge
         continue-on-error: true
-        run: scripts/ci-essais.sh charge --locked
+        # À côté, sur une machine GitHub : ce que fait un essai qui se fige (écrit par « Durées des tests »).
+        run: |
+          [ "$RUNNER_ENVIRONMENT" != github-hosted ] || scripts/ci-guet.sh "$RUNNER_TEMP/figes.txt" &
+          scripts/ci-essais.sh charge --locked
+        shell: bash
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -254,6 +258,10 @@ jobs:
           for profil in ci ci-calme; do
             cp "target/nextest/$profil/junit.xml" "durees/$profil.xml" || true
           done
+          if [ -s "$RUNNER_TEMP/figes.txt" ]; then
+            echo "::warning title=Essai presque figé::Voir ses fils dans ce journal"
+            cat "$RUNNER_TEMP/figes.txt"
+          fi
           # Dans le journal aussi : scripts/ci-durees.txt se refait avec ces lignes.
           cat durees/*.xml | tr -d '\r' | awk '
             /<testcase / {
