@@ -169,6 +169,7 @@ pub(crate) fn write_blob(dir: &Path, name: &str, raw: &[u8]) {
 }
 
 /// Place que le cache peut prendre sur le disque.
+#[cfg(not(target_arch = "wasm32"))]
 const MOST_BYTES: u64 = 3 << 30;
 /// La date d'un fichier relu n'est remise à jour qu'après ce délai : une écriture par jour.
 const FRESH: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
@@ -185,6 +186,7 @@ fn keep_alive(path: &Path) {
 
 /// Retire les entrées qui n'ont pas servi depuis le plus longtemps, jusqu'à tenir dans `most`
 /// octets. Renvoie le nombre de fichiers retirés.
+#[cfg(not(target_arch = "wasm32"))]
 fn sweep(dir: &Path, most: u64) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;

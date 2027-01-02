@@ -167,7 +167,7 @@ pub use nature::{
 pub use order::order_triangles;
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
-pub use pipelines::ShaderCount;
+pub use pipelines::{ShaderCount, pipelines_compiled};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pipelines::{limit_shader_threads, use_pipeline_cache};
 pub use post::{

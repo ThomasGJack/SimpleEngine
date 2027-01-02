@@ -125,6 +125,7 @@ use crate::view3d::{self, SceneModels};
 use crate::voice_talk::{RADIO_KEY, TALK_KEY, TalkInput, TalkMode, VOICE_MODE_SETTING, VoiceTalk};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
+use crate::window_rest::WindowRest;
 
 const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, --net-graph, \
                            --bot, --protocol-version, --token, --password, --connect-token, --seconds, \
@@ -1983,6 +1984,8 @@ struct NetApp {
     loading: LoadingScreen,
     background: bool,
     frame_gap: FrameGap,
+    /// Fenêtre réduite ou cachée : la partie et la connexion continuent, sans dessin.
+    rest: WindowRest,
     closed: Option<Rc<dyn Fn() -> bool>>,
     /// Images montrées depuis le dernier relevé de la console.
     fps: (Instant, u32),
@@ -2544,12 +2547,60 @@ impl NetApp {
             }
             return Ok(());
         }
+        if self.at_rest() {
+            self.shown = None;
+            if self.session.finished() {
+                event_loop.exit();
+            }
+            return Ok(());
+        }
         let drawn = self.draw_window(event_loop, now, dt);
         self.frame_gap.step_done("dessin", Instant::now());
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
         drawn
+    }
+
+    /// Un tour de boucle : la partie avance, puis l'image est dessinée si elle se voit.
+    fn turn(&mut self, event_loop: &ActiveEventLoop) {
+        self.frame_gap.frame_started(Instant::now());
+        if let Err(err) = self.redraw(event_loop) {
+            self.error = Some(err);
+            event_loop.exit();
+        }
+        self.frame_gap.frame_done(Instant::now());
+    }
+
+    /// Personne ne voit la fenêtre. Un chargement va jusqu'au bout.
+    fn at_rest(&self) -> bool {
+        self.rest.resting() && !self.loading.covering()
+    }
+
+    /// Fenêtre réduite ou cachée : joue un tour sans dessin quand il est temps, pour que le
+    /// serveur garde le joueur. `false` si la fenêtre se voit.
+    fn rest_turn(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let now = Instant::now();
+        if self.background {
+            return false;
+        }
+        if let Some(window) = &self.window {
+            self.rest.update(window, now);
+        }
+        if !self.at_rest() {
+            if self.rest.woke() {
+                // Le temps passé sans dessin ne compte pas dans les images par seconde.
+                self.last_drawn = now;
+                self.clock = DisplayClock::default();
+                self.fps = (now, 0);
+            }
+            return false;
+        }
+        if self.rest.due(now) {
+            self.turn(event_loop);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.rest.wake_at(now)));
+        true
     }
 
     /// Écran de chargement : connexion, monde du serveur, puis la scène préparée sur d'autres
@@ -2701,37 +2752,42 @@ impl NetApp {
             self.note_logic(now.elapsed(), Duration::ZERO, gap);
             return quit;
         }
-        let (Some(mut renderer), Some(mut shown)) = (self.renderer.take(), self.shown.take())
-        else {
+        let (Some(renderer), Some(shown)) = (self.renderer.take(), self.shown.take()) else {
             return self.logic(size, dt);
         };
         let epoch = self.epoch;
-        let (mut last, mut drawn_at) = (self.last_drawn, self.drawn_at);
-        let mut lit2d = self.lit2d.take();
+        let (last, drawn_at) = (self.last_drawn, self.drawn_at);
+        let lit2d = self.lit2d.take();
         // La logique seule : l'attente de la dernière image dessinée à côté n'en fait pas partie,
         // sinon une carte graphique lente ferait passer la logique pour longue, sans fin.
-        let ((quit, spent), images) = run_beside(
+        let beside = run_beside(
             last + gap,
             gap,
+            (renderer, shown, lit2d, last, drawn_at),
             || {
                 let started = Instant::now();
                 (self.logic(size, dt), started.elapsed())
             },
-            |at| {
-                let position = display_position(epoch, at, lag).max(drawn_at);
-                if !shown.moves(drawn_at, position) {
+            move |(renderer, shown, lit2d, last, drawn_at), at| {
+                let position = display_position(epoch, at, lag).max(*drawn_at);
+                if !shown.moves(*drawn_at, position) {
                     return false;
                 }
-                let dt = at.duration_since(last).as_secs_f32();
+                let dt = at.duration_since(*last).as_secs_f32();
                 let lit = lit2d.as_mut().map(|(r2d, _)| r2d);
-                let status = shown.draw(&mut renderer, lit, position, dt);
+                let status = shown.draw(renderer, lit, position, dt);
                 let drawn = matches!(status, Ok(FrameStatus::Presented));
                 if drawn {
-                    (last, drawn_at) = (at, position);
+                    (*last, *drawn_at) = (at, position);
                 }
                 drawn
             },
         );
+        let (quit, spent) = beside.result;
+        let images = beside.shown;
+        let Some((renderer, shown, lit2d, last, drawn_at)) = beside.state else {
+            return quit;
+        };
         self.renderer = Some(renderer);
         self.lit2d = lit2d;
         self.shown = Some(shown);
@@ -3232,6 +3288,7 @@ impl ApplicationHandler for NetApp {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.rest.event(&event);
         let event = match event {
             WindowEvent::KeyboardInput {
                 device_id,
@@ -3393,14 +3450,7 @@ impl ApplicationHandler for NetApp {
                 crate::player_options::set_background(&mut self.session.engine.world, true);
                 self.release_all();
             }
-            WindowEvent::RedrawRequested => {
-                self.frame_gap.frame_started(Instant::now());
-                if let Err(err) = self.redraw(event_loop) {
-                    self.error = Some(err);
-                    event_loop.exit();
-                }
-                self.frame_gap.frame_done(Instant::now());
-            }
+            WindowEvent::RedrawRequested if !self.at_rest() => self.turn(event_loop),
             _ => {}
         }
     }
@@ -3424,6 +3474,9 @@ impl ApplicationHandler for NetApp {
         self.capture_mouse();
         if self.background && self.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
+        }
+        if self.rest_turn(event_loop) {
+            return;
         }
         let pause = self.frame_gap.wait_until(Instant::now());
         event_loop.set_control_flow(if self.background {
@@ -3570,6 +3623,7 @@ pub fn run_session(
         loading,
         background: false,
         frame_gap: FrameGap::new(),
+        rest: WindowRest::default(),
         closed,
         fps: (Instant::now(), 0),
         follows_solo,
@@ -3594,6 +3648,7 @@ pub fn run_session(
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
+    crate::app::play_first();
     #[cfg(not(target_arch = "wasm32"))]
     let played = event_loop.run_app_on_demand(&mut app);
     // Une page qui joue en ligne est celle de `se_web`.
