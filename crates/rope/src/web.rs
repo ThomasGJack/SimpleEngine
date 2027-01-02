@@ -53,6 +53,15 @@ const THROWN: f64 = 30.0;
 const HEAVY: f64 = 2e5;
 /// Éloignement (en points) au-delà duquel deux brins ne sont alors plus reliés.
 const BAND: usize = 24;
+/// Énergie des brins, rapportée à celle de départ, au-delà de laquelle un pas sans équilibre est
+/// repris par le calcul de secours.
+const OVERSTRETCHED: f64 = 2.0;
+/// Temps (s) pendant lequel une corde écrasée par un objet est encore posée par ce calcul.
+const CRUSHED: f64 = 1.0;
+/// Enfoncement d'un brin dans un autre que ce calcul peut laisser, en part de leur écart.
+const THROUGH: f64 = 0.5;
+/// Passages du calcul de secours, qui place les points l'un après l'autre.
+const PLACINGS: usize = 12;
 /// Retours en arrière au plus à chaque passage.
 const HALVINGS: usize = 4;
 /// Part du travail de départ au-delà de laquelle un pas est jugé trop long.
@@ -508,6 +517,8 @@ pub struct Web {
     pub(crate) spare: Option<f64>,
     /// Seuls les brins proches le long de la corde sont reliés dans la matrice.
     loose: bool,
+    /// Temps (s) pendant lequel la corde compte encore comme un tas écrasé par un objet.
+    crushed: f64,
     /// Les croisements entre cordes sont relevés avant chaque pas.
     pub(crate) knotted: bool,
     forces: Vec<DVec3>,
@@ -949,6 +960,25 @@ impl Web {
             self.part = part;
             return;
         }
+        // Un tas qu'un objet écrase le reste un moment, même entre deux contacts avec lui.
+        if rough && self.is_pressed(solids) {
+            self.crushed = CRUSHED;
+        } else if !rough {
+            self.crushed = (self.crushed - h).max(0.0);
+        }
+        let crushed = self.crushed > 0.0;
+        if rough && (crushed || self.is_late() || self.is_overstretched(h)) {
+            let (found, starts) = (self.next.clone(), self.starts.clone());
+            let crossed = self.deepest_crossing();
+            let kept = self.stored(|i| found[i]);
+            self.fall_back(h);
+            // Ailleurs que dans un tas écrasé, gardé seulement s'il détend la corde sans la passer au
+            // travers d'une autre.
+            let tighter = self.stored(|i| self.next[i]) > kept;
+            if !crushed && (tighter || self.deepest_crossing() > crossed.max(THROUGH)) {
+                (self.next, self.starts) = (found, starts);
+            }
+        }
         // Efforts à la place trouvée.
         self.assemble(h, solids, passed + h, LAST);
         if rough {
@@ -1074,6 +1104,144 @@ impl Web {
             }
         }
         false
+    }
+
+    /// Un objet mobile touche la corde.
+    fn is_pressed(&self, solids: &[Solid]) -> bool {
+        let nodes = self.chains.iter().flat_map(|c| &c.nodes);
+        let mut touches = nodes.flat_map(|n| n.touch.iter().flatten());
+        touches.any(|t| (solids.get(t.solid as usize)).is_some_and(|s| s.body.is_some()))
+    }
+
+    /// Les brins gardent bien plus d'énergie que la corde et les corps n'en avaient à donner.
+    fn is_overstretched(&self, h: f64) -> bool {
+        if !self.reeves.is_empty() || self.chains.iter().any(|c| !c.line) {
+            return false;
+        }
+        let nodes: Vec<&Node> = self.chains.iter().flat_map(|c| &c.nodes).collect();
+        let mut had = self.stored(|i| nodes[i].at);
+        for (node, next) in nodes.iter().zip(&self.next) {
+            had += 0.5 * node.mass * node.velocity.length_squared();
+            let way = *next - node.at;
+            had += way.dot(self.gravity * node.mass + node.load).max(0.0);
+        }
+        for (b, way) in self.bodies.iter().zip(&self.turned) {
+            let axes = DMat3::from_quat(b.turn);
+            let inertia = axes * b.inertia * axes.transpose();
+            had += 0.5 * (b.mass * b.velocity.length_squared() + b.spin.dot(inertia * b.spin));
+            had += (b.pull[0] * b.mass).dot(way[0]).max(0.0);
+        }
+        for pin in &self.pins {
+            if let Hold::World(_, v) = pin.ends[1] {
+                had += (v * h).dot(pin.force).abs();
+            }
+        }
+        self.stored(|i| self.next[i]) > OVERSTRETCHED * had
+    }
+
+    /// Plus grand enfoncement d'un brin dans un autre, en part de l'écart qu'ils doivent garder.
+    fn deepest_crossing(&self) -> f64 {
+        let place = |site: Site| match site {
+            Site::Nodes(s) => {
+                Some((s.iter()).fold(DVec3::ZERO, |p, (n, w)| p + self.next[*n] * *w))
+            }
+            _ => None,
+        };
+        (self.crossings.iter())
+            .filter_map(|c| {
+                let [a, b] = self.crossing_sites(c);
+                Some(1.0 - c.normal.dot(place(a)? - place(b)?) / c.gap)
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// Un pas arrêté avant l'équilibre laisse des brins étirés par le calcul seul, et cet étirement
+    /// relancerait la corde au pas suivant avec des centaines de fois son énergie. Le pas est alors
+    /// refait pour les points seuls : chacun part sur son élan, puis brins, croisements et surfaces
+    /// le ramènent à sa place, l'un après l'autre. Moins juste, mais rien ne peut s'y emballer.
+    fn fall_back(&mut self, h: f64) {
+        if !self.reeves.is_empty() || self.chains.iter().any(|c| !c.line) {
+            return;
+        }
+        let mut held = vec![false; self.next.len()];
+        let nodes = self.chains.iter().flat_map(|c| &c.nodes);
+        for ((next, start), node) in self.next.iter_mut().zip(&mut self.starts).zip(nodes) {
+            let fall = self.gravity + node.load / node.mass.max(1e-9);
+            *next = node.at + (node.velocity + fall * h) * h;
+            *start = (h, node.at, node.velocity);
+        }
+        for pin in &self.pins {
+            let ends = pin.ends;
+            for (k, hold) in ends.into_iter().enumerate() {
+                if let Hold::Node(c, n) = hold
+                    && !matches!(ends[1 - k], Hold::Node(..))
+                {
+                    let i = self.offsets[c as usize] + n as usize;
+                    held[i] = true;
+                    self.next[i] = self.reached(ends[1 - k], h);
+                }
+            }
+        }
+        // Plus le point est lourd, moins il bouge ; un bout attaché suit ce qui le tient.
+        let light: Vec<f64> = (self.chains.iter().flat_map(|c| &c.nodes).zip(&held))
+            .map(|(n, held)| if *held { 0.0 } else { 1.0 / n.mass.max(1e-9) })
+            .collect();
+        for _ in 0..PLACINGS {
+            for (chain, base) in self.chains.iter().zip(&self.offsets) {
+                let strain = |s: &Segment| {
+                    let [a, b] = s.ends.map(|e| chain.nodes[e as usize].at);
+                    a.distance(b) * s.arc / s.rest - 1.0
+                };
+                for s in chain.segments.iter().filter(|s| !s.cut()) {
+                    let [a, b] = s.ends.map(|e| base + e as usize);
+                    let (away, sum) = (self.next[b] - self.next[a], light[a] + light[b]);
+                    let long = away.length();
+                    let most = (1.0 + strain(s).max(0.0)) * s.rest / s.arc;
+                    if long > most && sum > 0.0 {
+                        let back = away * ((long - most) / (long * sum));
+                        self.next[a] += back * light[a];
+                        self.next[b] -= back * light[b];
+                    }
+                }
+            }
+            for c in &self.crossings {
+                let [a, b] = self.crossing_sites(c);
+                let (Site::Nodes(a), Site::Nodes(b)) = (a, b) else {
+                    continue;
+                };
+                let place = |s: &[(usize, f64); 2]| {
+                    (s.iter()).fold(DVec3::ZERO, |p, (n, w)| p + self.next[*n] * *w)
+                };
+                let depth = c.gap - c.normal.dot(place(&a) - place(&b));
+                let sum: f64 = (a.iter().chain(&b)).map(|(n, w)| w * w * light[*n]).sum();
+                if depth <= 0.0 || sum <= 0.0 {
+                    continue;
+                }
+                let push = c.normal * (depth / sum);
+                a.iter()
+                    .for_each(|(n, w)| self.next[*n] += push * (*w * light[*n]));
+                b.iter()
+                    .for_each(|(n, w)| self.next[*n] -= push * (*w * light[*n]));
+            }
+            let mut i = 0;
+            for chain in &self.chains {
+                let law = &chain.laws[0];
+                for node in &chain.nodes {
+                    for t in node.touch.iter().flatten().filter(|_| !held[i]) {
+                        let here = self.next[i];
+                        let depth = law.radius - t.sunk - t.normal.dot(here - t.point);
+                        if depth <= 0.0 {
+                            continue;
+                        }
+                        let slide = here - node.at;
+                        let slide = slide - t.normal * t.normal.dot(slide);
+                        let rubbed = (law.friction * depth).min(slide.length());
+                        self.next[i] += t.normal * depth - slide.normalize_or_zero() * rubbed;
+                    }
+                    i += 1;
+                }
+            }
+        }
     }
 
     /// L'équilibre n'a pas été trouvé : aucun point ne sort du pas plus vite que ce qui l'entoure

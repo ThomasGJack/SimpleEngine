@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use glam::{Vec2, Vec3};
 use se_command::{AppliedCommand, Command, EntityId};
 use se_core::SceneLoads;
-use se_ecs::{ComponentRegistry, PARENT, SerializedComponents};
-use serde_json::Value;
+use se_ecs::{ComponentRegistry, LocalTransform, PARENT, SerializedComponents};
+use serde_json::{Value, json};
 
 use crate::moving::Place;
 use crate::selection::copy_changes;
@@ -20,6 +20,9 @@ use crate::state::{EditorState, PlayMode, SavedEntity, Severity};
 /// Premier numéro provisoire des objets créés pendant une partie : loin au-dessus de ceux d'une
 /// scène, et encore exact dans un nombre JSON.
 const FIRST_TEMPORARY: u64 = 1 << 50;
+
+/// Étages d'objets attachés au-delà desquels leur ordre ne compte plus.
+const MOST_NESTED: usize = 200;
 
 /// Nature d'un changement fait pendant la partie.
 #[derive(Debug, Clone, PartialEq)]
@@ -242,11 +245,14 @@ impl EditorState {
             now: BTreeMap::new(),
             lost: BTreeSet::new(),
             temporary: self.live.temporary,
+            later: HashMap::new(),
         };
         for change in &self.live.pending {
             fold.resume(change);
         }
-        for command in &done {
+        let later = links_after(&done);
+        for (command, later) in done.iter().zip(later) {
+            fold.later = later;
             fold.apply(command, &mut self.engine.world, &self.engine.registry);
         }
         let found = fold.changes();
@@ -362,6 +368,7 @@ impl EditorState {
             (Some(id.0), se_ecs::parent_id(components))
         });
         let mut commands = Vec::new();
+        let mut links: HashMap<u64, Option<u64>> = HashMap::new();
         for (id, mut components) in created {
             for (name, value) in &mut components {
                 relink(&registry, name, value, &mut |id| known(self, id));
@@ -372,11 +379,46 @@ impl EditorState {
             {
                 se_ecs::set_parent_id(&mut components, None);
             }
+            if let Some(id) = fresh.get(&id.0) {
+                links.insert(*id, se_ecs::parent_id(&components));
+            }
             commands.push(Command::CreateEntity {
                 id: fresh.get(&id.0).copied().map(EntityId),
                 components,
                 scene_order: None,
             });
+        }
+        // Les parents d'abord : sinon deux objets qui échangent leurs places se contiendraient l'un
+        // l'autre un instant, et tout serait refusé.
+        for (id, parts) in &changed {
+            let new = parts.iter().find(|(name, ..)| name == PARENT);
+            let parent = match new {
+                Some((_, _, after)) => (after.as_ref())
+                    .and_then(|v| v["id"].as_u64())
+                    .and_then(|id| known(self, id)),
+                None => self.parent_number(*id),
+            };
+            links.insert(id.0, parent);
+        }
+        changed.sort_by_cached_key(|(id, _)| {
+            let (mut depth, mut at) = (0, id.0);
+            while depth <= MOST_NESTED {
+                let parent = match links.get(&at) {
+                    Some(parent) => *parent,
+                    None => self.parent_number(EntityId(at)),
+                };
+                let Some(parent) = parent else { break };
+                (depth, at) = (depth + 1, parent);
+            }
+            depth
+        });
+        // Ce qui se détache le fait avant que son parent bouge, et reste donc où il est.
+        for (id, parts) in &changed {
+            let free = (parts.iter()).any(|(name, _, after)| name == PARENT && after.is_none());
+            if free && self.parent_number(*id).is_some() {
+                let name = PARENT.to_owned();
+                commands.push(Command::RemoveComponent { id: *id, name });
+            }
         }
         for (id, parts) in changed {
             for (name, before, after) in parts {
@@ -385,6 +427,7 @@ impl EditorState {
                     .and_then(|e| registry.get(&self.engine.world, e, &name).ok().flatten());
                 let value = match (before, after, current) {
                     (_, None, None) => continue,
+                    (_, None, _) if name == PARENT => continue,
                     (_, None, Some(_)) => {
                         commands.push(Command::RemoveComponent { id, name });
                         continue;
@@ -407,10 +450,29 @@ impl EditorState {
                 commands.push(Command::SetComponent { id, name, value });
             }
         }
-        for id in self.roots_of(&removed) {
-            commands.push(Command::DeleteEntity { id });
+        // Supprimer un objet emporte ceux qu'il contient à ce moment-là, détachements faits.
+        let gone: BTreeSet<u64> = removed.iter().map(|id| id.0).collect();
+        for id in removed {
+            let (mut depth, mut at) = (0, self.parent_number(id));
+            while let Some(parent) = at.filter(|p| !gone.contains(p) && depth <= MOST_NESTED) {
+                at = match links.get(&parent) {
+                    Some(parent) => *parent,
+                    None => self.parent_number(EntityId(parent)),
+                };
+                depth += 1;
+            }
+            if at.is_none() {
+                commands.push(Command::DeleteEntity { id });
+            }
         }
         (commands, outcome)
+    }
+
+    /// Numéro de l'objet auquel `id` est attaché.
+    fn parent_number(&mut self, id: EntityId) -> Option<u64> {
+        let entity = self.entity(id)?;
+        let parent = self.engine.world.get::<se_ecs::Parent>(entity)?;
+        Some(parent.id.0)
     }
 }
 
@@ -436,7 +498,8 @@ fn forget_rounding(before: &Value, after: &mut Value) {
                 forget_rounding(before, after);
             }
         }
-        (Value::Number(before), Value::Number(after)) => {
+        // Un nombre entier est un numéro d'objet ou une valeur exacte : deux voisins diffèrent.
+        (Value::Number(before), Value::Number(after)) if before.is_f64() || after.is_f64() => {
             let (b, a) = (before.as_f64(), after.as_f64());
             if let (Some(b), Some(a)) = (b, a)
                 && (b - a).abs() < (b.abs() * 1e-6).max(1e-4)
@@ -491,6 +554,8 @@ struct Fold<'a> {
     now: BTreeMap<EntityId, Edited>,
     lost: BTreeSet<EntityId>,
     temporary: u64,
+    /// Liens juste après la commande rejouée ([`links_after`]).
+    later: HashMap<EntityId, Option<Value>>,
 }
 
 impl Fold<'_> {
@@ -522,6 +587,63 @@ impl Fold<'_> {
             .or_else(|| self.start.contains_key(&id).then_some(id))
     }
 
+    /// Place dans le monde d'un objet attaché, suivie de parent en parent dans la scène voulue.
+    fn world_place(&self, id: EntityId, depth: usize) -> Option<LocalTransform> {
+        let components = match self.now.get(&id) {
+            Some(edited) => edited.components.as_ref()?,
+            None => *self.start.get(&id)?,
+        };
+        let read = |value: &Value| serde_json::from_value::<LocalTransform>(value.clone()).ok();
+        let link = components.get(PARENT);
+        let local = link.and_then(|link| read(link.get("local")?));
+        match (link.and_then(|link| link["id"].as_u64()), local) {
+            (Some(parent), Some(local)) if depth < MOST_NESTED => self
+                .world_place(EntityId(parent), depth + 1)?
+                .compose(&local),
+            _ => read(
+                components
+                    .get("Transform3d")
+                    .or(components.get("Transform"))?,
+            ),
+        }
+    }
+
+    /// Lien `link` d'un objet attaché, avec sa place dans ce parent : celle qu'il y a encore, ou, s'il
+    /// l'a quitté depuis, celle que donne `at` (place dans le monde ; la sienne à défaut).
+    fn link_to(
+        &self,
+        link: &Value,
+        id: EntityId,
+        at: Option<&Value>,
+        world: &mut se_ecs::world::World,
+        registry: &ComponentRegistry,
+    ) -> Value {
+        if link.get("local").is_some_and(|l| !l.is_null()) {
+            return link.clone();
+        }
+        let live = match self.later.get(&id) {
+            Some(link) => link.clone(),
+            None => live_link(world, registry, id),
+        };
+        if let Some(live) = live
+            && live["id"] == link["id"]
+        {
+            return live;
+        }
+        let place = |id: EntityId| self.target(id).and_then(|id| self.world_place(id, 0));
+        let parent = link["id"].as_u64().and_then(|id| place(EntityId(id)));
+        let own = match at {
+            Some(at) => serde_json::from_value(at.clone()).ok(),
+            None => place(id),
+        };
+        let local = parent.zip(own).and_then(|(p, own)| p.relative(&own));
+        let mut link = link.clone();
+        if let Some(local) = local.and_then(|l| serde_json::to_value(l).ok()) {
+            link["local"] = local;
+        }
+        link
+    }
+
     fn edit(&mut self, id: EntityId, human: bool) -> Option<&mut Edited> {
         let Some(target) = self.target(id) else {
             self.lost.insert(id);
@@ -548,13 +670,13 @@ impl Fold<'_> {
         let mut commands = Vec::new();
         flatten(&done.command, &mut commands);
         // L'inverse défait dans l'autre sens : ses suppressions sont les créations, à l'envers.
-        let mut creations = undone.deleted.iter().rev().copied();
+        let mut creations = undone.deleted.clone().into_iter().rev();
         for command in commands {
             match command {
                 Command::CreateEntity { id, components, .. } => {
                     let inverse = creations.next();
                     let Some(id) = id.or(inverse) else { continue };
-                    self.create(id, components, registry, human);
+                    self.create(id, components, world, registry, human);
                 }
                 Command::DeleteEntity { id } => {
                     let gone = std::iter::once(*id).chain(undone.created.iter().copied());
@@ -565,27 +687,56 @@ impl Fold<'_> {
                     }
                 }
                 Command::RemoveComponent { id, name } => {
+                    // Détaché, il reste où il est : là où ses parents l'ont mené.
+                    let place = (name == PARENT)
+                        .then(|| self.target(*id).and_then(|id| self.world_place(id, 0)))
+                        .flatten();
                     if let Some(components) =
                         self.edit(*id, human).and_then(|e| e.components.as_mut())
                     {
                         components.remove(name);
+                        let place = match place {
+                            Some(LocalTransform::D3(t)) => {
+                                serde_json::to_value(t).map(|t| ("Transform3d", t)).ok()
+                            }
+                            Some(LocalTransform::D2(t)) => {
+                                serde_json::to_value(t).map(|t| ("Transform", t)).ok()
+                            }
+                            None => None,
+                        };
+                        if let Some((name, place)) = place {
+                            components.insert(name.to_owned(), place);
+                        }
                     }
+                    undone.now(*id, name, None);
                 }
                 Command::SetComponent { id, name, value } => {
-                    let before = undone.values.get(&(*id, name.clone())).cloned();
-                    let link = undone.values.get(&(*id, PARENT.to_owned())).cloned();
+                    let old = |name: &str| undone.values.get(&(*id, name.to_owned())).cloned();
+                    let (before, link) = (old(name), old(PARENT));
                     let attached = name != PARENT && link.is_some();
                     if before.is_some() || !attached {
                         // Attaché : sa place dans le parent, calculée par le moteur.
                         let value = if name == PARENT {
-                            live_link(world, registry, *id).unwrap_or_else(|| value.clone())
+                            self.link_to(value, *id, None, world, registry)
                         } else {
                             value.clone()
                         };
-                        self.set(*id, name, before.flatten(), value, registry, human);
+                        let before = before.clone().flatten();
+                        self.set(*id, name, before, value.clone(), registry, human);
+                        undone.now(*id, name, Some(value));
                     }
-                    if attached && let Some(value) = live_link(world, registry, *id) {
-                        self.set(*id, PARENT, link.flatten(), value, registry, human);
+                    if attached {
+                        let link = link.flatten();
+                        let moved = (before.flatten().zip(link.clone()))
+                            .and_then(|(before, link)| moved_link(&before, link, value));
+                        let moved = moved.or_else(|| {
+                            let bare = json!({ "id": link.as_ref()?["id"] });
+                            Some(self.link_to(&bare, *id, Some(value), world, registry))
+                        });
+                        if let Some(moved) = moved {
+                            self.set(*id, PARENT, link, moved.clone(), registry, human);
+                            undone.now(*id, PARENT, Some(moved));
+                        }
                     }
                 }
                 _ => {}
@@ -597,6 +748,7 @@ impl Fold<'_> {
         &mut self,
         id: EntityId,
         components: &SerializedComponents,
+        world: &mut se_ecs::world::World,
         registry: &ComponentRegistry,
         human: bool,
     ) {
@@ -608,6 +760,16 @@ impl Fold<'_> {
             target
         });
         let mut components = components.clone();
+        // Ajouté sur un objet déplacé pendant la partie : sa place compte dans cet objet, pas dans
+        // le monde, où l'objet sera remis ailleurs.
+        let place = (components
+            .get("Transform3d")
+            .or(components.get("Transform")))
+        .cloned();
+        let (link, place) = (components.get(PARENT), place.as_ref());
+        if let Some(link) = link.map(|link| self.link_to(link, id, place, world, registry)) {
+            components.insert(PARENT.to_owned(), link);
+        }
         for (name, value) in &mut components {
             self.translate(registry, name, value);
         }
@@ -652,8 +814,13 @@ impl Fold<'_> {
                 (Some(_), None) => ChangeKind::Removed,
                 (Some(start), Some(now)) => {
                     let names: BTreeSet<&String> = start.keys().chain(now.keys()).collect();
+                    // Attaché, sa place dans son parent dit tout ; l'autre date d'avant.
+                    let placed = now
+                        .get(PARENT)
+                        .is_some_and(|link| link["local"].is_object());
                     let parts: Vec<_> = names
                         .into_iter()
+                        .filter(|n| !placed || !matches!(n.as_str(), "Transform" | "Transform3d"))
                         .filter(|name| start.get(*name) != now.get(*name))
                         .map(|n| (n.clone(), start.get(n).cloned(), now.get(n).cloned()))
                         .collect();
@@ -701,6 +868,42 @@ fn write(
     }
 }
 
+/// Lien d'un objet attaché que l'on amène en `after`, place dans le monde. Son parent est retrouvé
+/// par les deux places qu'il avait juste avant : `before` dans le monde, et celle du lien.
+fn moved_link(before: &Value, mut link: Value, after: &Value) -> Option<Value> {
+    let read = |value: &Value| serde_json::from_value::<LocalTransform>(value.clone()).ok();
+    let (world, local) = (read(before)?, read(link.get("local")?)?);
+    let parent = world.parent_of(&local)?;
+    link["local"] = serde_json::to_value(parent.relative(&read(after)?)?).ok()?;
+    Some(link)
+}
+
+/// Pour chaque commande, le lien qu'avaient juste après elle les objets dont le lien a encore changé
+/// depuis : celui que la commande suivante remettrait. Les autres ont toujours le leur.
+fn links_after(done: &[AppliedCommand]) -> Vec<HashMap<EntityId, Option<Value>>> {
+    let mut next: HashMap<EntityId, Option<Value>> = HashMap::new();
+    let mut after: Vec<_> = (done.iter().rev())
+        .map(|done| {
+            let mut undone = Undone::default();
+            undone.read(&done.inverse);
+            let mut commands = Vec::new();
+            flatten(&done.command, &mut commands);
+            let touched = commands.into_iter().filter_map(|c| match c {
+                Command::SetComponent { id, .. } => Some(id),
+                _ => None,
+            });
+            let touched = touched.chain(&undone.deleted);
+            let links = touched.filter_map(|id| Some((*id, next.get(id)?.clone())));
+            let links = links.collect();
+            let old = undone.values.into_iter();
+            next.extend(old.filter_map(|((id, name), v)| (name == PARENT).then_some((id, v))));
+            links
+        })
+        .collect();
+    after.reverse();
+    after
+}
+
 /// Lien actuel d'un objet attaché.
 fn live_link(
     world: &mut se_ecs::world::World,
@@ -723,12 +926,38 @@ fn flatten<'a>(command: &'a Command, into: &mut Vec<&'a Command>) {
 struct Undone {
     /// Valeur d'avant de chaque composant changé.
     values: HashMap<(EntityId, String), Option<Value>>,
+    /// Places dans le monde de `values`, prises au milieu du lot.
+    midway: Vec<(EntityId, String)>,
     created: Vec<EntityId>,
     deleted: Vec<EntityId>,
 }
 
 impl Undone {
+    /// La suite du même lot part de cette valeur, pas de celle d'avant le lot.
+    fn now(&mut self, id: EntityId, name: &str, value: Option<Value>) {
+        if name == PARENT {
+            // Sa place dans le monde d'avant ne va plus avec ce lien.
+            for name in ["Transform", "Transform3d"] {
+                self.values.remove(&(id, name.to_owned()));
+            }
+        }
+        self.values.insert((id, name.to_owned()), value);
+    }
+
+    /// Une commande d'avant a aussi déplacé quelque chose : ces places ne sont pas celles d'avant
+    /// le lot.
+    fn forget_midway(&mut self) {
+        for key in self.midway.drain(..) {
+            self.values.remove(&key);
+        }
+    }
+
     fn read(&mut self, inverse: &Command) {
+        if let Command::SetComponent { name, .. } | Command::RemoveComponent { name, .. } = inverse
+            && matches!(name.as_str(), PARENT | "Transform" | "Transform3d")
+        {
+            self.forget_midway();
+        }
         // La dernière valeur remise est celle d'avant la première modification.
         match inverse {
             Command::Batch { commands, .. } => commands.iter().for_each(|c| self.read(c)),
@@ -739,6 +968,7 @@ impl Undone {
                 self.values.insert((*id, name.clone()), None);
             }
             Command::RestorePlacement { places, .. } => {
+                self.forget_midway();
                 for place in places {
                     for (name, value) in [
                         (PARENT, &place.parent),
@@ -746,6 +976,9 @@ impl Undone {
                         ("Transform", &place.transform),
                     ] {
                         if value.is_some() {
+                            if name != PARENT {
+                                self.midway.push((place.id, name.to_owned()));
+                            }
                             self.values
                                 .insert((place.id, name.to_owned()), value.clone());
                         }
