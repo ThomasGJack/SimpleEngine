@@ -1,0 +1,138 @@
+{
+ "titre": "Vingt flaques posées, couleur des liquides gardée (phase 185)",
+ "versions": {
+  "avant": "fa1a3597c7ab1877da77b58744d45d755595bdbf",
+  "apres": "91b8e150ce03b1d5ab0aa56b10eb904037d8f48f"
+ },
+ "cibles": [
+  "client/banc_ecoulement"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "image (ms)": "^\\s*[2-9] s : image ([\\d.]+) ms",
+  "tick (ms)": "^\\s*[2-9] s : image .*dont tick ([\\d.]+) ms",
+  "carte graphique (ms)": "^\\s*[2-9] s : image .*GPU ([\\d.]+) ms",
+  "liquides, dessin (ms)": "^\\s*([\\d.]+) ms carte : liquides \\(dessin\\)",
+  "envoi à la carte (ms)": "^\\s*([\\d.]+) ms processeur : envoi au GPU",
+  "préparation (ms)": "^\\s*([\\d.]+) ms processeur : massif, nature, effets"
+ },
+ "mesures": [
+  {
+   "nom": "fixe-sans-liquide",
+   "version": "avant",
+   "banc": "banc_ecoulement",
+   "args": [
+    "--scene",
+    "poses",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--beside",
+    "4",
+    "--seconds",
+    "6",
+    "--dry",
+    "yes"
+   ]
+  },
+  {
+   "nom": "fixe-avant",
+   "version": "avant",
+   "banc": "banc_ecoulement",
+   "args": [
+    "--scene",
+    "poses",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--beside",
+    "4",
+    "--seconds",
+    "6"
+   ],
+   "contre": "fixe-sans-liquide"
+  },
+  {
+   "nom": "fixe-apres",
+   "version": "apres",
+   "banc": "banc_ecoulement",
+   "args": [
+    "--scene",
+    "poses",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--beside",
+    "4",
+    "--seconds",
+    "6"
+   ],
+   "contre": "fixe-sans-liquide"
+  },
+  {
+   "nom": "mouvement-sans-liquide",
+   "version": "avant",
+   "banc": "banc_ecoulement",
+   "args": [
+    "--scene",
+    "poses",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--beside",
+    "4",
+    "--seconds",
+    "4",
+    "--turn",
+    "10",
+    "--dry",
+    "yes"
+   ]
+  },
+  {
+   "nom": "mouvement-avant",
+   "version": "avant",
+   "banc": "banc_ecoulement",
+   "args": [
+    "--scene",
+    "poses",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--beside",
+    "4",
+    "--seconds",
+    "4",
+    "--turn",
+    "10"
+   ],
+   "contre": "mouvement-sans-liquide"
+  },
+  {
+   "nom": "mouvement-apres",
+   "version": "apres",
+   "banc": "banc_ecoulement",
+   "args": [
+    "--scene",
+    "poses",
+    "--quality",
+    "high",
+    "--size",
+    "1280x720",
+    "--beside",
+    "4",
+    "--seconds",
+    "4",
+    "--turn",
+    "10"
+   ],
+   "contre": "mouvement-sans-liquide"
+  }
+ ],
+ "complet": true
+}
