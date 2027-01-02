@@ -87,6 +87,32 @@ fn build_then_mount_round_trip() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Sans elle, un jeu reçu sur un PC sans pilote Vulkan perd ses effets puis se ferme.
+#[test]
+fn a_windows_game_receives_the_directx_shader_compiler() {
+    let root = temp("dxc");
+    let project = make_project(&root, false);
+    // Comme une installation : une seule copie dans `bin/`, le runtime un dossier plus bas.
+    let runtime = root.join("bin/runtime/client.exe");
+    std::fs::create_dir_all(runtime.parent().unwrap()).unwrap();
+    std::fs::write(&runtime, b"x").unwrap();
+    let mut how = options(project, root.join("dist"), runtime);
+    how.workspace = root.clone();
+    let without = build(&how).unwrap();
+    assert!(without.dxc_missing && without.summary().contains("dxc.ps1"));
+    std::fs::write(root.join("bin/dxcompiler.dll"), b"dxc").unwrap();
+    assert!(!build(&how).unwrap().dxc_missing);
+    let copied = std::fs::read(root.join("dist/game/dxcompiler.dll")).unwrap();
+    assert_eq!(copied, b"dxc");
+    let licences = std::fs::read_to_string(root.join("dist/game/LICENCES.txt")).unwrap();
+    assert!(licences.contains("DirectX Shader Compiler"));
+    how.platform = Some(DistPlatform::Linux);
+    how.out = root.join("linux");
+    assert!(!build(&how).unwrap().dxc_missing);
+    assert!(!root.join("linux/game/dxcompiler.dll").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn pak_is_deterministic() {
     let root = temp("determinism");

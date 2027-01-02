@@ -53,6 +53,8 @@ SimpleEngine a besoin de **DirectX 12** ou de **Vulkan**, deux systèmes qui per
 2. Redémarre l'ordinateur.
 3. Sur un portable avec deux cartes graphiques, ouvre les paramètres de Windows, **Système**, **Affichage**, **Graphiques**. Ajoute `editor.exe` ou ton jeu et choisis **Performances élevées**.
 
+Sans Vulkan, le moteur a besoin du fichier `dxcompiler.dll`, à côté de `editor.exe` ou de ton jeu. S'il manque, **Réparer** le remet pour l'éditeur ; pour un jeu, refais le build.
+
 Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est souvent pas disponible.
 
 ### Mon projet vient d'une version plus récente

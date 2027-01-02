@@ -47,6 +47,8 @@ cargo run --release -p editor
 
 La même commande relance l'éditeur les fois suivantes. Tu peux aussi ouvrir directement `target\release\editor.exe` (`target/release/editor` sous Linux) et en faire un raccourci. Laisse ce fichier à sa place : l'éditeur retrouve les exemples et le code du moteur à partir de son dossier.
 
+Sous Windows, si ton PC n'a pas de pilote Vulkan, lance une fois `.\scripts\dxc.ps1`, puis copie `target\dxc\dxcompiler.dll` à côté de `editor.exe`. Les jeux Windows que tu construis la reçoivent alors aussi.
+
 Clique sur **Faire mon premier jeu** et passe à [Premiers pas](Premiers-pas).
 
 > [!NOTE]

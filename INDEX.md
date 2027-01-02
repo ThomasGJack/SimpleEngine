@@ -149,6 +149,7 @@ Format : une section par crate, un tableau par module.
 | `clippy.toml` | Autorise `unwrap`/`expect` dans les tests |
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
+| `scripts/dxc.ps1` | Télécharge et vérifie `dxcompiler.dll`, le compilateur de shaders livré avec l'éditeur et les jeux Windows (DirectX 12) |
 | `scripts/ci-essais.sh` | Tous les tests en deux passages : `charge` (tous les cœurs), puis `calme` (tests chronométrés, machine au calme) |
 | `scripts/ci-parts.py` | Partage les programmes d'essai entre plusieurs machines (`3/10`), d'après `scripts/ci-durees.txt` ; `--verifier 10` : chacun est dans une part et une seule |
 | `scripts/ci-alleger-target.sh` | Retire nos crates d'un dossier `target`, garde les dépendances (cache de GitHub, disque du PC fixe) |

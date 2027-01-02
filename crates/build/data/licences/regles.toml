@@ -31,6 +31,10 @@ id = "BSD-3-Clause"
 raison = "Permissive : garder la mention."
 
 [[licence]]
+id = "NCSA"
+raison = "Permissive (LLVM) : garder la mention."
+
+[[licence]]
 id = "ISC"
 raison = "Permissive : garder la mention."
 
@@ -287,6 +291,17 @@ crate = "installer"
 licence = "OFL-1.1"
 source = "https://github.com/cadsondemak/Chakra-Petch"
 textes = ["assets/branding/police/OFL.txt"]
+
+[[piece]]
+nom = "DirectX Shader Compiler de Microsoft (dxcompiler.dll)"
+crate = "se_render"
+systeme = "windows"
+licence = "NCSA"
+source = "https://github.com/microsoft/DirectXShaderCompiler"
+textes = [
+    "crates/build/data/licences/textes/dxc-licence.txt",
+    "crates/build/data/licences/textes/dxc-notices.txt",
+]
 
 [[piece]]
 nom = "AMD FidelityFX Super Resolution 1"

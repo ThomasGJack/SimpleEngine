@@ -10,6 +10,7 @@
 //!     <Jeu>.exe
 //!     data.sepak
 //!     steam_api64.dll     (build avec Steam)
+//!     dxcompiler.dll      (Windows : compile les shaders sous DirectX 12)
 //!   steam/                scripts d'envoi (jamais distribués)
 //!     app_build_<app>.vdf
 //!     depot_build_<depot>.vdf
@@ -35,6 +36,9 @@ use se_assetpipe::{PipelineReport, TextureMode, TextureTarget};
 pub const DIST_PAK_NAME: &str = "data.sepak";
 /// Témoin d'un dossier créé par `sebuild` (seuls ces dossiers sont vidés automatiquement).
 const DIST_MARKER: &str = ".sebuild";
+/// Compilateur de shaders de Microsoft (DXC), livré à côté des exécutables Windows. Un PC sans
+/// pilote Vulkan passe par DirectX 12 : celui que Windows fournit (FXC) refuse nos shaders.
+pub const DXC_NAME: &str = "dxcompiler.dll";
 /// Paquet Cargo du runtime.
 pub const RUNTIME_PACKAGE: &str = "client";
 
@@ -102,6 +106,8 @@ pub struct BuildReport {
     pub signing_key: Option<(PathBuf, bool)>,
     /// Phase 86 : kit de mod exporté dans `game/modkit/` (`None` si les mods sont désactivés).
     pub modkit: Option<crate::mods::ModKitReport>,
+    /// Jeu Windows construit sans [`DXC_NAME`] : il lui faut un pilote Vulkan.
+    pub dxc_missing: bool,
 }
 
 impl BuildReport {
@@ -156,6 +162,13 @@ impl BuildReport {
                     "serveur : non inclus, le compiler une fois puis refaire le build : cargo build --profile dist -p server"
                 ),
             };
+        }
+        if self.dxc_missing {
+            let _ = writeln!(
+                s,
+                "attention : {DXC_NAME} absente, le jeu demandera un pilote Vulkan ; lancer \
+                 scripts\\dxc.ps1 puis refaire le build"
+            );
         }
         if let Some(kit) = &self.modkit {
             let _ = writeln!(
@@ -397,6 +410,11 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     if options.steam {
         copy_steam_runtime_lib(&runtime, &game_dir)?;
     }
+    let dxc_missing = platform == DistPlatform::Windows
+        && match find_dxc(&runtime, &options.workspace) {
+            Some(dxc) => copy(&dxc, &game_dir.join(DXC_NAME)).map(|()| false)?,
+            None => true,
+        };
     let (executable, platform_files) = finish_platform(
         platform,
         &project,
@@ -459,6 +477,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         pipeline,
         modkit,
         signing_key: None,
+        dxc_missing,
     };
     write_report(&options.out, &report)?;
     Ok(report)
@@ -592,6 +611,7 @@ fn build_android(
         pipeline,
         modkit: None,
         signing_key: Some((key.dir, key.created)),
+        dxc_missing: false,
     };
     write_report(&options.out, &report)?;
     Ok(report)
@@ -839,6 +859,19 @@ fn copy_steam_runtime_lib(runtime: &Path, game_dir: &Path) -> Result<(), BuildEr
         Some((_, path, name)) => copy(&path, &game_dir.join(name)),
         None => Err(steam_lib_missing(runtime)),
     }
+}
+
+/// [`DXC_NAME`] : à côté du runtime, dans `bin/` d'une installation, ou dans `target/dxc` du dépôt
+/// (`scripts/dxc.ps1`).
+fn find_dxc(runtime: &Path, workspace: &Path) -> Option<PathBuf> {
+    runtime
+        .ancestors()
+        .skip(1)
+        .take(2)
+        .map(Path::to_path_buf)
+        .chain([workspace.join("target/dxc")])
+        .map(|dir| dir.join(DXC_NAME))
+        .find(|p| p.is_file())
 }
 
 /// Parcourt `dir` (profondeur limitée) et appelle `found` pour chaque fichier nommé `names`.

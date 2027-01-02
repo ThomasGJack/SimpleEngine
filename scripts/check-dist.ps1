@@ -25,6 +25,10 @@ if ($dumpbin) {
     Write-Host "dumpbin introuvable (Visual Studio Build Tools) : vérification des DLL sautée" -ForegroundColor Yellow
 }
 
+if (-not (Test-Path (Join-Path (Split-Path $Exe) "dxcompiler.dll"))) {
+    Write-Host "ECHEC : dxcompiler.dll absente, le jeu ne marcherait pas sans pilote Vulkan" -ForegroundColor Red; exit 1
+}
+
 Write-Host "==> lancement headless (40 ticks)"
 $p = Start-Process -FilePath $Exe -ArgumentList "--headless", "--ticks", "40", "--fast" -Wait -PassThru -NoNewWindow
 if ($p.ExitCode -ne 0) {

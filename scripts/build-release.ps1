@@ -13,6 +13,9 @@ $sebuildArgs = @($Project, "--target", "x86_64-pc-windows-msvc")
 if ($Out -ne "") { $sebuildArgs += @("--out", $Out) }
 if (-not $NoSteam) { $sebuildArgs += "--steam" }
 
+& (Join-Path $PSScriptRoot "dxc.ps1")
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : DXC" -ForegroundColor Red; exit $LASTEXITCODE }
+
 Write-Host "==> sebuild $($sebuildArgs -join ' ')"
 cargo run --release -p se_build --bin sebuild -- @sebuildArgs
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : sebuild" -ForegroundColor Red; exit $LASTEXITCODE }

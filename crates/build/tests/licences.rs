@@ -80,6 +80,9 @@ struct Piece {
     licence: String,
     source: String,
     textes: Vec<String>,
+    /// Livrée seulement avec les programmes de ce système (`windows`).
+    #[serde(default)]
+    systeme: Option<String>,
 }
 
 fn root() -> PathBuf {
@@ -262,6 +265,7 @@ fn is_text_of(id: &str, text: &str) -> bool {
             has("Redistribution and use in source and binary")
                 && (has("Neither the") || has("may not be used to endorse"))
         }
+        "NCSA" => has("University of Illinois/NCSA") && has("deal with"),
         "ISC" => has("purpose with or without fee is hereby granted, provided that the above"),
         "0BSD" => has("purpose with or without fee is hereby granted.") || has("Zero"),
         "Zlib" => has("'as-is', without any express or implied") || has("“as-is”"),
@@ -699,6 +703,12 @@ fn collect(rules: &Rules) -> (ThirdParty, Vec<String>) {
             .iter()
             .filter(|(key, _)| key.0 == piece.package)
             .flat_map(|(_, programs)| programs.iter().copied())
+            .filter(|program| {
+                piece
+                    .systeme
+                    .as_ref()
+                    .is_none_or(|system| program.ends_with(&format!("-{system}")))
+            })
             .collect();
         if programs.is_empty() {
             builder.problems.push(format!(

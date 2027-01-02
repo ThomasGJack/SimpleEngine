@@ -18,6 +18,9 @@ if ($Version -eq "") {
 $target = "windows-x64"
 Write-Host "==> SimpleEngine $Version ($target)"
 
+& (Join-Path $PSScriptRoot "dxc.ps1")
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : DXC" -ForegroundColor Red; exit $LASTEXITCODE }
+
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
 # « sebuild --cargo » : cargo, sans les chemins personnels de cette machine dans les binaires.
 cargo build --release --locked -p se_build --bin sebuild
@@ -48,6 +51,8 @@ foreach ($b in @("editor", "client", "server")) {
     Copy-Item "target\release\$b.exe" (Join-Path $stage "bin\$b.exe")
 }
 Copy-Item "target\dist\client.exe" (Join-Path $stage "bin\runtime\client.exe")
+# Une seule copie : le bouton « Build » la reprend pour les jeux.
+Copy-Item "target\dxc\dxcompiler.dll" (Join-Path $stage "bin")
 # Le hub, pour qu'une mise a jour remplace aussi celui deja installe.
 Copy-Item "target\release\simpleengine-setup.exe" (Join-Path $stage "bin")
 # Runtime Android (phase 147), fabrique avant par « sebuild --android-runtime target/android-runtime »

@@ -42,6 +42,8 @@ $jeu = Join-Path $Sortie "VilleRP"
 if (Test-Path $jeu) { Remove-Item -Recurse -Force $jeu }
 New-Item -ItemType Directory -Force "$jeu\assets\models\vehicles", "$jeu\assets\fonts" | Out-Null
 Copy-Item $exe "$jeu\VilleRP.exe"
+& (Join-Path $PSScriptRoot "dxc.ps1") -Out $jeu
+if ($LASTEXITCODE -ne 0) { throw "DXC introuvable" }
 foreach ($modele in "personnage", "personnage_lod0", "personnage_lod1", "personnage_lod2", "chapeau", "sac") {
     Copy-Item "assets\models\$modele.glb" "$jeu\assets\models\"
 }

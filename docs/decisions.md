@@ -4774,3 +4774,17 @@ Chaque point du décor immobile gardait la lumière de ses lampes et de ses rebo
 | macOS | Ctrl+V seulement | Cmd+V demande de suivre les touches de commande ; à faire avec un Mac pour l'essayer. |
 | Scripts reçus d'un serveur | Dossier du joueur pour un jeu exporté, `.simpleengine` du projet sinon | Le dossier d'un jeu peut être en lecture seule, et se donne tel quel. |
 | Parcours d'un débutant | `tools/parcours/parcours.py` : vraies fenêtres, souris et clavier, sous Windows et Linux | Les essais automatiques passaient alors que le joueur ne pouvait ni voir le code, ni coller le lien. |
+
+## DirectX 12 : DXC livré avec le moteur (2 janvier 2027)
+
+Sans pilote Vulkan, le moteur passe par DirectX 12. `wgpu` y compile les shaders avec `dxcompiler.dll` (DXC) si elle est à côté du programme, sinon avec FXC, celui de Windows. Essais sur une machine Windows de GitHub, projet Circuit 3D.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Compilateur | DXC, `dxcompiler.dll` 1.9.2609.5 du paquet officiel de Microsoft, empreinte vérifiée par `scripts/dxc.ps1` | FXC refuse le shader des objets 3D, les volumes et les décals (écriture à un indice variable, erreur X3500), met jusqu'à 3 min 38 s sur un seul shader et ne connaît pas les rayons. DXC accepte les 379 programmes de dessin récoltés pendant les tests. Accord du mainteneur (2 janvier 2027). |
+| Récrire les shaders pour FXC | Non | Il faudrait changer le shader principal pour un compilateur abandonné, et la durée resterait. |
+| Le plantage | Écriture hors limites dans `d3d10warp.dll`, la carte logicielle de Microsoft, sur un shader sorti de FXC | Prise sur le fait avec la surveillance mémoire de Windows. Avec DXC, le même essai va au bout sans erreur. La 0.2.3 a le même défaut. |
+| DLL ou bibliothèque liée (`static-dxc`) | DLL | Elle vient de Microsoft ; la bibliothèque liée est précompilée par un tiers et grossirait chaque exécutable. |
+| Brique non Rust | Exception, pour Windows seulement | Il n'existe pas de compilateur HLSL vers DXIL en Rust. Licence LLVM (NCSA), dans `LICENCES.txt`. |
+| Où | Une copie dans `bin/` de l'installation, reprise par « Build » pour chaque jeu Windows | 22 Mo avant compression. Un build sans elle le dit dans son rapport. |
+| Carte sans shaders 6.0 et sans Vulkan | Refusée à l'ouverture, avec un message | FXC n'y dessinait pas les objets 3D. |

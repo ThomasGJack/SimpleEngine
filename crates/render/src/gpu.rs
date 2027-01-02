@@ -105,7 +105,15 @@ impl GpuContext {
                 .map_err(|e| RenderError::RequestDevice(e.to_string()))?,
         };
 
-        Ok(Self::from_parts(instance, adapter, device, queue))
+        let gpu = Self::from_parts(instance, adapter, device, queue);
+        if gpu.adapter.get_info().backend == wgpu::Backend::Dx12 && !dxc_is_there() {
+            eprintln!(
+                "[gpu] DirectX 12 sans « dxcompiler.dll » à côté du programme : des effets \
+                 manqueront et le programme peut se fermer. Réparer l'installation, lancer \
+                 scripts\\dxc.ps1 depuis le code source, ou installer un pilote Vulkan."
+            );
+        }
+        Ok(gpu)
     }
 
     /// Fonctionnalités et limites que le moteur demande à `adapter` (sans le ray tracing,
@@ -302,6 +310,11 @@ pub struct RayTracingSupport {
 
 fn ray_tracing_disabled_by_env() -> bool {
     std::env::var("SE_RAYTRACING").is_ok_and(|v| matches!(v.as_str(), "off" | "0" | "false"))
+}
+
+/// Le compilateur de shaders livré avec le moteur (`scripts/dxc.ps1`) est à côté du programme.
+fn dxc_is_there() -> bool {
+    std::env::current_exe().is_ok_and(|exe| exe.with_file_name("dxcompiler.dll").is_file())
 }
 
 /// Fonctionnalités de ray tracing à demander, si l'adaptateur les gère et que
