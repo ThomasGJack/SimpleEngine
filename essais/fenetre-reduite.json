@@ -9,7 +9,7 @@
   "rouverte (images/s)": "^fenetre rouverte : ([\\d.]+) images/s"
  },
  "mesures": [
-  {"nom": "fenetre-avant", "version": "avant", "banc": "editor", "delai": 120, "env": {"SIMPLEENGINE_DATA": "{images}"}, "args": ["--project", "examples/arene", "--detach", "Jeu", "--seconds", "90"]},
-  {"nom": "fenetre-apres", "version": "apres", "contre": "fenetre-avant", "banc": "editor", "delai": 120, "env": {"SIMPLEENGINE_DATA": "{images}"}, "args": ["--project", "examples/arene", "--detach", "Jeu", "--seconds", "90"]}
+  {"nom": "fenetre-avant", "version": "avant", "banc": "editor", "delai": 120, "env": {"SIMPLEENGINE_DATA": "{images}"}, "args": ["--project", "examples/arene", "--seconds", "90"]},
+  {"nom": "fenetre-apres", "version": "apres", "contre": "fenetre-avant", "banc": "editor", "delai": 120, "env": {"SIMPLEENGINE_DATA": "{images}"}, "args": ["--project", "examples/arene", "--seconds", "90"]}
  ]
 }
