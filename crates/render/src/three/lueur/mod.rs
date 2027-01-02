@@ -25,6 +25,7 @@ use crate::three::pipelines::ComputePipeline;
 use std::collections::BTreeMap;
 
 use glam::{DVec3, IVec2, IVec3, Mat4, Vec3};
+use wgpu::util::DeviceExt;
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
@@ -95,6 +96,11 @@ const BLOCKS: IVec3 = IVec3::new(
 /// Rangées de blocs d'une cascade (un bit par bloc en x, 16 par rangée).
 const BLOCK_ROWS: usize = (BLOCKS.y * BLOCKS.z) as usize;
 const _: () = assert!(BLOCKS.x == 16);
+/// Faces à éclairer (`lueur.wgsl`) : mots d'en-tête, places pour les faces, et pour celles
+/// qu'aucune sonde ne voit (quatre mots chacune).
+const WORK_HEAD: u32 = 4;
+const MOST_FACES: u32 = 3 * VOXELS_PER_CASCADE * LUEUR_MAX_CASCADES;
+const MOST_LONELY: u32 = VOXELS_PER_CASCADE;
 /// Taille d'un emplacement de paramètres (tampon à décalage dynamique).
 const PARAM_STRIDE: u64 = 2304;
 /// Emplacements : image courante + itérations d'une capture isolée.
@@ -544,6 +550,9 @@ struct Resources {
     keys: wgpu::Buffer,
     probes: wgpu::Buffer,
     rays: wgpu::Buffer,
+    /// Faces à éclairer, et groupes de calcul qu'elles demandent (`light`, puis `gather`).
+    work: wgpu::Buffer,
+    work_groups: wgpu::Buffer,
     field_view: wgpu::TextureView,
     emission_view: wgpu::TextureView,
     cache_view: wgpu::TextureView,
@@ -562,7 +571,11 @@ struct Resources {
 
 /// Pipelines d'une variante (logicielle ou RT).
 struct Variant {
+    module: wgpu::ShaderModule,
     light: (wgpu::BindGroupLayout, ComputePipeline),
+    /// Lumière d'une image isolée, en ordre fixe. Créé à la première : un jeu n'en a pas besoin.
+    light_still: std::sync::OnceLock<(wgpu::BindGroupLayout, ComputePipeline)>,
+    gather: (wgpu::BindGroupLayout, ComputePipeline),
     trace: (wgpu::BindGroupLayout, ComputePipeline),
 }
 
@@ -642,6 +655,7 @@ pub(crate) struct LueurRenderer {
     clear: (wgpu::BindGroupLayout, ComputePipeline),
     splat: (wgpu::BindGroupLayout, ComputePipeline),
     finalize: (wgpu::BindGroupLayout, ComputePipeline),
+    sort: (wgpu::BindGroupLayout, ComputePipeline),
     relocate: (wgpu::BindGroupLayout, ComputePipeline),
     blend: (wgpu::BindGroupLayout, ComputePipeline),
     software: Variant,
@@ -838,6 +852,7 @@ enum Slot {
     EmissionOut,
     Emission,
     TlasMoving,
+    Work,
 }
 
 impl Slot {
@@ -865,6 +880,7 @@ impl Slot {
             Slot::EmissionOut => 19,
             Slot::Emission => 20,
             Slot::TlasMoving => 22,
+            Slot::Work => 23,
         }
     }
 
@@ -885,14 +901,21 @@ impl Slot {
                 },
                 count: None,
             },
-            Slot::Keys | Slot::ProbesRw | Slot::RaysRw => storage(b, c, false),
+            Slot::Keys | Slot::ProbesRw | Slot::RaysRw | Slot::Work => storage(b, c, false),
             Slot::MeshFields | Slot::Splats | Slot::Probes | Slot::RaysRo | Slot::HitMaterials => {
                 storage(b, c, true)
             }
             Slot::FieldOut => storage_texture(b, FIELD_FORMAT, wgpu::TextureViewDimension::D3),
-            Slot::CacheOut | Slot::EmissionOut => {
-                storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3)
-            }
+            // Relu par les faces qui gardent leur lumière indirecte.
+            Slot::CacheOut => wgpu::BindGroupLayoutEntry {
+                ty: wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::ReadWrite,
+                    format: CACHE_FORMAT,
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                },
+                ..storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3)
+            },
+            Slot::EmissionOut => storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3),
             Slot::IrrOut | Slot::VisOut => {
                 storage_texture(b, ATLAS_FORMAT, wgpu::TextureViewDimension::D2)
             }
@@ -932,6 +955,13 @@ const FINALIZE_SLOTS: &[Slot] = &[
     Slot::FieldOut,
     Slot::EmissionOut,
 ];
+const SORT_SLOTS: &[Slot] = &[
+    Slot::Params,
+    Slot::Field,
+    Slot::Sampler,
+    Slot::CacheOut,
+    Slot::Work,
+];
 const LIGHT_SLOTS: &[Slot] = &[
     Slot::Params,
     Slot::Field,
@@ -941,6 +971,7 @@ const LIGHT_SLOTS: &[Slot] = &[
     Slot::Probes,
     Slot::CacheOut,
     Slot::Emission,
+    Slot::Work,
 ];
 const RELOCATE_SLOTS: &[Slot] = &[Slot::Params, Slot::Field, Slot::Sampler, Slot::ProbesRw];
 const TRACE_SLOTS: &[Slot] = &[
@@ -1061,6 +1092,18 @@ impl Resources {
             probe_count * u64::from(LUEUR_MAX_RAYS) * 16,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
+        let work = buffer(
+            device,
+            "se_render.lueur_faces",
+            u64::from(WORK_HEAD + MOST_FACES + 4 * MOST_LONELY) * 4,
+            storage | wgpu::BufferUsages::COPY_SRC,
+        );
+        // Groupes en x copiés à chaque image, un seul en y et en z.
+        let work_groups = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.lueur_face_groups"),
+            contents: bytemuck::cast_slice(&[0u32, 1, 1, 0, 1, 1]),
+            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+        });
         let [fx, fy, fz] = LUEUR_FIELD_DIMS;
         let (field, field_view) = make_texture(
             device,
@@ -1122,6 +1165,8 @@ impl Resources {
             keys,
             probes,
             rays,
+            work,
+            work_groups,
             field_view,
             emission_view,
             cache_view,
@@ -1177,7 +1222,10 @@ impl LueurRenderer {
         });
         let software = Variant {
             light: pass(device, &module, "light", LIGHT_SLOTS),
+            gather: pass(device, &module, "gather", LIGHT_SLOTS),
             trace: pass(device, &module, "trace", TRACE_SLOTS),
+            light_still: std::sync::OnceLock::new(),
+            module: module.clone(),
         };
         let hardware = ray_query.then(|| {
             let rt = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1186,7 +1234,10 @@ impl LueurRenderer {
             });
             Variant {
                 light: pass(device, &rt, "light", &with_tlas(LIGHT_SLOTS)),
+                gather: pass(device, &rt, "gather", &with_tlas(LIGHT_SLOTS)),
                 trace: pass(device, &rt, "trace", &with_tlas(TRACE_SLOTS)),
+                light_still: std::sync::OnceLock::new(),
+                module: rt,
             }
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -1251,6 +1302,7 @@ impl LueurRenderer {
             clear: pass(device, &module, "clear", CLEAR_SLOTS),
             splat: pass(device, &module, "splat", SPLAT_SLOTS),
             finalize: pass(device, &module, "finalize", FINALIZE_SLOTS),
+            sort: pass(device, &module, "sort", SORT_SLOTS),
             relocate: pass(device, &module, "relocate", RELOCATE_SLOTS),
             blend: pass(device, &module, "blend", BLEND_SLOTS),
             software,
@@ -1399,7 +1451,7 @@ impl LueurRenderer {
         &mut self,
         gpu: &GpuContext,
         // Phase 184 : relève à part l'assemblage du champ, puis la lumière et les sondes.
-        (encoder, timer): (&mut wgpu::CommandEncoder, Option<&mut GpuTimer>),
+        (encoder, mut timer): (&mut wgpu::CommandEncoder, Option<&mut GpuTimer>),
         settings: &Lueur,
         eye: Vec3,
         light: &LueurLight,
@@ -1857,6 +1909,7 @@ impl LueurRenderer {
                         Slot::TlasMoving => {
                             wgpu::BindingResource::AccelerationStructure(rays?.0.moving)
                         }
+                        Slot::Work => res.work.as_entire_binding(),
                         Slot::HitMaterials => rays?.1.as_entire_binding(),
                     };
                     Some(wgpu::BindGroupEntry {
@@ -1934,34 +1987,88 @@ impl LueurRenderer {
                 );
             }
         }
-        if let Some(timer) = timer {
+        if let Some(timer) = timer.as_mut() {
             timer.mark(encoder, "Lueur : assemblage");
         }
+        let sort_group = bind(SORT_SLOTS, &self.sort.0);
         let light_group = bind(&light_slots, &variant.light.0);
+        let gather_group = bind(&light_slots, &variant.gather.0);
         let relocate_group = bind(RELOCATE_SLOTS, &self.relocate.0);
         let trace_group = bind(&trace_slots, &variant.trace.0);
         let blend_group = bind(BLEND_SLOTS, &self.blend.0);
-        let cascades_used = layout.cascades.len() as u32;
+        let blocks_x = LUEUR_FIELD_DIMS[0] / 4;
+        let blocks_y = LUEUR_FIELD_DIMS[1] * layout.cascades.len() as u32 / 4;
+        let blocks_z = LUEUR_FIELD_DIMS[2] / 4;
+        // Image isolée : toujours le même ordre, pour des captures identiques.
+        let still = (!continuous).then(|| {
+            let (layout, pipeline) = variant
+                .light_still
+                .get_or_init(|| pass(&gpu.device, &variant.module, "light_still", &light_slots));
+            (pipeline, bind(&light_slots, layout))
+        });
         for k in 0..iterations {
             let offset = (u64::from(k) * PARAM_STRIDE) as u32;
+            let begin = |encoder: &mut wgpu::CommandEncoder, label| {
+                encoder
+                    .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some(label),
+                        timestamp_writes: None,
+                    })
+                    .forget_lifetime()
+            };
+            if let Some((pipeline, group)) = &still {
+                let mut cpass = begin(encoder, "se_render.lueur_light");
+                cpass.set_pipeline(pipeline);
+                cpass.set_bind_group(0, group, &[offset]);
+                cpass.dispatch_workgroups(blocks_x, blocks_y, blocks_z);
+            } else {
+                // Seules les faces qui portent une surface sont éclairées, un fil chacune.
+                encoder.clear_buffer(&res.work, 0, Some(u64::from(WORK_HEAD) * 4));
+                {
+                    let mut cpass = begin(encoder, "se_render.lueur_sort");
+                    cpass.set_pipeline(&self.sort.1);
+                    cpass.set_bind_group(0, &sort_group, &[offset]);
+                    cpass.dispatch_workgroups(blocks_x, blocks_y, blocks_z);
+                }
+                if let Some(timer) = timer.as_mut() {
+                    timer.mark(encoder, "Lueur : tri des faces");
+                }
+                encoder.copy_buffer_to_buffer(&res.work, 0, &res.work_groups, 0, 4);
+                {
+                    let mut cpass = begin(encoder, "se_render.lueur_light");
+                    cpass.set_pipeline(&variant.light.1);
+                    cpass.set_bind_group(0, &light_group, &[offset]);
+                    cpass.dispatch_workgroups_indirect(&res.work_groups, 0);
+                }
+                if let Some(timer) = timer.as_mut() {
+                    timer.mark(encoder, "Lueur : lumière des surfaces");
+                }
+                encoder.copy_buffer_to_buffer(&res.work, 8, &res.work_groups, 12, 4);
+                {
+                    let mut cpass = begin(encoder, "se_render.lueur_gather");
+                    cpass.set_pipeline(&variant.gather.1);
+                    cpass.set_bind_group(0, &gather_group, &[offset]);
+                    cpass.dispatch_workgroups_indirect(&res.work_groups, 12);
+                }
+                if let Some(timer) = timer.as_mut() {
+                    timer.mark(encoder, "Lueur : faces sans sonde");
+                }
+            }
             {
-                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("se_render.lueur_light"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&variant.light.1);
-                cpass.set_bind_group(0, &light_group, &[offset]);
-                cpass.dispatch_workgroups(
-                    LUEUR_FIELD_DIMS[0] / 4,
-                    LUEUR_FIELD_DIMS[1] * cascades_used / 4,
-                    LUEUR_FIELD_DIMS[2] / 4,
-                );
+                let mut cpass = begin(encoder, "se_render.lueur_trace");
                 cpass.set_pipeline(&self.relocate.1);
                 cpass.set_bind_group(0, &relocate_group, &[offset]);
                 cpass.dispatch_workgroups(probe_count.div_ceil(64), 1, 1);
                 cpass.set_pipeline(&variant.trace.1);
                 cpass.set_bind_group(0, &trace_group, &[offset]);
-                cpass.dispatch_workgroups(probe_count, 1, 1);
+                let rays = probe_count * settings.rays_per_probe;
+                cpass.dispatch_workgroups(rays.div_ceil(64), 1, 1);
+            }
+            if let Some(timer) = timer.as_mut().filter(|_| continuous) {
+                timer.mark(encoder, "Lueur : rayons des sondes");
+            }
+            {
+                let mut cpass = begin(encoder, "se_render.lueur_blend");
                 cpass.set_pipeline(&self.blend.1);
                 cpass.set_bind_group(0, &blend_group, &[offset]);
                 cpass.dispatch_workgroups(probe_count, 1, 1);
@@ -2494,6 +2601,13 @@ mod tests {
         validate(&compute_source(true));
         validate(&super::super::renderer::pbr_source(None, false));
         validate(&super::super::renderer::pbr_source(None, true));
+        for (name, value) in [
+            ("WORK_HEAD", WORK_HEAD),
+            ("MOST_FACES", MOST_FACES),
+            ("MOST_LONELY", MOST_LONELY),
+        ] {
+            assert!(compute_source(false).contains(&format!("const {name}: u32 = {value}u;")));
+        }
         assert!(pbr_block().contains("@binding(19)"));
     }
 }

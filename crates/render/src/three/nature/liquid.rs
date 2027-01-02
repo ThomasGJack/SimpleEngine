@@ -43,6 +43,9 @@ const FLOW_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout 
     ],
 };
 
+/// Écart à un liquide (m) au-delà duquel la caméra n'en voit plus l'envers.
+const OUTSIDE: f32 = 0.2;
+
 /// Part de la surface d'une lave où la croûte vient de se fendre.
 const TORN: f32 = 0.08;
 
@@ -282,6 +285,10 @@ pub(crate) struct LiquidTargets<'a> {
 struct Pipelines {
     water: Later<RenderPipeline>,
     flow: Later<RenderPipeline>,
+    /// Le même dont toute la couleur est reprise d'une image précédente, sans rien calculer.
+    kept: Later<RenderPipeline>,
+    /// Liquide en volume vu du dehors : l'envers de sa peau, toujours caché, n'est pas dessiné.
+    closed: Later<RenderPipeline>,
     tank: Later<RenderPipeline>,
     inside: Later<RenderPipeline>,
     /// Mers : tout d'un coup en MSAA ; sinon l'éventail, puis la lumière.
@@ -333,6 +340,9 @@ struct Kept {
     light: Vec4,
     /// Images qui l'ont déjà reprise.
     reused: u32,
+    /// Rien n'a bougé depuis cette image, elle comprise.
+    still: bool,
+    objects: usize,
 }
 
 impl Kept {
@@ -359,6 +369,8 @@ impl Kept {
             at: 0.0,
             eye: Vec3::ZERO,
             light: Vec4::ZERO,
+            still: false,
+            objects: 0,
             reused: 0,
         }
     }
@@ -386,6 +398,10 @@ pub(crate) struct Reuse {
     /// Images de suite, et secondes.
     pub most: u32,
     pub longest: f32,
+    /// Ni objet ni caméra ne bougent : aucun point caché n'apparaît.
+    pub still: bool,
+    /// Nombre d'objets de la scène ; un de moins peut découvrir un liquide.
+    pub objects: usize,
     /// Résumé des lumières : une lampe qui s'allume ou se déplace le change.
     pub light: Vec4,
 }
@@ -683,6 +699,10 @@ pub(crate) struct LiquidRenderer {
     keeps: bool,
     /// L'image en cours reprend `kept`.
     reuses: bool,
+    /// Liquides de `waters` en volume, la caméra au-dehors.
+    closed: Vec<bool>,
+    /// Réglages envoyés pour la dernière image, si ses liquides étaient tous arrêtés.
+    sent: Vec<LiquidUniform>,
 }
 
 /// Géométrie d'une étendue.
@@ -925,6 +945,8 @@ impl LiquidRenderer {
             kept: None,
             keeps: false,
             reuses: false,
+            closed: Vec::new(),
+            sent: Vec::new(),
         }
     }
 
@@ -942,6 +964,7 @@ impl LiquidRenderer {
         self.ensure_background(&gpu.device, size, glass);
         let known = self.looks.len();
         self.waters.clear();
+        self.closed.clear();
         self.rises.clear();
         let mut seas = 0;
         if let Some(field) = water.iter().find_map(|w| w.wakes.as_ref())
@@ -971,6 +994,15 @@ impl LiquidRenderer {
                 None => Shape::Grid(grid * grid * 6),
                 Some(flowing) => Shape::Flow(self.upload_flow(&gpu.device, &flowing.meshes)),
             };
+            let outside = |keys: &[usize]| {
+                let meshes = keys.iter().filter_map(|k| self.flows.get(k));
+                meshes
+                    .flat_map(|m| m.pieces.iter())
+                    .all(|(low, high)| eye.at.clamp(*low, *high).distance(eye.at) > OUTSIDE)
+            };
+            let volume = w.flowing.as_ref().is_some_and(|f| f.drops);
+            self.closed
+                .push(volume && matches!(&shape, Shape::Flow(keys) if outside(keys)));
             self.waters.push(shape);
             let row = self.row(&w.look);
             let kind = match &w.flowing {
@@ -997,6 +1029,7 @@ impl LiquidRenderer {
             });
         }
         self.flows.retain(|_, buffers| buffers.used);
+        self.keeps = false;
         self.reuses = tanks.is_empty() && self.may_reuse(&gpu.device, eye, size, reuse.as_ref());
         if self.reuses
             && let Some((from, _)) = self.kept.as_ref().and_then(|k| k.from)
@@ -1008,6 +1041,13 @@ impl LiquidRenderer {
                     *row = column;
                 }
                 rows[4][0] = 1.0;
+            }
+        }
+        if self.keeps {
+            // Rien ne coule : l'instant montré entre deux ticks ne déplace aucun point, et des
+            // réglages inchangés n'ont pas à repartir vers la carte.
+            for uniform in &mut uniforms {
+                uniform.count[1] = 0.0;
             }
         }
         for t in tanks {
@@ -1044,10 +1084,14 @@ impl LiquidRenderer {
         if self.looks.len() != known || self.tables.is_none() {
             self.upload_tables(gpu);
         }
+        let same = if self.keeps { self.sent.len() } else { 0 };
         for (i, uniform) in uniforms.iter().enumerate() {
             let data = bytemuck::bytes_of(uniform);
             if let Some((buffer, _)) = self.items.get(i) {
-                gpu.queue.write_buffer(buffer, 0, data);
+                let sent = self.sent[..same].get(i).map(bytemuck::bytes_of);
+                if sent != Some(data) {
+                    gpu.queue.write_buffer(buffer, 0, data);
+                }
                 continue;
             }
             let buffer = gpu
@@ -1067,6 +1111,8 @@ impl LiquidRenderer {
             });
             self.items.push((buffer, group));
         }
+        // Les autres liquides sont aussi réglés après coup ([`Self::lit_by_rays`]).
+        self.sent = if self.keeps { uniforms } else { Vec::new() };
         for (i, w) in water.iter().enumerate() {
             if let (Some(Shape::Sea(rank)), Some((liquid, _))) =
                 (self.waters.get(i), self.items.get(i))
@@ -1135,11 +1181,14 @@ impl LiquidRenderer {
         let good = kept.from.is_some_and(|(_, origin)| origin == eye.origin)
             && (eye.time - kept.at).abs() < reuse.longest
             && kept.reused < reuse.most
+            && kept.objects == reuse.objects
             && kept.light.distance(reuse.light) <= MOST_LIGHT * kept.light.length()
             && (shift == 0.0 || same_angle());
         if good {
             kept.reused += 1;
+            kept.still &= reuse.still;
         } else {
+            (kept.still, kept.objects) = (reuse.still, reuse.objects);
             (kept.reused, kept.at) = (0, eye.time);
             (kept.eye, kept.light) = (eye.at, reuse.light);
         }
@@ -1478,6 +1527,22 @@ impl LiquidRenderer {
                 None,
                 &[Some(FLOW_LAYOUT)],
             ),
+            closed: make(
+                "se_render.liquid_closed",
+                ("vs_flow", "fs_water"),
+                SceneWrite::Surface,
+                less,
+                Some(wgpu::Face::Back),
+                &[Some(FLOW_LAYOUT)],
+            ),
+            kept: make(
+                "se_render.liquid_kept",
+                ("vs_flow", "fs_kept"),
+                SceneWrite::Surface,
+                less,
+                Some(wgpu::Face::Back),
+                &[Some(FLOW_LAYOUT)],
+            ),
             // Faces arrière : une seule fois par pixel, caméra dedans ou dehors.
             tank: make(
                 "se_render.liquid_tank",
@@ -1513,6 +1578,8 @@ impl LiquidRenderer {
         for (_, p) in self.pipelines.iter().filter(|(n, _)| *n == samples) {
             p.water.plan(jobs);
             p.flow.plan(jobs);
+            p.closed.plan(jobs);
+            p.kept.plan(jobs);
             p.tank.plan(jobs);
             p.inside.plan(jobs);
         }
@@ -1525,6 +1592,8 @@ impl LiquidRenderer {
                 (kinds.tanks, &p.tank),
                 (kinds.still, &p.water),
                 (kinds.flowing, &p.flow),
+                (kinds.flowing, &p.closed),
+                (kinds.flowing, &p.kept),
             ] {
                 if wanted {
                     slot.plan(jobs);
@@ -1551,7 +1620,7 @@ impl LiquidRenderer {
             return vec![&p.tank];
         };
         let mut slots = match water.get(i) {
-            Some(w) if w.flowing.is_some() => vec![&p.flow],
+            Some(w) if w.flowing.is_some() => vec![&p.flow, &p.closed, &p.kept],
             Some(w) if w.living_sea().is_some() => {
                 let mut slots = p.sea.slots();
                 slots.extend(self.sea.slots());
@@ -1857,6 +1926,14 @@ impl LiquidRenderer {
         }
     }
 
+    fn draw_flows(&self, pass: &mut wgpu::RenderPass<'_>, keys: &[usize]) {
+        for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
+            pass.set_vertex_buffer(0, flow.vertices.slice(..));
+            pass.set_index_buffer(flow.indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..flow.mesh.indices.len() as u32, 0, 0..1);
+        }
+    }
+
     fn draw_item(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines, item: Item) {
         let index = match item {
             Item::Water(i, _) => i,
@@ -1888,15 +1965,17 @@ impl LiquidRenderer {
                         }
                     },
                     Some(Shape::Flow(keys)) => {
-                        pass.set_pipeline(pipelines.flow.get());
-                        for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
-                            pass.set_vertex_buffer(0, flow.vertices.slice(..));
-                            pass.set_index_buffer(
-                                flow.indices.slice(..),
-                                wgpu::IndexFormat::Uint16,
-                            );
-                            pass.draw_indexed(0..flow.mesh.indices.len() as u32, 0, 0..1);
-                        }
+                        let closed = self.closed.get(index).is_some_and(|c| *c);
+                        let still = self.reuses && self.kept.as_ref().is_some_and(|k| k.still);
+                        let pipeline = if closed && still {
+                            &pipelines.kept
+                        } else if closed {
+                            &pipelines.closed
+                        } else {
+                            &pipelines.flow
+                        };
+                        pass.set_pipeline(pipeline.get());
+                        self.draw_flows(pass, keys);
                     }
                     None => {}
                 }

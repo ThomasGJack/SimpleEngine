@@ -152,6 +152,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/dxc.ps1` | Télécharge et vérifie `dxcompiler.dll`, le compilateur de shaders livré avec l'éditeur et les jeux Windows (DirectX 12) |
 | `scripts/ci-essais.sh` | Tous les tests en deux passages : `charge` (tous les cœurs), puis `calme` (tests chronométrés, machine au calme) |
 | `scripts/ci-parts.py` | Partage les programmes d'essai entre plusieurs machines (`3/10`), d'après `scripts/ci-durees.txt` ; `--verifier 10` : chacun est dans une part et une seule |
+| `scripts/ci-guet.sh` | Sur une machine GitHub, note les fils d'un essai qui approche de sa limite de dix minutes |
 | `scripts/ci-alleger-target.sh` | Retire nos crates d'un dossier `target`, garde les dépendances (cache de GitHub, disque du PC fixe) |
 | `scripts/mesure-liquides.ps1` | Compile le banc des liquides dans une copie à part et écrit le bilan de coût de la phase 185 (`banc_ecoulement --check 3`), limites comprises |
 | `scripts/mesures-site.ps1` | Refait les mesures de performance affichées sur le site (médiane de plusieurs passages) et écrit `perfs.json` et `perfs-detail.json` ; `-Portable` : version courte ; `-Reunir` : assemble les fichiers des deux machines |

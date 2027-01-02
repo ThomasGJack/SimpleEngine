@@ -1011,6 +1011,9 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Ciel reflété par un liquide versé | Une goutte ou une flaque renvoie le ciel de tous les côtés : ses nuages sont rangés par direction (512 × 512, `vault/dome.rs`), un trente-deuxième refait à chaque image ; l'air vient de la table de la Voûte. Tout est refait si le soleil, la couverture ou la caméra sautent, et pendant un éclair. Devant un lac ou une mer, la couche du reflet de l'eau sert aussi aux gouttes | Chaque pixel d'eau marchait dans les nuages et dans l'air. Sur le PC fixe, le dessin de vingt flaques passe de 1,08 à 0,58 ms. Un pixel rangé couvre un demi-degré environ : les nuages du ciel simple n'ont rien d'aussi fin. Une image isolée garde le calcul complet |
 | Pistes essayées pour les flaques posées, non gardées | La recherche dans l'image garde ses quarante pas un par un, et l'uniforme de chaque flaque est renvoyé à chaque image | Sauter huit pas d'un coup dans le vide raccourcissait le dessin de 16 % en rendu logiciel, sans changer l'image. Sur le PC fixe, en alternance avec l'ancien code, rien : 0,75 et 0,57 ms avant, 0,56 et 0,65 après. Ne pas renvoyer une flaque inchangée ne baisse pas non plus l'envoi au GPU. Un gain en rendu logiciel ne vaut pas mesure |
 | Flaque arrêtée d'une image à l'autre | Un liquide versé dont la forme n'a pas changé depuis 0,25 s garde sa couleur. Elle est recalculée une image sur deux si un objet, un personnage ou une fumée bouge, une sur cinq si c'est la caméra, une sur vingt-cinq si rien ne change ; et plus tôt dès que l'œil a tourné de 0,02 radian autour d'un liquide, que la lumière a changé de 1 %, ou après 0,1 s (0,5 s si rien ne change). Entre-temps, chaque point relit la couleur gardée là où il était à l'écran ; un point qui n'y était pas visible est calculé. Seulement avec la TAA, sans MSAA ni écran partagé ni casque. `Renderer3d::keep_still_liquids(false)` rend le calcul complet, pour comparer | Chercher les reflets était presque tout le prix du dessin, et le résultat est le même d'une image à l'autre. Cinq et vingt-cinq, pas quatre ni vingt-quatre : la TAA a huit décalages, et ces tours les parcourent tous. Avec vingt-cinq, l'écart moyen passe à 0,2 niveau sur 255, permis par la marge de qualité du mainteneur (5 % au plus pour 50 % de gain). Écart avec le calcul complet, vingt flaques en 640 × 360 : 0,05 niveau sur 255 en moyenne, 20 au plus, sur des pixels de contour, caméra fixe ou à 20°/s. Sur le PC fixe (RTX 5070 Ti, 1 janvier 2027, 1280 × 720 en haute, trois tours alternés), elles ajoutent 0,70 ms par image au lieu de 1,21, dont la carte graphique de 0,50 à 0,16 ; caméra qui tourne à 20°/s, 1,28 au lieu de 1,41 (deux tours). Un seul liquide qui coule suffit à tout recalculer. Avec le film mince corrigé (ligne suivante), plus d'eau se dessine : 1,04 ms au lieu de 1,72 caméra fixe, 1,62 au lieu de 1,80 en mouvement (un seul tour). Ces moyennes écartent les passages où la carte, peu chargée, a baissé d'elle-même la fréquence de sa mémoire (810 MHz au lieu de 7 001, image à 6,5 ms) : deux des trois tours demandés après le changement. Relever cette fréquence à chaque mesure |
+| Points repris d'une flaque arrêtée | Caméra et objets immobiles depuis l'image gardée : un programme court (`fs_kept`) reprend toute la couleur, sans jamais calculer de reflet. Un point de bord découvert par la gigue de la caméra prend la couleur du liquide à moins de deux pixels ; plus loin, il attend l'image complète suivante. Si quelque chose bouge, `fs_water` calcule encore les points découverts | Jusqu'à 276 points par image, dispersés au bord des vingt flaques en 640 × 360, refaisaient toute la recherche de reflets. Écart moyen avec le calcul complet de 0,18 niveau sur 255 au lieu de 0,14, sans clignotement. Dessiner d'abord la reprise, puis le calcul complet dans ses trous, a été essayé et retiré : 0,57 ms au lieu de 0,35 sur le PC fixe (2 janvier 2027). Le programme court seul, même jour, médiane de trois passages : dessin à 0,042 ms au lieu de 0,337 en 1280 × 720 et 0,097 au lieu de 0,601 en 2560 × 1440, caméra fixe ; à 10°/s, 0,204 au lieu de 0,393 et 0,404 au lieu de 0,915. Vingt flaques ajoutent alors 0,51 ms par image au lieu de 1,05 en 1280 × 720, caméra fixe, et 0,84 au lieu de 0,98 en mouvement |
+| Envers d'un liquide en volume | Pas dessiné quand la caméra est à plus de 0,2 m de toutes ses boîtes | La peau est fermée et tournée vers l'extérieur : aucun pixel ne change, et la moitié des 130 000 triangles de vingt flaques disparaît |
+| Réglages d'une flaque arrêtée | Renvoyés à la carte seulement s'ils ont changé ; l'avance entre deux ticks y est nulle | Une écriture par liquide et par image, pour des octets identiques |
 | Surveiller une flaque endormie | Chaque tick vérifie seulement que les solides autour n'ont pas bougé (`Physics3d::still_near`, sans rien allouer) ; le reste du calcul est sauté | Le tick de vingt flaques baisse d'environ un tiers dans le conteneur ; elles se réveillent au même tick qu'avant |
 | Film plus mince qu'une cellule | La surface dessinée perd sa vitesse vers la paroi à moins de deux cellules d'elle, et le lissage ne l'efface plus contre une paroi | Vue de loin, l'eau posée au fond d'un bac (0,6 mm pour des cellules de 2 à 3 mm) gardait sur la grille la vitesse de sa chute : sa surface était dessinée sous le fond, invisible, et réapparaissait quand la caméra s'approchait. Elle couvre maintenant 44 à 88 % du bac au lieu de 0 à 10 %. Elle paraît alors plus épaisse qu'elle n'est, d'une cellule au plus |
 | Calcul du jeu d'une flaque endormie | Une flaque endormie garde sa grille telle quelle, sans en créer une vide à chaque tick. Son composant est prêté au calcul puis remis, au lieu d'être retiré du monde. Les corps du décor ne sont relevés que si une étendue, une cuve ou une nappe peut les porter ou les mouiller | Vingt flaques endormies refaisaient vingt grilles vides par tick, et tous les corps étaient relevés alors qu'un liquide versé ne les lit pas. Sur le PC fixe, le tick ajouté passe de 0,18-0,20 à 0,14-0,15 ms (trois lancements alternés). Même résultat |
@@ -4556,6 +4559,7 @@ La profondeur des objets opaques est déjà dessinée en premier (`Culling::dept
 | Sujet | Décision |
 |---|---|
 | Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Téléphones | Pas de pipeline « laid » sous Android, comme dans une page : il se compilait pendant les premières images, Arène passait 14 s à une image par seconde sur l'émulateur et Android la déclarait bloquée (trois essais sur trois ; aucun sans lui, même avec la recherche du ciel caché). La mémoire des ombres, qui en a besoin, y est donc impossible |
 | Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
 | Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
 | Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
@@ -4570,6 +4574,51 @@ Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des 
 | Lac de montagne sans ses modèles (ciel et eau seuls) | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
 
 Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
+
+## Rayons de Lueur tous utiles (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | Chaque sonde occupait un groupe de 64 fils, et tous lançaient un rayon. Avec 32 rayons par sonde (qualité moyenne), la moitié était jetée ; avec 16 (qualité automatique), les trois quarts |
+| Correction | Un fil par rayon voulu : un groupe de 64 sert deux sondes à 32 rayons, quatre à 16. Mêmes rayons, mêmes directions : `tests/lueur.rs` donne les mêmes valeurs, chiffre pour chiffre |
+| Couleurs compactes | La puissance de deux de `rgb9e5` s'écrit directement dans les bits du nombre : un pixel en lit jusqu'à 24, et `exp2` est lente sur une carte graphique |
+| Profil | Lueur se lit en quatre étapes : assemblage, lumière des surfaces, rayons des sondes, puis « Lueur (GI dynamique) » pour le mélange et le reste |
+| Mesure | Sur la RTX 5070 Ti de PC-THOMAS, au lac en qualité moyenne : Lueur 1,95 à 1,97 ms avant, 1,93 à 1,95 après, images identiques. Les rayons ne coûtaient presque rien : 1,84 ms vont à la lumière des surfaces |
+
+## Faces utiles du cache monde (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | La lumière des surfaces était calculée par blocs de 4³ voxels : un fil sur un voxel d'air ou une face enfouie attendait ses voisins occupés à lancer des rayons, et l'air était réécrit à chaque image |
+| Tri | `sort` range dans une liste les faces qui portent une surface ; `light` les éclaire, un fil par face ; `gather` s'occupe des rares faces qu'aucune sonde ne voit, dix fois plus chères que les autres. L'air n'est marqué que lorsque sa matière change |
+| Faces sans sonde | Six rayons, toujours les mêmes : quand ni le décor ni la vue ne changent, elles ne les relancent qu'une fois sur quatre et gardent leur lumière indirecte entre-temps. Soleil et lampes restent recalculés à chaque passage, et tout l'est après un changement. Au lac, sur processeur, ces faces prenaient 60 % de ce qui restait |
+| Même résultat | Le tri donne les mêmes valeurs qu'avant, chiffre pour chiffre (`tests/lueur.rs`, `tests/sylve_lueur.rs`). Avec les faces sans sonde qui se relaient, l'écart reste sous 0,05 % |
+| Captures | L'ordre de la liste change d'un calcul à l'autre. En qualité haute, deux captures de suite différaient alors de quelques pixels, d'un niveau (`tests/captures.rs`, rendu logiciel) : sans doute des rayons qui tombent sur deux murs confondus, départagés selon leurs voisins. Une image isolée éclaire donc ses faces dans un ordre fixe, sans liste (`light_still`, créé à la première capture) |
+| Mémoire | 6,8 Mo de listes. Elles tiennent trois faces par voxel, air compris, et 131 072 faces sans sonde ; au-delà, une face attendrait l'image suivante |
+| Mesure | PC-THOMAS, lac, qualité moyenne, un seul passage de chaque (essai rapide) : carte 10,81 puis 9,79 ms (-9 %), lumière des surfaces 1,84 puis 0,84 ms, tri compris ; les autres postes ne bougent pas. Un autre passage « après », à 43 ms, est écarté : nuages et ombres, inchangés, y étaient aussi trois à six fois plus lents. L'essai complet (`lueur-faces-utiles`) reste à lire |
+
+## Pas d'éclat au fond de l'eau (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | Au lac de montagne, des traînées vertes et cyan brillaient sur l'eau près de la rive. Le fond était éclairé comme à l'air libre : le soleil bas y faisait un éclat éblouissant, que l'eau traversée teintait en vert |
+| Loi | L'eau a presque l'indice d'un caillou (1,33 contre 1,5) : de face, il reflète 0,4 % de la lumière au lieu de 4 %, et la réfraction empêche une lumière rasante d'arriver au fond |
+| Correction | `polish_at` (`pbr.wgsl`) retire aux non-métaux, sous le niveau de l'eau la plus proche, le reflet du soleil et des lampes. Un métal garde le sien. Le reflet du ciel était déjà retiré (`liquid_copy.wgsl`) |
+| Reflets faux en moins | En qualité moyenne, la sonde de reflets renvoyait sans doute cet éclat du fond sur le mobilier du quai : des liserés dorés sur un poteau, des chaises, un tonneau. Ils ont disparu, et l'image en qualité haute, dont les reflets sont suivis par des rayons, n'en a jamais eu |
+| Limite | Seule l'étendue la plus proche de la caméra compte, et pas un liquide qui coule en suivant le relief |
+| Essai | `a_lake_bed_does_not_glare` (`tests/lumiere.rs`) |
+
+## Nuages : ne calculer que ce qui se voit (2 janvier 2027)
+
+Au lac de montagne en qualité moyenne, les nuages étaient le plus gros poste après la scène : 2,4 à 3,1 ms sur une RTX 5070 Ti. Chaque pas dans un nuage cherche sa lumière dans six directions, soit une trentaine de lectures ou plus.
+
+| Sujet | Décision |
+|---|---|
+| Sous les nuages | S'il ne pleut nulle part, un pas entièrement sous leur base ne lit plus rien : il n'y a que de l'air. La longueur des pas ne change pas, l'image est identique au pixel près |
+| Fond d'un nuage | Quand il reste moins d'un quart (`DEEP`) de ce qui est derrière à voir, les pas suivants gardent la lumière du dernier point calculé. L'opacité, elle, reste calculée à chaque pas |
+| Face au soleil | Le bord d'un nuage y brille par transparence et change vite : le seuil descend à un vingtième (`DEEP_BACKLIT`). Sans cela, l'écart à contre-jour était cinq fois plus grand |
+| Écart | Contre le calcul d'avant, image isolée en 480x270 : 0,02 à 0,26 niveau sur 255 en moyenne selon le ciel. L'image affichée, reprise d'une image à l'autre, s'écarte déjà d'environ 3 niveaux du calcul complet |
+| Mesure | PC-THOMAS, lac, qualité moyenne (essai rapide) : nuages 2,67 à 2,86 ms avant, 1,95 à 2,05 ms après, soit un quart à 30 % de moins ; carte 10,60 à 11,25 ms, puis 9,96 et 9,99 ms. Sur les huit images comparées, 0,07 niveau d'écart au plus en moyenne. Qualités basse et haute : essai complet `nuages-legers` à lire |
 
 ## Ciel caché par le décor (2 janvier 2027)
 
@@ -4764,6 +4813,14 @@ Chaque point du décor immobile gardait la lumière de ses lampes et de ses rebo
 | Garder la lumière point par point | Non retenu | 66 à 78 % des points sont repris, sans aucun gain : parking 20,09 ms sans et 20,03 avec, course 9,05 et 9,30, lac 21,57 et 22,12. |
 | Recalculer à part les seuls points qui en ont besoin | Pas maintenant | Éviter le calcul d'un point sur deux ne rapporte rien s'ils sont dispersés, et 7 % s'ils sont réunis par carreaux de 8 × 8. Il faudrait séparer la lumière du dessin des objets, un gros chantier dont le gain n'est pas prouvé. |
 | Où chercher | Le coût des lampes | Les lampes gratuites partout feraient gagner 42 % au parking, les rebonds 4 %. |
+
+## Lumière ultra : un cœur libre ne prend pas le pixel suivant (2 janvier 2027)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Idée essayée | Dans le calcul des rayons d'ultra, un cœur de la carte dont le chemin est fini passe au pixel suivant au lieu d'attendre ses voisins. Deux formes : « relais », chacun pour soi, et « groupes », servis ensemble avec les sous-groupes de wgpu 30 | De 34 à 61 % du temps des cœurs était compté comme perdu à attendre. L'image restait identique au pixel près |
+| Résultat (RTX 5070 Ti, essai court) | Retirée | Rayons, en ms, avant / relais / groupes : verre 3,6 / 43 / 5,3 ; pièce fermée 2,6 / 39 / 3,7 ; rue mouillée la nuit 4,8 / 63 à 80 / 8,3 ; extérieur au soleil 0,7 / 5,1 / 0,9 à 3,4 ; salle aux lampes 3,6 / 62 / 6,4. « Avant » n'a qu'un passage, les deux autres en ont deux |
+| À retenir | Un temps d'attente compté en tours de boucle ne prédit pas un gain | La cause du ralentissement n'a pas été cherchée. Toute nouvelle forme passe d'abord par un essai court sur la vraie carte |
 
 ## Presse-papiers des jeux, et parcours rejoué sous Windows (2 janvier 2027)
 

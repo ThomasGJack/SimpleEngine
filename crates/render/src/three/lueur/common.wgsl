@@ -163,6 +163,11 @@ fn lueur_soft_visibility(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i
 
 // --- Couleurs compactes (rgb9e5, comme le format GPU du même nom) -----------------------
 
+// 2 puissance `e`, exact et sans la fonction lente `exp2` : un pixel lit jusqu'à 24 couleurs.
+fn lueur_power_of_two(e: i32) -> f32 {
+    return bitcast<f32>(u32(e + 127) << 23u);
+}
+
 fn lueur_pack_rgb9e5(c: vec3<f32>) -> u32 {
     let v = clamp(c, vec3<f32>(0.0), vec3<f32>(65408.0));
     let m = max(max(v.x, v.y), v.z);
@@ -170,12 +175,12 @@ fn lueur_pack_rgb9e5(c: vec3<f32>) -> u32 {
         return 0u;
     }
     let e = max(-16, i32(floor(log2(m))) + 1);
-    var scale = exp2(f32(9 - e));
+    var scale = lueur_power_of_two(9 - e);
     var mant = vec3<u32>(round(v * scale));
     var ex = e;
     if max(max(mant.x, mant.y), mant.z) > 511u {
         ex += 1;
-        scale = exp2(f32(9 - ex));
+        scale = lueur_power_of_two(9 - ex);
         mant = vec3<u32>(round(v * scale));
     }
     let biased = u32(clamp(ex + 15, 0, 31));
@@ -184,7 +189,7 @@ fn lueur_pack_rgb9e5(c: vec3<f32>) -> u32 {
 
 fn lueur_unpack_rgb9e5(v: u32) -> vec3<f32> {
     let e = i32(v >> 27u) - 15 - 9;
-    let s = exp2(f32(e));
+    let s = lueur_power_of_two(e);
     return vec3<f32>(f32(v & 511u), f32((v >> 9u) & 511u), f32((v >> 18u) & 511u)) * s;
 }
 
