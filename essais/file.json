@@ -3,16 +3,16 @@
  "ordre": [
   "pages-virtuelles-2",
   "lumiere-precalculee-4",
-  "cartes-sans-rayons-lac",
   "lueur-rayons-utiles",
   "flaques-posees-2",
+  "cartes-sans-rayons-lac",
   "reactivite-2",
   "detail-variable-cout-2",
   "fenetre-reduite",
   "ultra-relais",
+  "ciel-cache-carres",
   "feuillages-caches-lac",
   "calculs-du-jeu-lac",
-  "ciel-cache-carres",
   "panneaux-lointains",
   "detail-variable-camera"
  ]
