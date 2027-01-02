@@ -1,0 +1,208 @@
+{
+ "titre": "Lampes moins chères à image égale",
+ "versions": {
+  "avant": "5840d51a65ca0f8762604d16fd324397cd1312ab",
+  "apres": "c7a71b2517f2c77a120d8074abc1b248b5635ce2",
+  "seuil": "40d35d557e76e9b4ddd11867783faf7aa0a45b50"
+ },
+ "cibles": [
+  "client/banc_jeu",
+  "client/banc_ecart_lumiere"
+ ],
+ "passages": 4,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène"
+ },
+ "mesures": [
+  {
+   "nom": "parking-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "parking-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "parking-seuil",
+   "version": "seuil",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "marche-avant",
+   "version": "avant",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "marche-apres",
+   "version": "apres",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-avant"
+  },
+  {
+   "nom": "marche-seuil",
+   "version": "seuil",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$",
+    "scène (ms)": "scène \\(opaques, ciel, foules\\)\\s+([\\d.]+) ms"
+   },
+   "contre": "marche-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "parking-images-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-seuil",
+   "version": "seuil",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
