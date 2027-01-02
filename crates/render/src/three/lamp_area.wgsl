@@ -38,11 +38,37 @@ fn lamp_lobe(n_dot_v: f32, roughness: f32) -> LampLobe {
     return lamp_lobe_mix(a, b, y - f32(j));
 }
 
+// Distance, en tailles de panneau, à partir de laquelle il compte comme un point.
+const LAMP_FAR: f32 = 10.0;
+
+// `lamp_polygon_factor` du panneau de centre `c`, de demi-côtés `side` et `up`. Loin et bien au-dessus
+// de l'horizon, toute sa surface se voit sous le même angle : son centre suffit, à 1 % près.
+fn lamp_quad_factor(c: vec3<f32>, side: vec3<f32>, up: vec3<f32>, n: vec3<f32>) -> f32 {
+    let size2 = dot(side, side) + dot(up, up);
+    let d2 = dot(c, c);
+    let h = dot(c, n);
+    if d2 > LAMP_FAR * LAMP_FAR * size2 && h * h > 4.0 * size2 {
+        return select(0.0, 4.0 * abs(dot(c, cross(side, up))) * h / (LAMP_PI * d2 * d2), h > 0.0);
+    }
+    return lamp_polygon_factor(
+        array<vec3<f32>, 4>(c - side - up, c + side - up, c + side + up, c - side + up), n,
+    );
+}
+
 // Lumière directe d'un panneau ou d'un tube : `color` est son intensité de face.
 fn lamp_area_light(s: LampShape, center: vec3<f32>, color: vec3<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> BrdfParts {
     var out: BrdfParts;
     let c = center - p;
-    let e = lamp_area_irradiance(s, center, p, n);
+    // Derrière le panneau : rien.
+    if s.kind == LAMP_PANEL && dot(c, s.axis) >= 0.0 {
+        return out;
+    }
+    var e = 0.0;
+    if s.kind == LAMP_PANEL {
+        e = lamp_quad_factor(c, s.side, s.up, n) * LAMP_PI / max(4.0 * length(s.side) * length(s.up), 1e-8);
+    } else {
+        e = lamp_tube_irradiance(s, center, p, n);
+    }
     if e <= 0.0 {
         return out;
     }
@@ -62,12 +88,10 @@ fn lamp_area_light(s: LampShape, center: vec3<f32>, color: vec3<f32>, p: vec3<f3
     let b = cross(n, t);
     let lobe = lamp_lobe(m.n_dot_v, m.roughness);
     let k = lobe.inverse;
-    var corners = lamp_panel_corners(seen, c);
-    for (var i = 0u; i < 4u; i++) {
-        let q = vec3<f32>(dot(corners[i], t), dot(corners[i], b), dot(corners[i], n));
-        corners[i] = vec3<f32>(k.x * q.x + k.y * q.z, k.z * q.y, k.w * q.x + q.z);
-    }
-    let sharp = lamp_polygon_factor(corners, vec3<f32>(0.0, 0.0, 1.0)) / area;
+    // Repère de la surface puis lobe ramené au cosinus.
+    let to_lobe = mat3x3<f32>(vec3<f32>(k.x, 0.0, k.w), vec3<f32>(0.0, k.z, 0.0), vec3<f32>(k.y, 0.0, 1.0))
+        * transpose(mat3x3<f32>(t, b, n));
+    let sharp = lamp_quad_factor(to_lobe * c, to_lobe * seen.side, to_lobe * seen.up, vec3<f32>(0.0, 0.0, 1.0)) / area;
     out.specular = m.specular_albedo * color * mix(sharp, e / LAMP_PI, lobe.tail);
     return out;
 }
