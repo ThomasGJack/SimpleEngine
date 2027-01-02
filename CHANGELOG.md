@@ -301,7 +301,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
-- **Sous Windows sans pilote Vulkan, l'éditeur ne se ferme plus.** Le moteur passe alors par DirectX 12, et le compilateur de shaders de Windows refusait les objets 3D, la fumée, le feu et les décals ; sans carte graphique, l'éditeur se fermait au bout de deux minutes. Le compilateur moderne de Microsoft (DXC) est maintenant livré avec l'éditeur et avec les jeux Windows que tu construis. Les jeux déjà construits sont à refaire. Le défaut existait déjà dans la 0.2.3.
+- **Sous Windows sans pilote Vulkan, plus d'image noire ni de fermeture.** Le moteur passe alors par DirectX 12, et le compilateur de shaders de Windows refusait une partie du dessin : l'image restait noire, et sans carte graphique l'éditeur se fermait au bout de deux minutes. Le compilateur moderne de Microsoft (DXC) est maintenant livré avec l'éditeur et avec les jeux Windows que tu construis. Les jeux déjà construits sont à refaire. Si le fichier manque, un message le dit. Le défaut existait déjà dans la 0.2.3.
 -- **Le lien d'une invitation se colle dans le jeu.** Ctrl+V n'y faisait rien : il fallait recopier le lien reçu à la main. Il marche dans tous les champs et dans le chat, et un autre raccourci n'y écrit plus sa lettre.
 - **Un jeu en ligne exporté n'écrit plus dans son propre dossier**, qui peut être protégé, comme « Program Files » sous Windows.
 - **« Mon été » s'exporte sous le nom `MonEte`**, et plus `MonT`. Les projets déjà créés gardent leur nom.

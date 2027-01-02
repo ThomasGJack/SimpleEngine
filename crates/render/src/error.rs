@@ -12,6 +12,14 @@ pub enum RenderError {
     )]
     NoAdapter(String),
 
+    /// DirectX 12 sans DXC : l'image resterait noire.
+    #[error(
+        "il manque le fichier « dxcompiler.dll » à côté du programme, nécessaire avec DirectX 12. \
+         Réparer l'installation ou remettre tous les fichiers du jeu ; un pilote graphique à jour, \
+         avec Vulkan, s'en passe"
+    )]
+    NoShaderCompiler,
+
     /// L'adaptateur a refusé de créer un périphérique logique.
     #[error("impossible de créer le périphérique GPU : {0}")]
     RequestDevice(String),

@@ -54,7 +54,8 @@ impl GpuContext {
     /// Choisit un adaptateur (compatible avec `surface` si fournie) et crée le périphérique.
     ///
     /// # Errors
-    /// [`RenderError::NoAdapter`] ou [`RenderError::RequestDevice`].
+    /// [`RenderError::NoAdapter`], [`RenderError::RequestDevice`], ou
+    /// [`RenderError::NoShaderCompiler`] pour une fenêtre.
     pub async fn from_instance(
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
@@ -68,6 +69,12 @@ impl GpuContext {
             })
             .await
             .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
+        if adapter.get_info().backend == wgpu::Backend::Dx12 && !dxc_is_there() {
+            if surface.is_some() {
+                return Err(RenderError::NoShaderCompiler);
+            }
+            eprintln!("[gpu] {}", RenderError::NoShaderCompiler);
+        }
 
         // Phase 24 : ray tracing matériel demandé seulement si l'adaptateur le gère ; si le
         // pilote refuse quand même, on recrée le périphérique sans (le RT se coupe proprement).
@@ -105,15 +112,7 @@ impl GpuContext {
                 .map_err(|e| RenderError::RequestDevice(e.to_string()))?,
         };
 
-        let gpu = Self::from_parts(instance, adapter, device, queue);
-        if gpu.adapter.get_info().backend == wgpu::Backend::Dx12 && !dxc_is_there() {
-            eprintln!(
-                "[gpu] DirectX 12 sans « dxcompiler.dll » à côté du programme : des effets \
-                 manqueront et le programme peut se fermer. Réparer l'installation, lancer \
-                 scripts\\dxc.ps1 depuis le code source, ou installer un pilote Vulkan."
-            );
-        }
-        Ok(gpu)
+        Ok(Self::from_parts(instance, adapter, device, queue))
     }
 
     /// Fonctionnalités et limites que le moteur demande à `adapter` (sans le ray tracing,
@@ -312,9 +311,19 @@ fn ray_tracing_disabled_by_env() -> bool {
     std::env::var("SE_RAYTRACING").is_ok_and(|v| matches!(v.as_str(), "off" | "0" | "false"))
 }
 
-/// Le compilateur de shaders livré avec le moteur (`scripts/dxc.ps1`) est à côté du programme.
+/// DirectX 12 a son compilateur de shaders : celui livré avec le moteur (`scripts/dxc.ps1`), un
+/// autre du `PATH`, ou un choix fait par `WGPU_DX12_COMPILER`. Sinon `wgpu` prend celui de
+/// Windows, qui refuse nos shaders : image noire, ou programme fermé.
 fn dxc_is_there() -> bool {
-    std::env::current_exe().is_ok_and(|exe| exe.with_file_name("dxcompiler.dll").is_file())
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::var_os("WGPU_DX12_COMPILER").is_some()
+        || beside
+            .into_iter()
+            .chain(std::env::split_paths(&path))
+            .any(|dir| dir.join("dxcompiler.dll").is_file())
 }
 
 /// Fonctionnalités de ray tracing à demander, si l'adaptateur les gère et que

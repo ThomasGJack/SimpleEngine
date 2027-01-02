@@ -4784,6 +4784,8 @@ Sans pilote Vulkan, le moteur passe par DirectX 12. `wgpu` y compile les shaders
 | Compilateur | DXC, `dxcompiler.dll` 1.9.2609.5 du paquet officiel de Microsoft, empreinte vérifiée par `scripts/dxc.ps1` | FXC refuse le shader des objets 3D, les volumes et les décals (écriture à un indice variable, erreur X3500), met jusqu'à 3 min 38 s sur un seul shader et ne connaît pas les rayons. DXC accepte les 379 programmes de dessin récoltés pendant les tests. Accord du mainteneur (2 janvier 2027). |
 | Récrire les shaders pour FXC | Non | Il faudrait changer le shader principal pour un compilateur abandonné, et la durée resterait. |
 | Le plantage | Écriture hors limites dans `d3d10warp.dll`, la carte logicielle de Microsoft, sur un shader sorti de FXC | Prise sur le fait avec la surveillance mémoire de Windows. Avec DXC, le même essai va au bout sans erreur. La 0.2.3 a le même défaut. |
+| Vraie carte (RTX 5070 Ti, DirectX 12 forcé) | Même correction | FXC : image entièrement noire et 14 erreurs, première image en 52,4 s. DXC : image juste, 14,7 s, puis 8,6 s à la deuxième ouverture. |
+| DLL absente | La fenêtre ne s'ouvre pas et un message dit quel fichier remettre | Une image noire n'apprend rien au joueur. Sans fenêtre, le moteur l'écrit et continue. |
 | DLL ou bibliothèque liée (`static-dxc`) | DLL | Elle vient de Microsoft ; la bibliothèque liée est précompilée par un tiers et grossirait chaque exécutable. |
 | Brique non Rust | Exception, pour Windows seulement | Il n'existe pas de compilateur HLSL vers DXIL en Rust. Licence LLVM (NCSA), dans `LICENCES.txt`. |
 | Où | Une copie dans `bin/` de l'installation, reprise par « Build » pour chaque jeu Windows | 22 Mo avant compression. Un build sans elle le dit dans son rapport. |
