@@ -113,7 +113,7 @@ jobs:
       - id: compare
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-deja-teste.sh
+        run: scripts/ci-deja-teste.sh ci.yml
 
   essais:
     needs: deja-teste
@@ -123,14 +123,14 @@ jobs:
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     name: Essais (part ${{ matrix.part }})
     runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
-    # Machines GitHub (4 cœurs, sans carte graphique) : une seule mettait 3 à 4 h et dépassait la
-    # limite les jours lents. Quatre se partagent les tests, chacune compile tout. Notre runner a une
-    # seule part : tous les tests, 1 h 35 sur le PC fixe.
+    # Machines GitHub (4 cœurs, sans carte graphique) : dix se partagent les tests, et chacune ne
+    # compile que ses programmes d'essai (scripts/ci-parts.py). Notre runner a une seule part : tous
+    # les tests, 1 h 35 sur le PC fixe.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON((inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest') == 'ubuntu-latest' && '[1, 2, 3, 4]' || '[1]') }}
-    timeout-minutes: 240
+        part: ${{ fromJSON((inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest') == 'ubuntu-latest' && '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]' || '[1]') }}
+    timeout-minutes: ${{ strategy.job-total == 1 && 240 || 120 }}
     env:
       SE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
     defaults:
@@ -179,11 +179,17 @@ jobs:
       - name: Dépendances système
         if: runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers
-      - uses: Swatinem/rust-cache@v2
+      # Dépendances déjà compilées par le job « Cache des essais », après la dernière fusion qui a
+      # changé Cargo.lock : seuls nos crates sont recompilés.
+      - uses: actions/cache/restore@v4
         if: runner.environment == 'github-hosted'
         with:
-          shared-key: ci
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: essais-v1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: essais-v1-
       - uses: taiki-e/install-action@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -199,13 +205,14 @@ jobs:
           export PATH="$(cygpath -u "$tools" 2>/dev/null || echo "$tools")/bin:$PATH"
           cargo nextest --version || cargo install cargo-nextest --locked --root "$tools"
           cargo nextest --version
+      # Sur les machines GitHub, c'est le job « Clippy » qui le fait, à côté.
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-        if: matrix.part == 1
+        if: strategy.job-total == 1
       # Dossiers de test dans le dossier temporaire du job, vidé par le runner : sinon chaque
       # passage laisse plus d'un gigaoctet sur la machine interne.
       - name: Compiler les tests
         id: compiler
-        run: cargo nextest run --workspace --locked --no-run
+        run: scripts/ci-essais.sh compiler --locked
       - name: Place restante (machine GitHub)
         if: ${{ always() && runner.environment == 'github-hosted' }}
         run: df -h . && du -sh target
@@ -247,6 +254,14 @@ jobs:
           for profil in ci ci-calme; do
             cp "target/nextest/$profil/junit.xml" "durees/$profil.xml" || true
           done
+          # Dans le journal aussi : scripts/ci-durees.txt se refait avec ces lignes.
+          cat durees/*.xml | tr -d '\r' | awk '
+            /<testcase / {
+              classe = $0; sub(/.* classname="/, "", classe); sub(/".*/, "", classe); sub(/.*::/, "", classe)
+              temps = $0; sub(/.* time="/, "", temps); sub(/".*/, "", temps)
+              total[classe] += temps
+            }
+            END { for (c in total) printf "DUREE %s %.0f\n", c, total[c] }' | sort
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         with:
@@ -262,9 +277,65 @@ jobs:
           dir='${{ runner.workspace }}/se-target'
           scripts/ci-alleger-target.sh "$(cygpath -u "$dir" 2>/dev/null || echo "$dir")"
 
+  clippy:
+    needs: deja-teste
+    if: >-
+      !cancelled()
+      && needs.deja-teste.outputs.oui != 'true'
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    name: Clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances système
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Chaque essai est dans une part et une seule
+        run: scripts/ci-parts.py --verifier 10
+
+  cache-essais:
+    # Une PR ne voit que son propre cache et celui de main : main garnit celui des essais quand une
+    # fusion a changé les dépendances, sans retenir personne.
+    if: github.event_name == 'push'
+    name: Cache des essais
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: present
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: essais-v1-${{ hashFiles('Cargo.lock') }}
+          lookup-only: true
+      - name: Dépendances système
+        if: steps.present.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - name: Compiler les dépendances des essais
+        if: steps.present.outputs.cache-hit != 'true'
+        # Mêmes options que le job « Essais », sinon tout serait recompilé.
+        env:
+          CARGO_PROFILE_DEV_STRIP: symbols
+          CARGO_PROFILE_TEST_STRIP: symbols
+        run: |
+          cargo test --workspace --lib --no-run --locked
+          scripts/ci-alleger-target.sh target
+      - uses: actions/cache/save@v4
+        if: steps.present.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: essais-v1-${{ hashFiles('Cargo.lock') }}
+
   check:
     # Le résultat que la protection de `main` exige, sous un nom qui ne dépend pas du nombre de parts.
-    needs: [deja-teste, essais]
+    needs: [deja-teste, essais, clippy]
     if: >-
       !cancelled()
       && needs.deja-teste.outputs.oui != 'true'
@@ -275,5 +346,5 @@ jobs:
     steps:
       - name: Toutes les parts sont réussies
         run: |
-          echo "Essais : ${{ needs.essais.result }}"
-          test "${{ needs.essais.result }}" = success
+          echo "Essais : ${{ needs.essais.result }}, clippy : ${{ needs.clippy.result }}"
+          test "${{ needs.essais.result }}" = success && test "${{ needs.clippy.result }}" = success

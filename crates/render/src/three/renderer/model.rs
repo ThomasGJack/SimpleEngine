@@ -6,6 +6,7 @@ use super::*;
 use crate::texture::{ImageKey, MapRole};
 use crate::three::floors::Floors;
 use crate::three::maps::{Bend, FlatGlass};
+use crate::three::raytrace::Cutout;
 use crate::three::{
     AverageMaterial, MaterialData, MaterialMaps, MaterialOverride, MeshData, ShadingModel,
     TextureMap,
@@ -275,6 +276,8 @@ pub(super) struct GpuModel {
     pub(super) bounds: (Vec3, Vec3),
     /// Sols du modèle, pour ne pas poser la sonde de réflexion dessous.
     pub(super) floors: Option<Floors>,
+    /// Feuilles découpées à leur forme, pour les ombres ray tracées.
+    pub(super) cutout: Option<CutoutBuffers>,
     /// Sommets écrits à chaque image par un calcul (tissu simulé).
     pub(super) live: bool,
     /// Le modèle remplit sa boîte (voir [`ModelData::fills_its_box`]).
@@ -286,6 +289,15 @@ pub(super) struct GpuModel {
     pub(super) skeleton: Option<Skeleton>,
     /// Textures du modèle (vides quand il est déchargé, phase 94).
     pub(super) textures: Vec<Arc<wgpu::Texture>>,
+}
+
+/// Un [`Cutout`] sur le GPU.
+pub(super) struct CutoutBuffers {
+    /// Maillages qu'il remplace.
+    pub(super) meshes: Vec<usize>,
+    /// Positions seules.
+    pub(super) vertices: wgpu::Buffer,
+    pub(super) indices: wgpu::Buffer,
 }
 
 /// Tampons de sommets et d'indices d'un maillage.
@@ -488,6 +500,8 @@ pub struct ModelPrep {
     pub(super) field: Option<MeshField>,
     /// Sols du modèle (place de la sonde de réflexion).
     pub(super) floors: Option<Floors>,
+    /// Feuilles découpées à leur forme, pour les ombres ray tracées.
+    pub(super) cutout: Option<Cutout>,
 }
 
 impl ModelPrep {
@@ -511,6 +525,7 @@ impl ModelPrep {
             lods,
             field: MeshField::from_model(model),
             floors: Floors::new(model),
+            cutout: Cutout::new(model),
         }
     }
 }
@@ -1368,6 +1383,41 @@ impl Renderer3d {
         Ok(meshes)
     }
 
+    /// Envoie les feuilles découpées du modèle `id`, à la place de celles d'avant.
+    fn upload_cutout(
+        &mut self,
+        gpu: &GpuContext,
+        id: ModelId,
+        cutout: Option<Cutout>,
+    ) -> Option<CutoutBuffers> {
+        let rt = self.rt.as_mut()?;
+        let size = cutout.as_ref().map(|c| {
+            let (vertices, indices) = (c.positions.len() as u32, c.indices.len() as u32);
+            vec![(0, vertices, indices)]
+        });
+        rt.tracer.set_meshes(CUTOUT_RAY_KEY | id.0, size.as_slice());
+        let cutout = cutout?;
+        let init = |label: &str, contents: &[u8]| {
+            gpu.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some(label),
+                    contents,
+                    usage: wgpu::BufferUsages::BLAS_INPUT,
+                })
+        };
+        Some(CutoutBuffers {
+            vertices: init(
+                "se_render.cutout_vertices",
+                bytemuck::cast_slice(&cutout.positions),
+            ),
+            indices: init(
+                "se_render.cutout_indices",
+                bytemuck::cast_slice(&cutout.indices),
+            ),
+            meshes: cutout.meshes,
+        })
+    }
+
     /// Envoie un modèle au GPU et renvoie son identifiant.
     ///
     /// # Errors
@@ -1624,13 +1674,16 @@ impl Renderer3d {
             }
             rt.tracer.set_meshes(id.0, &groups);
         }
+        let mut cutout = None;
         let floors = if normal {
             let ModelPrep {
                 lods,
                 shapes: outlines,
                 field,
                 floors,
+                cutout: cut,
             } = prep.unwrap_or_else(|| ModelPrep::new(model));
+            cutout = cut;
             self.lueur.add_model(id.0, model, field);
             levels = lods;
             shapes = outlines;
@@ -1640,6 +1693,7 @@ impl Renderer3d {
         } else {
             None
         };
+        let cutout = self.upload_cutout(gpu, id, cutout);
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
@@ -1723,6 +1777,7 @@ impl Renderer3d {
             materials,
             bounds,
             floors,
+            cutout,
             see_through: model.meshes.iter().any(|m| maps_of(model, m).see_through()),
             solid: normal && !model.is_skinned() && model.fills_its_box(),
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
@@ -1788,11 +1843,13 @@ impl Renderer3d {
         model.shapes.clear();
         model.hlod_source = None;
         model.floors = None;
+        model.cutout = None;
         // Rayons et champ de Lueur aussi : la carte d'ombre prend le relais, comme pour un
         // personnage.
         self.lueur.forget_model(id.0);
         if let Some(rt) = self.rt.as_mut() {
             rt.tracer.remove_mesh((id.0, mesh));
+            rt.tracer.set_meshes(CUTOUT_RAY_KEY | id.0, &[]);
         }
         let mesh = model.meshes.get_mut(mesh)?;
         mesh.cells = None;
@@ -1851,8 +1908,10 @@ impl Renderer3d {
                 mesh.cells = None;
             }
             model.shapes.clear();
+            model.cutout = None;
         }
         if let Some(rt) = self.rt.as_mut() {
+            rt.tracer.set_meshes(CUTOUT_RAY_KEY | id.0, &[]);
             rt.tracer.mesh_changed((id.0, mesh));
         }
         Ok(())

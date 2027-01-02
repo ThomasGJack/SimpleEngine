@@ -8,6 +8,7 @@ use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
 use crate::three::panes::MOST_PANES;
+use crate::three::raytrace::Lit;
 
 /// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
 /// en part de la distance à la caméra.
@@ -154,6 +155,8 @@ impl Renderer3d {
         let spare = self.level_change.spares.targets.take();
         let old = self.post.ensure_targets(&gpu.device, layout, spare);
         self.level_change.retired.targets = old;
+        // Avant de prévoir les pipelines : la mémoire des ombres a les siens.
+        self.note_shadows(&settings);
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
@@ -445,12 +448,19 @@ impl Renderer3d {
             plan.uniform.set_pool_color(color);
         }
         if tlas_built && let Some(rt) = self.rt.as_mut() {
-            let marks = (rt.tracer.placed.iter().enumerate())
+            let (marks, places): (Vec<_>, Vec<_>) = (rt.tracer.placed.iter().enumerate())
                 .filter(|_| rt_shadows && !caustics.is_empty())
-                .map(|(k, p)| (k as u32, caustics.flags(p.source, p.mesh) / CASTS_SUN))
-                .filter(|(_, flags)| *flags != 0)
-                .collect();
-            rt.tracer.mark(gpu, marks);
+                .map(|(k, p)| {
+                    let flags = caustics.flags(p.source, p.mesh) / CASTS_SUN;
+                    let place = (flags != 0)
+                        .then(|| self.models.get(p.model as usize))
+                        .flatten()
+                        .map(|m| world_box(&p.transform, m.bounds));
+                    ((k as u32, flags), place)
+                })
+                .filter(|((_, flags), _)| *flags != 0)
+                .unzip();
+            rt.tracer.mark(gpu, marks, &places);
         }
         // Soleil renvoyé par les vitres : cherché seulement s'il y en a.
         let panes = if rt_shadows && rts.enabled && rts.caustics && sun_shadows && !rt_light {
@@ -461,6 +471,7 @@ impl Renderer3d {
         if rt_shadows && self.rt.is_some() {
             self.drawn_panes = self.ready_panes(gpu, frame, &settings, !panes.is_empty());
         }
+        let mut shadow_rays = None;
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
             let cone = if rts.enabled {
                 (rts.shadow_softness.to_radians() * 0.5).tan()
@@ -527,6 +538,7 @@ impl Renderer3d {
                     0.0,
                 ]),
             );
+            shadow_rays = Some((cone, samples));
         }
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
         // Phase 84 : le second œil garde le résultat du premier ; la caméra d'un panneau, celui
@@ -799,44 +811,6 @@ impl Renderer3d {
         });
         self.rain.prepare(gpu, self.nature.over_layouts(), rain);
         self.mark_pass(gpu, encoder, "ombre des nuages");
-        match &frame.sky {
-            Some(sky) if vault => {
-                let living = frame.clouds.filter(|_| sky.living);
-                self.vault.wake(&gpu.device, living.is_some(), msaa);
-                if living.is_some() {
-                    let layouts = [self.nature.shared().0, self.clouds.shared().0];
-                    self.vault.wake_over(&gpu.device, layouts);
-                    if settings.sky.bounces > 0 {
-                        let jobs = (self.vault).wake_bounce(&gpu.device, layouts, self.patient);
-                        self.spare.run(jobs, false);
-                    }
-                }
-                self.vault.prepare(
-                    gpu,
-                    encoder,
-                    SkyGroups {
-                        nature: self.nature.shared().1,
-                        clouds: self.clouds.shared().1,
-                    },
-                    &VaultInput {
-                        sky,
-                        clouds: living,
-                        camera: &frame.camera,
-                        origin: frame.origin,
-                        size,
-                        settings: settings.sky,
-                        view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
-                        mirror: LiquidRenderer::mirrors_sky(
-                            main_view_proj,
-                            frame.camera.position,
-                            frame.water,
-                        ),
-                    },
-                );
-                self.mark_pass(gpu, encoder, "nuages (Voûte)");
-            }
-            _ => self.vault.rest(),
-        }
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.sun_tint_passes(encoder, &culled, &plan);
         self.mark_pass(gpu, encoder, "ombres");
@@ -864,6 +838,41 @@ impl Renderer3d {
             && culled.main.iter().any(|g| self.mirrors(g));
         if let Some(rt) = self.rt.as_mut() {
             rt.glass.prepare(gpu, mirrors.then_some(size));
+        }
+        if let Some(rt) = self.rt.as_mut() {
+            // Écran partagé, second œil : une seule mémoire ne suffit pas.
+            let kept = shadow_rays.filter(|_| {
+                rt.noted
+                    && frame.continuous
+                    && tlas_built
+                    && !self.borrows_light
+                    && frame.stereo.is_none()
+                    && self.split.1 <= 1
+            });
+            let rows = match kept {
+                Some((cone, samples)) => {
+                    let lit = Lit {
+                        sun: Vec3::from_slice(&plan.uniform.sun_dir),
+                        cone,
+                        samples,
+                    };
+                    let lamps: Vec<_> = important_lights(frame.point_lights, frame.camera.position)
+                        .into_iter()
+                        .map(|(_, p)| ((p.position, p.shape), p.range))
+                        .collect();
+                    (rt.memory).prepare(
+                        gpu,
+                        encoder,
+                        size,
+                        (main_view_proj, lit),
+                        (&lamps, rt.tracer.changes()),
+                    )
+                }
+                None => rt.memory.rest(),
+            };
+            let at = (4 + WATER_ROWS + 8 * MOST_PANES) as u64 * 16;
+            gpu.queue
+                .write_buffer(&rt.shadow_params, at, bytemuck::cast_slice(&rows));
         }
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)
@@ -1068,12 +1077,60 @@ impl Renderer3d {
             (size, msaa, settings.culling.depth_first),
             rt_group.is_some(),
         );
+        let groups = (&culled.main[..], culled.occlusion.as_ref());
+        let laid = settings.culling.depth_first
+            && !order.is_empty()
+            && self.depth_prepass(encoder, groups, (msaa, strands));
+        self.mark_pass(gpu, encoder, "profondeur d'abord");
+        // Après la profondeur : le ciel que le décor cache n'est pas calculé.
+        match &frame.sky {
+            Some(sky) if vault => {
+                let living = frame.clouds.filter(|_| sky.living);
+                self.vault.wake(&gpu.device, living.is_some(), msaa);
+                if living.is_some() {
+                    let layouts = [self.nature.shared().0, self.clouds.shared().0];
+                    self.vault.wake_over(&gpu.device, layouts);
+                    if settings.sky.bounces > 0 {
+                        let jobs = (self.vault).wake_bounce(&gpu.device, layouts, self.patient);
+                        self.spare.run(jobs, false);
+                    }
+                }
+                self.vault.prepare(
+                    gpu,
+                    encoder,
+                    SkyGroups {
+                        nature: self.nature.shared().1,
+                        clouds: self.clouds.shared().1,
+                    },
+                    &VaultInput {
+                        sky,
+                        clouds: living,
+                        camera: &frame.camera,
+                        origin: frame.origin,
+                        size,
+                        settings: settings.sky,
+                        view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
+                        mirror: LiquidRenderer::mirrors_sky(
+                            main_view_proj,
+                            frame.camera.position,
+                            frame.water,
+                        ),
+                        level: LiquidRenderer::highest(frame.water),
+                        depth: (self.post.targets.as_ref())
+                            .filter(|_| laid)
+                            .map(|t| (&t.depth, msaa)),
+                    },
+                );
+                self.mark_pass(gpu, encoder, "nuages (Voûte)");
+            }
+            _ => self.vault.rest(),
+        }
         self.draw_scene(
             (&gpu.device, &mut *encoder),
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             (order.is_empty(), strands, skin == Some(SkinWay::Together)),
-            (msaa, late || has_liquid, settings.culling.depth_first),
+            (msaa, late || has_liquid, laid),
             rt_group.as_ref(),
         );
         self.mark_pass(gpu, encoder, "scène (opaques, ciel, foules)");
@@ -1287,6 +1344,8 @@ impl Renderer3d {
         );
         self.rt_stats.caustics = concentrated || (path_done && !caustics.is_empty());
         self.rt_stats.path_lighting = lit_by_rays.is_some();
+        self.rt_stats.shadow_memory =
+            self.rt_used && self.rt.as_ref().is_some_and(|rt| rt.memory.serves());
         self.rt_stats.path_fitted = lit_by_rays == Some(true);
         if self.light_waits(frame) {
             self.rt_stats.fallbacks.push(

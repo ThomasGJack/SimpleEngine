@@ -7,6 +7,10 @@ use crate::three::pipelines::RenderPipeline;
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
 pub(super) struct PbrSet {
     opaque: Later<RenderPipeline>,
+    /// Comme `opaque`, pour un maillage dont la profondeur est déjà dessinée (`depth_prepass`). Il ne
+    /// l'écrit plus : un shader qui découpe ses pixels empêche sinon la carte graphique d'écarter,
+    /// avant de les éclairer, ceux que cachent d'autres feuilles.
+    laid: Option<Later<RenderPipeline>>,
     skinned: Later<RenderPipeline>,
     glass: Later<RenderPipeline>,
     glass_skinned: Later<RenderPipeline>,
@@ -22,6 +26,11 @@ impl PbrSet {
     /// Pipeline d'un maillage ; le verre ignore les blend shapes.
     pub(super) fn get(&self, transparent: bool, skinned: bool, morph: bool) -> &RenderPipeline {
         self.slot(transparent, skinned, morph).get()
+    }
+
+    /// Pipeline d'un maillage immobile de forme dont la profondeur est déjà dessinée.
+    pub(super) fn laid(&self) -> Option<&Later<RenderPipeline>> {
+        self.laid.as_ref()
     }
 
     /// Pipeline d'un voile.
@@ -233,6 +242,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
                 &include_str!("../raytrace/shadow_rt.wgsl")
                     .replacen("//#shade", crate::three::caustics::SHADE_WGSL, 1)
                     .replacen("//#panes", crate::three::panes::PANES_WGSL, 1)
+                    .replacen("//#memory", crate::three::raytrace::SHADOW_MEMORY_WGSL, 1)
                     .replacen(
                         "//#transmission",
                         crate::three::raytrace::TRANSMISSION_WGSL,
@@ -248,6 +258,16 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
             1,
         )
     }
+}
+
+/// Shader PBR à ombres par rayons, avec les entrées qui tiennent la mémoire des ombres si la
+/// carte graphique sait tester la profondeur avant elles (`noted`).
+pub(crate) fn noted_source(noted: bool) -> String {
+    let mut source = pbr_source(None, true);
+    if noted {
+        source.push_str(crate::three::raytrace::SHADOW_ENTRIES_WGSL);
+    }
+    source
 }
 
 /// Shader PBR du moteur avec la fonction `surface` donnée (ou celle par défaut).
@@ -271,15 +291,18 @@ pub(super) type PbrLayouts<'a> = (
 
 /// Début du nom des pipelines des voiles.
 const VEIL: &str = "se_render.veil";
+const LAID: &str = "se_render.pbr_laid";
 
 /// Ajoute à `sets` les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes)
 /// d'un shader pour une variante, vers les cibles HDR + normales. Sans effet s'ils y sont.
-/// `panes` : avec le soleil renvoyé par les vitres plates.
+/// `panes` : avec le soleil renvoyé par les vitres plates. `noted` : les objets opaques immobiles de
+/// forme tiennent la mémoire des ombres ; un shader qui jette un pixel sans que la profondeur d'abord
+/// dessinée le sache (couches, vivant) ne le peut pas.
 pub(super) fn add_pbr_set(
     sets: &mut PbrSets,
     device: &wgpu::Device,
     (layout, morph_layout, glass_layout): PbrLayouts<'_>,
-    (shader, panes): (&wgpu::ShaderModule, bool),
+    (shader, panes, noted): (&wgpu::ShaderModule, bool, bool),
     variant: PbrVariant,
 ) {
     if for_variant(sets, variant).is_some() {
@@ -294,6 +317,7 @@ pub(super) fn add_pbr_set(
     } = variant;
     let make = |label: &'static str, vs: &'static str, skinned: bool, transparent: bool| {
         let veil = label.starts_with(VEIL);
+        let writes_depth = label != LAID;
         let vs = match vs {
             _ if !detail || veil => vs,
             "vs_main" => "vs_detail",
@@ -301,7 +325,12 @@ pub(super) fn add_pbr_set(
             "vs_morph" => "vs_detail_morph",
             _ => "vs_detail_morph_skinned",
         };
+        let noted = noted
+            && matches!(vs, "vs_main" | "vs_detail")
+            && !(transparent || living || (detail && layers_and_style));
         let entry_point = Some(match (transparent, detail) {
+            (false, false) if noted => "fs_main_noted",
+            (false, true) if noted => "fs_detail_noted",
             _ if veil => "fs_veil",
             (true, false) => "fs_oit",
             (true, true) => "fs_oit_detail",
@@ -323,9 +352,12 @@ pub(super) fn add_pbr_set(
                 ("LIVING", f64::from(u8::from(living))),
                 ("RELIEF", f64::from(u8::from(relief))),
                 ("PANES", f64::from(u8::from(panes))),
+                ("REMEMBER", f64::from(u8::from(noted))),
             ];
+            // Les autres shaders ne connaissent pas la dernière.
+            let constants = &constants[..if noted { 6 } else { 5 }];
             let compilation_options = wgpu::PipelineCompilationOptions {
-                constants: &constants,
+                constants,
                 ..Default::default()
             };
             if transparent {
@@ -365,7 +397,7 @@ pub(super) fn add_pbr_set(
                     (&shader, vs),
                     (skinned, samples),
                     fragment,
-                    (wgpu::DepthBiasState::default(), true, None),
+                    (wgpu::DepthBiasState::default(), writes_depth, None),
                 )
             }
         })
@@ -394,6 +426,9 @@ pub(super) fn add_pbr_set(
         );
     let set = PbrSet {
         opaque: make("se_render.pbr", "vs_main", false, false),
+        // Dans une page, chaque pipeline de plus se compile au chargement.
+        laid: (!(living || cfg!(target_arch = "wasm32")))
+            .then(|| make(LAID, "vs_main", false, false)),
         skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
         glass,
         glass_skinned,
@@ -478,7 +513,7 @@ impl Renderer3d {
                 &mut pipelines,
                 &gpu.device,
                 layouts,
-                (&module, false),
+                (&module, false, false),
                 *variant,
             );
         }

@@ -136,6 +136,46 @@ fn the_project_default_takes_the_faster_solver() {
 }
 
 /// Des chaînes qui tombent dans des caisses et des boules : articulations et contacts ensemble.
+/// Passer d'un solveur à l'autre à chaque tick faisait tomber des piles chargées.
+#[test]
+fn a_crowd_around_the_threshold_does_not_swing_between_solvers() {
+    let mut engine = Engine::new(20.0).unwrap();
+    install_physics3d(&mut engine, Physics3dConfig::default()).unwrap();
+    floor(&mut engine);
+    let drop = |engine: &mut Engine, ids: std::ops::Range<u64>| {
+        for i in ids {
+            let at = Vec3::new((i % 40) as f32 * 2.0, 40.0, (i / 40) as f32 * 2.0);
+            let half_extents = Vec3::splat(0.25);
+            let free = RigidBody3d::new(BodyKind::Dynamic);
+            let shape = ColliderShape3d::Box { half_extents };
+            spawn(engine, 10 + i, at, free, shape);
+        }
+    };
+    drop(&mut engine, 0..950);
+    let mut changes = 0;
+    let mut before = false;
+    for tick in 0..30 {
+        if tick % 4 == 0 {
+            drop(&mut engine, 950..1100);
+        } else if tick % 4 == 2 {
+            let mut all = engine.world.query::<(se_ecs::entity::Entity, &EntityId)>();
+            let extra: Vec<_> = (all.iter(&engine.world))
+                .filter(|(_, id)| id.0 >= 960)
+                .map(|(entity, _)| entity)
+                .collect();
+            for entity in extra {
+                engine.world.despawn(entity);
+            }
+        }
+        engine.run_ticks(1);
+        let own = engine.world.resource::<Physics3d>().stats().own_solver;
+        changes += usize::from(own != before);
+        before = own;
+    }
+    no_fault(&engine);
+    assert!(before && changes == 1, "{changes} changements");
+}
+
 #[test]
 fn chains_in_a_heap_do_not_depend_on_threads() {
     let scene = |threads| {

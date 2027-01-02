@@ -11,8 +11,8 @@ use glam::{Mat4, Vec2, Vec3};
 use se_render::{
     Camera3d, DecalInstance, DecalKind, Frame3d, GrassPatch, LiquidLook, MaterialOverride,
     ModelData, ModelInstance, OffscreenRenderer, ParticleParams, ParticleSystem, PointLight,
-    PostSettings, Quality, Renderer3d, ShadingModel, Sky, StyleMode, StyleSettings, TankLayer,
-    TankSurface, WaterSurface, read_texture,
+    PostSettings, Quality, Renderer3d, ShadingModel, Sky, StyleMode, StyleSettings, SurfaceLayer,
+    SurfaceLayerKind, SurfaceLayerMask, TankLayer, TankSurface, WaterSurface, read_texture,
 };
 
 fn renderer() -> Option<OffscreenRenderer> {
@@ -55,6 +55,16 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
             ..MaterialOverride::default()
         })),
     ];
+    let mut snowy = MaterialOverride::default();
+    snowy.layers[0] = Some(SurfaceLayer {
+        kind: SurfaceLayerKind::Dust,
+        color: [0.9, 0.9, 1.0],
+        amount: 0.5,
+        mask: SurfaceLayerMask::Top,
+        scale: 1.0,
+        softness: 0.25,
+    });
+    let snowy = [plain[0], object(Some(snowy))];
     let lights = [PointLight {
         position: Vec3::new(1.0, 2.0, 1.0),
         shadows: true,
@@ -103,11 +113,13 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
         shape: DecalKind::Splat,
         seed: 3,
     }];
-    let base = Frame3d {
+    let mut base = Frame3d {
         continuous: true,
         post: PostSettings::preset(quality),
         ..Frame3d::new(camera, &plain)
     };
+    // Elle a ses propres pipelines à rayons.
+    base.post.ray_tracing.shadow_memory = quality == Quality::High;
     let styled = |mode| Frame3d {
         style: StyleSettings {
             mode,
@@ -131,6 +143,13 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
             "contours",
             Frame3d {
                 instances: &outlined,
+                ..base.clone()
+            },
+        ),
+        (
+            "couche de neige",
+            Frame3d {
+                instances: &snowy,
                 ..base.clone()
             },
         ),

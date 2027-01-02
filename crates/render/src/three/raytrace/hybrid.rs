@@ -31,7 +31,9 @@ const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Écart entre deux tranches d'uniformes du débruitage (alignement des décalages dynamiques).
 const DENOISE_SLOT: u64 = 512;
 /// Lampes vues dans les reflets, les plus proches de la caméra.
-pub(crate) const MAX_LAMPS: usize = 256;
+pub(crate) const MAX_LAMPS: usize = 1024;
+/// Lampes comparées au bout d'un rayon (`LAMP_CANDIDATES` du shader) ; au-delà, la grille choisit.
+pub(crate) const DRAWN_LAMPS: u32 = 8;
 /// Rugosité sous laquelle un reflet montre des détails : tracé à pleine résolution, même quand le
 /// reste est à mi-résolution.
 const SMOOTH: f32 = 0.4;
@@ -193,6 +195,8 @@ pub struct RayTracingStats {
     pub bounce_light: bool,
     /// Éclairage de chaque pixel par les rayons (préréglage ultra).
     pub path_lighting: bool,
+    /// Les ombres du décor immobile sont reprises de l'image d'avant (`shadow_memory`).
+    pub shadow_memory: bool,
     /// Cet éclairage utilise un programme taillé pour la scène (`path_fitted`).
     pub path_fitted: bool,
     /// Lumière concentrée par le verre, l'eau ou le métal poli ajoutée à cette image.
@@ -406,6 +410,7 @@ pub(crate) fn hybrid_source(vertex_return: bool) -> String {
         .replacen("//#smooth", &smooth_source(), 1)
         .replacen("//#bounce_max", &bounce_max_source(), 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
+        .replacen("//#lamp_grid", include_str!("../lamp_grid.wgsl"), 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#transmission", super::TRANSMISSION_WGSL, 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
@@ -857,8 +862,9 @@ impl HybridTracer {
         flags: u32,
         tune: [f32; 4],
         full: [u32; 4],
-        (lo, hi): (Vec3, Vec3),
+        scene: &RayScene<'_>,
     ) -> TraceParams {
+        let (lo, hi) = scene.tlas.moving_box;
         TraceParams {
             inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
             view_proj: f.view_proj.to_cols_array_2d(),
@@ -874,7 +880,7 @@ impl HybridTracer {
             opts: [size.0, size.1, self.frame, flags],
             tune,
             full,
-            moving_lo: lo.extend(0.0).to_array(),
+            moving_lo: lo.extend(scene.lamps.grid_at as f32).to_array(),
             moving_hi: hi.extend(0.0).to_array(),
         }
     }
@@ -1155,7 +1161,7 @@ impl HybridTracer {
             1 | (u32::from(scene.tlas.any_moving) << 6),
             [0.0, 1.0, 0.0, f.lod_gap],
             [g.size.0, g.size.1, scene.lamps.count, rays],
-            scene.tlas.moving_box,
+            scene,
         );
         gpu.queue
             .write_buffer(&self.glass_params, 0, bytemuck::bytes_of(&params));
@@ -1234,7 +1240,7 @@ impl HybridTracer {
                 scene.lamps.count,
                 req.rays_multiplier.clamp(1, 32),
             ],
-            scene.tlas.moving_box,
+            scene,
         );
         gpu.queue
             .write_buffer(&self.stage.params, 0, bytemuck::bytes_of(&params));
@@ -1570,6 +1576,7 @@ mod tests {
         validate(&denoise_source());
         validate(BLIT);
         validate(&crate::three::renderer::pbr_source(None, true));
+        validate(&crate::three::renderer::noted_source(true));
         validate(&crate::three::renderer::pbr_source(None, false));
     }
 

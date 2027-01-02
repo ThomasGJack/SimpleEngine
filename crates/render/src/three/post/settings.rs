@@ -835,6 +835,11 @@ pub struct RayTracingSettings {
     pub shadow_softness: f32,
     /// Rayons d'ombre par pixel (1 à 8 ; le TAA et le temps lissent le reste).
     pub shadow_samples: u32,
+    /// Reprend de l'image d'avant les ombres du décor immobile, et ne relance des rayons qu'au bord
+    /// des ombres, sur ce qui vient d'apparaître et vers ce qui bouge : même image, bien moins de
+    /// rayons. Coupé par défaut : rentable quand beaucoup de lampes font des ombres, coûte 1 %
+    /// ailleurs. Sans effet hors de Vulkan, en écran partagé et en réalité virtuelle.
+    pub shadow_memory: bool,
     /// Reflets ray tracés (remplacent le SSR ; les objets hors écran se reflètent aussi).
     pub reflections: bool,
     /// Rugosité au-delà de laquelle on ne lance plus de rayon de reflet (0 à 1).
@@ -909,6 +914,7 @@ impl Default for RayTracingSettings {
             shadows: true,
             shadow_softness: 0.5,
             shadow_samples: 2,
+            shadow_memory: false,
             reflections: true,
             reflection_roughness: 1.0,
             ao: true,
@@ -1319,7 +1325,8 @@ impl PostSettings {
                     ..base.culling
                 },
                 myriade: Myriade {
-                    shadow_rays: 4,
+                    // La lampe la plus forte du pixel, et une autre tirée au sort.
+                    shadow_rays: 2,
                     ray_steps: 32,
                     stochastic: true,
                     shadow_maps: 16,
