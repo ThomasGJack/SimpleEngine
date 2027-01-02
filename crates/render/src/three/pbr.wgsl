@@ -79,12 +79,12 @@ struct Lights {
 // échantillonneur qui se répète. Les couches à part des objets animés ne tournent pas.
 fn sun_map_uv(uv: vec2<f32>, layer: i32) -> vec2<f32> {
     let edge = vec2<f32>(0.5 * lights.shadow.x);
-    return clamp(uv, edge, 1.0 - edge) + lights.cascade_turn[layer & 3].xy;
+    return clamp(uv, edge, 1.0 - edge) + vec2<f32>(0.0);
 }
 
 // Coin de la cascade `layer` en texels, pour une carte de `size` texels de côté.
 fn sun_map_turn(layer: i32, size: i32) -> vec2<i32> {
-    return vec2<i32>(round(lights.cascade_turn[layer & 3].xy * f32(size)));
+    return vec2<i32>(round(vec2<f32>(0.0) * f32(size)));
 }
 
 // Texel `at` de la cascade, là où sa carte le garde. `turn` : `sun_map_turn`, demandé une fois avant
@@ -657,7 +657,7 @@ fn rotate2(v: vec2<f32>, a: f32) -> vec2<f32> {
 // surface voisine (le sol au bas d'un mur) : on garde alors la profondeur du centre.
 fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: vec2<f32>) -> f32 {
     let edge = vec2<f32>(0.5 * lights.shadow.x);
-    let turn = lights.cascade_turn[layer & 3].xy;
+    let turn = vec2<f32>(0.0);
     var lit = 0.0;
     for (var i = 0; i < 16; i++) {
         let o = rotate2(POISSON[i], angle) * radius;
@@ -796,7 +796,7 @@ fn sun_tint(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
                 return vec3<f32>(1.0);
             }
             let edge = 0.5 / size;
-            let turned = clamp(uv, edge, 1.0 - edge) + lights.cascade_turn[i].xy;
+            let turned = clamp(uv, edge, 1.0 - edge) + vec2<f32>(0.0);
             return textureSampleLevel(sun_tint_map, env_sampler, turned, i, 0.0).rgb;
         }
     }
