@@ -4788,3 +4788,11 @@ Chaque point du décor immobile gardait la lumière de ses lampes et de ses rebo
 | Garder la lumière point par point | Non retenu | 66 à 78 % des points sont repris, sans aucun gain : parking 20,09 ms sans et 20,03 avec, course 9,05 et 9,30, lac 21,57 et 22,12. |
 | Recalculer à part les seuls points qui en ont besoin | Pas maintenant | Éviter le calcul d'un point sur deux ne rapporte rien s'ils sont dispersés, et 7 % s'ils sont réunis par carreaux de 8 × 8. Il faudrait séparer la lumière du dessin des objets, un gros chantier dont le gain n'est pas prouvé. |
 | Où chercher | Le coût des lampes | Les lampes gratuites partout feraient gagner 42 % au parking, les rebonds 4 %. |
+
+## Lumière ultra : un cœur libre ne prend pas le pixel suivant (2 janvier 2027)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Idée essayée | Dans le calcul des rayons d'ultra, un cœur de la carte dont le chemin est fini passe au pixel suivant au lieu d'attendre ses voisins. Deux formes : « relais », chacun pour soi, et « groupes », servis ensemble avec les sous-groupes de wgpu 30 | De 34 à 61 % du temps des cœurs était compté comme perdu à attendre. L'image restait identique au pixel près |
+| Résultat (RTX 5070 Ti, essai court) | Retirée | Rayons, en ms, avant / relais / groupes : verre 3,6 / 43 / 5,3 ; pièce fermée 2,6 / 39 / 3,7 ; rue mouillée la nuit 4,8 / 63 à 80 / 8,3 ; extérieur au soleil 0,7 / 5,1 / 0,9 à 3,4 ; salle aux lampes 3,6 / 62 / 6,4. « Avant » n'a qu'un passage, les deux autres en ont deux |
+| À retenir | Un temps d'attente compté en tours de boucle ne prédit pas un gain | La cause du ralentissement n'a pas été cherchée. Toute nouvelle forme passe d'abord par un essai court sur la vraie carte |

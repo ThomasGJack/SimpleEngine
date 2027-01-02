@@ -5,7 +5,7 @@
     scripts/ci-parts.py --verifier 10   chaque programme est dans une part et une seule
 
 Assembler les 770 programmes d'essai prend la moitié de la compilation. Chaque machine ne
-compile donc que les siens. Les deux premières parts se partagent les essais écrits dans nos
+compile donc que les siens. La première part a les essais écrits dans nos
 bibliothèques ; les autres, les fichiers `crates/*/tests/*.rs`, répartis selon les durées de
 `scripts/ci-durees.txt`. Un fichier absent de cette liste compte comme un essai court.
 
@@ -20,7 +20,7 @@ import sys
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 # Parts réservées aux essais des bibliothèques et des programmes.
-UNITAIRES = 2
+UNITAIRES = 1
 # Assembler un programme d'essai, et le lancer quand sa durée est inconnue (secondes).
 ASSEMBLAGE = 2.0
 INCONNU = 5.0
