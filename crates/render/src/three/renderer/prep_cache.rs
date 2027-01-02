@@ -20,7 +20,7 @@ use crate::three::simplify::LodLevel;
 
 /// À augmenter dès que `build_lods`, `MeshField::from_model`, `Floors::new` ou `Summary` donne un
 /// autre résultat : l'ancien cache serait relu à sa place.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Une préparation plus courte se refait aussi vite qu'elle se relit.
 const WORTH: Duration = Duration::from_millis(2);
@@ -162,11 +162,13 @@ fn encode(prep: &ModelPrep, model: &ModelData) -> Vec<u8> {
     } else {
         &[]
     };
-    w.count(lods.len());
-    for level in lods {
-        w.one(&level.error);
-        w.count(level.meshes.len());
-        level.meshes.iter().for_each(|m| w.mesh(m));
+    for levels in [lods, &prep.shapes] {
+        w.count(levels.len());
+        for level in levels {
+            w.one(&level.error);
+            w.count(level.meshes.len());
+            level.meshes.iter().for_each(|m| w.mesh(m));
+        }
     }
     w.count(usize::from(prep.field.is_some()));
     if let Some(field) = &prep.field {
@@ -196,12 +198,15 @@ fn encode(prep: &ModelPrep, model: &ModelData) -> Vec<u8> {
 
 fn decode(raw: &[u8], model: &ModelData) -> Option<(ModelPrep, Vec<Summary>)> {
     let mut r = Reader(raw);
-    let mut lods = r.many(|r| {
-        Some(LodLevel {
-            error: r.one()?,
-            meshes: r.many(Reader::mesh)?,
+    let mut levels = || {
+        r.many(|r| {
+            Some(LodLevel {
+                error: r.one()?,
+                meshes: r.many(Reader::mesh)?,
+            })
         })
-    })?;
+    };
+    let (mut lods, shapes) = (levels()?, levels()?);
     if !model.lods.is_empty() {
         lods.clone_from(&model.lods);
     }
@@ -230,6 +235,7 @@ fn decode(raw: &[u8], model: &ModelData) -> Option<(ModelPrep, Vec<Summary>)> {
     let whole = r.0.is_empty() && summaries.len() == model.images.len();
     let prep = ModelPrep {
         lods,
+        shapes,
         field,
         floors,
         // Plus vite refait que relu.

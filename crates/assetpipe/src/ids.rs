@@ -27,6 +27,7 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "seanimgraph",
     "sesprite",
     "seclip",
+    "selight",
     "seface",
     "sefigure",
     "secharacter",

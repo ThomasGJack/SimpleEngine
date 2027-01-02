@@ -23,6 +23,7 @@
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
+mod baked;
 mod between;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use between::{create_copy, full_screen, screen_group};
@@ -32,6 +33,7 @@ mod budget;
 mod builtin;
 mod camera;
 mod caustics;
+mod cells;
 mod clouds;
 mod cordage;
 mod cover;
@@ -40,6 +42,7 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod fineness;
 mod flocking;
 mod floors;
 mod frozen;
@@ -82,6 +85,8 @@ mod renderer;
 mod residency;
 pub mod rubble;
 mod shadow_cache;
+mod shadow_pages;
+mod silhouette;
 mod simplify;
 mod swarm;
 mod upscale;
@@ -94,6 +99,10 @@ mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
+};
+pub use baked::{
+    BakeProgress, BakeRequest, BakeSettings, BakeStats, BakedLight, BakedLightFileError,
+    BakedStatus, Baker, LampKey, LightKey, Solids,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
 pub use builtin::{BUILTIN_MODELS, MISSING_MODEL, builtin_shape};
@@ -184,8 +193,8 @@ pub(crate) use reference::{meter, reference_post};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, Fate, FleshCells, FleshLook, Frame3d, InstanceList, MAX_MORPH_TARGETS, ModelId,
-    ModelInstance, ModelMemory, ModelPrep, Mover, ORIGIN_REACH, ORIGIN_STEP, Renderer3d,
-    SHADOW_MAP_SIZE, SkyRender, SortReport, StereoEye, Unchanged, render_origin,
+    ModelInstance, ModelMemory, ModelPrep, Mover, ORIGIN_REACH, ORIGIN_STEP, PartDetail,
+    Renderer3d, SHADOW_MAP_SIZE, SkyRender, SortReport, StereoEye, Unchanged, render_origin,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,

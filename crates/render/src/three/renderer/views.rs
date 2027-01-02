@@ -23,6 +23,8 @@ pub(super) struct DrawGroup {
     /// Niveau de détail (0 = modèle complet, phase 92).
     pub(super) lod: u8,
     pub(super) range: std::ops::Range<u32>,
+    /// Maillages rangés par cases : ce que la vue en touche (rang du maillage, indices).
+    pub(super) parts: Vec<(usize, Vec<std::ops::Range<u32>>)>,
 }
 
 /// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
@@ -30,9 +32,8 @@ pub(super) struct DrawGroup {
 pub(super) struct CulledViews {
     /// Phase 94 : instances (indices dans l'ordre trié) vues par la caméra.
     pub(super) visible: Vec<u32>,
-    /// Phase 95 : cartes d'ombre gardées de l'image précédente (emplacement → matrice
-    /// avec laquelle elles ont été dessinées) : pas de passe cette image.
-    pub(super) reused: HashMap<u32, Mat4>,
+    /// Phase 95 : cartes d'ombre gardées de l'image précédente, et morceaux à y refaire.
+    pub(super) kept: ShadowWork,
     /// Caméra principale.
     pub(super) main: Vec<DrawGroup>,
     /// Passes d'ombre, par emplacement (cascades puis faces des lumières ponctuelles).
@@ -77,12 +78,21 @@ impl CulledViews {
         self.shadows.get(&slot).map_or(&[], Vec::as_slice)
     }
 
+    /// Morceaux à refaire d'une cascade gardée.
+    pub(super) fn pieces(&self, cascade: u32) -> &[SunPiece] {
+        let list = &self.kept.pieces;
+        let from = list.partition_point(|p| p.cascade < cascade);
+        let to = list.partition_point(|p| p.cascade <= cascade);
+        &list[from..to]
+    }
+
     pub(super) fn capture(&self, slot: u32) -> &[DrawGroup] {
         self.captures.get(&slot).map_or(&[], Vec::as_slice)
     }
 }
 
 /// Une vue à trier : emplacement, pyramide, seuil de taille.
+#[derive(Clone, Copy)]
 pub(super) struct CullView {
     pub(super) kind: ViewKind,
     pub(super) slot: u32,
@@ -103,13 +113,23 @@ pub(super) enum LodMetric {
         focal: f32,
         tolerance: f32,
     },
+    /// Face d'ombre d'une lampe : `Perspective` en texels, pour les formes seules ; le modèle
+    /// complet sinon.
+    Lamp { eye: Vec3, focal: f32 },
     /// Orthographique (cascades) : texels = écart / taille d'un texel ; seuil en texels.
     Ortho { texel: f32, tolerance: f32 },
 }
 
 impl LodMetric {
-    pub(super) fn pick(&self, model: &GpuModel, transform: &Mat4, sphere: &Sphere) -> u8 {
-        if model.lods.is_empty() || sphere.radius < 0.0 {
+    /// `solid` : rien ne se voit à travers l'objet, une forme peut remplacer son modèle dans une
+    /// carte d'ombre.
+    pub(super) fn pick(
+        &self,
+        model: &GpuModel,
+        (transform, sphere): (&Mat4, &Sphere),
+        solid: bool,
+    ) -> u8 {
+        if (model.lods.is_empty() && model.shapes.is_empty()) || sphere.radius < 0.0 {
             return 0;
         }
         // Sans la marge des modèles animés, qui les croirait plus grands.
@@ -132,7 +152,23 @@ impl LodMetric {
                 };
                 model.pick_lod(scale * focal / distance.max(0.05), tolerance)
             }
-            Self::Ortho { texel, tolerance } => model.pick_lod(scale / texel.max(1e-6), tolerance),
+            Self::Lamp { eye, focal } => {
+                let distance = (sphere.center.distance(eye) - radius).max(0.05);
+                if solid {
+                    model.pick_shape(scale * focal / distance, f32::INFINITY, 0)
+                } else {
+                    0
+                }
+            }
+            Self::Ortho { texel, tolerance } => {
+                let scale = scale / texel.max(1e-6);
+                let usual = model.pick_lod(scale, tolerance);
+                if solid {
+                    model.pick_shape(scale, tolerance, usual)
+                } else {
+                    usual
+                }
+            }
         }
     }
 }
@@ -304,6 +340,7 @@ pub(super) fn groups_of(
                     opaque,
                     lod,
                     range: index..index + 1,
+                    parts: Vec::new(),
                 });
                 last_key = Some(key);
             }
@@ -362,12 +399,18 @@ impl Renderer3d {
                 },
                 _ => SizeTest::None,
             };
-            // Cascades : texels de la carte ; faces des lumières ponctuelles : modèle complet.
+            // Texels de la carte ; l'ombre d'une lampe n'a que les formes faites pour elle.
+            let lamp = (plan.point_passes.iter().find(|(_, s)| s == slot))
+                .and_then(|(layer, _)| plan.point_info.get(*layer as usize / 6));
             let lod = match texel {
                 Some(texel) if lod_on => LodMetric::Ortho {
                     texel,
                     tolerance: coarse,
                 },
+                None if lod_on => lamp.map_or(LodMetric::Full, |(eye, ..)| LodMetric::Lamp {
+                    eye: *eye,
+                    focal: self.point_shadows.size as f32 * 0.5,
+                }),
                 _ => LodMetric::Full,
             };
             out.push(CullView {
@@ -432,7 +475,8 @@ pub(super) fn view_lods(
                     || m.skeleton.as_ref().is_none_or(|s| s.body.is_none())
             })
             .map_or(0, |m| {
-                metric.pick(m, &instance.transform, &spheres[i as usize])
+                let solid = !key_transparent(keys[i as usize]);
+                metric.pick(m, (&instance.transform, &spheres[i as usize]), solid)
             })
     };
     let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();

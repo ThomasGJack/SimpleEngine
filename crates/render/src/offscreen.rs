@@ -1,5 +1,6 @@
 //! Rendu hors écran : sans fenêtre, avec relecture des pixels (tests, serveur, captures).
 
+mod baked;
 mod reference;
 
 pub use reference::{MeterSettings, ReferenceImage, ReferenceReport};

@@ -196,6 +196,8 @@ pub(super) struct GpuMesh {
     pub(super) vertices: Span,
     pub(super) indices: Span,
     pub(super) index_count: u32,
+    /// Grand maillage : ses cases, et ses indices rangés par case (ombres et sondes).
+    pub(super) cells: Option<(Cells, wgpu::Buffer)>,
     pub(super) material: usize,
     pub(super) skin: Option<wgpu::Buffer>,
     /// Tangentes et couleurs des sommets ; `None` : matière simple.
@@ -262,6 +264,9 @@ pub(super) struct GpuModel {
     pub(super) bends: bool,
     /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
     pub(super) lods: Vec<GpuLod>,
+    /// Ses maillages pleins réunis en une forme, pour les cartes d'ombre seules : un maillage,
+    /// puis les matières découpées telles quelles. Du plus fin au plus grossier.
+    pub(super) shapes: Vec<GpuLod>,
     /// Demi-diagonale de la boîte du modèle (passage du rayon d'une instance à son échelle).
     pub(super) radius: f32,
     /// Géométrie apportée aux HLOD (`None` : modèle animé, trop lourd ou déjà fusionné).
@@ -489,6 +494,8 @@ fn maps_of(model: &ModelData, mesh: &MeshData) -> MaterialMaps {
 pub struct ModelPrep {
     /// Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
     pub(in crate::three) lods: Vec<LodLevel>,
+    /// Formes pour les cartes d'ombre ([`crate::three::silhouette`]).
+    pub(in crate::three) shapes: Vec<LodLevel>,
     /// Phase 70 : champ de distance (scène simplifiée de Lueur).
     pub(super) field: Option<MeshField>,
     /// Sols du modèle (place de la sonde de réflexion).
@@ -512,8 +519,10 @@ impl ModelPrep {
         for image in &model.images {
             image.summary();
         }
+        let lods = build_lods(model, LodBuild::default());
         Self {
-            lods: build_lods(model, LodBuild::default()),
+            shapes: silhouettes(model, &lods),
+            lods,
             field: MeshField::from_model(model),
             floors: Floors::new(model),
             cutout: Cutout::new(model),
@@ -521,17 +530,37 @@ impl ModelPrep {
     }
 }
 
+/// Niveaux de détail et formes d'ombre d'une pièce ([`Renderer3d::load_part_model`]). Vide par
+/// défaut : toujours dessinée entière.
+#[derive(Default)]
+pub struct PartDetail {
+    lods: Vec<LodLevel>,
+    shapes: Vec<LodLevel>,
+}
+
+impl PartDetail {
+    /// Long pour un grand modèle : à calculer hors de l'image.
+    #[must_use]
+    pub fn new(model: &ModelData) -> Self {
+        let lods = build_lods(model, LodBuild::default());
+        Self {
+            shapes: silhouettes(model, &lods),
+            lods,
+        }
+    }
+}
+
 /// Sorte de modèle envoyé au GPU.
 pub(super) enum UploadKind {
     /// Modèle chargé par le jeu, avec sa préparation si elle est déjà faite.
-    Normal(Option<ModelPrep>),
+    Normal(Option<Box<ModelPrep>>),
     /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
     Hlod(Option<ModelId>, hlod::MergedParts),
     /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
     Dynamic(Option<ModelId>),
     /// Pièce d'un objet découpé, avec ses niveaux de détail déjà calculés, et le modèle
     /// dynamique dont elle prend les matériaux.
-    Part(Vec<LodLevel>, Option<ModelId>),
+    Part(PartDetail, Option<ModelId>),
     /// Chevelure (phase 193), dans l'emplacement donné s'il y en a un.
     Hair(Vec<LodLevel>, Option<ModelId>),
     /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
@@ -563,8 +592,13 @@ impl GpuModel {
         }
     }
 
-    /// Maillages du niveau `lod` (0 = modèle complet).
+    /// Maillages du niveau `lod` (0 = modèle complet, à partir de [`FIRST_SHAPE`] : formes pour
+    /// les ombres).
     pub(super) fn level(&self, lod: u8) -> &[GpuMesh] {
+        if let Some(shape) = lod.checked_sub(FIRST_SHAPE) {
+            let shape = self.shapes.get(usize::from(shape));
+            return shape.map_or(&self.meshes[..], |l| &l.meshes[..]);
+        }
         match lod.checked_sub(1) {
             Some(i) => self
                 .lods
@@ -588,6 +622,27 @@ impl GpuModel {
     }
 }
 
+/// Premier numéro de niveau des formes pour les ombres.
+pub(super) const FIRST_SHAPE: u8 = 128;
+/// Écart permis à ces formes, en texels de la carte d'ombre.
+const SHAPE_TOLERANCE: f32 = 1.0;
+
+impl GpuModel {
+    /// Forme la plus simple à un texel près, si elle a moins de triangles que le niveau `usual`.
+    pub(super) fn pick_shape(&self, error_scale: f32, tolerance: f32, usual: u8) -> u8 {
+        let most = tolerance.min(SHAPE_TOLERANCE);
+        let Some(k) = (self.shapes.iter()).rposition(|s| s.error * error_scale <= most) else {
+            return usual;
+        };
+        let count = |meshes: &[GpuMesh]| meshes.iter().map(|m| m.index_count).sum::<u32>();
+        if count(&self.shapes[k].meshes) < count(self.level(usual)) {
+            FIRST_SHAPE + k as u8
+        } else {
+            usual
+        }
+    }
+}
+
 /// Phase 94 : poses des instances lointaines, partagées dans une image.
 pub(super) struct PoseCache {
     pub(super) eye: Vec3,
@@ -602,6 +657,8 @@ pub(super) struct PoseCache {
 /// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
 pub(super) struct ModelSource {
     pub(super) data: ModelData,
+    /// Niveau de chaque image pour un niveau du modèle.
+    pub(super) fineness: Fineness,
     /// Calculées la première fois que la mémoire vidéo manque.
     pub(super) pyramids: Vec<OnceLock<Arc<Vec<ImageData>>>>,
     /// Images dont la mémoire vidéo compte avec ce modèle, et non avec un autre.
@@ -616,7 +673,7 @@ impl ModelSource {
         Some(slot.get_or_init(|| shared.pyramid(image)))
     }
 
-    /// Image `index` au niveau `level` (le plus petit disponible au-delà).
+    /// Image `index` quand le modèle est au niveau `level` (la plus petite disponible au-delà).
     pub(super) fn image(
         &self,
         index: usize,
@@ -624,6 +681,7 @@ impl ModelSource {
         shared: &SharedImages,
     ) -> Option<&ImageData> {
         let base = self.data.images.get(index)?;
+        let level = self.fineness.level(index, level);
         if level == 0 {
             return Some(base);
         }
@@ -643,20 +701,28 @@ impl ModelSource {
                 continue;
             }
             let Some(&role) = uses.first.get(i) else {
-                roles.push((image.level_bytes(features, false), false));
+                roles.push((i, image.level_bytes(features, false), false));
                 continue;
             };
             let more = uses.more.iter().filter(|u| u.0 == i).map(|u| u.1);
             for role in std::iter::once(role).chain(more) {
-                roles.push((image.level_bytes(features, role == MapRole::Normal), true));
+                roles.push((
+                    i,
+                    image.level_bytes(features, role == MapRole::Normal),
+                    true,
+                ));
             }
         }
         // Toutes les images comptent, même celles d'un autre : les niveaux voulus en dépendent.
-        let count = self.data.images.iter();
-        let count = count.map(|i| i.level_bytes(features, false).len()).max();
+        let behind = |i: usize| usize::from(self.fineness.behind.get(i).copied().unwrap_or(0));
+        let count = self.data.images.iter().enumerate();
+        let count = count
+            .map(|(i, d)| d.level_bytes(features, false).len() + behind(i))
+            .max();
         (0..count.unwrap_or(1))
             .map(|level| {
-                let bytes = roles.iter().map(|(levels, mapped)| {
+                let bytes = roles.iter().map(|(image, levels, mapped)| {
+                    let level = level.saturating_sub(behind(*image));
                     let bytes = levels.get(level).or(levels.last()).copied().unwrap_or(0);
                     // Un tiers de plus pour les images réduites.
                     if *mapped { bytes * 4 / 3 } else { bytes }
@@ -827,14 +893,15 @@ impl MapUses {
     }
 }
 
-/// Octets des textures `images` en mémoire vidéo, sur un GPU qui a ces `features`.
+/// Octets des textures `images` (rang dans le modèle, image) en mémoire vidéo, sur un GPU qui a ces
+/// `features`.
 pub(super) fn image_bytes<'a>(
-    images: impl IntoIterator<Item = &'a ImageData>,
+    images: impl IntoIterator<Item = (usize, &'a ImageData)>,
     uses: &MapUses,
     features: wgpu::Features,
 ) -> u64 {
     let mut total = 0;
-    for (i, image) in images.into_iter().enumerate() {
+    for (i, image) in images {
         let bytes = |role| image.upload(features, role == MapRole::Normal).data.len() as u64;
         let Some(&role) = uses.first.get(i) else {
             total += bytes(MapRole::Color);
@@ -1048,9 +1115,20 @@ impl RaySurfaces {
                 ..MaterialOverride::default()
             })
         });
+        // Une feuille bouge au vent et une découpe lit sa texture : dessinées entières.
+        let still = maps.nature == Nature::None && !see_through && !cut;
+        let cells = still.then(|| Cells::of(mesh)).flatten();
         GpuMesh {
             vertices,
             indices,
+            cells: cells.map(|(cells, indices)| {
+                let sorted = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.mesh_cells"),
+                    contents: bytemuck::cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+                (cells, sorted)
+            }),
             index_count: mesh.indices.len() as u32,
             material: mesh.material,
             skin: None,
@@ -1367,7 +1445,7 @@ impl Renderer3d {
         model: &ModelData,
         prep: ModelPrep,
     ) -> Result<ModelId, RenderError> {
-        self.upload_model(gpu, model, UploadKind::Normal(Some(prep)))
+        self.upload_model(gpu, model, UploadKind::Normal(Some(Box::new(prep))))
     }
 
     /// Jusqu'à [`Self::send_parcel`], les morceaux de [`Self::load_shard_model`] sont mis de côté
@@ -1432,7 +1510,7 @@ impl Renderer3d {
 
     /// Pièce d'un objet découpé qui ne changera plus (roue, caisse) : comme
     /// [`Self::load_dynamic_model`] ou [`Self::load_dynamic_model_like`], avec ses niveaux de
-    /// détail `lods`, que [`crate::build_lods`] calcule sur un autre fil.
+    /// détail, que [`PartDetail::new`] calcule sur un autre fil.
     ///
     /// # Errors
     /// Voir [`Self::load_dynamic_model_like`].
@@ -1440,10 +1518,10 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         model: &ModelData,
-        lods: Vec<LodLevel>,
+        detail: PartDetail,
         like: Option<ModelId>,
     ) -> Result<ModelId, RenderError> {
-        self.upload_model(gpu, model, UploadKind::Part(lods, like))
+        self.upload_model(gpu, model, UploadKind::Part(detail, like))
     }
 
     /// Chevelure ou barbe (phase 193) ; `slot` : ancienne chevelure qui ne sert plus, remplacée.
@@ -1481,14 +1559,16 @@ impl Renderer3d {
             _ => None,
         };
         let mut levels = Vec::new();
+        let mut shapes = Vec::new();
         let mut prep = None;
         let (slot, merged, mut ready, bounds) = match kind {
             UploadKind::Normal(ready) => {
-                prep = ready;
+                prep = ready.map(|p| *p);
                 (None, None, Vec::new(), None)
             }
-            UploadKind::Part(lods, _) => {
-                levels = lods;
+            UploadKind::Part(detail, _) => {
+                levels = detail.lods;
+                shapes = detail.shapes;
                 (None, None, Vec::new(), None)
             }
             UploadKind::Hair(lods, slot) => {
@@ -1527,8 +1607,12 @@ impl Renderer3d {
         }
         // Phase 94 : avec le streaming, un modèle qui ferait dépasser le budget n'est pas
         // envoyé tout de suite : il le sera quand une vue le demandera.
-        let full =
-            mesh_bytes(model) + image_bytes(&model.images, &MapUses::new(model), device.features());
+        let full = mesh_bytes(model)
+            + image_bytes(
+                model.images.iter().enumerate(),
+                &MapUses::new(model),
+                device.features(),
+            );
         let deferred = normal
             && self.streaming_on
             && self.residency.resident_bytes() + full > self.stream_budget;
@@ -1594,6 +1678,7 @@ impl Renderer3d {
         let floors = if normal {
             let ModelPrep {
                 lods,
+                shapes: outlines,
                 field,
                 floors,
                 cutout: cut,
@@ -1601,6 +1686,7 @@ impl Renderer3d {
             cutout = cut;
             self.lueur.add_model(id.0, model, field);
             levels = lods;
+            shapes = outlines;
             floors
         } else if merged.is_none() && !(shard && Floors::is_too_narrow(model)) {
             Floors::new(model)
@@ -1614,42 +1700,48 @@ impl Renderer3d {
             .flatten()
             .map(Arc::new);
         let surfaces = RaySurfaces::new(model);
-        let lods: Vec<GpuLod> = levels
-            .into_iter()
-            .map(|level| GpuLod {
-                meshes: level
-                    .meshes
-                    .iter()
-                    .map(|mesh| {
-                        let init = |label: &str, contents: &[u8], usage| {
-                            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                                label: Some(label),
-                                contents,
-                                usage,
-                            })
-                        };
-                        let buffers = (
-                            init(
-                                "se_render.lod_vertices",
-                                bytemuck::cast_slice(&mesh.vertices),
-                                wgpu::BufferUsages::VERTEX,
-                            ),
-                            init(
-                                "se_render.lod_indices",
-                                bytemuck::cast_slice(&mesh.indices),
-                                wgpu::BufferUsages::INDEX,
-                            ),
-                        );
-                        GpuMesh {
-                            skin: skin_buffer(device, &mesh.skin, 0),
-                            morph: self.morph_group(device, mesh, &morph_names),
-                            ..surfaces.mesh(device, model, mesh, spans(buffers))
-                        }
-                    })
-                    .collect(),
-                error: level.error,
-            })
+        let simpler = |mesh: &MeshData| {
+            let init = |label: &str, contents: &[u8], usage| {
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some(label),
+                    contents,
+                    usage,
+                })
+            };
+            let buffers = (
+                init(
+                    "se_render.lod_vertices",
+                    bytemuck::cast_slice(&mesh.vertices),
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                init(
+                    "se_render.lod_indices",
+                    bytemuck::cast_slice(&mesh.indices),
+                    wgpu::BufferUsages::INDEX,
+                ),
+            );
+            GpuMesh {
+                skin: skin_buffer(device, &mesh.skin, 0),
+                morph: self.morph_group(device, mesh, &morph_names),
+                ..surfaces.mesh(device, model, mesh, spans(buffers))
+            }
+        };
+        // Une matière découpée garde sa texture : ses maillages accompagnent chaque forme.
+        let cut: Vec<&MeshData> = (model.meshes.iter())
+            .filter(|m| !m.indices.is_empty())
+            .filter(|m| !is_solid(model, m) && !maps_of(model, m).see_through())
             .collect();
+        let sent = |levels: Vec<LodLevel>, others: &[&MeshData]| -> Vec<GpuLod> {
+            (levels.iter())
+                .map(|level| GpuLod {
+                    meshes: (level.meshes.iter().chain(others.iter().copied()))
+                        .map(simpler)
+                        .collect(),
+                    error: level.error,
+                })
+                .collect()
+        };
+        let (lods, shapes) = (sent(levels, &[]), sent(shapes, &cut));
         let bounds = bounds
             .or_else(|| model.bounds())
             .unwrap_or((Vec3::ZERO, Vec3::ZERO));
@@ -1677,6 +1769,7 @@ impl Renderer3d {
             bends: merged.is_none() && meshes.iter().any(|m| m.bend.is_some()),
             meshes,
             lods,
+            shapes,
             live: false,
             hlod_source,
             radius: (bounds.1 - bounds.0).length() * 0.5,
@@ -1699,7 +1792,7 @@ impl Renderer3d {
                     self.ranks_dirty = true;
                     self.track_model(device.features(), model, !deferred);
                 } else {
-                    self.track_pinned(device.features(), model);
+                    self.track_pinned(device.features(), model, like.is_some());
                 }
             }
         }
@@ -1747,6 +1840,7 @@ impl Renderer3d {
         // Les niveaux de détail et la version fusionnée au loin garderaient l'ancienne forme.
         model.live = true;
         model.lods.clear();
+        model.shapes.clear();
         model.hlod_source = None;
         model.floors = None;
         model.cutout = None;
@@ -1757,7 +1851,9 @@ impl Renderer3d {
             rt.tracer.remove_mesh((id.0, mesh));
             rt.tracer.set_meshes(CUTOUT_RAY_KEY | id.0, &[]);
         }
-        Some(&model.meshes.get(mesh)?.vertices.buffer)
+        let mesh = model.meshes.get_mut(mesh)?;
+        mesh.cells = None;
+        Some(&mesh.vertices.buffer)
     }
 
     /// Remplace les sommets du maillage `mesh` du modèle `id` (même nombre de sommets).
@@ -1808,6 +1904,10 @@ impl Renderer3d {
         if let Some(model) = self.models.get_mut(id.0 as usize) {
             model.revision = model.revision.wrapping_add(1);
             model.reshaped = true;
+            if let Some(mesh) = model.meshes.get_mut(mesh) {
+                mesh.cells = None;
+            }
+            model.shapes.clear();
             model.cutout = None;
         }
         if let Some(rt) = self.rt.as_mut() {

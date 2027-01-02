@@ -8,8 +8,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
-    OffscreenRenderer, PostSettings, Quality, ReflectionProbe,
+    AntiAliasing, Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData,
+    ModelInstance, OffscreenRenderer, PostSettings, Quality, ReflectionProbe,
 };
 
 const SIZE: u32 = 256;
@@ -125,4 +125,150 @@ fn the_default_probe_stays_above_a_hilly_ground() {
     );
     assert!(wrong > 3.0, "l'essai ne montre plus le défaut : {wrong}");
     assert!(gap < 0.5, "la sonde posée d'office est mal placée : {gap}");
+}
+
+/// Les faces d'une sonde sont des images en miroir : prises sans précaution, elles éclairaient chaque
+/// surface par derrière, et un sol en plein soleil était noir dans le chrome.
+#[test]
+fn a_sunlit_floor_stays_sunlit_in_a_mirror() {
+    let Some(mut r) = renderer() else { return };
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.5, 0.5, 0.5, 1.0]))
+        .unwrap();
+    let ball = r.load_model(&ModelData::sphere(1.0, [1.0; 4])).unwrap();
+    let chrome = MaterialOverride {
+        metallic: 1.0,
+        roughness: 0.05,
+        base_color: [1.0; 4],
+        ..MaterialOverride::default()
+    };
+    let instances = [
+        ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::NEG_Y) * Mat4::from_scale(Vec3::new(80.0, 2.0, 80.0)),
+        ),
+        ModelInstance {
+            material: Some(chrome),
+            ..ModelInstance::new(
+                ball,
+                Mat4::from_translation(Vec3::new(3.0, 1.5, 0.0))
+                    * Mat4::from_scale(Vec3::splat(2.0)),
+            )
+        },
+    ];
+    let mut post = PostSettings::preset(Quality::Medium);
+    post.exposure.auto = false;
+    post.anti_aliasing = AntiAliasing::None;
+    post.lueur.enabled = false;
+    post.ssr.enabled = false;
+    post.ssao.enabled = false;
+    let at = Vec3::new(3.0, 1.5, 0.0);
+    let frame = Frame3d {
+        post,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        light: DirectionalLight {
+            direction: Vec3::new(0.2, -1.0, -0.1),
+            color: Vec3::ONE,
+            intensity: 1.0,
+            ambient: Vec3::splat(0.02),
+            shadows: false,
+        },
+        reflection_probe: Some(ReflectionProbe {
+            position: Vec3::new(0.0, 2.0, 0.0),
+        }),
+        ..Frame3d::new(Camera3d::look_at(at + Vec3::Z * 5.0, at), &instances)
+    };
+    let image = r.render_3d(&frame).unwrap();
+    let green = |x: u32, y: u32| f32::from(image.rgba()[((y * SIZE + x) * 4 + 1) as usize]);
+    // Sous le milieu de la boule, le sol reflété ; en bas de l'image, le sol lui-même.
+    let (mirrored, floor) = (green(SIZE / 2, SIZE / 2 + 20), green(8, SIZE - 8));
+    assert!(floor > 60.0, "sol mal éclairé : {floor}");
+    assert!(
+        mirrored > 0.8 * floor,
+        "sol au soleil : {floor}, dans le chrome : {mirrored}"
+    );
+}
+
+/// Une sonde lue comme si tout était très loin montrait au pied d'un mur la fenêtre vue du milieu de
+/// la pièce.
+#[test]
+fn a_floor_reflects_what_is_really_in_front_of_it() {
+    let Some(mut r) = renderer() else { return };
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.02, 0.02, 0.02, 1.0]))
+        .unwrap();
+    let block = |at: [f32; 3], size: [f32; 3], material: MaterialOverride| ModelInstance {
+        material: Some(material),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::from(at)) * Mat4::from_scale(Vec3::from(size)),
+        )
+    };
+    let dark = MaterialOverride {
+        base_color: [0.02, 0.02, 0.02, 1.0],
+        roughness: 1.0,
+        ..MaterialOverride::default()
+    };
+    let shiny = |roughness: f32| MaterialOverride {
+        base_color: [1.0; 4],
+        metallic: 1.0,
+        roughness,
+        ..MaterialOverride::default()
+    };
+    let window = MaterialOverride {
+        emissive: [2.0; 3],
+        ..dark
+    };
+    let room = |roughness: f32| {
+        [
+            block([0.0, -0.1, 0.0], [8.0, 0.2, 8.0], shiny(roughness)),
+            block([0.0, 2.0, -4.1], [8.0, 4.0, 0.2], dark),
+            block([0.0, 2.4, -3.99], [3.0, 0.8, 0.04], window),
+        ]
+    };
+    let mut post = PostSettings::preset(Quality::Medium);
+    post.exposure.auto = false;
+    post.anti_aliasing = AntiAliasing::None;
+    post.lueur.enabled = false;
+    post.ssr.enabled = false;
+    post.bloom.enabled = false;
+    let eye = Vec3::new(0.0, 1.5, 3.0);
+    let camera = Camera3d::look_at(eye, Vec3::new(0.0, 0.3, -1.5));
+    // Un sol satiné étale son reflet : un peu de la fenêtre arrive jusqu'au mur, jamais la fenêtre
+    // entière.
+    for (roughness, least, most) in [(0.03, 150.0, 0.25), (0.4, 100.0, 0.55)] {
+        let instances = room(roughness);
+        let frame = Frame3d {
+            post: post.clone(),
+            clear_color: [0.0, 0.0, 0.0, 1.0],
+            light: DirectionalLight {
+                intensity: 0.0,
+                ambient: Vec3::ZERO,
+                ..DirectionalLight::default()
+            },
+            reflection_probe: Some(ReflectionProbe {
+                position: Vec3::new(0.0, 1.5, 0.0),
+            }),
+            ..Frame3d::new(camera, &instances)
+        };
+        let image = r.render_3d(&frame).unwrap();
+        let forward = (camera.target - camera.position).normalize();
+        let up = Vec3::X.cross(forward);
+        let scale = 0.5 * SIZE as f32 / (0.5 * camera.fov_y).tan();
+        // Luminosité du sol à la distance `z`, au milieu de l'image.
+        let floor = |z: f32| {
+            let to = Vec3::new(0.0, 0.0, z) - eye;
+            let y = 0.5 * SIZE as f32 - scale * to.dot(up) / to.dot(forward);
+            f32::from(image.rgba()[((y as u32 * SIZE + SIZE / 2) * 4 + 1) as usize])
+        };
+        let (foot, facing) = (floor(-3.5), floor(0.31));
+        assert!(
+            facing > least,
+            "rugosité {roughness}, la fenêtre manque dans le reflet : {facing}"
+        );
+        assert!(
+            foot < most * facing,
+            "rugosité {roughness}, le pied du mur reflète la fenêtre : {foot} pour {facing}"
+        );
+    }
 }

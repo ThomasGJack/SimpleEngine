@@ -96,6 +96,26 @@ impl Renderer3d {
             self.follow_level(gpu, frame, &settings, wanted, out_size)
         };
         apply_level(&mut settings, budget_level);
+        // Décor fixe déjà éclairé : ni sondes, ni Lueur. Son champ de distance reste s'il fait les
+        // ombres de lampes sans carte d'ombre.
+        let traced = self.rt.is_some() && settings.ray_tracing.wants_hybrid();
+        let traced = traced || settings.ray_tracing.wants_path_tracing();
+        self.groups_dirty |= self.baked.choose(gpu, frame, &settings, traced);
+        let mut field_only = false;
+        if self.baked.status.active {
+            settings.gi.enabled = false;
+            let m = &settings.myriade;
+            let maps = m.shadow_maps.min(MAX_SHADOWED_POINT_LIGHTS as u32) as usize;
+            let shadowed = frame.point_lights.iter().filter(|l| l.shadows).count();
+            field_only = settings.lueur.enabled
+                && m.enabled
+                && m.shadow_rays > 0
+                && (shadowed > maps || !settings.shadows.enabled);
+            settings.lueur.enabled = field_only;
+        }
+        if !self.borrows_light {
+            self.lueur.set_field_only(field_only);
+        }
         self.loading_frame = self.prepared_msaa.is_none() || self.warming || !frame.continuous;
         self.keep_ready_source(gpu, frame, &mut settings);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
@@ -715,7 +735,7 @@ impl Renderer3d {
             frame,
             (&order, keys, spheres, list.moved.as_deref()),
             (&settings, &plan, crowd_shadows),
-            (&cull_views, occlusion_on.then_some(focal)),
+            (cull_views, occlusion_on.then_some(focal)),
         );
         // Phase 94 : modèles en mémoire vidéo sous budget (avant les passes de dessin).
         if settings.streaming.enabled {
@@ -736,7 +756,11 @@ impl Renderer3d {
         }
         self.flesh.record(gpu, encoder, &self.joints, &self.models);
         // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
-        Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
+        Self::apply_reused_shadows(&mut plan, &culled.kept, &mut views);
+        let pieces: Vec<_> = (culled.kept.pieces.iter())
+            .map(|p| (p.slot, p.view_proj.to_cols_array_2d()))
+            .collect();
+        write_slots(&gpu.queue, &self.shadow_buffer, &pieces);
         write_slots(&gpu.queue, &self.view_buffer, &views);
         gpu.queue
             .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
@@ -926,6 +950,8 @@ impl Renderer3d {
             let reuse = alone.then(|| Reuse {
                 most,
                 longest,
+                still: !objects && !turns,
+                objects: frame.instances.len(),
                 light: sun.extend(frame.light.ambient.length()) + lamps.sum::<Vec4>(),
             });
             if frame.sky.is_none() {

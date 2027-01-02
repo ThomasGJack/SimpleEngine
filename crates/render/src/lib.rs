@@ -109,9 +109,9 @@ pub use three::{
     MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps,
     MaterialOverride, MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelMemory, ModelPrep,
     MoonLook, MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, Nature, NatureRenderer, NodeData,
-    NprStyle, OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, PartView, ParticleParams,
-    ParticleSystem, PlanetBelow, PlanetPoint, PointLight, PostSettings, ProbeGrid, Quality,
-    ROPE_LAY, RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Relief,
+    NprStyle, OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, PartDetail, PartView,
+    ParticleParams, ParticleSystem, PlanetBelow, PlanetPoint, PointLight, PostSettings, ProbeGrid,
+    Quality, ROPE_LAY, RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Relief,
     Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, SeaView, ShaderId, ShadingModel,
     ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr,
     StereoEye, StyleMode, StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind,
@@ -126,6 +126,10 @@ pub use three::{
     CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS, IMPOSTOR_ANGLES,
     IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance, impostor_fade, joint_names,
     look_slot_of, pack_look_color, quantize_time, select_level,
+};
+pub use three::{
+    BakeProgress, BakeRequest, BakeSettings, BakeStats, BakedLight, BakedLightFileError,
+    BakedStatus, Baker, LampKey, LightKey, Solids,
 };
 pub use three::{
     BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,

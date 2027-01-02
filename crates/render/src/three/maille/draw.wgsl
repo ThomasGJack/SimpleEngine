@@ -29,12 +29,16 @@ fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     }
     let bias = max(0.0025 * (1.0 - n_dot_l), 0.0006);
     let texel = scene.shadow.x;
-    let last = i32(scene.shadow.w);
+    // Couche, et carré de la carte où commence la cascade (`shadow_pages`).
+    let place = i32(scene.shadow.w);
+    let last = place & 7;
+    let turn = vec2<f32>(f32((place >> 3u) & 127), f32(place >> 10u)) * 64.0 * texel;
     var lit = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let offset = vec2<f32>(f32(x), f32(y)) * texel;
-            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, last, ndc.z - bias);
+            let at = clamp(uv + offset, vec2<f32>(0.5 * texel), vec2<f32>(1.0 - 0.5 * texel)) + turn;
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, at, last, ndc.z - bias);
         }
     }
     return lit / 9.0;
@@ -52,6 +56,9 @@ fn lueur_share(p: vec3<f32>) -> f32 {
 
 // Lumière indirecte : Lueur (même lecture que le shader PBR), sinon ambiante simple.
 fn indirect(n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if baked_on() {
+        return baked_received(world, n).rgb / PI;
+    }
     let flat_ambient = params.ambient.rgb * (0.75 + 0.25 * n.y);
     if (lueur.frame.y & 1u) == 0u {
         return flat_ambient;

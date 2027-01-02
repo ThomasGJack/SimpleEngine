@@ -41,8 +41,10 @@ fn sun_depths(p: vec3<f32>, spread: f32, pixel: vec2<f32>) -> vec4<f32> {
     let c = vec2<f32>(cos(turn), sin(turn)) * around;
     var out = vec4<f32>(-1.0);
     let steps = array<vec2<f32>, 4>(c, vec2<f32>(-c.y, c.x), -c, vec2<f32>(c.y, -c.x));
+    let wrap = i32(size.x);
+    let corner = sun_map_turn(index, wrap);
     for (var k = 0; k < 4; k++) {
-        let at = clamp(vec2<i32>(uv * size + steps[k]), vec2<i32>(0), vec2<i32>(size) - 1);
+        let at = sun_map_texel(vec2<i32>(floor(uv * size + steps[k])), corner, wrap);
         // Dans une carte grossière, l'épaisseur n'est sûre qu'à un texel près : au loin, la lumière
         // qui traverse s'efface d'elle-même.
         out[k] = max((q.z - textureLoad(shadow_map, at, layer, 0)) * range, 0.0) + 1.5 * lights.cascade_texel[index];

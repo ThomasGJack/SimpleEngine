@@ -88,6 +88,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sepak` | Archive d'assets pour la distribution | Zip |
 | `.semeta` | Fiche d'un asset, à côté de lui : identifiant stable, anciens chemins, réglages d'import | TOML |
 | `.semanifest` | Liste des assets + hash pour le streaming | JSON |
+| `.selight` | Lumière précalculée du décor fixe : soleil et lampes du calcul, réglages (+ `.selight.bin` : valeurs compressées) | TOML |
 | `.seserver` | Config serveur (port, slots, tick, `respawn_mode`, `[brain_learning]`) | TOML |
 | `.sesprite` / `.seanim` / `.sepalette` | Pixel art : sprite éditable, animations, palette | JSON |
 | `.seui` | Écran d'UI en jeu (menus, HUD, superpositions) | JSON |

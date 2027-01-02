@@ -42,12 +42,14 @@ use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period, image_time};
+use crate::three::cells::Cells;
 use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
 };
+use crate::three::fineness::Fineness;
 use crate::three::grains::{
     GrainFrame, GrainMatter, GrainPool, GrainRenderer, GrainRoom, GrainView,
 };
@@ -59,10 +61,10 @@ use crate::three::lighting::{
     PointLight, ProbeGrid, ReflectionProbe,
 };
 use crate::three::lights_gpu::{
-    COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture,
-    LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, POINT_SHADOWS, PointLightRaw, SH_FORMAT, SLOT_STRIDE,
-    SUN_SHADOWS, SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot,
-    point_shadow_slot, slot_buffer, write_slots,
+    ALL_SHADOW_SLOTS, COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK,
+    GiCapture, LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, POINT_SHADOWS, PointLightRaw, SH_FORMAT,
+    SLOT_STRIDE, SUN_SHADOWS, SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline,
+    gi_view_slot, piece_slot, point_shadow_slot, slot_buffer, write_slots,
 };
 use crate::three::living::{LivingLook, Nature};
 use crate::three::lueur::{
@@ -73,6 +75,7 @@ use crate::three::material::{
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 use crate::three::rubble::{RubbleFrame, RubblePool, RubbleRenderer, RubbleRoom, RubbleView};
+use crate::three::silhouette::{is_solid, silhouettes};
 use crate::three::simplify::{LodBuild, LodLevel, build_lods};
 use crate::three::swarm::SwarmRenderer;
 use crate::three::volume::VolumeSystem;
@@ -112,6 +115,7 @@ use crate::three::residency::{
 use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
+use crate::three::shadow_pages::{Caster, PAGE, PageMap, PageStep, PageWindow, PageWork, Redraw};
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
 use crate::three::vault::{SkyGroups, Vault, VaultInput};
 use crate::three::wind_map::{WindBuffer, WindMap};
@@ -130,7 +134,7 @@ use lights::*;
 use materials::*;
 pub(crate) use materials::{noted_source, pbr_source};
 use model::*;
-pub use model::{MAX_MORPH_TARGETS, ModelPrep};
+pub use model::{MAX_MORPH_TARGETS, ModelPrep, PartDetail};
 pub(crate) use model::{MaterialUniform, upload_rgba_format};
 pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
@@ -238,6 +242,8 @@ pub struct Renderer3d {
     /// Teinte du soleil derrière les objets transparents (1×1 : aucun, ou ombres par rayons).
     sun_tint: TintArray,
     sun_tint_pipelines: [RenderPipeline; 2],
+    /// Vident un morceau de carte, d'ombre puis de teinte, avant de le redessiner.
+    shadow_wipes: [RenderPipeline; 2],
     /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
@@ -247,6 +253,8 @@ pub struct Renderer3d {
     /// Phase 194 : pluie et gerbes.
     rain: RainRenderer,
     sh_view: wgpu::TextureView,
+    /// Lumière précalculée du décor.
+    baked: crate::three::baked::BakedGpu,
     _sh_texture: wgpu::Texture,
     env: Option<EnvCube>,
     dummy_cube: wgpu::TextureView,
@@ -359,7 +367,7 @@ pub struct Renderer3d {
     warned_instances: bool,
     /// Phase 95 : cartes d'ombre gardées d'une image à l'autre.
     shadow_cache: ShadowCache,
-    /// Phase 95 : centres des cascades lointaines stabilisées.
+    /// Ce que les cascades de cette image suivent en plus de la caméra.
     cascade_anchors: CascadeAnchors,
     /// Phase 95 : lumière (position, portée) de chaque emplacement d'ombre ponctuelle à
     /// l'image précédente (une lumière garde son emplacement, donc son cache).
@@ -589,6 +597,12 @@ impl Renderer3d {
     #[must_use]
     pub fn lueur_stats(&self) -> &LueurStats {
         self.lueur.stats()
+    }
+
+    /// Ce que la dernière image a fait de la lumière précalculée, et pourquoi.
+    #[must_use]
+    pub fn baked_status(&self) -> &crate::three::BakedStatus {
+        &self.baked.status
     }
 
     /// Phase 70 : champ de distance calculé au chargement d'un modèle (`None` : modèle

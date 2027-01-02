@@ -80,7 +80,7 @@ type Visible = Or<(
         With<se_audio::MusicTrigger>,
         With<se_ecs::ScatterField>,
         With<se_ecs::Flock>,
-        With<se_ecs::ReflectionProbe>,
+        Or<(With<se_ecs::ReflectionProbe>, With<se_ecs::BakedLighting>)>,
         With<se_ecs::LiquidFlow>,
         With<se_ecs::RenderSettings>,
         With<se_ecs::RenderStyle>,

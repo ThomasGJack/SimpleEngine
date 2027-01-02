@@ -978,14 +978,37 @@ fn kept_light(at: vec3<f32>) -> vec4<f32> {
         let part = mix(1.0 - share, share, vec2<f32>(step));
         sum += vec4<f32>(there.rgb, 1.0) * part.x * part.y * f32(there.a > 0.5 * (1.0 + UNDER_WATER));
     }
-    return select(vec4<f32>(0.0), vec4<f32>(sum.rgb / max(sum.a, 1e-4), 1.0), sum.a > 0.25);
+    // Au bord, la gigue de la caméra découvre un point : il prend la couleur du liquide à moins de
+    // deux pixels.
+    if sum.a < 0.05 {
+        for (var i = 0; i < 16; i++) {
+            let step = vec2<i32>(i & 3, i >> 2u) - 1;
+            let there = textureLoad(last_image, clamp(corner + step, vec2<i32>(0), vec2<i32>(size) - 1), 0);
+            sum += vec4<f32>(there.rgb, 1.0) * f32(there.a > 0.5 * (1.0 + UNDER_WATER));
+        }
+    }
+    return select(vec4<f32>(0.0), vec4<f32>(sum.rgb / max(sum.a, 1e-4), 1.0), sum.a > 0.0);
+}
+
+// Liquide arrêté quand rien ne bouge : toute sa couleur vient de l'image gardée. Un point que la
+// gigue découvre loin de tout liquide déjà vu attend la prochaine image complète.
+@fragment
+fn fs_kept(in: WaterOut) -> LiquidOut {
+    let kept = kept_light(in.world);
+    if kept.a < 0.5 {
+        discard;
+    }
+    var same: LiquidOut;
+    same.color = vec4<f32>(kept.rgb, UNDER_WATER);
+    same.normal = vec4<f32>(normalize(in.normal), 2.0);
+    return same;
 }
 
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {
     let pixel = length(fwidth(in.world.xz));
     var n = normalize(in.normal);
-    if liquid.center.w > 1.5 && liquid.wakes[4].x > 0.5 && dot(n, nature.camera.xyz - in.world) >= 0.0 {
+    if liquid.center.w > 1.5 && liquid.wakes[4].x > 0.5 {
         let kept = kept_light(in.world);
         if kept.a > 0.0 {
             var same: LiquidOut;

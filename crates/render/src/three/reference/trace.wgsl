@@ -636,7 +636,7 @@ fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec
             p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
         }
     }
-    if !p.front && (mesh.w & 8u) != 0u {
+    if (!p.front || (HAS_METER && lamps_hidden)) && (mesh.w & 8u) != 0u {
         p.emission = vec3<f32>(0.0);
     }
     p.metallic = clamp(s.metallic, 0.0, 1.0);
@@ -1620,6 +1620,11 @@ var<private> found: Found;
 var<private> start_bounce: u32;
 var<private> start_pdf: f32;
 var<private> start_normal: vec3<f32>;
+// Rugosité minimale des reflets de sources ponctuelles dès le départ (voir CAUSTIC_ROUGHNESS).
+var<private> start_floor: f32;
+// Les surfaces des lampes n'éclairent pas : ce que le jeu calcule en direct n'est pas mesuré. Cesse à
+// la première surface touchée, dont les rebonds comptent toutes les lampes.
+var<private> lamps_hidden: bool;
 
 fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var origin = origin_in;
@@ -1634,7 +1639,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var bounce = start_bounce;
     var crossings = 0u;
     // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
-    var floor_roughness = 0.0;
+    var floor_roughness = select(0.0, start_floor, HAS_METER);
     // Longueur d'onde du chemin (µm), tirée au premier verre qui sépare les couleurs.
     var wave = 0.0;
     let max_bounces = params.scene.x;
@@ -1746,6 +1751,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             let facing = dot(s.normal, v);
             if facing < 1e-3 {
                 s.normal = normalize(s.normal + v * (1e-3 - facing));
+            }
+            if HAS_METER && !is_glass(s) && s.alpha >= 1.0 {
+                lamps_hidden = false;
             }
             let veil = skip_alpha && !first.seen && !is_glass(s) && (instances[hit.instance].mesh.w & 17u) == 1u;
             if HAS_CLEAR && (veil || (s.alpha < 1.0 && rand() >= s.alpha)) {
@@ -2267,11 +2275,49 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Phase 186 — luxmètre et luminancemètre. `accum_in` : une colonne par mesure, lignes :
 // position et sorte (0 : lumière reçue, 1 : lumière renvoyée vers l'œil, 2 et 3 : place et normale
-// de ce que l'œil voit dans cette direction), normale, œil.
+// de ce que l'œil voit dans cette direction, 4 : lumière indirecte reçue, 5 : alentours), normale, œil.
 // Chaque mesure remplit un carré de `METER_TILE` texels, tous indépendants : leur dispersion donne
 // l'incertitude. Lumière reçue : éclairement / π.
 const METER_TILE: u32 = 32u;
 const METER_ROW: u32 = 64u;
+
+// Lumière indirecte reçue en `at` par une surface de normale `n`, divisée par π : ciel, surfaces
+// lumineuses et rebonds, sans ce que le jeu calcule lui-même (soleil et lampes en direct).
+fn light_bounced(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var s: Point;
+    s.position = at;
+    s.normal = n;
+    s.geometric = n;
+    sensing = true;
+    lamps_hidden = true;
+    var sum = direct_emitters(s, n, brdf_view(vec3<f32>(1.0), 0.0, 1.0, 1.0));
+    sensing = false;
+    let l = cosine_direction(n, vec2<f32>(rand(), rand()));
+    start_bounce = 1u;
+    start_pdf = max(dot(n, l), 1e-6) / PI;
+    start_normal = n;
+    start_floor = CAUSTIC_ROUGHNESS;
+    sum += path(leave(at, n), l) / water_dims(at);
+    return sum;
+}
+
+// Ce qui entoure `at` du côté de `n`, par un rayon tiré dans un cône de 30° : x, 1 si le rayon voit
+// le dedans d'un objet fermé (le point est enfoui) ; y, puissance huitième de la distance libre le
+// long de `n`, en part de METER_REACH : sa moyenne retient les rayons les plus longs.
+const METER_REACH: f32 = 60.0;
+fn surroundings(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let z = 1.0 - rand() * 0.134;
+    let phi = 2.0 * PI * rand();
+    let r = sqrt(max(1.0 - z * z, 0.0));
+    let dir = normalize(basis(n) * vec3<f32>(r * cos(phi), r * sin(phi), z));
+    let hit = trace_ray(leave(at, n), dir, METER_REACH, MASK_OPAQUE);
+    if !hit.found {
+        return vec3<f32>(0.0, 1.0, 0.0);
+    }
+    let s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
+    let inside = !s.front && (instances[hit.instance].mesh.w & 64u) == 0u;
+    return vec3<f32>(select(0.0, 1.0, inside), pow(hit.t * z / METER_REACH, 8.0), 0.0);
+}
 
 // Lumière reçue en `at` par une surface de normale `n`, divisée par π.
 fn light_received(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
@@ -2324,7 +2370,11 @@ fn cs_meter(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var i = 0u; i < count; i++) {
         seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
         var c: vec3<f32>;
-        if at.w > 1.5 {
+        if at.w > 4.5 {
+            c = surroundings(at.xyz, facing.xyz);
+        } else if at.w > 3.5 {
+            c = light_bounced(at.xyz, facing.xyz);
+        } else if at.w > 1.5 {
             c = aimed(eye, at.xyz, at.w > 2.5);
         } else if at.w > 0.5 {
             start_bounce = 0u;

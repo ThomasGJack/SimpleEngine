@@ -13,6 +13,9 @@ use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
 
+use super::lighting::MAX_CASCADES;
+use super::shadow_pages::PageMap;
+
 /// Ce qu'une carte d'ombre demande à cette image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ShadowRequest {
@@ -100,6 +103,8 @@ pub(crate) struct CacheCounts {
 pub(crate) struct ShadowCache {
     entries: HashMap<u32, Entry>,
     frame: u64,
+    /// Cascades du soleil, gardées carré par carré.
+    pub sun: [Option<PageMap>; MAX_CASCADES],
     /// Bilan de la dernière image.
     pub counts: CacheCounts,
 }
@@ -112,6 +117,12 @@ impl ShadowCache {
     /// Oublie toutes les cartes (textures recréées, réglages changés, image hors jeu).
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.sun = Default::default();
+    }
+
+    /// Numéro de l'image en cours.
+    pub fn frame(&self) -> u64 {
+        self.frame
     }
 
     /// Décide, pour chaque demande, s'il faut redessiner la carte ou garder l'ancienne.
