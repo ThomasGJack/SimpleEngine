@@ -301,7 +301,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Un objet rendu à moitié transparent par sa teinte montre ce qui est derrière lui.** Il perçait un trou couleur de ciel dans le décor. Son ombre s'éclaircit avec lui, et une feuille qui s'efface garde sa forme.
-- **Le métal ne retire plus un centième de la lumière de ce qu'il cache.**
+- **Le métal ne retire plus un centième de la lumière de ce qu'il cache,** et ne brille plus 0,8 % de trop devant un fond noir.
 - **L'ombre par rayons des feuillages a la même forme que les feuilles à l'écran,** même quand le modèle déplace son image ou efface ses feuilles par la couleur des sommets.
 - **Une corde écrasée en tas ne garde plus une tension impossible.** Un brin coincé pouvait rester tendu à dix fois ce que la corde supporte, sans que rien ne tire dessus.
 - **Changements gardés à l'arrêt du jeu : ils donnent la même scène que sans jouer.** Des milliers de suites de gestes au hasard, faites pendant une partie puis gardées, sont comparées aux mêmes gestes faites au calme. Une douzaine de défauts sont corrigés : objets qui échangent leurs places dans un groupe, objet rangé dans un groupe créé pendant le jeu (tout était alors refusé), objet détaché, tourné ou déplacé juste après avoir changé de parent, objet qui restait après la suppression de son ancien groupe.
