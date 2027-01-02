@@ -323,6 +323,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["search_assets"]),
     },
     EditorAction {
+        label: "Montrer ce que le moteur dessine",
+        place: "vue 3D, Affichage",
+        mcp: tools(&["culling_show"]),
+    },
+    EditorAction {
+        label: "Figer la caméra du jeu",
+        place: "vue 3D, légende de « Ce que le moteur dessine »",
+        mcp: tools(&["culling_show"]),
+    },
+    EditorAction {
+        label: "Figer la vue d'ici",
+        place: "vue 3D, légende de « Ce que le moteur dessine »",
+        mcp: tools(&["culling_show"]),
+    },
+    EditorAction {
+        label: "Suivre la caméra du jeu",
+        place: "vue 3D, légende de « Ce que le moteur dessine »",
+        mcp: tools(&["culling_show"]),
+    },
+    EditorAction {
+        label: "Fermer la légende du tri",
+        place: "vue 3D, légende de « Ce que le moteur dessine »",
+        mcp: tools(&["culling_show"]),
+    },
+    EditorAction {
         label: "Capture d'écran",
         place: "vue de la scène et du jeu, Affichage, raccourci (F12)",
         mcp: tools(&["capture_view"]),
@@ -712,6 +737,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(libellé calculé) Jouer / Reprendre",
         place: "barre d'outils",
         mcp: tools(&["run"]),
+    },
+    EditorAction {
+        label: "Où lancer le jeu",
+        place: "barre d'outils, à côté de Jouer : dans la scène, à côté, dans sa fenêtre",
+        mcp: tools(&["set_game_view"]),
+    },
+    EditorAction {
+        label: "Garder",
+        place: "fin de partie, « Garder tes changements ? »",
+        mcp: tools(&["keep_play_changes", "list_play_changes"]),
+    },
+    EditorAction {
+        label: "Tout abandonner",
+        place: "fin de partie, « Garder tes changements ? »",
+        mcp: tools(&["discard_play_changes"]),
     },
     EditorAction {
         label: "Pause",

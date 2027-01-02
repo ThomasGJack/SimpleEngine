@@ -2,6 +2,7 @@
 //! et caméra 2D. Scène 3D (phase 108) : même rendu que le jeu, avec une caméra libre.
 
 use client::hud::{Hud, visible_labels};
+use client::sort_view::SortView;
 use client::view::{SceneTextures, collect_sprites_with, load_image};
 use client::view3d::{SceneModels, has_3d};
 use client::view3d_texture::{Boxes, ModelBox, TextureTarget, render_texture};
@@ -77,15 +78,33 @@ pub struct Viewport {
     /// Phase 113 : point du monde d'où sont mesurés la caméra et les modèles de la dernière
     /// image 3D.
     pub origin: DVec3,
+    /// Tri d'une caméra montré à la place du jeu, vu par la caméra libre.
+    pub sort: Option<SortView>,
     /// Caméra qui suit le véhicule conduit depuis l'atelier (phase 166).
     pub chase: Option<Orbit>,
     /// Caméra de la dernière image 3D.
     pub camera3d: Camera3d,
+    /// La dernière image 3D était vue par la caméra du jeu.
+    shown_game: bool,
     /// Modèles de la dernière image 3D (sélection à la souris).
     pub last_models: Vec<(EntityId, ModelBox)>,
     /// Révision des modèles de `last_models`.
     models_revision: Option<u64>,
+    /// Vue du jeu en cours quand il n'est pas dans la scène ([`crate::play_place`]).
+    pub game: Option<Box<Viewport>>,
+    /// Taille voulue pour la vue du jeu, en pixels.
+    pub game_pixels: (u32, u32),
+    /// Finesse de la vue du jeu (1 : un pixel par point), pour l'éditeur sans carte graphique.
+    pub game_scale: f32,
+    /// Dernier dessin de la scène pendant que le jeu tourne ailleurs.
+    drawn_at: Option<std::time::Instant>,
+    /// La scène était à l'écran à la dernière image, et la souris dessus.
+    seen: Option<bool>,
 }
+
+/// Temps entre deux images de la scène pendant que le jeu tourne ailleurs, sauf sous la souris :
+/// le reste de l'ordinateur est pour le jeu.
+const SCENE_PACE: std::time::Duration = std::time::Duration::from_millis(33);
 
 impl Viewport {
     /// Viewport pour les images de `asset_root`.
@@ -113,10 +132,50 @@ impl Viewport {
             is_3d: false,
             orbit: None,
             origin: DVec3::ZERO,
+            sort: None,
             chase: None,
             camera3d: Camera3d::default(),
+            shown_game: false,
             last_models: Vec::new(),
             models_revision: None,
+            game: None,
+            game_pixels: (1280, 720),
+            game_scale: 1.0,
+            drawn_at: None,
+            seen: None,
+        }
+    }
+
+    /// La scène est à l'écran ; `busy` : la souris est dessus.
+    pub(crate) fn seen(&mut self, busy: bool) {
+        self.seen = Some(busy);
+    }
+
+    /// Faut-il redessiner la scène alors que le jeu tourne ailleurs ?
+    pub(crate) fn scene_due(&mut self) -> bool {
+        let due = match self.seen.take() {
+            // Cachée derrière un autre onglet.
+            None => self.drawn_at.is_none(),
+            Some(busy) => busy || self.drawn_at.is_none_or(|t| t.elapsed() >= SCENE_PACE),
+        };
+        if due {
+            self.drawn_at = Some(std::time::Instant::now());
+        }
+        due
+    }
+
+    /// La vue du jeu attend la partie suivante ; longtemps sans jouer, sa mémoire est rendue.
+    pub(crate) fn rest_game(&mut self, egui_renderer: &mut egui_wgpu::Renderer) {
+        const KEPT: std::time::Duration = std::time::Duration::from_secs(120);
+        if self.game.is_some() && self.drawn_at.is_none_or(|t| t.elapsed() > KEPT) {
+            self.drop_game(egui_renderer);
+        }
+    }
+
+    /// Retire la vue du jeu et libère sa texture.
+    pub(crate) fn drop_game(&mut self, egui_renderer: &mut egui_wgpu::Renderer) {
+        if let Some(id) = self.game.take().and_then(|game| game.texture_id) {
+            egui_renderer.free_texture(&id);
         }
     }
 
@@ -128,6 +187,11 @@ impl Viewport {
         next.egui_view = self.egui_view.take();
         next.texture_id = self.texture_id;
         next.generation = self.generation;
+        next.game_scale = self.game_scale;
+        next.game = self.game.take();
+        if let Some(game) = &mut next.game {
+            game.change_project(gpu, asset_root);
+        }
         *self = next;
     }
 
@@ -141,6 +205,8 @@ impl Viewport {
         next.camera3d = self.camera3d;
         next.origin = self.origin;
         next.orbit = self.orbit.take();
+        next.game_pixels = self.game_pixels;
+        next.game_scale = self.game_scale;
         *self = next;
     }
 
@@ -155,6 +221,12 @@ impl Viewport {
     #[must_use]
     pub fn render_profile(&self) -> Option<&se_render::RenderProfile> {
         self.three.as_ref().map(|three| three.renderer.profile())
+    }
+
+    /// Moteur 3D de la vue, si la scène est en 3D.
+    #[must_use]
+    pub fn renderer_3d(&self) -> Option<&Renderer3d> {
+        self.three.as_ref().map(|three| &*three.renderer)
     }
 
     /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
@@ -450,6 +522,18 @@ impl Viewport {
         game_camera: bool,
         game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
+        // La vue se promène d'abord depuis là où était la caméra à figer.
+        let watching = self.sort.is_some();
+        if let Some(sort) = &mut self.sort
+            && let Some((.., size)) = &self.target
+        {
+            sort.freeze(self.origin, self.camera3d, *size);
+            if self.shown_game {
+                self.orbit = Some(Orbit::from_camera(&self.camera3d, self.origin));
+            }
+        }
+        let game_camera = game_camera && !watching;
+        self.shown_game = game_camera;
         self.last_sprites.clear();
         let Some((_, view, size)) = &self.target else {
             return Ok(());
@@ -475,7 +559,7 @@ impl Viewport {
         }
         let alpha = engine.alpha();
         let orbit = &mut self.orbit;
-        let chase = self.chase;
+        let chase = self.chase.filter(|_| !watching);
         let eye = match chase {
             Some(chase) => Some(chase.eye()),
             None => orbit.as_ref().filter(|_| !game_camera).map(Orbit::eye),
@@ -488,6 +572,7 @@ impl Viewport {
                 encoder: &mut encoder,
                 view,
                 size: *size,
+                sort: self.sort.as_mut(),
                 known: self.models_revision,
             },
             &mut engine.world,
@@ -518,7 +603,7 @@ impl Viewport {
             .sprites(&labels, &mut loader, &camera, *size)
             .map_err(|e| format!("textes à l'écran : {e:#}"))?;
         // Phase 171 : écrans du jeu pendant la lecture.
-        if let Some(ui) = game_ui {
+        if let Some(ui) = game_ui.filter(|_| !watching) {
             hud.extend(
                 ui.sprites(&engine.world, &mut loader, &camera, *size)
                     .map_err(|e| format!("écrans du jeu : {e}"))?,
@@ -714,6 +799,11 @@ fn rotate(v: Vec2, angle: f32) -> Vec2 {
 
 impl Viewport {
     /// Couleur de fond (linéaire).
+    pub(crate) fn clear_color(&self) -> [f64; 4] {
+        self.sprites.clear_color
+    }
+
+    /// Couleur de fond.
     pub fn set_clear_color(&mut self, color: [f64; 4]) {
         self.sprites.clear_color = color;
     }

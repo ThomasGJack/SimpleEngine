@@ -958,10 +958,42 @@ struct Skin {
     steps_down: i32,
 };
 
+// Couleur de ce point d'un liquide arrêté dans l'image gardée (`last_image`, caméra dans `wakes`).
+// a : 0 s'il n'y était pas visible.
+fn kept_light(at: vec3<f32>) -> vec4<f32> {
+    let from_ = mat4x4<f32>(liquid.wakes[0], liquid.wakes[1], liquid.wakes[2], liquid.wakes[3]);
+    let clip = from_ * vec4<f32>(at, 1.0);
+    let size = vec2<f32>(textureDimensions(last_image));
+    let p = to_uv(clip) * size;
+    if clip.w <= 1e-4 || any(p < vec2<f32>(0.5)) || any(p > size - 0.5) {
+        return vec4<f32>(0.0);
+    }
+    let corner = vec2<i32>(floor(p - 0.5));
+    let share = p - 0.5 - vec2<f32>(corner);
+    // Les voisins d'un autre objet ne comptent pas : ni halo, ni bord qui bave.
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let step = vec2<i32>(i & 1, i >> 1u);
+        let there = textureLoad(last_image, min(corner + step, vec2<i32>(size) - 1), 0);
+        let part = mix(1.0 - share, share, vec2<f32>(step));
+        sum += vec4<f32>(there.rgb, 1.0) * part.x * part.y * f32(there.a > 0.5 * (1.0 + UNDER_WATER));
+    }
+    return select(vec4<f32>(0.0), vec4<f32>(sum.rgb / max(sum.a, 1e-4), 1.0), sum.a > 0.25);
+}
+
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {
     let pixel = length(fwidth(in.world.xz));
     var n = normalize(in.normal);
+    if liquid.center.w > 1.5 && liquid.wakes[4].x > 0.5 && dot(n, nature.camera.xyz - in.world) >= 0.0 {
+        let kept = kept_light(in.world);
+        if kept.a > 0.0 {
+            var same: LiquidOut;
+            same.color = vec4<f32>(kept.rgb, UNDER_WATER);
+            same.normal = vec4<f32>(n, 2.0);
+            return same;
+        }
+    }
     let time = nature.camera.w;
     // Rides : aucune sur un liquide calme, dont la surface est un miroir plan.
     let running = liquid.center.w > 1.5;

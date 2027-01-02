@@ -57,11 +57,10 @@ impl Bulk {
         let (mut soft, mut spare) = (wrap(self), Vec::new());
         // Une lame qui tombe s'amincit jusqu'à passer entre les centres des cellules.
         let falls = self.nozzles.iter().any(|n| n.half != Vec3::ZERO);
-        let sharp = falls.then(|| soft.clone());
+        // Un film posé aussi : sa surface passerait sous la paroi qui le porte.
+        let sharp = soft.clone();
         grid.blur(&mut soft, &mut spare, Some(&solid));
-        if let Some(sharp) = sharp {
-            mend(grid, &sharp, &mut soft);
-        }
+        mend(grid, &sharp, &mut soft, if falls { f32::MAX } else { cell });
         // Les reflets et les images vues au travers grossissent le moindre grain : la pente se lit
         // sur un champ plus lisse que la place.
         let mut even = soft.clone();
@@ -149,6 +148,18 @@ impl Bulk {
                     velocity[a] = total / weight;
                 }
             }
+            // Un film plus mince qu'une cellule garde sur la grille la vitesse de sa chute, que ses
+            // particules perdent contre la paroi : suivie telle quelle, sa surface passerait dessous.
+            let (mut wall, mut away) = (0.0, Vec3::ZERO);
+            for (k, c) in around.iter().enumerate() {
+                let far = grid.wall_at_center(*c);
+                let near = bit(k) * local + (1.0 - bit(k)) * (1.0 - local);
+                wall += far * near.element_product();
+                away += far * (2.0 * bit(k) - 1.0);
+            }
+            let away = away.normalize_or_zero();
+            let into = velocity.dot(away).min(0.0);
+            velocity -= away * into * (2.0 - wall / cell).clamp(0.0, 1.0);
             // En ligne droite dans le liquide, jusqu'à ressortir ou toucher le fond.
             let (mut thick, mut through) = (DEEP as f32 * STRIDE, false);
             for n in 1..DEEP {
@@ -311,15 +322,16 @@ const COVER: f32 = 0.62;
 const WIDE: usize = 8;
 
 /// Lisser troue une lame mince quand elle passe entre deux centres de cellules : là où le liquide
-/// n'a pas deux cellules d'épaisseur, `soft` retrouve la valeur d'avant.
-fn mend(grid: &Grid, sharp: &[f32], soft: &mut [f32]) {
+/// n'a pas deux cellules d'épaisseur, `soft` retrouve la valeur d'avant. Seulement à moins de `near`
+/// d'une paroi (m).
+fn mend(grid: &Grid, sharp: &[f32], soft: &mut [f32], near: f32) {
     // De l'air à moins de deux cellules, de ce côté ?
     let ends = |i: usize, next: &dyn Fn(usize) -> usize| {
-        let near = next(i);
-        near < BLOCK || sharp[near] >= 0.0 || sharp[next(near)] >= 0.0
+        let beside = next(i);
+        beside < BLOCK || sharp[beside] >= 0.0 || sharp[next(beside)] >= 0.0
     };
     se_core::par_for_each_mut(soft, CELLS, |i, soft| {
-        if i < BLOCK || sharp[i] >= 0.0 || *soft <= sharp[i] {
+        if i < BLOCK || sharp[i] >= 0.0 || *soft <= sharp[i] || grid.wall_at_center(i) > near {
             return;
         }
         let thin = |a| ends(i, &|c| grid.up(a, c)) && ends(i, &|c| grid.down(a, c));

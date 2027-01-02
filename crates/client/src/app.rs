@@ -72,6 +72,7 @@ use crate::render_thread::DisplayClock;
 use crate::touch_view::Pointer;
 use crate::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use crate::view3d::{self, SceneModels};
+use crate::window_rest::WindowRest;
 use anyhow::{Context, Result, bail};
 use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
@@ -1270,6 +1271,9 @@ struct App {
     page: page::Page,
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
+    /// Boîte noire du jeu lancé avec MCP (phase 228), et durée des images pas encore relevées.
+    feed: crate::blackbox::Feed,
+    shown_ms: Vec<f64>,
     /// Écran de chargement (phase 180) ; il prépare aussi le moteur 3D sur un autre fil.
     loading: crate::loading::LoadingScreen,
     /// Lancement du programme, pour dire en combien de temps vient la première image.
@@ -1344,6 +1348,8 @@ struct App {
     /// Phase 147 : le téléphone affiche une autre application.
     background: bool,
     frame_gap: FrameGap,
+    /// Fenêtre réduite ou cachée : la partie continue, sans dessin.
+    rest: WindowRest,
     /// Le joueur a repris sa souris avec Échap (un clic la rend au jeu).
     mouse_freed: bool,
     cursor: Option<Vec2>,
@@ -1505,6 +1511,11 @@ impl App {
                 .is_some_and(|p| p.device().mobile);
         let console = start_console(&options);
         let pacing = options.pacing;
+        if mcp.is_some() {
+            let recorder = se_debug::BlackBox::default();
+            recorder.start(Some(se_debug::blackbox::folder_of(&asset_root)));
+            engine.world.insert_resource(recorder);
+        }
         Ok(Box::new(Self {
             game_io,
             window_choice: crate::player_options::WindowChoice::default(),
@@ -1515,6 +1526,7 @@ impl App {
             mouse_captured: false,
             background: false,
             frame_gap: FrameGap::new(),
+            rest: WindowRest::default(),
             mouse_freed: false,
             cursor: None,
             cursor_moved: false,
@@ -1536,6 +1548,8 @@ impl App {
             #[cfg(target_os = "wasi")]
             page: page::Page::default(),
             gpu: GpuRecovery::default(),
+            feed: crate::blackbox::Feed::default(),
+            shown_ms: Vec::new(),
             loading,
             launched: now,
             online: None,
@@ -1650,6 +1664,7 @@ impl App {
         }
         self.window = Some(window);
         self.renderer = Some(renderer);
+        self.blackbox_gpu(false);
         self.update_refresh();
         let now = Instant::now();
         self.started = now;
@@ -2141,31 +2156,35 @@ impl App {
             say!("[rendu] images intermédiaires : {e:#}");
         }
         let extraction = started.elapsed();
-        let (Some(mut renderer), Some(mut shown)) = (self.renderer.take(), self.shown.take())
-        else {
+        let (Some(renderer), Some(shown)) = (self.renderer.take(), self.shown.take()) else {
             self.game_logic(elapsed, profiler);
             return;
         };
-        let mut lit = self.lit2d.take();
+        let lit = self.lit2d.take();
         let clock = self.clock;
         let gap = self.pacing.interval(self.refresh);
-        let mut last = self.last_drawn;
-        let ((), images) = crate::render_thread::run_beside(
+        let last = self.last_drawn;
+        let beside = crate::render_thread::run_beside(
             last + gap,
             gap,
+            (renderer, shown, lit, last),
             || self.game_logic(elapsed, profiler),
-            |at| {
+            move |(renderer, shown, lit, last), at| {
                 let position = clock.shown(after, at.duration_since(now), step, speed);
-                let dt = at.duration_since(last).as_secs_f32();
+                let dt = at.duration_since(*last).as_secs_f32();
                 let lit = lit.as_mut().map(|(r2d, _)| r2d);
-                let status = shown.draw(&mut renderer, lit, position, dt);
+                let status = shown.draw(renderer, lit, position, dt);
                 let drawn = matches!(status, Ok(FrameStatus::Presented));
                 if drawn {
-                    last = at;
+                    *last = at;
                 }
                 drawn
             },
         );
+        let images = beside.shown;
+        let Some((renderer, shown, lit, last)) = beside.state else {
+            return;
+        };
         self.renderer = Some(renderer);
         self.shown = Some(shown);
         self.lit2d = lit;
@@ -2187,6 +2206,9 @@ impl App {
     fn count_image(&mut self, at: Instant) {
         let seconds = at.saturating_duration_since(self.last_shown).as_secs_f32();
         self.last_shown = at;
+        if self.mcp.is_some() {
+            self.shown_ms.push(f64::from(seconds) * 1000.0);
+        }
         crate::player_data::image_shown(&mut self.engine.world, seconds);
         self.fps_overlay.image_shown(seconds);
     }
@@ -2437,7 +2459,47 @@ impl App {
         profiler.begin_frame();
         let result = self.redraw_frame(event_loop, (now, elapsed), &profiler);
         profiler.end_frame();
+        self.feed_blackbox(&profiler);
         result
+    }
+
+    /// Relève l'image qui vient de finir, si une IA peut lire le jeu.
+    fn feed_blackbox(&mut self, profiler: &se_debug::ProfilerHandle) {
+        if self.mcp.is_none() {
+            return;
+        }
+        if self.at_rest() {
+            if let Some(recorder) = self.engine.world.get_resource::<se_debug::BlackBox>() {
+                recorder.hidden();
+            }
+            self.shown_ms.clear();
+            return;
+        }
+        let renderer = self.renderer.as_ref();
+        let seen = crate::blackbox::Seen {
+            scene: Some(&self.options.scene),
+            paused: self.paused,
+            images: Some(&self.shown_ms),
+            waited_ms: renderer.map_or(0.0, |r| f64::from(r.surface_wait_ms())),
+            three: renderer.and_then(WindowRenderer::loaded_3d),
+            audio: self.game_io.audio(),
+            size: renderer.map(WindowRenderer::size),
+            ..crate::blackbox::Seen::new(se_debug::blackbox::Activity::Game)
+        };
+        self.feed.frame(&mut self.engine.world, profiler, &seen);
+        self.shown_ms.clear();
+    }
+
+    /// Donne la carte graphique à la boîte noire, ou la reprend avant de la recréer.
+    fn blackbox_gpu(&self, lost: bool) {
+        let recorder = self.engine.world.get_resource::<se_debug::BlackBox>();
+        if let (Some(recorder), Some(renderer)) = (recorder, &self.renderer) {
+            if lost {
+                recorder.forget_gpu();
+            } else {
+                crate::blackbox::watch_gpu(recorder, renderer.gpu());
+            }
+        }
     }
 
     /// MCP, plateforme, logique à pas fixe, console : tout ce qui ne dépend pas de l'écran
@@ -2557,6 +2619,13 @@ impl App {
         if !self.gpu_ready()? {
             return Ok(());
         }
+        if self.at_rest() {
+            self.shown = None;
+            if self.time_is_up() {
+                event_loop.exit();
+            }
+            return Ok(());
+        }
         let drawn = self.draw_window(event_loop, now, profiler);
         self.frame_gap.step_done("dessin", Instant::now());
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
@@ -2565,13 +2634,60 @@ impl App {
         drawn
     }
 
+    /// Un tour de boucle : la partie avance, puis l'image est dessinée si elle se voit.
+    fn turn(&mut self, event_loop: &ActiveEventLoop) {
+        self.frame_gap.frame_started(Instant::now());
+        if let Err(err) = self.redraw(event_loop) {
+            self.error = Some(err);
+            event_loop.exit();
+        }
+        self.frame_gap.frame_done(Instant::now());
+    }
+
+    /// Personne ne voit la fenêtre. Un chargement et le réglage automatique vont jusqu'au bout.
+    fn at_rest(&self) -> bool {
+        self.rest.resting() && !self.loading.covering() && !self.tuner.running()
+    }
+
+    /// Fenêtre réduite ou cachée : joue un tour sans dessin quand il est temps. `false` si la
+    /// fenêtre se voit.
+    fn rest_turn(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let now = Instant::now();
+        if self.background {
+            return false;
+        }
+        if let Some(window) = &self.window {
+            self.rest.update(window, now);
+        }
+        if !self.at_rest() {
+            if self.rest.woke() {
+                // Le temps passé sans dessin ne compte pas dans les images par seconde.
+                self.last_drawn = now;
+                self.last_shown = now;
+                self.clock = DisplayClock::default();
+                self.fps_window = now;
+                self.fps_frames = 0;
+            }
+            return false;
+        }
+        if self.rest.due(now) {
+            self.turn(event_loop);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.rest.wake_at(now)));
+        true
+    }
+
     /// Vérifie la carte graphique ; `false` tant qu'elle redémarre.
     fn gpu_ready(&mut self) -> Result<bool> {
         // GPU perdu (pilote réinitialisé, carte débranchée) : le rendu est recréé et le jeu
         // continue (phase 120).
+        if (self.renderer.as_ref()).is_some_and(|r| r.gpu().health.lost().is_some()) {
+            self.blackbox_gpu(true);
+        }
         match self.gpu.check(&mut self.renderer, &mut self.engine.world)? {
             GpuState::Ready => {}
             GpuState::Restored => {
+                self.blackbox_gpu(false);
                 self.shown = None;
                 self.textures.gpu_lost();
                 self.models.gpu_lost();
@@ -2828,6 +2944,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.rest.event(&event);
         if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
             reader.window_event(window, &event);
         }
@@ -2946,14 +3063,7 @@ impl ApplicationHandler for App {
                 };
                 self.zoom(0.9_f32.powf(lines));
             }
-            WindowEvent::RedrawRequested => {
-                self.frame_gap.frame_started(Instant::now());
-                if let Err(err) = self.redraw(event_loop) {
-                    self.error = Some(err);
-                    event_loop.exit();
-                }
-                self.frame_gap.frame_done(Instant::now());
-            }
+            WindowEvent::RedrawRequested if !self.at_rest() => self.turn(event_loop),
             _ => {}
         }
     }
@@ -2976,6 +3086,9 @@ impl ApplicationHandler for App {
         }
         if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
+        }
+        if self.rest_turn(event_loop) {
+            return;
         }
         let pause = self.frame_gap.wait_until(Instant::now());
         // En arrière-plan, rien à dessiner : ne pas user la batterie.
@@ -3008,6 +3121,13 @@ impl ApplicationHandler for App {
             window.request_redraw();
         }
     }
+}
+
+/// Le fil du jeu et ceux qui l'aident passent avant les chargements.
+pub(crate) fn play_first() {
+    se_threads::game();
+    #[cfg(not(target_arch = "wasm32"))]
+    se_core::start_workers();
 }
 
 /// Le bouton « Retour » d'un téléphone fait ce que fait Échap : fermer un menu, ou le jeu.
@@ -3055,6 +3175,7 @@ fn run_with_window(
     let mut app = App::new(options, engine, mcp, (streamer, None), asset_server)?;
     app.launched = launched;
     app.start_loading(app.streamer.is_some());
+    play_first();
     event_loop.run_app_on_demand(&mut *app)?;
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");

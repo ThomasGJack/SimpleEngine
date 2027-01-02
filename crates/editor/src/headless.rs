@@ -151,6 +151,7 @@ impl HeadlessEditor {
         let updated = std::time::Instant::now();
         let scaled = |pixels: u32| ((pixels as f32 * self.render_scale) as u32).max(1);
         let (width, height) = self.ui.viewport_pixels;
+        self.viewport.game_scale = self.render_scale;
         crate::shot::render_view(
             &mut self.viewport,
             &self.gpu,

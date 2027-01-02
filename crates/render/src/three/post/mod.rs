@@ -246,6 +246,10 @@ fn texture(
     if samples == 1 {
         usage |= wgpu::TextureUsages::TEXTURE_BINDING;
     }
+    if format == HDR_FORMAT && samples == 1 {
+        // Les liquides arrêtés en gardent une copie.
+        usage |= wgpu::TextureUsages::COPY_SRC;
+    }
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {

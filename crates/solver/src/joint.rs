@@ -147,6 +147,15 @@ pub(crate) struct Articulation {
     right: Vec<Vec6>,
     /// Changement de vitesse cherché, par corps.
     moved: Vec<Vec6>,
+    /// Quantité de mouvement de ce changement, par corps.
+    carried: Vec<Vec6>,
+    /// Vitesse qui reste à rendre, par équation.
+    gaps: Vec<f64>,
+    /// Le pas en cours : vitesse donnée à chaque équation, quantité de mouvement à chaque corps.
+    way: Vec<f64>,
+    lift: Vec<Vec6>,
+    /// Camp de chaque équation à la fin de chaque étape du sous-pas précédent.
+    camps: [Vec<Side>; 2],
     /// Impulsions au début de la recherche.
     start: Vec<f64>,
 }
@@ -307,6 +316,7 @@ impl Articulation {
         contacts: &[ContactInput],
         loads: &Loads,
     ) {
+        self.camps.iter_mut().for_each(Vec::clear);
         self.slots.clear();
         self.slots.resize(bodies.len(), NONE);
         self.parts.clear();
@@ -495,6 +505,8 @@ impl Articulation {
         for r in &mut self.rows[self.held..] {
             let at = loads.list[r.joint as usize];
             r.impulse = f64::from(chunks[at.chunk as usize].load(r.axis, at.lane));
+            // Un tour précédent a pu le figer, à une poussée qui n'est plus la sienne.
+            r.bounds = [0.0, f64::INFINITY];
         }
         self.start.clear();
         self.start.extend(self.rows.iter().map(|r| r.impulse));
@@ -502,7 +514,7 @@ impl Articulation {
             .map(|p| motions[p.body as usize])
             .collect();
         let (mut first, mut straight) = (0.0, phase == Phase::Rest);
-        let mut round = 0;
+        let (mut round, mut frozen) = (0, false);
         while round < ROUNDS {
             round += 1;
             let mut worst = 0.0f64;
@@ -571,11 +583,16 @@ impl Articulation {
                 self.factored = false;
                 continue;
             }
-            if !self.settle() {
+            let settled = self.settle(phase);
+            if settled && !frozen {
+                (self.camps[phase as usize]).extend(self.rows.iter().map(|r| r.side));
+            } else if !settled {
+                frozen = true;
                 // Trop d'appuis hésitent : ils gardent la poussée trouvée quatre par quatre, et
-                // les articulations se ferment sans eux.
+                // les articulations se ferment sans eux. Le camp d'un appui figé ne dit rien de
+                // celui qu'il prendra une fois rendu à lui-même : il n'est pas retenu.
                 self.freeze();
-                self.settle();
+                self.settle(phase);
             }
             for r in &mut self.rows {
                 let gap = r.gap + along(r, &self.moved);
@@ -599,30 +616,46 @@ impl Articulation {
     /// laisse, dans ses bornes. C'est le minimum d'une énergie convexe : chaque pas la fait
     /// baisser, quels que soient les appuis qui s'ouvrent ou se ferment en route.
     ///
+    /// Le premier pas suppose que portent encore les appuis qui portaient : c'est presque toujours
+    /// vrai, et la recherche finit alors aussitôt.
+    ///
     /// Faux s'il n'est pas trouvé : les efforts lus sur une vitesse à peu près juste seraient
     /// sans commune mesure avec les bons, tant les appuis sont fermes.
-    fn settle(&mut self) -> bool {
+    fn settle(&mut self, phase: Phase) -> bool {
+        let camps = std::mem::take(&mut self.camps[phase as usize]);
+        let known = camps.len() == self.rows.len();
         self.moved.clear();
         self.moved.resize(self.parts.len(), [0.0; 6]);
-        for _ in 0..STEPS {
+        self.carried.clear();
+        self.carried.resize(self.parts.len(), [0.0; 6]);
+        self.gaps.clear();
+        self.gaps.extend(self.rows.iter().map(|r| r.gap));
+        for turn in 0..STEPS {
+            let guess = turn == 0;
             // La pente : ce qui manque pour que la quantité de mouvement soit juste.
-            let mut right = std::mem::take(&mut self.right);
-            right.clear();
-            right.extend(self.parts.iter().zip(&self.moved).map(|(part, v)| {
-                let push = part.momentum(v);
-                push.map(|x| -x)
-            }));
+            self.right.clear();
+            (self.right).extend(self.carried.iter().map(|p| p.map(|x| -x)));
             let mut same = self.factored;
-            for i in 0..self.rows.len() {
-                let gap = self.rows[i].gap + along(&self.rows[i], &self.moved);
-                let r = &mut self.rows[i];
-                let (answer, side) = (r.answer(gap), r.side(gap));
+            for (i, (r, gap)) in self.rows.iter_mut().zip(&self.gaps).enumerate() {
+                let side = if guess {
+                    if known { camps[i] } else { r.held_side() }
+                } else {
+                    r.side(*gap)
+                };
                 same &= side == r.side;
                 r.side = side;
-                for s in 0..2 {
-                    if let Some(x) = right.get_mut(r.slots[s] as usize) {
-                        for (x, p) in x.iter_mut().zip(&r.push[s]) {
-                            *x += p * (answer - r.impulse);
+                let answer = match side {
+                    Side::Low => r.bounds[0],
+                    Side::Free => r.impulse - gap / r.slack,
+                    Side::High => r.bounds[1],
+                };
+                let missing = answer - r.impulse;
+                if missing != 0.0 {
+                    for (slot, push) in r.slots.iter().zip(&r.push) {
+                        if let Some(x) = self.right.get_mut(*slot as usize) {
+                            for (x, p) in x.iter_mut().zip(push) {
+                                *x += p * missing;
+                            }
                         }
                     }
                 }
@@ -630,22 +663,32 @@ impl Articulation {
             if !same {
                 self.assemble();
             }
-            self.system.solve(&mut right);
-            let step = self.stride(&right);
+            self.system.solve(&mut self.right);
+            self.way.clear();
+            self.way
+                .extend(self.rows.iter().map(|r| along(r, &self.right)));
+            self.lift.clear();
+            (self.lift).extend((self.parts.iter().zip(&self.right)).map(|(p, d)| p.momentum(d)));
+            // Un camp supposé n'a pas de pente à suivre : le pas entier, et les suivants corrigent.
+            let step = if guess { 1.0 } else { self.stride() };
             let mut size = 0.0f64;
-            for (v, d) in self.moved.iter_mut().zip(&right) {
+            for (v, d) in self.moved.iter_mut().zip(&self.right) {
                 for (v, d) in v.iter_mut().zip(d) {
                     *v += d * step;
                     size = size.max(d.abs());
                 }
             }
-            self.right = right;
+            for (p, d) in self.carried.iter_mut().zip(&self.lift) {
+                for (p, d) in p.iter_mut().zip(d) {
+                    *p += d * step;
+                }
+            }
+            for (gap, speed) in self.gaps.iter_mut().zip(&self.way) {
+                *gap += speed * step;
+            }
             // Aucune équation n'a changé de camp : le système linéaire disait vrai.
-            let settled = self.rows.iter().all(|r| {
-                let gap = r.gap + along(r, &self.moved);
-                r.side(gap) == r.side
-            });
-            if (settled && step == 1.0) || size < 1e-12 {
+            let settled = (self.rows.iter().zip(&self.gaps)).all(|(r, gap)| r.side(*gap) == r.side);
+            if (settled && step == 1.0) || (size < 1e-12 && !guess) {
                 return true;
             }
         }
@@ -660,37 +703,52 @@ impl Articulation {
         self.factored = false;
     }
 
-    /// Longueur du pas : là où l'énergie est au plus bas le long de `way`.
-    fn stride(&self, way: &[Vec6]) -> f64 {
-        let lines: Vec<[f64; 2]> = (self.rows.iter())
-            .map(|r| [r.gap + along(r, &self.moved), along(r, way)])
-            .collect();
+    /// Longueur du pas : là où l'énergie est au plus bas le long de `right`.
+    fn stride(&self) -> f64 {
         let (mut start, mut rise) = (0.0, 0.0);
-        for ((part, v), d) in self.parts.iter().zip(&self.moved).zip(way) {
-            start += dot(&part.momentum(v), d);
-            rise += dot(&part.momentum(d), d);
+        for ((carried, lift), d) in self.carried.iter().zip(&self.lift).zip(&self.right) {
+            start += dot(carried, d);
+            rise += dot(lift, d);
         }
+        // La pente à la longueur `t`, et sa propre pente.
         let slope = |t: f64| {
-            let pushed: f64 = (self.rows.iter().zip(&lines))
-                .map(|(r, [gap, speed])| (r.answer(gap + speed * t) - r.impulse) * speed)
-                .sum();
-            start + rise * t - pushed
+            let (mut pushed, mut firm) = (0.0, 0.0);
+            for ((r, gap), speed) in self.rows.iter().zip(&self.gaps).zip(&self.way) {
+                let wanted = r.impulse - (gap + speed * t) / r.slack;
+                let answer = wanted.clamp(r.bounds[0], r.bounds[1]);
+                pushed += (answer - r.impulse) * speed;
+                if answer == wanted {
+                    firm += speed * speed / r.slack;
+                }
+            }
+            (start + rise * t - pushed, rise + firm)
         };
-        // La pente monte toujours le long du pas.
-        let scale = slope(0.0).abs();
-        if slope(1.0) <= 1e-6 * scale {
+        // La pente monte toujours le long du pas, par segments de droite : suivre chacun jusqu'à
+        // zéro tombe juste en quelques essais.
+        let scale = slope(0.0).0.abs();
+        let (mut value, mut climb) = slope(1.0);
+        if value <= 1e-6 * scale {
             return 1.0;
         }
-        let (mut low, mut high) = (0.0, 1.0);
+        let (mut low, mut high, mut at) = (0.0, 1.0, 1.0);
         for _ in 0..40 {
-            let middle = 0.5 * (low + high);
-            if slope(middle) > 0.0 {
-                high = middle;
+            let next = at - value / climb;
+            at = if next > low && next < high {
+                next
             } else {
-                low = middle;
+                0.5 * (low + high)
+            };
+            (value, climb) = slope(at);
+            if value > 0.0 {
+                high = at;
+            } else {
+                low = at;
+            }
+            if value.abs() <= 1e-9 * scale || high - low < 1e-12 {
+                break;
             }
         }
-        0.5 * (low + high)
+        at
     }
 
     /// Rend aux appuis la poussée trouvée ici : leur frottement en dépend.
@@ -704,7 +762,7 @@ impl Articulation {
     fn assemble(&mut self) {
         self.system.clear();
         for (i, part) in self.parts.iter().enumerate() {
-            let m = self.system.diagonal(i as u32);
+            let mut m = [[0.0; 6]; 6];
             for k in 0..3 {
                 m[k][k] = heavy(part.inv_mass[k]);
             }
@@ -714,6 +772,7 @@ impl Articulation {
                     m[r + 3][c + 3] = turn.col(c)[r];
                 }
             }
+            self.system.weigh(i as u32, m);
         }
         for r in self.rows.iter().filter(|r| r.side == Side::Free) {
             let slots = r.slots;
@@ -762,9 +821,13 @@ fn heavy(inverse: f64) -> f64 {
 
 /// Vitesse le long d'une équation.
 fn along(r: &Row, motion: &[Vec6]) -> f64 {
-    (0..2)
-        .filter_map(|s| Some(dot(&r.push[s], motion.get(r.slots[s] as usize)?)))
-        .sum()
+    let mut speed = 0.0;
+    for (slot, push) in r.slots.iter().zip(&r.push) {
+        if let Some(v) = motion.get(*slot as usize) {
+            speed += dot(push, v);
+        }
+    }
+    speed
 }
 
 /// Inertie d'un corps ; un axe bloqué est hors d'atteinte.
@@ -787,6 +850,17 @@ impl Row {
     /// Impulsion que l'équation oppose à l'écart de vitesse `gap`.
     fn answer(&self, gap: f64) -> f64 {
         (self.impulse - gap / self.slack).clamp(self.bounds[0], self.bounds[1])
+    }
+
+    /// Où est l'impulsion déjà portée.
+    fn held_side(&self) -> Side {
+        if self.impulse <= self.bounds[0] {
+            Side::Low
+        } else if self.impulse >= self.bounds[1] {
+            Side::High
+        } else {
+            Side::Free
+        }
     }
 
     /// Où tombe cette impulsion entre les bornes.

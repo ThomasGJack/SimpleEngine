@@ -215,3 +215,41 @@ fn balls_roll_at_their_height_in_a_crowd() {
         .fold(f32::MAX, f32::min);
     assert!(slowest > 0.95 * speed, "{slowest} m/s");
 }
+
+/// Une plaque à huit coins se pose à plat : les contacts voient tous ses coins. Avec les quatre
+/// premiers seulement, son centre n'était pas porté et elle basculait sans fin.
+#[test]
+fn a_plate_with_eight_corners_lies_flat() {
+    for solver in [SolverKind::Simple, SolverKind::Rapier] {
+        let mut engine = Engine::new(20.0).unwrap();
+        let config = Physics3dConfig {
+            solver,
+            ..Physics3dConfig::default()
+        };
+        install_physics3d(&mut engine, config).unwrap();
+        floor(&mut engine);
+        let points: Vec<Vec3> = (0..16)
+            .map(|i| {
+                let angle = (i / 2) as f32 * std::f32::consts::FRAC_PI_4;
+                let y = if i % 2 == 0 { -0.05 } else { 0.05 };
+                Vec3::new(angle.cos(), y, angle.sin())
+            })
+            .collect();
+        let shape = ColliderShape3d::Convex {
+            points: points.into(),
+        };
+        let free = RigidBody3d::new(BodyKind::Dynamic);
+        spawn(&mut engine, 10, Vec3::new(0.0, 0.06, 0.0), free, shape);
+        let mut lowest = f32::MAX;
+        for _ in 0..60 {
+            engine.run_ticks(1);
+            lowest = lowest.min(lowest_and_fastest(&mut engine).0);
+        }
+        let (high, fast) = lowest_and_fastest(&mut engine);
+        assert!(
+            lowest > 0.045 && (high - 0.05).abs() < 0.005 && fast < 0.01,
+            "{solver:?} : au plus bas {lowest} m, puis {high} m et {fast} m/s"
+        );
+        no_fault(&engine);
+    }
+}

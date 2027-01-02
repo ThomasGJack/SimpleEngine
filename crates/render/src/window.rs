@@ -455,6 +455,12 @@ impl WindowRenderer {
             .ok_or_else(|| RenderError::SurfaceLost("moteur 3D indisponible".to_owned()))
     }
 
+    /// Moteur 3D, s'il est déjà créé.
+    #[must_use]
+    pub fn loaded_3d(&self) -> Option<&Renderer3d> {
+        self.three.as_deref()
+    }
+
     /// Retire le moteur 3D, pour le préparer sur un autre fil (phase 147).
     pub fn take_3d(&mut self) -> Option<Box<Renderer3d>> {
         self.three.take()

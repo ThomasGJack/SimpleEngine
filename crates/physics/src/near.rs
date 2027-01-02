@@ -231,4 +231,42 @@ impl Physics3d {
         found.sort_by_key(|(handle, _)| handle.into_raw_parts());
         found.into_iter().map(|(_, solid)| solid).collect()
     }
+
+    /// `true` si [`Self::solids_near`] rendrait encore `before` pour cette boîte : aucun solide n'y a
+    /// bougé, n'y est apparu ni n'en a disparu. Ne range rien en mémoire : à préférer pour surveiller
+    /// un endroit calme.
+    #[must_use]
+    pub fn still_near(
+        &self,
+        (low, high): (Vec3, Vec3),
+        filter: &QueryFilter3d,
+        before: &[NearSolid],
+    ) -> bool {
+        let world = self.rapier();
+        let region = rp::Aabb::new(v(low), v(high));
+        let known = |entity, pose: &rp::Pose| {
+            let (at, turn) = (from_exact(pose.translation), from_q(pose.rotation));
+            (before.iter()).any(|s| s.entity == entity && s.at == at && s.turn == turn)
+        };
+        let mut count = 0;
+        let same = filter.with(&|_| true, |f| {
+            world
+                .query_pipeline_with_filter(f)
+                .intersect_aabb_conservative(region)
+                .all(|(_, collider)| {
+                    let entity = owner(collider);
+                    match collider.shape().as_compound() {
+                        Some(compound) => compound.shapes().iter().all(|(local, _)| {
+                            count += 1;
+                            known(entity, &(*collider.position() * *local))
+                        }),
+                        None => {
+                            count += 1;
+                            known(entity, collider.position())
+                        }
+                    }
+                })
+        });
+        same && count == before.len()
+    }
 }

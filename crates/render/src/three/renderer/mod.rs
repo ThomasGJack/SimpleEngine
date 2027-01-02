@@ -22,6 +22,7 @@ mod reference_pass;
 mod setup;
 mod skin_pass;
 mod sky_alone;
+mod sort_view;
 mod strands_pass;
 mod streaming;
 mod velocity;
@@ -33,7 +34,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use glam::{DVec3, Mat3, Mat4, Vec3};
+use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period, image_time};
@@ -78,8 +79,8 @@ use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
-    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, SeaEye,
-    Sky, TankSurface, WaterSurface,
+    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, Reuse,
+    SeaEye, Sky, TankSurface, WaterSurface,
 };
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
@@ -133,6 +134,8 @@ use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
 pub use sky_alone::SkyRender;
+pub use sort_view::{Fate, SortReport};
+pub use streaming::ModelMemory;
 pub use velocity::Mover;
 use velocity::VelocityPass;
 pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
@@ -353,6 +356,8 @@ pub struct Renderer3d {
     point_slots: [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
     /// Phase 93 : occlusion Hi-Z et dessin indirect (GPU avec calcul et dessin indirect).
     occlusion: Option<Occlusion>,
+    /// Tri montré d'ailleurs (`sort_view`) : créé à la première demande.
+    sort_occlusion: Option<Box<Occlusion>>,
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, RenderPipeline)>,
@@ -420,6 +425,8 @@ pub struct Renderer3d {
     level_change: level_change::LevelChange,
     /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
     split: (usize, usize),
+    /// Les liquides arrêtés gardent leur couleur d'une image à l'autre.
+    keeps_liquids: bool,
     /// Caméra d'un panneau en cours de dessin, dans une partie : elle est éclairée par ce que
     /// l'image principale a déjà calculé (Lueur, sondes), sans rien y changer.
     borrows_light: bool,
