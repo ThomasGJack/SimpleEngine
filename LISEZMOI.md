@@ -35,6 +35,9 @@ Versions alternées, ordre renversé un passage sur deux, mémoire de la carte n
 passage est refait deux fois au plus si cette mémoire ralentit (plus de 10 % sous sa fréquence normale), si une compilation tourne ou si
 quelqu'un touche au clavier. Rien ne démarre tant que le PC n'est pas au calme.
 
+La file relit `file.json` avant chaque piste : on change l'ordre sans la relancer. Une piste déjà mesurée ne repasse que
+si sa demande change.
+
 Un fichier `essais/PAUSE` poussé ici arrête la file avant le passage suivant.
 
 Résultats : branche `chore/resultats-pc`, dossier `<lot>/<piste>/` (`resultats.md`, `chiffres.json`, sorties, trois

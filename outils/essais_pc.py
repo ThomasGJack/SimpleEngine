@@ -30,7 +30,7 @@ COMPILATEURS = {"cargo.exe", "rustc.exe", "link.exe", "rust-lld.exe", "lld-link.
 MEMOIRE_MIN = 5000  # MHz : 14001 en charge, 810 quand la carte se met au repos
 plus_haute = [0]  # mémoire la plus rapide vue par cette file
 REPRISES = 2
-LIMITE_ENVOI = 40_000_000
+LIMITE_ENVOI = 80_000_000
 
 
 class Arret(Exception):
@@ -425,7 +425,7 @@ def envoyer(piste, dossier, lot):
         git("reset", "-q", "--hard", "FETCH_HEAD", ou=ou)
     vers = ou / lot / piste
     shutil.rmtree(vers, ignore_errors=True)
-    fichiers = [f for f in dossier.iterdir() if f.is_file()]
+    fichiers = sorted((f for f in dossier.iterdir() if f.is_file()), key=lambda f: f.suffix in (".png", ".jpg"))
     for groupe in sorted((dossier / "images").glob("*")):
         toutes = sorted(f for f in groupe.rglob("*") if f.suffix in (".png", ".jpg", ".mp4"))
         fichiers += toutes[:: max(1, len(toutes) // 3)][:3]
@@ -442,51 +442,75 @@ def envoyer(piste, dossier, lot):
     git("push", "-q", "origin", f"HEAD:{BRANCHE_RESULTATS}", ou=ou, jeton=True)
 
 
+def relire():
+    """Demandes et ordre du moment : la file suit la branche pendant qu'elle tourne."""
+    git("fetch", "-q", "--depth", "1", "origin", "chore/essais-pc", ou=ICI)
+    git("checkout", "-q", "FETCH_HEAD", "--", "essais", ou=ICI)
+    return json.loads((ESSAIS / "file.json").read_text(encoding="utf-8"))
+
+
+def empreinte(piste):
+    return hashlib.sha256((ESSAIS / f"{piste}.json").read_bytes()).hexdigest()
+
+
 def file():
-    demande = json.loads((ESSAIS / "file.json").read_text(encoding="utf-8"))
-    lot, reste = demande["lot"], list(demande["ordre"])
-    if not re.fullmatch(r"[a-z0-9-]+", lot):
-        sys.exit("file.json : « lot » en minuscules, chiffres et tirets")
     (RACINE / "programmes").mkdir(parents=True, exist_ok=True)
+    source_git = RACINE / "depot"
+    if not source_git.exists():
+        git("init", "-q", source_git)
+        git("remote", "add", "origin", f"https://github.com/{DEPOT}", ou=source_git)
     if os.name == "nt":
         if not LIEN.exists():
             subprocess.run(["cmd", "/c", "mklink", "/J", str(LIEN), str(RACINE)], check=True)
         # Ni veille ni écran éteint tant que ce programme tourne ; rien n'est changé dans Windows.
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)
-    rate, debut = False, time.time()
-    while reste:
-        prete = None
-        for p in list(reste):
+    rate, debut, ecartees = False, time.time(), set()
+    while True:
+        if pause_demandee():
+            print("::warning::file arrêtée : PAUSE demandée (essais/PAUSE)")
+            break
+        demande = relire()
+        lot = demande["lot"]
+        if not re.fullmatch(r"[a-z0-9-]+", lot):
+            sys.exit("file.json : « lot » en minuscules, chiffres et tirets")
+        sorties = RACINE / "sorties" / lot
+        prete, attendues = None, []
+        for p in demande["ordre"]:
             try:
+                marque = sorties / f"{p}.fait"
+                if p in ecartees or (marque.exists() and marque.read_text() == empreinte(p)):
+                    continue
                 d = lire(p)
                 if all(programmes(cle(d, v)) for v in d["versions"]):
                     for sha in d["versions"].values():
                         source(sha)
                     prete = p
                     break
+                attendues.append(p)
             except (ValueError, OSError, RuntimeError, urllib.error.URLError) as e:
                 print(f"::error::{p} écarté : {e}")
-                reste.remove(p)
+                ecartees.add(p)
                 rate = True
         if prete is None:
-            if not reste:
+            if not attendues:
+                print("file finie")
                 break
             if time.time() - debut > 7200:
-                print(f"::error::bancs jamais compilés : {', '.join(reste)}")
+                print(f"::error::bancs jamais compilés : {', '.join(attendues)}")
                 rate = True
                 break
-            print(f"bancs pas encore prêts : {', '.join(reste)}")
-            time.sleep(60)
+            print(f"bancs pas encore prêts : {', '.join(attendues)}")
+            time.sleep(45)
             continue
-        reste.remove(prete)
         print(f"== {prete} ({time.strftime('%H:%M')})", flush=True)
-        dossier = RACINE / "sorties" / lot / prete
+        vue, dossier = empreinte(prete), sorties / prete
         shutil.rmtree(dossier, ignore_errors=True)
+        arret = False
         try:
             mesurer(prete, dossier)
         except Arret as e:
-            print(f"::warning::file arrêtée : {e} ; pas mesurés : {', '.join([prete, *reste])}")
-            reste, rate = [], True
+            print(f"::warning::file arrêtée : {e} ; à reprendre : {prete}")
+            arret = rate = True
         except Exception as e:  # une piste ratée n'arrête pas les autres
             print(f"::error::{prete} : {type(e).__name__} {e}")
             rate = True
@@ -496,6 +520,9 @@ def file():
             except Exception as e:
                 print(f"::error::résultats de {prete} gardés dans {dossier}, envoi raté : {e}")
                 rate = True
+        if arret:
+            break
+        (sorties / f"{prete}.fait").write_text(vue)
         debut = time.time()
     sys.exit(rate)
 
