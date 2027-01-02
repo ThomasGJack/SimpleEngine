@@ -4764,3 +4764,13 @@ Chaque point du décor immobile gardait la lumière de ses lampes et de ses rebo
 | Garder la lumière point par point | Non retenu | 66 à 78 % des points sont repris, sans aucun gain : parking 20,09 ms sans et 20,03 avec, course 9,05 et 9,30, lac 21,57 et 22,12. |
 | Recalculer à part les seuls points qui en ont besoin | Pas maintenant | Éviter le calcul d'un point sur deux ne rapporte rien s'ils sont dispersés, et 7 % s'ils sont réunis par carreaux de 8 × 8. Il faudrait séparer la lumière du dessin des objets, un gros chantier dont le gain n'est pas prouvé. |
 | Où chercher | Le coût des lampes | Les lampes gratuites partout feraient gagner 42 % au parking, les rebonds 4 %. |
+
+## Presse-papiers des jeux, et parcours rejoué sous Windows (2 janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Copier et coller dans un jeu | `arboard`, déjà dans l'éditeur par egui, ajouté au client pour Windows, macOS et Linux | En Rust, et déjà dans `Cargo.lock`. Les programmes du système (`clip.exe`, `xclip`) ne savaient que copier, et il fallait qu'ils soient installés. |
+| Quand le lire | Seulement quand le joueur fait Ctrl+V dans un champ | Un jeu n'a pas à regarder ce que le joueur a copié ailleurs. |
+| macOS | Ctrl+V seulement | Cmd+V demande de suivre les touches de commande ; à faire avec un Mac pour l'essayer. |
+| Scripts reçus d'un serveur | Dossier du joueur pour un jeu exporté, `.simpleengine` du projet sinon | Le dossier d'un jeu peut être en lecture seule, et se donne tel quel. |
+| Parcours d'un débutant | `tools/parcours/parcours.py` : vraies fenêtres, souris et clavier, sous Windows et Linux | Les essais automatiques passaient alors que le joueur ne pouvait ni voir le code, ni coller le lien. |

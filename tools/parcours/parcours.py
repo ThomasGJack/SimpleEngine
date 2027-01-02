@@ -215,14 +215,22 @@ def joue_seul(jeu, titre, nom, sortie):
         j.quitte()
 
 
+def ecrit_adresse(jeu, adresse):
+    fiche = jeu / "multijoueur.toml"
+    texte = re.sub(r"(?m)^connect.*$", f'connect = "{adresse}:5000"', fiche.read_text(encoding="utf-8"))
+    fiche.write_text(texte, encoding="utf-8")
+
+
 def entre_amis(jeu, titre, sortie, relais):
+    ecrit_adresse(jeu, "127.0.0.1")
+    avant = {p for p in jeu.rglob("*")}
     hote = Joueur(jeu, titre, "hote", sortie)
     ami = None
     try:
         hote.image("amis-1-accueil")
         hote.clic(640, 301)
         note("amis : l'hôte ouvre sa partie", hote.attend("connecté"), hote.texte()[-500:])
-        hote.attend("FPS — tick", 90)
+        hote.attend("| RTT", 90)
         time.sleep(6)
         hote.image("amis-2-code")
         # « Copier le lien » est un peu plus bas quand la première phrase prend deux lignes.
@@ -239,6 +247,7 @@ def entre_amis(jeu, titre, sortie, relais):
         ami.image("amis-3-lien-colle")
         ami.clic(640, 455)
         note("amis : l'ami entre avec le lien collé", ami.attend("connecté"), ami.texte()[-500:])
+        ami.attend("| RTT", 90)
         note("amis : l'hôte le voit arriver", hote.attend("a rejoint la partie", 30))
         time.sleep(8)
         bureau.touche(ami.fenetre(), "Right", 2)
@@ -251,6 +260,8 @@ def entre_amis(jeu, titre, sortie, relais):
         note("amis : l'hôte parti, la partie continue chez l'ami", ami.attend("la partie continue chez vous", 60), ami.texte()[-600:])
         time.sleep(15)
         ami.image("amis-6-reprise")
+        ecrits = sorted(str(p.relative_to(jeu)) for p in set(jeu.rglob("*")) - avant)
+        note("amis : rien d'écrit dans le dossier du jeu", not ecrits, ecrits)
         if relais:
             note("amis : le relais a servi", '"handovers":1' in lis(relais).replace(" ", ""), lis(relais)[-300:])
     finally:
@@ -266,8 +277,7 @@ def serveur_du_jeu(jeu, titre, sortie):
             adresse = s.getsockname()[0]
         except OSError:
             adresse = socket.gethostbyname(socket.gethostname())
-    fiche = jeu / "multijoueur.toml"
-    fiche.write_text(re.sub(r'(?m)^connect.*$', f'connect = "{adresse}:5000"', fiche.read_text(encoding="utf-8")), encoding="utf-8")
+    ecrit_adresse(jeu, adresse)
     dossier = jeu.parent / "serveur"
     ordre = ["cmd", "/c", dossier / "Lancer le serveur.bat"] if bureau.WINDOWS else [dossier / "lancer-serveur.sh"]
     journal = sortie / "serveur.log"
@@ -282,7 +292,7 @@ def serveur_du_jeu(jeu, titre, sortie):
                 j.image("serveur-1-accueil")
             j.clic(640, 510)
             note(f"serveur : le joueur {nom} entre par le bouton", j.attend("connecté"), j.texte()[-500:])
-            time.sleep(6)
+            j.attend("| RTT", 90)
             j.fenetre()
         joueurs[1].image("serveur-2-a-deux")
         note("serveur : deux joueurs", attend(lambda: "2 joueurs" in lis(journal), 30), lis(journal)[-300:])
@@ -379,6 +389,8 @@ def main():
                 p.kill()
         if bureau.WINDOWS:
             subprocess.run(["taskkill", "/F", "/IM", "server.exe"], capture_output=True)
+        else:
+            subprocess.run(["pkill", "-f", "server --config assets/serveur.seserver"])
         (sortie / "bilan.json").write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
     rates = [b["etape"] for b in bilan if not b["ok"]]
     print(f"\n{len(bilan) - len(rates)} étapes sur {len(bilan)}" + (", ratées : " + ", ".join(rates) if rates else ""))

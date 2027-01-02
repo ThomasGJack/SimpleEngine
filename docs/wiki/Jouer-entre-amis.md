@@ -8,7 +8,7 @@
 
 1. Dans le jeu, ouvre le menu de pause (**Échap**) et clique sur **Inviter des amis**. **F6** y va directement.
 2. Donne le code affiché : dicte-le, envoie le lien, ou fais scanner le QR code avec un téléphone.
-3. Ton ami choisit **Jouer entre amis** à l'accueil du même jeu, tape le code et clique sur **Rejoindre**.
+3. Ton ami choisit **Jouer entre amis** à l'accueil du même jeu, tape le code et clique sur **Rejoindre**. Un lien reçu se colle dans le même champ avec **Ctrl+V**.
 
 Un code vaut pour une partie et expire au bout de quatre heures ; un nouveau le remplace alors. L'écran d'invitation permet de le changer, de l'annuler, et de retirer quelqu'un. Le code change aussi quand tu retires un ami, pour qu'il ne revienne pas avec.
 

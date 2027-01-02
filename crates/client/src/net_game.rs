@@ -40,7 +40,8 @@
 //!   --project F.seproj    jeu en cours de création : ses images et son filtre (sinon data.sepak à côté de l'exécutable)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
-//!                         (défaut : .simpleengine/resource_cache/<nom>)
+//!                         (défaut : .simpleengine/resource_cache/<nom> ; dossier du joueur pour
+//!                         un jeu exporté)
 //! ```
 //!
 //! Phase 11 : le serveur envoie les scripts `client/` + `shared/` de ses ressources ; le
@@ -223,7 +224,7 @@ pub struct NetOptions {
     pub title: Option<String>,
     /// Synchronisation verticale.
     pub vsync: bool,
-    /// Cache des scripts reçus (`None` : `.simpleengine/resource_cache/<nom>`).
+    /// Cache des scripts reçus (`None` : voir `scripts_cache`).
     pub resource_cache: Option<PathBuf>,
     /// Hauteur visible de la caméra (m).
     pub view_height: f32,
@@ -386,6 +387,18 @@ pub(crate) fn window_args(window: &Window) -> Vec<String> {
         }
     }
     args
+}
+
+/// Dossier des scripts reçus : celui du joueur pour un jeu exporté, celui du projet sinon.
+fn scripts_cache(player: Option<PathBuf>, name: &str) -> PathBuf {
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    player
+        .unwrap_or_else(|| PathBuf::from(".simpleengine"))
+        .join("resource_cache")
+        .join(safe)
 }
 
 /// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) :
@@ -1055,12 +1068,12 @@ impl NetSession {
         // Phase 141 : portes, objets et armes, pour prédire les gestes du joueur.
         se_action::register_action_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
-            let safe: String = options
-                .name
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-                .collect();
-            PathBuf::from(".simpleengine/resource_cache").join(safe)
+            // Un jeu exporté n'écrit rien dans son propre dossier : il peut être en lecture seule
+            // (« Program Files »), et l'on doit pouvoir le donner tel quel.
+            let player = crate::game::GameSource::pak_next_to_exe()
+                .is_some()
+                .then(|| options.friends_setup().user_dir);
+            scripts_cache(player, &options.name)
         });
         let scripts = NetScripts::new(cache, &engine)?;
         if let Some(error) = crate::accessibility::load(&mut engine.world, &options.assets) {
@@ -3740,7 +3753,7 @@ pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
 
 #[cfg(test)]
 mod launch_tests {
-    use super::{LAUNCH_FILE, NetOptions, launch_args, server_address};
+    use super::{LAUNCH_FILE, NetOptions, launch_args, scripts_cache, server_address};
 
     /// Carte graphique lente (13 ms par image) et logique de 3 ms sur un écran à 165 Hz : pas de
     /// retard d'affichage. Le même temps de logique avec des images de 5 ms en demande un.
@@ -3810,6 +3823,14 @@ mod launch_tests {
             std::path::Path::new("ailleurs")
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_distributed_game_keeps_received_scripts_with_the_player() {
+        let player = std::path::PathBuf::from("joueur");
+        let dir = scripts_cache(Some(player.clone()), "Zoé 1");
+        assert_eq!(dir, player.join("resource_cache").join("Zo__1"));
+        assert!(scripts_cache(None, "a").starts_with(".simpleengine"));
     }
 
     #[test]
