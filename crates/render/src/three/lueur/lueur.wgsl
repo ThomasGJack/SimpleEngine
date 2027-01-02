@@ -380,24 +380,28 @@ fn lueur_gather(origin: vec3<f32>, n: vec3<f32>, far: f32, steps: i32) -> vec3<f
     return sum / max(count, 1.0) * LUEUR_PI;
 }
 
+fn face_word(id: vec3<u32>, face: u32) -> u32 {
+    return id.x | (id.y << 6u) | (id.z << 13u) | (face << 19u);
+}
+
 // Ajoute la face `face` du voxel à la liste des faces à éclairer. `work[0]` : groupes à lancer.
 fn light_later(id: vec3<u32>, face: u32) {
     let at = atomicAdd(&work[1], 1u);
     if at < MOST_FACES {
-        atomicStore(&work[WORK_HEAD + at], id.x | (id.y << 6u) | (id.z << 13u) | (face << 19u));
+        atomicStore(&work[WORK_HEAD + at], face_word(id, face));
         atomicMax(&work[0], at / 64u + 1u);
     }
 }
 
-// Tri : trouve les faces de voxel qui portent une surface et reçoivent donc de la lumière.
-@compute @workgroup_size(4, 4, 4)
-fn sort(@builtin(global_invocation_id) id: vec3<u32>) {
+// Faces du voxel `id` qui portent une surface et reçoivent donc de la lumière (un bit chacune) ; les
+// autres sont marquées enfouies.
+fn faces_to_light(id: vec3<u32>) -> u32 {
     if id.x >= u32(FIELD_X) || id.y >= u32(FIELD_Y * MAX_LUEUR_CASCADES) || id.z >= u32(FIELD_Z) {
-        return;
+        return 0u;
     }
     let c = i32(id.y) / FIELD_Y;
     if c >= lueur_cascade_count() {
-        return;
+        return 0u;
     }
     let period = cascade_period(c);
     let v = vec3<i32>(i32(id.x), i32(id.y) % FIELD_Y, i32(id.z));
@@ -408,10 +412,10 @@ fn sort(@builtin(global_invocation_id) id: vec3<u32>) {
     let g = id / 4u;
     let touched = voxel_dirty(u32(c), v);
     if !touched && period == 0u {
-        return;
+        return 0u;
     }
     if !touched && (lueur.frame.y & 64u) != 0u && ((g.x + 2u * g.y + 3u * g.z + lueur.frame.x / period) & 3u) != 0u {
-        return;
+        return 0u;
     }
     let voxel = lueur_voxel(c);
     let field = textureLoad(lueur_field, vec3<i32>(id), 0);
@@ -423,10 +427,11 @@ fn sort(@builtin(global_invocation_id) id: vec3<u32>) {
                 textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
             }
         }
-        return;
+        return 0u;
     }
     let p = lueur.cascades[c].xyz + (vec3<f32>(v) + vec3<f32>(0.5)) * voxel;
     let facing = lueur_facing(p, field.r, voxel);
+    var found = 0u;
     for (var face = 0; face < 6; face++) {
         // Face enfouie (dans un mur, un sol) : personne ne la voit, et la lumière d'en
         // face (de l'autre côté du mur) fuirait par elle. Marquée pour être ignorée.
@@ -437,7 +442,19 @@ fn sort(@builtin(global_invocation_id) id: vec3<u32>) {
             textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
             continue;
         }
-        light_later(id, u32(face));
+        found |= 1u << u32(face);
+    }
+    return found;
+}
+
+// Tri : range dans la liste les faces à éclairer.
+@compute @workgroup_size(4, 4, 4)
+fn sort(@builtin(global_invocation_id) id: vec3<u32>) {
+    let found = faces_to_light(id);
+    for (var face = 0u; face < 6u; face++) {
+        if (found & (1u << face)) != 0u {
+            light_later(id, face);
+        }
     }
 }
 
@@ -484,6 +501,35 @@ fn gather_due(f: LitFace) -> bool {
     return ((u32(f.v.x + f.v.y + f.v.z + f.face) + turn) & 3u) == 0u;
 }
 
+// Lumière d'une face : soleil et lampes, puis ce que les sondes lui renvoient (noir si aucune ne la voit).
+struct FaceLight {
+    direct: vec3<f32>,
+    irr: vec3<f32>,
+};
+
+fn face_light(f: LitFace) -> FaceLight {
+    let to_sun = -normalize(lueur.sun_dir.xyz);
+    let far = length(lueur_extent(lueur_cascade_count() - 1));
+    var out = FaceLight(vec3<f32>(0.0), vec3<f32>(0.0));
+    let ndl = dot(f.n, to_sun);
+    if lueur.sun_dir.w > 0.5 && ndl > 0.0 {
+        out.direct += lueur.sun_color.rgb * ndl * lueur_shadow(f.start, to_sun, far, i32(lueur.misc.w));
+    }
+    // Lampes : reçues sur la surface elle-même, pas au centre du voxel (une applique est à
+    // quelques centimètres de son mur).
+    // Cherchée depuis l'air : le centre du voxel peut être derrière un mur mince.
+    let ahead = lueur_distance(f.start).x;
+    let on_surface = f.start - f.n * clamp(ahead + lueur.misc.x * f.voxel, 0.0, 1.5 * f.voxel);
+    for (var i = 0u; i < lueur.frame.z; i++) {
+        out.direct += lueur.points[i * 2u + 1u].rgb * lueur_lamp_received(i, on_surface, f.n, f.voxel);
+    }
+    // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
+    // Mesurée devant la surface : le centre du voxel peut être dans le mur, où le test de
+    // segment laisserait passer des sondes de l'autre côté.
+    out.irr = lueur_irradiance(on_surface + f.n * f.voxel * 0.25, f.n, f.n, 0.0).rgb;
+    return out;
+}
+
 // Un fil par face à éclairer : aucun n'attend les voxels d'air ni les faces enfouies.
 @compute @workgroup_size(64)
 fn light(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -492,44 +538,48 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let word = atomicLoad(&work[WORK_HEAD + id.x]);
     let f = lit_face(word);
-    let to_sun = -normalize(lueur.sun_dir.xyz);
-    let far = length(lueur_extent(lueur_cascade_count() - 1));
-    var e = vec3<f32>(0.0);
-    let ndl = dot(f.n, to_sun);
-    if lueur.sun_dir.w > 0.5 && ndl > 0.0 {
-        e += lueur.sun_color.rgb * ndl * lueur_shadow(f.start, to_sun, far, i32(lueur.misc.w));
-    }
-    // Lampes : reçues sur la surface elle-même, pas au centre du voxel (une applique est à
-    // quelques centimètres de son mur).
-    // Cherchée depuis l'air : le centre du voxel peut être derrière un mur mince.
-    let ahead = lueur_distance(f.start).x;
-    let on_surface = f.start - f.n * clamp(ahead + lueur.misc.x * f.voxel, 0.0, 1.5 * f.voxel);
-    for (var i = 0u; i < lueur.frame.z; i++) {
-        e += lueur.points[i * 2u + 1u].rgb * lueur_lamp_received(i, on_surface, f.n, f.voxel);
-    }
-    // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
-    // Mesurée devant la surface : le centre du voxel peut être dans le mur, où le test de
-    // segment laisserait passer des sondes de l'autre côté.
-    var irr = lueur_irradiance(on_surface + f.n * f.voxel * 0.25, f.n, f.n, 0.0).rgb;
-    let lonely = irr.r + irr.g + irr.b <= 0.0;
-    let before = textureLoad(cache_out, lueur_cache_texel(f.c, f.v, f.face + 6)).r;
-    if lonely && !gather_due(f) && before != LUEUR_BURIED {
-        irr = lueur_unpack_rgb9e5(before);
-    } else if lonely {
-        // Aucune sonde ne voit cette face (ruelle plus étroite que l'écart des sondes,
-        // bord des volumes) : sans rien, elle resterait noire. Quelques rayons d'ici (`gather`).
-        let at = atomicAdd(&work[3], 1u);
-        if at < MOST_LONELY {
-            let to = WORK_HEAD + MOST_FACES + at * 4u;
-            atomicStore(&work[to], word);
-            atomicStore(&work[to + 1u], bitcast<u32>(e.r));
-            atomicStore(&work[to + 2u], bitcast<u32>(e.g));
-            atomicStore(&work[to + 3u], bitcast<u32>(e.b));
-            atomicMax(&work[2], at / 64u + 1u);
-            return;
+    let got = face_light(f);
+    var irr = got.irr;
+    if irr.r + irr.g + irr.b <= 0.0 {
+        let before = textureLoad(cache_out, lueur_cache_texel(f.c, f.v, f.face + 6)).r;
+        if !gather_due(f) && before != LUEUR_BURIED {
+            irr = lueur_unpack_rgb9e5(before);
+        } else {
+            // Aucune sonde ne voit cette face (ruelle plus étroite que l'écart des sondes,
+            // bord des volumes) : sans rien, elle resterait noire. Quelques rayons d'ici (`gather`).
+            let at = atomicAdd(&work[3], 1u);
+            if at < MOST_LONELY {
+                let to = WORK_HEAD + MOST_FACES + at * 4u;
+                atomicStore(&work[to], word);
+                atomicStore(&work[to + 1u], bitcast<u32>(got.direct.r));
+                atomicStore(&work[to + 2u], bitcast<u32>(got.direct.g));
+                atomicStore(&work[to + 3u], bitcast<u32>(got.direct.b));
+                atomicMax(&work[2], at / 64u + 1u);
+                return;
+            }
         }
     }
-    store_face(f, e, irr);
+    store_face(f, got.direct, irr);
+}
+
+// Image isolée (capture) : la même lumière, voxel par voxel et sans liste. L'ordre de la liste change
+// d'un calcul à l'autre ; ici il est toujours le même, donc deux captures sont identiques.
+@compute @workgroup_size(4, 4, 4)
+fn light_still(@builtin(global_invocation_id) id: vec3<u32>) {
+    let found = faces_to_light(id);
+    let far = length(lueur_extent(lueur_cascade_count() - 1));
+    for (var face = 0u; face < 6u; face++) {
+        if (found & (1u << face)) == 0u {
+            continue;
+        }
+        let f = lit_face(face_word(id, face));
+        let got = face_light(f);
+        var irr = got.irr;
+        if irr.r + irr.g + irr.b <= 0.0 {
+            irr = lueur_gather(f.start, f.n, far, i32(lueur.misc.w));
+        }
+        store_face(f, got.direct, irr);
+    }
 }
 
 // Les faces qu'aucune sonde ne voit, à part : leurs rayons coûtent dix fois plus que les autres.
