@@ -850,6 +850,7 @@ impl WindowRenderer {
             timer.poll(&self.gpu, false);
             timer.begin(&mut encoder);
         }
+        three.cut_in_half();
         three.draw(&self.gpu, &mut encoder, &target, size, scene)?;
         let preset = three.last_post_settings().quality.name();
         three.draw_real(&self.gpu, &mut encoder, &images[0]);

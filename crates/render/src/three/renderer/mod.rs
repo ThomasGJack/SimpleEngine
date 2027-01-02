@@ -397,6 +397,8 @@ pub struct Renderer3d {
     warm_parts: Vec<wgpu::CommandBuffer>,
     /// Première moitié de l'image, à envoyer à part pour montrer la précédente au milieu.
     first_half: Option<wgpu::CommandBuffer>,
+    /// Couper en deux l'image qui s'enregistre.
+    halving: bool,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -465,10 +467,16 @@ impl Renderer3d {
         Some(between.target(&gpu.device, size))
     }
 
-    /// Première moitié de l'image que [`Self::draw`] vient d'enregistrer, quand des images sont
-    /// créées : à envoyer à la carte graphique avant le reste ([`Self::submit`]). Une image
+    /// Coupe en deux le travail de la prochaine image : voir [`Self::take_first_half`].
+    pub fn cut_in_half(&mut self) {
+        self.halving = true;
+    }
+
+    /// Première moitié de l'image que [`Self::draw`] vient d'enregistrer, demandée par
+    /// [`Self::cut_in_half`] : à envoyer à la carte graphique avant le reste ([`Self::submit`]). Une image
     /// présentée entre les deux s'affiche au milieu du travail, même si la carte ne s'arrête jamais.
     pub fn take_first_half(&mut self) -> Option<wgpu::CommandBuffer> {
+        self.halving = false;
         self.first_half.take()
     }
 
@@ -899,7 +907,9 @@ impl Renderer3d {
     /// qui peut coûter plus que l'enregistrement lui-même.
     pub fn submit(&mut self, gpu: &GpuContext, encoder: wgpu::CommandEncoder) {
         let start = crate::clock::Instant::now();
-        gpu.queue.submit(std::iter::once(encoder.finish()));
+        let first = self.take_first_half();
+        gpu.queue
+            .submit(first.into_iter().chain(std::iter::once(encoder.finish())));
         let ms = start.elapsed().as_secs_f32() * 1000.0;
         self.profile.submit_ms += ms;
         self.profile.cpu_ms += ms;
@@ -927,7 +937,8 @@ impl Renderer3d {
                 });
             self.warm_parts
                 .push(std::mem::replace(encoder, next).finish());
-        } else if self.between.is_some() && self.first_half.is_none() && self.timer.is_half(label) {
+        } else if self.halving && self.timer.is_half(label) {
+            self.halving = false;
             let next = gpu
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {

@@ -252,3 +252,32 @@ fn a_still_scene_gives_the_same_image() {
     draw(&mut r, cube, &shot, 0.0, true);
     assert!(r.created_image().unwrap().is_none());
 }
+
+/// Suite d'images pour une vidéo de démonstration, dans `SE_SHOT_DIR` : vraies images à 30 par
+/// seconde (`vraie-N`) et images créées juste avant chacune (`creee-N`).
+#[test]
+#[ignore = "produit les images d'une vidéo"]
+fn frames_for_a_video() {
+    if std::env::var_os("SE_SHOT_DIR").is_none() {
+        return;
+    }
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let shot = Shot {
+        name: "video",
+        car: 9.0,
+        camera: |t| {
+            let turn = (t * 2.6).sin() * 22.0;
+            look(Vec3::new(t * 3.0, 1.8, 7.0), turn)
+        },
+    };
+    r.set_frame_creation(true).unwrap();
+    for i in 0..75_u8 {
+        let time = f32::from(i) / 30.0 - 1.25;
+        let real = draw(&mut r, cube, &shot, time, i == 0);
+        save(&format!("vraie-{i:03}"), &real);
+        let created = r.created_image().unwrap().unwrap_or(real);
+        save(&format!("creee-{i:03}"), &created);
+    }
+}

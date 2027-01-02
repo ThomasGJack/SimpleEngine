@@ -4481,3 +4481,17 @@ La logique avance vingt fois par seconde et l'image montre un instant entre les 
 | Ticks longs | Le geste est montré avec le retard de l'affichage | Pendant un long tick, les images suivent un mouvement passé pour rester régulières ; un regard sans retard y avancerait par à-coups. |
 | Véhicule | Pas de correction | La caméra suit la voiture, pas la souris. |
 | Attente de l'écran | Avant de lire les entrées (`wait_surface`) | Attendre une fois l'image calculée montrait un geste plus vieux de toute l'attente. |
+
+## Images créées entre deux vraies (2 janvier 2027)
+
+Le moteur peut ajouter une image calculée entre deux vraies (`set_frame_pacing`, `created_frames`). C'est une option, coupée par défaut : le mouvement est plus fluide, mais la vue termine son geste jusqu'à une image plus tard.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Compteur | Les images créées ne comptent jamais dans les FPS, elles sont écrites à part | Elles ne rendent pas le jeu plus rapide. |
+| Calcul | Chaque pixel des deux vraies images est envoyé au milieu, avec les vitesses déjà calculées pour l'anticrénelage et la profondeur | Pas de réseau de neurones ni de code d'un fabricant : marche sur toutes les cartes. Moins de 0,5 % de pixels nettement faux, contre 5 à 7 % pour un mélange. |
+| Interface | Dessinée nette sur les deux images | La déformer avec la scène brouillerait les textes. |
+| Espacement | Le calcul de l'image suivante part en deux moitiés, la vraie image est présentée entre les deux | Une carte graphique affiche dans l'ordre du travail reçu. Attendre la bonne heure ne suffit pas : la vraie image sortait collée à la suivante (irrégularité 84 %, 4 % ensuite). |
+| Quand | Seulement si l'écran a la place de deux images par vraie image | À 50 images par seconde sur un écran à 60 Hz, le jeu tomberait à 30 vraies images. |
+| Écran partagé, casque, navigateur | Pas d'image créée | Plusieurs vues, ou un affichage que le moteur ne règle pas. |
+| Coupe, caméra qui saute | Pas d'image créée pour cette paire | Rien ne relie les deux images. |

@@ -198,6 +198,10 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("generate_music", "background music, soundtrack"),
     ("audio_", "sound, volume, mixer"),
     ("set_audio_", "sound, volume, mixer"),
+    (
+        "set_frame_pacing",
+        "fps cap, vsync, latency, frame generation, interpolation, smooth",
+    ),
     // Interface et touches.
     ("ui_write_screen", "menu, hud, button, score, health bar"),
     ("ui_add_minimap", "minimap, radar"),
