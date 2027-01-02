@@ -670,7 +670,7 @@ def controle(piste):
         if echec and PERDUE in raison:
             break
     (dossier / "resultats.md").write_text("\n".join(lignes) + "\n", encoding="utf-8")
-    envoyer(piste, dossier, "portable")
+    print(f"images et journaux : {dossier}")  # rien n'est publié : ce PC est personnel
     sys.exit(rate)
 
 

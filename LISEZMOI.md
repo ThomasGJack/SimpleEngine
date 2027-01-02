@@ -52,7 +52,8 @@ Le **premier chiffre** de la demande décide : y mettre celui qui compte, en ms.
 ## Contrôle sur un autre PC
 
 `SE_BANCS=C:/se-bancs GH_TOKEN=… python outils/essais_pc.py controle <piste>` lance une fois chaque série d'images avec
-les programmes déjà compilés, en priorité basse : tient-il, l'image est-elle bonne ? Résultats dans `portable/<piste>/`.
+les programmes déjà compilés, en priorité basse : tient-il, l'image est-elle bonne ? Images et journaux restent sur
+ce PC, dans `sorties/portable/<piste>/` : rien n'est publié.
 Aucun chiffre de vitesse n'en sort, et une demande `prudent` y est refusée.
 
 ## Ce que fait la file
