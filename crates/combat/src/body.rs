@@ -248,7 +248,10 @@ pub fn ray_body(
                 .map_or(DEFAULT_HEIGHT, shape_size)
                 .max(DEFAULT_HEIGHT);
         let center = at.position + Vec3::Y * 0.5 * size;
-        let along = (center - ray.origin).dot(dir).clamp(0.0, ray.max_distance);
+        let along = (center - ray.origin)
+            .dot(dir)
+            .min(ray.max_distance)
+            .max(0.0);
         if (ray.origin + dir * along).distance(center) > size * BOUND {
             return None;
         }

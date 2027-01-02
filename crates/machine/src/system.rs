@@ -215,7 +215,11 @@ impl Machines {
             else {
                 return true;
             };
-            let machine = &mut self.plant.machines[k];
+            // Une pièce refusée (un engrenage sans dent) n'est dans aucune machine : corrigée, elle
+            // peut en rejoindre une.
+            let Some(machine) = self.plant.machines.get_mut(k) else {
+                return true;
+            };
             let old = &machine.pieces()[i].spec;
             if old != spec {
                 let same = old.links == spec.links
@@ -346,7 +350,7 @@ impl Machines {
                 }
                 if spec.moves.is_some() {
                     let old = (self.index.get(&spot.entities[i]))
-                        .and_then(|(m, j)| self.spots[*m].leads.iter().find(|l| l.0 == *j))
+                        .and_then(|(m, j)| self.spots.get(*m)?.leads.iter().find(|l| l.0 == *j))
                         .and_then(|l| l.1);
                     let same = old.filter(|l| Some(l.id) == spec.moves);
                     spot.leads.push((i, same));

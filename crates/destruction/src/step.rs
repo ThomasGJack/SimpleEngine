@@ -1898,7 +1898,7 @@ fn shatter(
                 resistance.shards(failure, max),
             )
         };
-        let pieces = breakable.pieces.unwrap_or(natural).clamp(2, max);
+        let pieces = breakable.pieces.unwrap_or(natural).min(max).max(2);
         break_up(world, physics, ruins, entity, &frame, (pieces, local, cut));
         let free = world
             .get::<Rubble>(entity)

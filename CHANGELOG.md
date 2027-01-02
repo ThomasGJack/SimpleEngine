@@ -289,6 +289,14 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Une corde lâchée en tas ne fige plus le jeu.** Une seule image pouvait demander plus de deux minutes de calcul ; le tas se pose maintenant, s'arrête, et ne coûte plus rien. Serrer un nœud demande deux fois moins de calcul.
+- **Un câble étiré bien au-delà de sa rupture casse tout de suite.** Déplacer à la main un objet pendu, ou poser une grue trop haut, pouvait lancer les objets à l'infini et bloquer l'éditeur. Une corde incassable ramène son objet sans le lancer.
+- **Une corde qui tombe de bout se love en boucles sur le sol** au lieu de s'empiler sur elle-même et d'exploser. Une caisse qui tombe sur sa propre corde ne la jette plus à cent mètres.
+- **Une corde tombée au sol garde sa longueur.** Ses brins se tassaient les uns contre les autres et 9,5 m de corde n'en montraient plus que 4 à 6 ; ils s'écartent maintenant en boucles, et le calcul d'un tas de corde est plus court.
+- **Ouvrir un jeu de course ne le marque plus « modifié ».** L'éditeur refait parfois la route d'un circuit enregistré par une ancienne version ; il ne réclame plus d'enregistrer un projet que personne n'a touché.
+- **Un réglage impossible n'arrête plus une partie du jeu.** Un engrenage à zéro dent arrêtait toutes les machines, un bac de sable immense tous les sols meubles, une pluie démesurée tous les liquides, et un véhicule à l'état impossible tous les véhicules, jusqu'à la fin de la partie. Un curseur de menu écrit à l'envers (minimum plus grand que le maximum) ne ferme plus le jeu.
+- **La houle ne traverse plus une île plate** posée au niveau de la mer : des plaques d'eau sombre passaient sur le sol.
+- **Un personnage ou un animal dont le modèle a une jambe écrasée** ne fait plus planter le calcul de sa marche.
 - **Ouvrir une course puis fermer l'éditeur sans enregistrer ne lui retire plus sa route.** Quand la route était refaite, l'ancienne était effacée tout de suite, alors que la scène enregistrée la demandait encore.
 - **Un tas de gravats finit toujours par se poser.** Un morceau dont une face a plus de quatre coins n'était porté que d'un côté et basculait sans fin ; sur 72 immeubles effondrés, plus aucun morceau ne bouge.
 - **Une pièce arrivée en haut de sa course est bien reconnue en butée** par l'explication d'une machine, même à l'instant où elle n'appuie pas.

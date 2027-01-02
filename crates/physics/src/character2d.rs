@@ -156,7 +156,7 @@ impl Physics {
             };
             let dir = push.velocity.normalize_or_zero();
             let missing = push.velocity.length() - from_v(body.linvel()).dot(dir);
-            let impulse = (missing * body.mass()).clamp(0.0, push.max_impulse);
+            let impulse = (missing * body.mass()).max(0.0).min(push.max_impulse);
             if body.is_dynamic() && impulse > 0.0 {
                 body.apply_impulse(v(dir * impulse), true);
             }

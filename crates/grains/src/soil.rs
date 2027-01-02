@@ -257,7 +257,7 @@ impl Footing {
     #[must_use]
     pub fn plow(&self, width: f32, high: f32, speed: f32) -> f32 {
         let soil = Soil::of(self.kind);
-        let high = high.clamp(0.0, self.deep);
+        let high = high.min(self.deep).max(0.0);
         let push = {
             let a = std::f32::consts::FRAC_PI_4 + 0.5 * soil.friction.atan();
             a.tan()
