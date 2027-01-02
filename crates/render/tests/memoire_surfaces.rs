@@ -1,6 +1,8 @@
 //! Mémoire des surfaces : la lumière des surfaces immobiles est reprise de l'image d'avant. L'image
 //! doit rester celle où elle est recalculée ; il faut une carte graphique à ray tracing.
 
+#![allow(clippy::unwrap_used)]
+
 use glam::{Mat4, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelId,
@@ -142,13 +144,16 @@ fn play(
 
 const NIGHT: Vec3 = Vec3::new(0.0, -1.0, 0.0);
 
+/// Écart moyen, et part des pixels nettement différents.
+type Gap = (f32, f32);
+
 /// Compare la lumière reprise à la lumière recalculée sur la même suite d'images ; `None` sans
 /// carte graphique à rayons. Rend la part reprise, l'écart, et le grain entre deux tirages.
 fn compare(
     name: &str,
     images: u16,
     scene: impl Fn(u16, &mut Vec<ModelInstance>) -> Scene + Copy,
-) -> Option<(f32, (f32, f32), (f32, f32))> {
+) -> Option<(f32, Gap, Gap)> {
     let mut stages = [stage()?, stage()?, stage()?];
     let (kept, share) = play(&mut stages[0], true, 0..images, scene);
     let (full, _) = play(&mut stages[1], false, 0..images, scene);

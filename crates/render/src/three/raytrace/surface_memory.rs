@@ -42,7 +42,8 @@ impl SurfaceLamp {
     fn touches(&self, (lo, hi): &Box3) -> bool {
         let p = self.place();
         // Un NaN compte comme touché.
-        !(p.clamp(*lo, *hi).distance_squared(p) >= self.range * self.range)
+        let far = p.clamp(*lo, *hi).distance_squared(p);
+        far.is_nan() || far < self.range * self.range
     }
 
     /// Toute la portée de la lampe.
