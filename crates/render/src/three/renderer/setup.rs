@@ -339,6 +339,9 @@ impl Renderer3d {
         });
         let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.env_sampler"),
+            // La carte des vitres teintées se referme sur elle-même, comme celles des ombres.
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
