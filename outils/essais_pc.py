@@ -32,6 +32,9 @@ COMPILATEURS = {"cargo.exe", "rustc.exe", "link.exe", "rust-lld.exe", "lld-link.
 MEMOIRE_MIN = 5000  # MHz : 14001 en charge, 810 quand la carte se met au repos
 plus_haute = [0]  # mémoire la plus rapide vue par cette file
 REPRISES = 1
+# Sous 40 % de ralentissement (préparation des shaders, début du passage), le chiffre ne bouge pas : 0,3 % en médiane et
+# 3,3 % au pire sur 48 passages de la nuit du 1er janvier 2027. Au-delà, jusqu'à 115 %.
+LENTEUR = 0.4
 PRIORITE = [0x20]  # normale ; plus basse sur un PC dont quelqu'un se sert
 LIMITE_ENVOI = 80_000_000
 
@@ -418,7 +421,7 @@ def lancer(m, d, dossier, nom):
         lents = sum(x[0] < seuil for x in charge) / len(charge)
         notes.append(f"mémoire {memoire:.0f} MHz, cœur {statistics.median(x[1] for x in charge):.0f} MHz, "
                      f"{max(x[4] for x in charge):.0f} °C")
-        if m.get("carte", True) and lents > 0.1:
+        if m.get("carte", True) and lents > LENTEUR:
             raison = f"mémoire de la carte ralentie pendant {lents:.0%} du passage"
     else:
         notes.append("carte peu utilisée")
@@ -452,6 +455,10 @@ def principal(d, m):
     return next(iter({**d.get("chiffres", {}), **m.get("chiffres", {})}), "")
 
 
+def lancements(d):
+    return len(d["mesures"]) * (int(d.get("passages", 3)) + 1) + len(d.get("images") or [])
+
+
 def eclair(d):
     """La même demande en quelques minutes : un passage compté, une scène par version, une paire d'images. Rien si
     l'essai entier est déjà court, ou si la demande n'en veut pas."""
@@ -464,8 +471,7 @@ def eclair(d):
             vues.add(m["version"])
             choisies += [n for n in (m.get("contre"), m["nom"]) if n and n not in choisies]
     images = (d.get("images") or [])[:2]
-    entier = len(mesures) * (int(d.get("passages", 3)) + 1) + len(d.get("images") or [])
-    if not choisies or entier < 2.5 * (2 * len(choisies) + len(images)):
+    if not choisies or lancements(d) < 2.5 * (2 * len(choisies) + len(images)):
         return None
     return {**d, "passages": 1, "mesures": [mesures[n] for n in choisies], "images": images}
 
@@ -715,6 +721,9 @@ def file():
                     vu = marque.read_text(encoding="utf-8").split("\n") if marque.exists() else [""]
                     if vu[0] != empreinte(p) and (court := eclair(d)):
                         prete = p
+                        break
+                    if not eclair(d) and not d.get("complet") and not d.get("prudent") and lancements(d) <= 6:
+                        prete = p  # aussi court qu'un essai éclair : à sa place parmi eux
                         break
                     avis = vu[1] if vu[0] == empreinte(p) else "non"
                     # Un essai prudent attend un quart d'heure de calme : il ne bloque pas les autres.

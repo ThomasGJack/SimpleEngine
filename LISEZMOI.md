@@ -59,7 +59,7 @@ Aucun chiffre de vitesse n'en sort, et une demande `prudent` y est refusée.
 ## Ce que fait la file
 
 Versions alternées, ordre renversé un passage sur deux, mémoire de la carte notée deux fois par seconde. Un
-passage est refait une fois au plus si cette mémoire ralentit (plus de 10 % sous sa fréquence normale), si une compilation tourne ou si
+passage est refait une fois au plus si cette mémoire ralentit (sous sa fréquence normale pendant plus de 40 % du temps), si une compilation tourne ou si
 quelqu'un touche au clavier. Rien ne démarre tant que le PC n'est pas au calme.
 
 La file relit `file.json` avant chaque piste : on change l'ordre sans la relancer. Une piste déjà mesurée ne repasse que
