@@ -76,7 +76,7 @@ pub struct WindowRenderer {
     config: wgpu::SurfaceConfiguration,
     gpu: GpuContext,
     sprites: SpriteRenderer,
-    three: Option<Renderer3d>,
+    three: Option<Box<Renderer3d>>,
     /// Compteur FPS en surimpression (variable `SE_FPS_OVERLAY` ou [`Self::set_perf_overlay`]).
     perf: Option<PerfOverlay>,
     timer: Option<GpuTimer>,
@@ -448,20 +448,26 @@ impl WindowRenderer {
     /// Voir [`Renderer3d::new`].
     pub fn renderer_3d(&mut self) -> Result<&mut Renderer3d, RenderError> {
         if self.three.is_none() {
-            self.three = Some(Renderer3d::new(&self.gpu, self.format())?);
+            self.three = Some(Renderer3d::boxed(&self.gpu, self.format())?);
         }
         self.three
-            .as_mut()
+            .as_deref_mut()
             .ok_or_else(|| RenderError::SurfaceLost("moteur 3D indisponible".to_owned()))
     }
 
+    /// Moteur 3D, s'il est déjà créé.
+    #[must_use]
+    pub fn loaded_3d(&self) -> Option<&Renderer3d> {
+        self.three.as_deref()
+    }
+
     /// Retire le moteur 3D, pour le préparer sur un autre fil (phase 147).
-    pub fn take_3d(&mut self) -> Option<Renderer3d> {
+    pub fn take_3d(&mut self) -> Option<Box<Renderer3d>> {
         self.three.take()
     }
 
     /// Donne un moteur 3D préparé ailleurs, avec ce contexte GPU et [`Self::format`].
-    pub fn set_3d(&mut self, three: Renderer3d) {
+    pub fn set_3d(&mut self, three: Box<Renderer3d>) {
         self.three = Some(three);
     }
 
@@ -733,7 +739,7 @@ impl WindowRenderer {
                 split.draw(
                     &self.gpu,
                     &mut self.sprites,
-                    self.three.as_mut(),
+                    self.three.as_deref_mut(),
                     &mut encoder,
                     (&view, size),
                     rects,

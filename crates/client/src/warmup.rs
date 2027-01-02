@@ -45,10 +45,10 @@ pub fn like_a_phone() -> bool {
 }
 
 /// Moteur 3D prêt, et temps passé à compiler ses shaders avant de dessiner.
-type Job = beside::Job<Result<(Renderer3d, Duration)>>;
+type Job = beside::Job<Result<(Box<Renderer3d>, Duration)>>;
 
 /// Moteur 3D rendu avec les modèles qu'il vient de recevoir.
-type Sending = beside::Job<Result<(Renderer3d, Vec<Sent>)>>;
+type Sending = beside::Job<Result<(Box<Renderer3d>, Vec<Sent>)>>;
 
 /// `true` tant que l'image hors écran occupe le GPU. Le verrou est tenu le temps de dessiner la
 /// barre : aucune ne part juste après cette image, pour attendre derrière elle.
@@ -140,7 +140,7 @@ impl Warmup {
                 let shaders = Arc::clone(&self.kept);
                 let open = move || {
                     let _ = shaders.set(ShaderCache::open(&gpu));
-                    Ok((Renderer3d::new(&gpu, format)?, Duration::ZERO))
+                    Ok((Renderer3d::boxed(&gpu, format)?, Duration::ZERO))
                 };
                 loading.start(steps::ENGINE);
                 Step::Opening(spawn(open)?, Instant::now())
@@ -368,7 +368,7 @@ fn hidden_frame(
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))
 }
 
-fn taken_3d(renderer: &mut WindowRenderer) -> Result<Renderer3d> {
+fn taken_3d(renderer: &mut WindowRenderer) -> Result<Box<Renderer3d>> {
     renderer
         .take_3d()
         .context("moteur 3D absent pendant sa préparation")
@@ -384,4 +384,17 @@ fn spawn<T: Send + 'static>(
 fn finish<T>(job: beside::Job<Result<T>>) -> Result<T> {
     job.join()
         .map_err(|_| anyhow!("la préparation du moteur 3D s'est arrêtée"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Le moteur 3D passe d'un fil à l'autre par son adresse. Recopié, il remplissait le tiers de
+    /// la pile du fil principal (1 Mo sous Windows), et les jeux 3D s'arrêtaient au démarrage.
+    #[test]
+    fn the_3d_engine_stays_on_the_heap() {
+        assert!(size_of::<Renderer3d>() > 10_000);
+        assert!(size_of::<Warmup>() < 1_000, "{}", size_of::<Warmup>());
+    }
 }

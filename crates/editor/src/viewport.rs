@@ -21,7 +21,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// Vue 3D : moteur 3D, modèles chargés et caméra libre.
 struct View3d {
-    renderer: Renderer3d,
+    renderer: Box<Renderer3d>,
     models: SceneModels,
     last_frame: std::time::Instant,
 }
@@ -85,7 +85,21 @@ pub struct Viewport {
     pub last_models: Vec<(EntityId, ModelBox)>,
     /// Révision des modèles de `last_models`.
     models_revision: Option<u64>,
+    /// Vue du jeu en cours quand il n'est pas dans la scène ([`crate::play_place`]).
+    pub game: Option<Box<Viewport>>,
+    /// Taille voulue pour la vue du jeu, en pixels.
+    pub game_pixels: (u32, u32),
+    /// Finesse de la vue du jeu (1 : un pixel par point), pour l'éditeur sans carte graphique.
+    pub game_scale: f32,
+    /// Dernier dessin de la scène pendant que le jeu tourne ailleurs.
+    drawn_at: Option<std::time::Instant>,
+    /// La scène était à l'écran à la dernière image, et la souris dessus.
+    seen: Option<bool>,
 }
+
+/// Temps entre deux images de la scène pendant que le jeu tourne ailleurs, sauf sous la souris :
+/// le reste de l'ordinateur est pour le jeu.
+const SCENE_PACE: std::time::Duration = std::time::Duration::from_millis(33);
 
 impl Viewport {
     /// Viewport pour les images de `asset_root`.
@@ -117,6 +131,44 @@ impl Viewport {
             camera3d: Camera3d::default(),
             last_models: Vec::new(),
             models_revision: None,
+            game: None,
+            game_pixels: (1280, 720),
+            game_scale: 1.0,
+            drawn_at: None,
+            seen: None,
+        }
+    }
+
+    /// La scène est à l'écran ; `busy` : la souris est dessus.
+    pub(crate) fn seen(&mut self, busy: bool) {
+        self.seen = Some(busy);
+    }
+
+    /// Faut-il redessiner la scène alors que le jeu tourne ailleurs ?
+    pub(crate) fn scene_due(&mut self) -> bool {
+        let due = match self.seen.take() {
+            // Cachée derrière un autre onglet.
+            None => self.drawn_at.is_none(),
+            Some(busy) => busy || self.drawn_at.is_none_or(|t| t.elapsed() >= SCENE_PACE),
+        };
+        if due {
+            self.drawn_at = Some(std::time::Instant::now());
+        }
+        due
+    }
+
+    /// La vue du jeu attend la partie suivante ; longtemps sans jouer, sa mémoire est rendue.
+    pub(crate) fn rest_game(&mut self, egui_renderer: &mut egui_wgpu::Renderer) {
+        const KEPT: std::time::Duration = std::time::Duration::from_secs(120);
+        if self.game.is_some() && self.drawn_at.is_none_or(|t| t.elapsed() > KEPT) {
+            self.drop_game(egui_renderer);
+        }
+    }
+
+    /// Retire la vue du jeu et libère sa texture.
+    pub(crate) fn drop_game(&mut self, egui_renderer: &mut egui_wgpu::Renderer) {
+        if let Some(id) = self.game.take().and_then(|game| game.texture_id) {
+            egui_renderer.free_texture(&id);
         }
     }
 
@@ -128,6 +180,11 @@ impl Viewport {
         next.egui_view = self.egui_view.take();
         next.texture_id = self.texture_id;
         next.generation = self.generation;
+        next.game_scale = self.game_scale;
+        next.game = self.game.take();
+        if let Some(game) = &mut next.game {
+            game.change_project(gpu, asset_root);
+        }
         *self = next;
     }
 
@@ -141,6 +198,8 @@ impl Viewport {
         next.camera3d = self.camera3d;
         next.origin = self.origin;
         next.orbit = self.orbit.take();
+        next.game_pixels = self.game_pixels;
+        next.game_scale = self.game_scale;
         *self = next;
     }
 
@@ -155,6 +214,12 @@ impl Viewport {
     #[must_use]
     pub fn render_profile(&self) -> Option<&se_render::RenderProfile> {
         self.three.as_ref().map(|three| three.renderer.profile())
+    }
+
+    /// Moteur 3D de la vue, si la scène est en 3D.
+    #[must_use]
+    pub fn renderer_3d(&self) -> Option<&Renderer3d> {
+        self.three.as_ref().map(|three| &*three.renderer)
     }
 
     /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
@@ -457,7 +522,7 @@ impl Viewport {
         let three = match &mut self.three {
             Some(three) => three,
             slot => slot.insert(Box::new(View3d {
-                renderer: Renderer3d::new(gpu, FORMAT).map_err(|e| format!("vue 3D : {e}"))?,
+                renderer: Renderer3d::boxed(gpu, FORMAT).map_err(|e| format!("vue 3D : {e}"))?,
                 models: SceneModels::new(self.asset_root.clone()),
                 last_frame: std::time::Instant::now(),
             })),
@@ -714,6 +779,11 @@ fn rotate(v: Vec2, angle: f32) -> Vec2 {
 
 impl Viewport {
     /// Couleur de fond (linéaire).
+    pub(crate) fn clear_color(&self) -> [f64; 4] {
+        self.sprites.clear_color
+    }
+
+    /// Couleur de fond.
     pub fn set_clear_color(&mut self, color: [f64; 4]) {
         self.sprites.clear_color = color;
     }

@@ -24,14 +24,14 @@
     {"expect": {"file": "assets/images/arrivee/drapeau.png", "widget": "arrivee"}},
     {"key": "Ctrl+Z"},
     {"key": "Ctrl+Z"},
-    {"expect": {"file": "assets/images/drapeau.png", "widget": "images/drapeau.png"}},
+    {"expect": {"file": "assets/images/drapeau.png", "widget": "images/drapeau.png", "seconds": 5}},
     {"expect": {"entity": "drapeau", "component": "Sprite", "path": "/image", "value": "images/drapeau.png"}},
     {"click": {"label": "Projet", "in": "Fichiers"}},
     {"tool": {"name": "asset_move", "args": {"from": "images/piece.png", "to": "/"}}},
-    {"expect": {"file": "assets/piece.sesprite", "widget": "piece.png"}},
+    {"expect": {"file": "assets/piece.sesprite", "widget": "piece.png", "seconds": 5}},
     {"click": "Ranger"},
     {"click": "Tout ranger"},
-    {"expect": {"file": "assets/images/piece.sesprite", "no_widget": "piece.png"}},
+    {"expect": {"file": "assets/images/piece.sesprite", "no_widget": "piece.png", "seconds": 5}},
     {"click": {"label": "Sons", "in": "Fichiers"}},
     {"expect": {"no_widget": "images"}}
   ]

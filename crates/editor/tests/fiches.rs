@@ -9,6 +9,8 @@ mod commun;
 
 use commun::Bench;
 use editor::state::Severity;
+use se_debug::blackbox::{Activity, Facts};
+use se_debug::{BlackBox, FrameProfile};
 use se_mcp::{TECH_GUIDES, TechGuide, ToolContent};
 use serde_json::{Value, json};
 
@@ -24,10 +26,37 @@ fn id_of(content: &[ToolContent]) -> Option<u64> {
     })
 }
 
+/// Une seconde de partie vue par la boîte noire : ici aucune fenêtre ne la tient.
+fn record_a_second(bench: &mut Bench) {
+    let recorder = BlackBox::default();
+    recorder.start(None);
+    recorder.begin(Activity::Playing, None);
+    let image = FrameProfile {
+        index: 0,
+        start_us: 0.0,
+        duration_us: 10_000.0,
+        gpu_ms: None,
+        scopes: Vec::new(),
+    };
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        if recorder.frame(&image, 0.0, None).facts {
+            recorder.complete(Facts {
+                ram: Some(Vec::new()),
+                ..Facts::default()
+            });
+        }
+    }
+    bench.state.engine.world.insert_resource(recorder);
+}
+
 fn play(guide: &TechGuide) -> Vec<String> {
     let mut wrong = Vec::new();
     let mut bench = Bench::new("vide");
     bench.tool("new_scene", json!({ "confirm": true }));
+    if (guide.recipe.iter()).any(|step| step.tool == "performance_report") {
+        record_a_second(&mut bench);
+    }
     let mut ids: Vec<Option<u64>> = Vec::new();
     for (i, step) in guide.recipe.iter().enumerate() {
         let place = format!("« {} », étape {} ({})", guide.topic, i + 1, step.tool);

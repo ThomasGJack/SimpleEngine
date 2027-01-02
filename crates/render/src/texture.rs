@@ -90,6 +90,12 @@ impl ImageData {
         ImageKey(Arc::downgrade(&self.rgba))
     }
 
+    /// Octets en mémoire vive, données compressées comprises.
+    pub(crate) fn ram_bytes(&self) -> u64 {
+        let compressed = (self.compressed.iter()).flat_map(|c| &c.levels);
+        (self.rgba.len() + compressed.map(Vec::len).sum::<usize>()) as u64
+    }
+
     /// Construit une image à partir de pixels RGBA bruts.
     ///
     /// # Errors

@@ -714,6 +714,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["run"]),
     },
     EditorAction {
+        label: "Où lancer le jeu",
+        place: "barre d'outils, à côté de Jouer : dans la scène, à côté, dans sa fenêtre",
+        mcp: tools(&["set_game_view"]),
+    },
+    EditorAction {
+        label: "Garder",
+        place: "fin de partie, « Garder tes changements ? »",
+        mcp: tools(&["keep_play_changes", "list_play_changes"]),
+    },
+    EditorAction {
+        label: "Tout abandonner",
+        place: "fin de partie, « Garder tes changements ? »",
+        mcp: tools(&["discard_play_changes"]),
+    },
+    EditorAction {
         label: "Pause",
         place: "barre d'outils",
         mcp: tools(&["pause"]),
