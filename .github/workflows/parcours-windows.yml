@@ -1,0 +1,120 @@
+# Le parcours d'un débutant joué sur un vrai bureau Windows, sur une machine de GitHub. Le PC fixe n'est pas occupé.
+# MOTEUR : version compilée (gardée 7 jours, donc compilée une seule fois). ESSAI : version du script.
+name: Essais PC, parcours Windows
+on:
+  push:
+    branches: [chore/essais-pc]
+    paths: [".github/workflows/parcours-windows.yml"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: parcours-windows
+  cancel-in-progress: false
+env:
+  MOTEUR: 44ef2932c70d78f49cc5bb60a4380adb180e17e0
+  ESSAI: 44ef2932c70d78f49cc5bb60a4380adb180e17e0
+  GH_TOKEN: ${{ github.token }}
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
+defaults:
+  run:
+    shell: bash
+jobs:
+  compiler:
+    if: github.event_name == 'push' && github.repository == 'ThomasGJack/SimpleEngine'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      passage: ${{ steps.deja.outputs.passage || github.run_id }}
+    env:
+      # Mêmes dossiers que compiler.yml : le cache de compilation retrouve nos crates.
+      SOURCE: C:/se-bancs/version
+      CARGO_TARGET_DIR: C:/se-target
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_VERSION: essais-v1
+    steps:
+      - id: deja
+        run: |
+          passage=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=moteur-$MOTEUR" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          echo "passage=$passage" >> "$GITHUB_OUTPUT"
+      - name: Version à compiler
+        if: steps.deja.outputs.passage == ''
+        run: |
+          git init -q "$SOURCE"
+          git -C "$SOURCE" fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$MOTEUR"
+          git -C "$SOURCE" checkout -q FETCH_HEAD
+          cp "$SOURCE/Cargo.lock" Cargo.lock.version
+          cd "$SOURCE" && rustup show active-toolchain
+      - uses: actions/cache/restore@v4
+        if: steps.deja.outputs.passage == ''
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/se-target
+          key: essais-v1-release-${{ hashFiles('Cargo.lock.version') }}
+          restore-keys: essais-v1-release-
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        if: steps.deja.outputs.passage == ''
+      - name: Compiler et ranger comme une installation
+        if: steps.deja.outputs.passage == ''
+        env:
+          RUSTC_WRAPPER: sccache
+        run: |
+          paquet="$GITHUB_WORKSPACE/moteur"
+          mkdir -p "$paquet/bin/runtime"
+          cd "$SOURCE"
+          cargo build --release --locked -p editor -p client -p server
+          cp /c/se-target/release/{editor,client,server}.exe "$paquet/bin/"
+          cargo build --release --locked -p client --no-default-features
+          cp /c/se-target/release/client.exe "$paquet/bin/runtime/"
+          cargo build --release --locked -p se_invite --features relay --bin serelais
+          cp /c/se-target/release/serelais.exe "$paquet/"
+          cp -r assets examples demo.seproj CHANGELOG.md LICENSE EXCEPTION-JEUX.md TRADEMARK.md README.md "$paquet/"
+          cp -r tests/temoins/0.2.3 "$paquet/ancien"
+          sccache --show-stats
+      - uses: actions/upload-artifact@v4
+        if: steps.deja.outputs.passage == ''
+        with:
+          name: moteur-${{ env.MOTEUR }}
+          path: moteur
+          retention-days: 7
+  jouer:
+    needs: compiler
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # branche des images
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ESSAI }}
+          sparse-checkout: tools/parcours
+      - uses: actions/download-artifact@v4
+        with:
+          name: moteur-${{ env.MOTEUR }}
+          path: C:/Jeux/SimpleEngine
+          run-id: ${{ needs.compiler.outputs.passage }}
+          github-token: ${{ github.token }}
+      - name: Écran de 1920 × 1080
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-CimInstance Win32_VideoController | Format-List Name, CurrentHorizontalResolution, CurrentVerticalResolution
+      - name: Jouer le parcours
+        run: |
+          python -m pip install -q pillow
+          python tools/parcours/parcours.py C:/Jeux/SimpleEngine C:/Jeux/essai --relais C:/Jeux/SimpleEngine/serelais.exe --ancien C:/Jeux/SimpleEngine/ancien/examples/circuit/circuit.seproj
+      - name: Images et bilan
+        if: ${{ !cancelled() }}
+        run: |
+          cd /c/Jeux/essai/resultats
+          git init -q . && git checkout -q --orphan resultats
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Parcours Windows : $MOTEUR"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY" HEAD:refs/heads/chore/resultats-parcours-windows
