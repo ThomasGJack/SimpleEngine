@@ -572,7 +572,7 @@ def mesurer(piste, dossier, d=None, acquis=()):
                 continue
             deja = dossier.with_name(f"{dossier.name}-eclair") / "images" / m["nom"]
             if acquis and deja.exists():
-                shutil.copytree(deja, dossier / "images" / m["nom"])
+                shutil.copytree(deja, dossier / "images" / m["nom"], dirs_exist_ok=True)
                 continue
             attendre_le_calme(repos_voulu)
             (dossier / "images" / m["nom"]).mkdir(parents=True, exist_ok=True)
@@ -743,10 +743,18 @@ def file():
         sous = f"{prete}-eclair" if court else prete
         print(f"== {sous} ({time.strftime('%H:%M')})", flush=True)
         vue, dossier = empreinte(prete), sorties / sous
-        shutil.rmtree(dossier, ignore_errors=True)
+        # Une piste arrêtée en route (PAUSE, PC occupé) garde ses passages : la reprise ne les refait pas.
+        deja, encours = [] if court else acquis(sorties, prete), sorties / f"{sous}.encours"
+        if encours.exists() and encours.read_text(encoding="utf-8") == vue and (dossier / "chiffres.json").exists():
+            deja = [p for p in json.loads((dossier / "chiffres.json").read_text(encoding="utf-8"))["passages"] if not p["fausse"]]
+            print(f"  reprise : {len(deja)} passages déjà bons")
+        else:
+            shutil.rmtree(dossier, ignore_errors=True)
+            sorties.mkdir(parents=True, exist_ok=True)
+            encours.write_text(vue, encoding="utf-8")
         arret = False
         try:
-            avis, pourquoi = mesurer(sous, dossier, court, [] if court else acquis(sorties, prete))
+            avis, pourquoi = mesurer(sous, dossier, court, deja)
             if court:
                 suite = {"oui": f"Essai complet annulé, {pourquoi}. Pour le faire quand même : \"complet\": true.",
                          "tard": f"Essai complet après les autres, {pourquoi}.",
@@ -770,6 +778,7 @@ def file():
                 rate = True
         if arret:
             break
+        encours.unlink(missing_ok=True)
         if prete not in ecartees:
             (sorties / f"{sous}.fait").write_text(vue, encoding="utf-8")
         debut = time.time()
