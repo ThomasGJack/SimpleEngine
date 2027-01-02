@@ -48,11 +48,11 @@ const FRAME: Duration = Duration::from_millis(16);
 
 /// Un gel de la machine en pleine mesure retarde les commandes d'un joueur le temps que le serveur
 /// les rattrape (deux à trois secondes) : l'écart est alors normal. Un gel de 80 ms suffit pour
-/// 0,9 m, un gel de 60 ms ne se voit pas. La scène est rejouée, et la dernière fois rien n'est
-/// excusé.
+/// 0,9 m ; avec des images irrégulières, 47 ms toutes les demi-secondes suffisent pour 0,45 m de
+/// médiane. La scène est rejouée, et la dernière fois rien n'est excusé.
 fn side_by_side(uneven: bool, freeze: bool) {
     for _ in 0..2 {
-        match race(uneven, freeze, Duration::from_millis(70)) {
+        match race(uneven, freeze, Duration::from_millis(35)) {
             None => return,
             Some(gap) => eprintln!("machine figée {gap:?} pendant la route : on recommence"),
         }
@@ -208,6 +208,7 @@ fn race(uneven: bool, mut freeze: bool, frozen: Duration) -> Option<Duration> {
         (g.len(), g[g.len() / 2], g[g.len() * 95 / 100])
     });
     println!("écart au serveur (images, médiane, 95 %) : reçu {raw:?}, montré {shown:?}");
+    println!("plus long arrêt de la machine pendant la route : {longest:?}");
     println!("conducteur à {inside:.2} m du centre de sa voiture");
     assert!(raw.0 > 100 && raw.1 > 2.0, "{raw:?}");
     assert!(shown.1 < 0.35 && shown.2 < 0.8, "{shown:?}");
