@@ -27,8 +27,8 @@ use crate::GpuContext;
 pub(crate) use glass::{GLASS_FORMAT, GlassMirror};
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{
-    GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest, RayScene, RtFrame,
-    bounce_max_source, smooth_source,
+    DRAWN_LAMPS, GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest,
+    RayScene, RtFrame, bounce_max_source, smooth_source,
 };
 #[cfg(test)]
 pub(crate) use light::light_filters_source;

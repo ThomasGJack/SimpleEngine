@@ -32,6 +32,8 @@ const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const DENOISE_SLOT: u64 = 512;
 /// Lampes vues dans les reflets, les plus proches de la caméra.
 pub(crate) const MAX_LAMPS: usize = 1024;
+/// Lampes comparées au bout d'un rayon (`LAMP_CANDIDATES` du shader) ; au-delà, la grille choisit.
+pub(crate) const DRAWN_LAMPS: u32 = 8;
 /// Rugosité sous laquelle un reflet montre des détails : tracé à pleine résolution, même quand le
 /// reste est à mi-résolution.
 const SMOOTH: f32 = 0.4;

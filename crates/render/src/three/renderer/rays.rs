@@ -6,7 +6,8 @@ use crate::three::lamp::RayLamps;
 use crate::three::lamp_grid::LampGrid;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
-    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, SunMaps,
+    DRAWN_LAMPS, GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
+    SunMaps,
 };
 use crate::three::reference::fitted::Fit;
 use crate::three::reference::hash_words;
@@ -511,7 +512,7 @@ impl Renderer3d {
         if !hybrid {
             return (None, false);
         }
-        let req = HybridRequest {
+        let mut req = HybridRequest {
             reflections: rts.reflections,
             ao: rts.ao,
             bounce: rts.bounce_light,
@@ -532,6 +533,11 @@ impl Renderer3d {
             self.timer.mark(encoder, "rayons : ciel");
         }
         let lamps = near_lamps(frame, f.camera, &self.light_profiles, &mut rt.lamp_grid);
+        if lamps.count > DRAWN_LAMPS {
+            // Chaque rayon trouve maintenant une lampe utile : la moitié donne moins de grain que
+            // tous n'en donnaient avant la grille, et paie les rayons d'ombre en plus.
+            req.ao_samples = req.ao_samples.div_ceil(2);
+        }
         let scene = RayScene {
             tlas: scene.0,
             materials: scene.1,
