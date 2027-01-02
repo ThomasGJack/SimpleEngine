@@ -1,7 +1,6 @@
 {
  "titre": "Ouverture, images compressées et ordre des triangles",
  "versions": {
-  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
   "apres": "ea44091a463c0a8d357939c99327c9b018422c34"
  },
  "cibles": [
@@ -147,7 +146,7 @@
   },
   {
    "nom": "jeu-virage-avant",
-   "version": "avant",
+   "version": "apres",
    "banc": "banc_jeu",
    "args": [
     "--project",
@@ -198,7 +197,7 @@
   },
   {
    "nom": "jeu-lac-avant",
-   "version": "avant",
+   "version": "apres",
    "banc": "banc_jeu",
    "args": [
     "--project",
@@ -255,7 +254,7 @@
   },
   {
    "nom": "jeu-piste-avant",
-   "version": "avant",
+   "version": "apres",
    "banc": "banc_jeu",
    "args": [
     "--project",
@@ -308,7 +307,7 @@
  "images": [
   {
    "nom": "images-virage-avant",
-   "version": "avant",
+   "version": "apres",
    "banc": "banc_jeu",
    "args": [
     "--project",
@@ -344,7 +343,7 @@
   },
   {
    "nom": "images-lac-avant",
-   "version": "avant",
+   "version": "apres",
    "banc": "banc_jeu",
    "args": [
     "--project",
@@ -384,7 +383,7 @@
   },
   {
    "nom": "images-piste-avant",
-   "version": "avant",
+   "version": "apres",
    "banc": "banc_jeu",
    "args": [
     "--project",
