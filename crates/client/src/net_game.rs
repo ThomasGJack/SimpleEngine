@@ -2701,37 +2701,42 @@ impl NetApp {
             self.note_logic(now.elapsed(), Duration::ZERO, gap);
             return quit;
         }
-        let (Some(mut renderer), Some(mut shown)) = (self.renderer.take(), self.shown.take())
-        else {
+        let (Some(renderer), Some(shown)) = (self.renderer.take(), self.shown.take()) else {
             return self.logic(size, dt);
         };
         let epoch = self.epoch;
-        let (mut last, mut drawn_at) = (self.last_drawn, self.drawn_at);
-        let mut lit2d = self.lit2d.take();
+        let (last, drawn_at) = (self.last_drawn, self.drawn_at);
+        let lit2d = self.lit2d.take();
         // La logique seule : l'attente de la dernière image dessinée à côté n'en fait pas partie,
         // sinon une carte graphique lente ferait passer la logique pour longue, sans fin.
-        let ((quit, spent), images) = run_beside(
+        let beside = run_beside(
             last + gap,
             gap,
+            (renderer, shown, lit2d, last, drawn_at),
             || {
                 let started = Instant::now();
                 (self.logic(size, dt), started.elapsed())
             },
-            |at| {
-                let position = display_position(epoch, at, lag).max(drawn_at);
-                if !shown.moves(drawn_at, position) {
+            move |(renderer, shown, lit2d, last, drawn_at), at| {
+                let position = display_position(epoch, at, lag).max(*drawn_at);
+                if !shown.moves(*drawn_at, position) {
                     return false;
                 }
-                let dt = at.duration_since(last).as_secs_f32();
+                let dt = at.duration_since(*last).as_secs_f32();
                 let lit = lit2d.as_mut().map(|(r2d, _)| r2d);
-                let status = shown.draw(&mut renderer, lit, position, dt);
+                let status = shown.draw(renderer, lit, position, dt);
                 let drawn = matches!(status, Ok(FrameStatus::Presented));
                 if drawn {
-                    (last, drawn_at) = (at, position);
+                    (*last, *drawn_at) = (at, position);
                 }
                 drawn
             },
         );
+        let (quit, spent) = beside.result;
+        let images = beside.shown;
+        let Some((renderer, shown, lit2d, last, drawn_at)) = beside.state else {
+            return quit;
+        };
         self.renderer = Some(renderer);
         self.lit2d = lit2d;
         self.shown = Some(shown);

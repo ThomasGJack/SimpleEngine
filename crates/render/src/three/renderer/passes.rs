@@ -741,33 +741,35 @@ impl Renderer3d {
         for (i, round) in rounds.iter().enumerate() {
             // Depuis la copie précédente, seuls les liquides du tour d'avant ont changé l'image.
             let changed = (i.checked_sub(1)).and_then(|before| rounds[before].areas.as_deref());
-            match changed {
-                Some(areas) => self.post.copy_depth_in(&gpu.device, encoder, areas),
-                None => self.post.copy_depth(&gpu.device, encoder),
-            }
-            self.timer
-                .mark(encoder, "liquides (copie de la profondeur)");
-            let image = (
-                &targets.hdr[0],
-                targets.post_depth(),
-                &targets.specular,
-                &targets.indirect,
-            );
-            liquid.copy_image(gpu, encoder, image, changed);
-            self.timer.mark(encoder, "liquides (copie de l'image)");
-            liquid.reduce_image(encoder, changed);
-            if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
+            if !liquid.reuses() {
                 match changed {
-                    Some(areas) => {
-                        for area in areas {
-                            area.clip(&mut pass);
-                            self.vitrail.composite(&mut pass, 1);
-                        }
-                    }
-                    None => self.vitrail.composite(&mut pass, 1),
+                    Some(areas) => self.post.copy_depth_in(&gpu.device, encoder, areas),
+                    None => self.post.copy_depth(&gpu.device, encoder),
                 }
+                self.timer
+                    .mark(encoder, "liquides (copie de la profondeur)");
+                let image = (
+                    &targets.hdr[0],
+                    targets.post_depth(),
+                    &targets.specular,
+                    &targets.indirect,
+                );
+                liquid.copy_image(gpu, encoder, image, changed);
+                self.timer.mark(encoder, "liquides (copie de l'image)");
+                liquid.reduce_image(encoder, changed);
+                if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
+                    match changed {
+                        Some(areas) => {
+                            for area in areas {
+                                area.clip(&mut pass);
+                                self.vitrail.composite(&mut pass, 1);
+                            }
+                        }
+                        None => self.vitrail.composite(&mut pass, 1),
+                    }
+                }
+                self.timer.mark(encoder, "liquides (copies réduites)");
             }
-            self.timer.mark(encoder, "liquides (copies réduites)");
             // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
             let Some(attachments) = self.scene_attachments(None, late || i < last) else {
                 return;
@@ -790,6 +792,11 @@ impl Renderer3d {
                 },
             );
             self.timer.mark(encoder, "liquides (dessin)");
+        }
+        if let (Some(liquid), Some(targets)) = (&mut self.liquid, self.post.targets.as_ref())
+            && !liquid.reuses()
+        {
+            liquid.keep(encoder, &targets.hdr[0], (view_proj, frame.origin));
         }
     }
 

@@ -235,6 +235,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("F6", "Pause", "Lecture"),
     ("F7", "Avancer d'un pas", "Lecture"),
     ("Maj+F5", "Arrêter", "Lecture"),
+    ("F11", "Plein écran (fenêtre du jeu)", "Lecture"),
     (
         "Maj+² (à gauche du 1)",
         "Reprendre la souris au jeu, ou la lui rendre",

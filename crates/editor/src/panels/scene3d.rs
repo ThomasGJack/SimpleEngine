@@ -20,7 +20,7 @@ const DRAWN_BOXES: usize = 300;
 impl Viewer<'_> {
     /// Caméra, sélection et outils de la vue 3D.
     pub(super) fn viewport_3d_ui(&mut self, ui: &mut Ui, response: &egui::Response, rect: Rect) {
-        let playing = self.state.mode() == crate::state::PlayMode::Playing;
+        let playing = self.state.playing_in_scene();
         let captured = self.ui_state.game_mouse.captured();
         // La vue libre du tri se promène aussi pendant une partie, sauf si le jeu tient la souris.
         let still = playing && (self.state.sort_view.is_none() || captured);

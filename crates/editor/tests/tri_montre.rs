@@ -4,6 +4,7 @@
 
 use client::sort_view::{Left, Watched};
 use editor::headless::HeadlessEditor;
+use editor::play_place::PlayPlace;
 use editor::state::{EditorState, PlayMode};
 use egui::{PointerButton, vec2};
 use se_mcp::ToolContent;
@@ -98,6 +99,19 @@ fn seeing_what_the_engine_leaves_out() {
     click(&mut editor, "Fermer la légende du tri");
     assert!(editor.state.sort_view.is_none());
     editor.state.stop();
+
+    // Le jeu dans sa propre vue, à côté : le tri ne touche que la scène.
+    editor.state.set_play_place(PlayPlace::Beside);
+    editor.state.play();
+    editor.state.toggle_sort_view();
+    editor.frames(6).unwrap();
+    assert!(editor.state.game_apart().is_some());
+    assert!(editor.state.sort_view.as_ref().unwrap().report.is_some());
+    assert!(editor.viewport.game.as_ref().unwrap().sort.is_none());
+    editor.state.stop();
+    editor.state.set_play_place(PlayPlace::Here);
+    editor.state.toggle_sort_view();
+    editor.frames(2).unwrap();
 
     // Par MCP.
     let opened = tool(&mut editor, json!({ "look": "removed" }));

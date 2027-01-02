@@ -647,4 +647,21 @@ fn twenty_small_puddles_all_fall_asleep() {
         .map(|(i, _)| i)
         .collect();
     assert!(awake.is_empty(), "encore éveillées : {awake:?}");
+    // L'eau couvre le fond de son bac d'un film de 0,6 mm : il se voit, même bien plus mince qu'une
+    // cellule.
+    for e in puddles.iter().skip(1).step_by(2) {
+        let drops = engine.world.get::<LiquidDrops>(*e).unwrap();
+        let skin = &drops.flowing_skin(0.0).unwrap().1.skin;
+        let area: f32 = (skin.triangles.as_chunks::<3>().0.iter())
+            .map(|t| {
+                let [a, b, c] = t.map(|i| skin.points[i as usize].at);
+                let above = (a.y + b.y + c.y) / 3.0 > 0.005;
+                let up = (b - a).cross(c - a).y;
+                if above { 0.5 * up.max(0.0) } else { 0.0 }
+            })
+            .sum();
+        let share = area / (0.078 * 0.078);
+        println!("cellule {:?}, {share:.2} du fond couvert", drops.cell());
+        assert!(share > 0.35, "l'eau est cachée sous le fond : {share:.2}");
+    }
 }
