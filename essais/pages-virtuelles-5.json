@@ -1,0 +1,79 @@
+{
+ "titre": "Ombres par carrés : shaders à froid dans les trois versions",
+ "versions": {
+  "avant-froid": "169a920e88c3e2a439f3dc660935342d9666c96e",
+  "apres": "3156ddb4c27b269d8747c749326ceee8bf1cfd38",
+  "centre": "dcc8bcffad66247e6e1469eddd63d308a17e98b9"
+ },
+ "cibles": [
+  "client/banc_jeu"
+ ],
+ "passages": 1,
+ "chiffres": {
+  "shaders finis avant la mesure (s)": "shaders : ([\\d.]+) s",
+  "matière, le plus long (ms)": "^shader se_render\\.pbr (\\d+) ms",
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur médian (ms)": "^\\s*([\\d.]+) ms de processeur"
+ },
+ "mesures": [
+  {
+   "nom": "course-avant-froid",
+   "version": "avant-froid",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ]
+  },
+  {
+   "nom": "course-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ],
+   "contre": "course-avant-froid"
+  },
+  {
+   "nom": "course-centre",
+   "version": "centre",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"enabled\":false}}"
+   ],
+   "contre": "course-avant-froid"
+  }
+ ],
+ "images": [],
+ "eclair": [
+  "course-avant-froid",
+  "course-apres",
+  "course-centre"
+ ]
+}
