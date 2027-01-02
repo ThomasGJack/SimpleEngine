@@ -340,13 +340,13 @@ def pause_demandee():
     return bool(git("ls-tree", "FETCH_HEAD", "essais/PAUSE", ou=RACINE / "depot").strip())
 
 
-def attendre_le_calme():
+def attendre_le_calme(repos_voulu=120):
     debut, dit = time.time(), ""
     while True:
         if pause_demandee():
             raise Arret("PAUSE demandée (essais/PAUSE)")
         compilateurs, repos = actifs()
-        if not compilateurs and repos > 120:
+        if not compilateurs and repos > repos_voulu:
             return
         raison = ", ".join(sorted(compilateurs)) or "clavier ou souris utilisés"
         if raison != dit:
@@ -423,10 +423,10 @@ def lancer(m, d, dossier, nom):
         raison = "compilation pendant le passage"
     elif repos < duree:
         raison = "clavier ou souris utilisés"
-    if code != 0:
-        raison = f"échec : code {code}"
-    chiffres = {}
     texte = journal.read_text(encoding="utf-8", errors="replace")
+    if code != 0:
+        raison = f"échec : {PERDUE}" if "Device is lost" in texte or "GPU a été perdu" in texte else f"échec : code {code}"
+    chiffres = {}
     for quoi, motif in {**d.get("chiffres", {}), **m.get("chiffres", {})}.items():
         lus = [float(x.replace(",", ".").replace(" ", "")) for x in re.findall(motif, texte, re.M)]
         if lus:
@@ -434,6 +434,9 @@ def lancer(m, d, dossier, nom):
     if code == 0 and not chiffres and (d.get("chiffres") or m.get("chiffres")):
         notes.append("aucun chiffre trouvé : motif à revoir")
     return raison, notes, chiffres, duree
+
+
+PERDUE = "carte graphique perdue"
 
 
 def bilan(piste, d, passages, dossier, fini):
@@ -468,16 +471,19 @@ def bilan(piste, d, passages, dossier, fini):
 def mesurer(piste, dossier):
     d = lire(piste)
     dossier.mkdir(parents=True, exist_ok=True)
-    passages, fini, perdues = [], "interrompu", set()
+    passages, fini, perdues, mortelles, stop = [], "interrompu", set(), set(), False
+    # « prudent » : essai qui peut bloquer la carte. Personne au clavier depuis un quart d'heure, et arrêt au premier échec.
+    prudent = bool(d.get("prudent"))
+    repos_voulu = 900 if prudent else 120
     try:
         nombre = int(d.get("passages", 3))
         for passage in range(nombre + 1):
             # Ordre renversé un passage sur deux : une machine qui chauffe ne favorise personne.
             for m in d["mesures"][:: -1 if passage % 2 else 1]:
-                if m["nom"] in perdues:
+                if stop or m["nom"] in perdues or m["version"] in mortelles:
                     continue
                 for essai in range(1 + (REPRISES if passage else 0)):
-                    attendre_le_calme()
+                    attendre_le_calme(repos_voulu)
                     nom = f"{m['nom']}-{passage}" + (f"-reprise{essai}" if essai else "")
                     raison, notes, chiffres, duree = lancer(m, d, dossier, nom)
                     passages.append({"mesure": m["nom"], "passage": passage, "essai": essai, "fausse": raison,
@@ -485,14 +491,20 @@ def mesurer(piste, dossier):
                     print(f"  {nom} : {raison or 'bon'} ; {' ; '.join(notes)} ; {chiffres} ; {duree:.0f} s")
                     if raison and raison.startswith("échec"):
                         perdues.add(m["nom"])  # la rejouer donnerait la même erreur
+                        stop = prudent
+                        if PERDUE in raison:
+                            mortelles.add(m["version"])  # un tel blocage gêne tous les programmes du PC
                     if not raison or m["nom"] in perdues:
                         break
         for m in d.get("images") or []:
-            attendre_le_calme()
+            if stop or m["version"] in mortelles:
+                print(f"  images {m['nom']} : non faites, après un échec")
+                continue
+            attendre_le_calme(repos_voulu)
             (dossier / "images" / m["nom"]).mkdir(parents=True, exist_ok=True)
             raison, *_ = lancer({**m, "carte": False}, d, dossier, f"images-{m['nom']}")
             print(f"  images {m['nom']} : {raison or 'bon'}")
-        fini = "terminé"
+        fini = "arrêté au premier échec" if stop else "terminé"
     finally:
         print(bilan(piste, d, passages, dossier, fini))
 

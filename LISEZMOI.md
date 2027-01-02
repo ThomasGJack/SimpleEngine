@@ -46,3 +46,9 @@ Un fichier `essais/PAUSE` poussé ici arrête la file avant le passage suivant.
 
 Résultats : branche `chore/resultats-pc`, dossier `<lot>/<piste>/` (`resultats.md`, `chiffres.json`, sorties, trois
 images par série). Toutes les images restent sur le PC dans `E:\se-bancs\sorties`.
+
+## Essai qui peut bloquer la carte graphique
+
+Mettre `"prudent": true` à la racine de la demande. L'outil attend alors un quart d'heure sans clavier ni souris avant chaque passage, et toute la piste s'arrête au premier échec, images comprises. Ranger les mesures de la plus sûre à la plus risquée.
+
+Sans cette option, une version qui fait perdre la carte (« Device is lost ») n'est plus lancée pour le reste de la piste.

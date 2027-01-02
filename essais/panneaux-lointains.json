@@ -10,6 +10,7 @@
   "client/banc_jeu"
  ],
  "passages": 2,
+ "prudent": true,
  "chiffres": {
   "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
   "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène"
