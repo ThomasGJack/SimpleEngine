@@ -202,7 +202,7 @@ const MYRIADE_MAX_RAYS: u32 = 4u;
 const MYRIADE_FAINT: f32 = 0.02;
 // Part de la lumière déjà reçue par le pixel sous laquelle l'ombre d'une lampe ne se voit pas : un
 // demi pour cent, à peine plus d'un cran d'un écran à 256 niveaux.
-const UNSEEN: f32 = 0.005;
+const UNSEEN: f32 = 0.01;
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 
 // Caméra principale seulement (les captures de sondes gardent les 8 lumières de la phase 20).
@@ -1296,7 +1296,7 @@ fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: Brdf
             total += weaker.light * mapped_lamp_visibility(weaker.index, world_pos, n);
         }
     }
-    let enough = 0.01 * dot(lit + total, LUMA);
+    let enough = 0.03 * dot(lit + total, LUMA);
     if first.strength > enough {
         total += first.light * traced_lamp_visibility(first.index, world_pos, n);
     } else if first.index >= 0 {
