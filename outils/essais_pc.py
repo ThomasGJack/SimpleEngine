@@ -708,7 +708,8 @@ def file():
                         prete = p
                         break
                     avis = vu[1] if vu[0] == empreinte(p) else "non"
-                    if avis == "tard":
+                    # Un essai prudent attend un quart d'heure de calme : il ne bloque pas les autres.
+                    if avis == "tard" or d.get("prudent") and actifs()[1] < 900:
                         tardive = tardive or p
                     elif avis != "oui":
                         prete = prete or p

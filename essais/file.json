@@ -1,7 +1,6 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "panneaux-lointains",
   "pages-virtuelles-2",
   "lumiere-precalculee-4",
   "cartes-sans-rayons-lac",
@@ -14,6 +13,7 @@
   "feuillages-caches-lac",
   "calculs-du-jeu-lac",
   "ciel-cache-carres",
+  "panneaux-lointains",
   "detail-variable-camera"
  ]
 }
