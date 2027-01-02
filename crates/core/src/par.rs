@@ -21,6 +21,18 @@ static WORKERS: AtomicUsize = AtomicUsize::new(0);
 /// Cœurs disponibles, lus au premier appel.
 static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
+/// Lance les fils de calcul d'un jeu à l'écran, au rang du fil qui les attend (`se_threads`). À
+/// appeler avant le premier tick ; sans cet appel, ils se lancent au premier usage, au rang
+/// ordinaire.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn start_workers() {
+    // Déjà lancés : ils gardent leur rang.
+    let _ = rayon::ThreadPoolBuilder::new()
+        .start_handler(|_| se_threads::helper())
+        .build_global();
+    se_ecs::schedule::start_system_threads(se_threads::helper);
+}
+
 /// Nombre de fils utilisés par [`par_map`] et [`par_for_each_mut`].
 #[must_use]
 pub fn worker_threads() -> usize {

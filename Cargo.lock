@@ -963,6 +963,7 @@ dependencies = [
  "se_space",
  "se_starter",
  "se_terrain",
+ "se_threads",
  "se_tilemap",
  "se_trail",
  "se_tree",
@@ -5684,6 +5685,7 @@ name = "se_assets"
 version = "0.2.3"
 dependencies = [
  "axum",
+ "se_threads",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5933,6 +5935,7 @@ dependencies = [
  "indexmap",
  "rayon",
  "se_ecs",
+ "se_threads",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6609,6 +6612,7 @@ dependencies = [
  "glam 0.34.3",
  "renet2",
  "renet2_netcode",
+ "rustix 1.1.6",
  "se_core",
  "se_ecs",
  "se_lobby",
@@ -6645,6 +6649,7 @@ dependencies = [
  "pollster",
  "se_core",
  "se_ecs",
+ "se_threads",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6701,6 +6706,7 @@ dependencies = [
  "se_matter",
  "se_mcp",
  "se_render",
+ "se_threads",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6849,6 +6855,7 @@ dependencies = [
  "se_sea",
  "se_shader",
  "se_sky",
+ "se_threads",
  "se_tree",
  "serde",
  "serde_json",
@@ -7143,6 +7150,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_threads"
+version = "0.2.3"
+dependencies = [
+ "thread-priority",
+]
+
+[[package]]
 name = "se_tilemap"
 version = "0.2.3"
 dependencies = [
@@ -7360,6 +7374,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_threads",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -8351,6 +8366,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "thread-priority"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d2e834949be5111506bb252643498af1514f600d9e1dceedaa42afae155b67f"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "libc",
+ "log",
+ "rustversion",
+ "windows",
 ]
 
 [[package]]

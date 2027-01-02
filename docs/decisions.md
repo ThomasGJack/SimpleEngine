@@ -4515,3 +4515,14 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
 | Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
 | Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |
+
+## Jeu caché, envois du serveur et rang des fils (1ᵉʳ janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Fenêtre réduite ou cachée | 50 tours par seconde, aucune image ; l'éditeur en garde une par seconde | La boucle n'attendait plus l'écran et tournait à vide. Logique à 20 Hz et réseau tiennent sans retard à ce rythme. |
+| Jamais au repos | Pendant un chargement, le réglage automatique, une capture, ou si un panneau détaché de l'éditeur se voit | Ils ont besoin d'images. |
+| Limites | Une fenêtre couverte par une autre se détecte sous macOS et X11, pas sous Windows ni Wayland : seule la fenêtre réduite compte sous Windows | winit ne le dit pas, et `unsafe` est interdit. |
+| Envois du serveur | Lots remis au fil `se-envoi` ; moins de 16 paquets partent tout de suite | Réveiller un fil coûterait plus que quelques envois. |
+| `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
+| Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
