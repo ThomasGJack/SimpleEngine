@@ -380,7 +380,7 @@ impl Cuboid {
         let fid = imax as u32 + sign_index * 3 + 10;
 
         PolygonalFeature {
-            vertices,
+            vertices: crate::shape::padded(vertices, Vector::ZERO),
             vids: PackedFeatureId::vertices(vids),
             eids: PackedFeatureId::edges(eids),
             fid: PackedFeatureId::face(fid),

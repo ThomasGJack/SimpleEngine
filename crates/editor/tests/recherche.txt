@@ -136,4 +136,5 @@ créer un dossier pour les sons|create a folder for the sounds|asset_folder_crea
 range tous mes fichiers dans des dossiers|organize my project files into folders|asset_organize,asset_move,asset_folder
 déplacer des images dans un autre dossier|move images to another folder|asset_move
 lancer le jeu sur le deuxième écran|run the game on the second monitor in its own window|set_game_view
+montrer ce que le moteur ne dessine pas derrière la caméra|show what frustum and occlusion culling removes|culling_show
 garder les changements faits pendant que le jeu tournait|keep the changes made during play mode|keep_play_changes,list_play_changes

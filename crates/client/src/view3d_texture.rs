@@ -159,6 +159,8 @@ pub struct TextureTarget<'a> {
     pub view: &'a wgpu::TextureView,
     /// Taille en pixels.
     pub size: (u32, u32),
+    /// Montre le tri d'une autre caméra au lieu de la scène telle quelle.
+    pub sort: Option<&'a mut crate::sort_view::SortView>,
     /// [`DrawnView::revision`] des boîtes que l'appelant a encore ; `None` : aucune.
     pub known: Option<u64>,
 }
@@ -189,6 +191,7 @@ pub fn render_texture(
         encoder,
         view,
         size,
+        sort,
         known,
     } = target;
     models.follow_eye(world, alpha, eye);
@@ -272,7 +275,7 @@ pub fn render_texture(
             .map_or(0.0, |s| s.0);
     scene.look_up((world, models), &camera, (alpha, ahead, true));
     view3d::watch_liquids(world, &[camera], origin, size);
-    let movers = scene.movers();
+    let mut movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
     models
@@ -280,7 +283,17 @@ pub fn render_texture(
         .read(&mut scene, world, (gpu, &mut *three), (&[camera], size, dt))?;
     scene.advance_flesh(dt, false);
     scene.flesh.upload(gpu, three)?;
-    let instances = scene.view_instances(&views);
+    let mut instances = scene.view_instances(&views);
+    three.massive_mut().watched = None;
+    if let (Some(sort), Some(instances)) = (sort, instances.first_mut()) {
+        sort.apply(
+            (gpu, &mut *three, &mut models.field_beam),
+            (origin, size),
+            |three| scene.camera_or_framing(three, aspect),
+            (instances, &mut movers),
+            &mut post,
+        )?;
+    }
     let settings = FrameSettings {
         post,
         dt,
