@@ -4591,7 +4591,7 @@ Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces c
 | Faces sans sonde | Six rayons, toujours les mêmes : quand ni le décor ni la vue ne changent, elles ne les relancent qu'une fois sur quatre et gardent leur lumière indirecte entre-temps. Soleil et lampes restent recalculés à chaque passage, et tout l'est après un changement. Au lac, sur processeur, ces faces prenaient 60 % de ce qui restait |
 | Même résultat | Le tri donne les mêmes valeurs qu'avant, chiffre pour chiffre (`tests/lueur.rs`, `tests/sylve_lueur.rs`). Avec les faces sans sonde qui se relaient, l'écart reste sous 0,05 % |
 | Mémoire | 6,8 Mo de listes. Elles tiennent trois faces par voxel, air compris, et 131 072 faces sans sonde ; au-delà, une face attendrait l'image suivante |
-| Mesure | À faire sur PC-THOMAS (essai `lueur-faces-utiles`) |
+| Mesure | PC-THOMAS, lac, qualité moyenne, un seul passage de chaque (essai rapide) : carte 10,81 puis 9,79 ms (-9 %), lumière des surfaces 1,84 puis 0,84 ms, tri compris ; les autres postes ne bougent pas. Un autre passage « après », à 43 ms, est écarté : nuages et ombres, inchangés, y étaient aussi trois à six fois plus lents. L'essai complet (`lueur-faces-utiles`) reste à lire |
 
 ## Pas d'éclat au fond de l'eau (2 janvier 2027)
 
@@ -4600,6 +4600,7 @@ Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces c
 | Défaut | Au lac de montagne, des traînées vertes et cyan brillaient sur l'eau près de la rive. Le fond était éclairé comme à l'air libre : le soleil bas y faisait un éclat éblouissant, que l'eau traversée teintait en vert |
 | Loi | L'eau a presque l'indice d'un caillou (1,33 contre 1,5) : de face, il reflète 0,4 % de la lumière au lieu de 4 %, et la réfraction empêche une lumière rasante d'arriver au fond |
 | Correction | `polish_at` (`pbr.wgsl`) retire aux non-métaux, sous le niveau de l'eau la plus proche, le reflet du soleil et des lampes. Un métal garde le sien. Le reflet du ciel était déjà retiré (`liquid_copy.wgsl`) |
+| Reflets faux en moins | En qualité moyenne, la sonde de reflets renvoyait sans doute cet éclat du fond sur le mobilier du quai : des liserés dorés sur un poteau, des chaises, un tonneau. Ils ont disparu, et l'image en qualité haute, dont les reflets sont suivis par des rayons, n'en a jamais eu |
 | Limite | Seule l'étendue la plus proche de la caméra compte, et pas un liquide qui coule en suivant le relief |
 | Essai | `a_lake_bed_does_not_glare` (`tests/lumiere.rs`) |
 
