@@ -1,0 +1,22 @@
+# Reflet doux du parquet satiné, avec lumière précalculée (court)
+
+État : interrompu (essai en cours). Médiane des passages valides, passage 0 (shaders) exclu.
+
+| Mesure | Chiffre | Médiane | Min à max | Passages | Écart |
+|---|---|---|---|---|---|
+| medium-avec | aucun passage valide lu | | | 0 | |
+| medium-sans | piece_fenetre : image (ms) | 1.34 | 1.34 à 1.34 | 1 |  |
+| medium-sans | piece_fenetre : écart immobile | 0.125 | 0.125 à 0.125 | 1 |  |
+| medium-sans | piece_fenetre : écart en mouvement | 0.124 | 0.124 à 0.124 | 1 |  |
+| medium-sans | piece_fermee : image (ms) | 1.24 | 1.24 à 1.24 | 1 |  |
+| medium-sans | piece_fermee : écart immobile | 0.182 | 0.182 à 0.182 | 1 |  |
+| medium-sans | piece_fermee : écart en mouvement | 0.179 | 0.179 à 0.179 | 1 |  |
+| medium-sans | salle_lampes : image (ms) | 1.92 | 1.92 à 1.92 | 1 |  |
+| medium-sans | salle_lampes : écart immobile | 0.173 | 0.173 à 0.173 | 1 |  |
+| medium-sans | salle_lampes : écart en mouvement | 0.176 | 0.176 à 0.176 | 1 |  |
+| medium-sans | exterieur_soleil : image (ms) | 1.48 | 1.48 à 1.48 | 1 |  |
+| medium-sans | exterieur_soleil : écart immobile | 0.112 | 0.112 à 0.112 | 1 |  |
+| medium-sans | exterieur_soleil : écart en mouvement | 0.113 | 0.113 à 0.113 | 1 |  |
+| medium-sans | piece_reference_jour : image (ms) | 1.48 | 1.48 à 1.48 | 1 |  |
+| medium-sans | piece_reference_jour : écart immobile | 0.307 | 0.307 à 0.307 | 1 |  |
+| medium-sans | piece_reference_jour : écart en mouvement | 0.3 | 0.3 à 0.3 | 1 |  |
