@@ -300,7 +300,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
-- **Un objet rendu à moitié transparent par sa teinte montre ce qui est derrière lui.** Il perçait un trou couleur de ciel dans le décor. Son ombre s'éclaircit avec lui, et une feuille qui s'efface garde sa forme.
+- **Un objet rendu à moitié transparent par sa teinte montre ce qui est derrière lui.** Il pouvait percer un trou couleur de ciel dans le décor. Son ombre s'éclaircit avec lui, et une feuille qui s'efface garde sa forme.
 - **Le métal ne retire plus un centième de la lumière de ce qu'il cache,** et ne brille plus 0,8 % de trop devant un fond noir.
 - **L'ombre par rayons des feuillages a la même forme que les feuilles à l'écran,** même quand le modèle déplace son image ou efface ses feuilles par la couleur des sommets.
 - **Une corde écrasée en tas ne garde plus une tension impossible.** Un brin coincé pouvait rester tendu à dix fois ce que la corde supporte, sans que rien ne tire dessus.
