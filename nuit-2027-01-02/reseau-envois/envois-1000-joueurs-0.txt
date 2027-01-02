@@ -1,0 +1,13 @@
+1000 joueurs, 800 octets chacun, 200 ticks
+un par un, temps pris au tick : médiane 6.581 ms, 99 % 8.080 ms, pire 8.169 ms
+un par un, dernier paquet reçu : médiane 6.584 ms, 99 % 8.083 ms, pire 8.169 ms
+un par un, reçus : 100.00 % (200000 sur 200000)
+par lots, temps pris au tick : médiane 0.019 ms, 99 % 0.237 ms, pire 0.269 ms
+par lots, dernier paquet reçu : médiane 6.646 ms, 99 % 8.011 ms, pire 8.213 ms
+par lots, reçus : 100.00 % (200000 sur 200000)
+un par un, temps pris au tick : médiane 6.655 ms, 99 % 7.809 ms, pire 7.960 ms
+un par un, dernier paquet reçu : médiane 6.661 ms, 99 % 7.811 ms, pire 7.962 ms
+un par un, reçus : 100.00 % (200000 sur 200000)
+par lots, temps pris au tick : médiane 0.019 ms, 99 % 0.133 ms, pire 0.269 ms
+par lots, dernier paquet reçu : médiane 6.547 ms, 99 % 8.089 ms, pire 10.926 ms
+par lots, reçus : 100.00 % (200000 sur 200000)

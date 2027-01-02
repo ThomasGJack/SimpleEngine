@@ -1,0 +1,272 @@
+{
+ "piste": "reseau-envois",
+ "titre": "Envois réseau par lots, avec arrivée de tous les paquets",
+ "versions": {
+  "apres": "40587383ad1cd6447a58598a2140629e0d8cf105"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "envois-1000-joueurs": {
+   "un par un, pris au tick, médiane (ms)": {
+    "mediane": 6.6445,
+    "min": 6.6265,
+    "max": 6.7065,
+    "passages": 3
+   },
+   "un par un, dernier paquet reçu, médiane (ms)": {
+    "mediane": 6.6495,
+    "min": 6.6295,
+    "max": 6.71,
+    "passages": 3
+   },
+   "un par un, dernier paquet reçu, 99 % (ms)": {
+    "mediane": 8.0325,
+    "min": 7.808999999999999,
+    "max": 14.0105,
+    "passages": 3
+   },
+   "un par un, reçus (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 3
+   },
+   "par lots, pris au tick, médiane (ms)": {
+    "mediane": 0.0195,
+    "min": 0.0195,
+    "max": 0.02,
+    "passages": 3
+   },
+   "par lots, dernier paquet reçu, médiane (ms)": {
+    "mediane": 6.6365,
+    "min": 6.6235,
+    "max": 6.6935,
+    "passages": 3
+   },
+   "par lots, dernier paquet reçu, 99 % (ms)": {
+    "mediane": 7.917,
+    "min": 7.862500000000001,
+    "max": 11.114,
+    "passages": 3
+   },
+   "par lots, reçus (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 3
+   }
+  },
+  "envois-200-joueurs": {
+   "un par un, pris au tick, médiane (ms)": {
+    "mediane": 1.3305,
+    "min": 1.3115,
+    "max": 1.349,
+    "passages": 3
+   },
+   "un par un, dernier paquet reçu, médiane (ms)": {
+    "mediane": 1.3330000000000002,
+    "min": 1.3145,
+    "max": 1.3519999999999999,
+    "passages": 3
+   },
+   "un par un, dernier paquet reçu, 99 % (ms)": {
+    "mediane": 2.1639999999999997,
+    "min": 1.9925000000000002,
+    "max": 3.483,
+    "passages": 3
+   },
+   "un par un, reçus (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 3
+   },
+   "par lots, pris au tick, médiane (ms)": {
+    "mediane": 0.007,
+    "min": 0.006500000000000001,
+    "max": 0.007,
+    "passages": 3
+   },
+   "par lots, dernier paquet reçu, médiane (ms)": {
+    "mediane": 1.3159999999999998,
+    "min": 1.3159999999999998,
+    "max": 1.335,
+    "passages": 3
+   },
+   "par lots, dernier paquet reçu, 99 % (ms)": {
+    "mediane": 2.1825,
+    "min": 2.1365,
+    "max": 2.191,
+    "passages": 3
+   },
+   "par lots, reçus (%)": {
+    "mediane": 100.0,
+    "min": 100.0,
+    "max": 100.0,
+    "passages": 3
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 1.319,
+    "un par un, dernier paquet reçu, médiane (ms)": 1.321,
+    "un par un, dernier paquet reçu, 99 % (ms)": 2.1494999999999997,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.006500000000000001,
+    "par lots, dernier paquet reçu, médiane (ms)": 1.322,
+    "par lots, dernier paquet reçu, 99 % (ms)": 2.3605,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.7
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 6.618,
+    "un par un, dernier paquet reçu, médiane (ms)": 6.6225,
+    "un par un, dernier paquet reçu, 99 % (ms)": 7.947,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.019,
+    "par lots, dernier paquet reçu, médiane (ms)": 6.5965,
+    "par lots, dernier paquet reçu, 99 % (ms)": 8.05,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.7
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 6.7065,
+    "un par un, dernier paquet reçu, médiane (ms)": 6.71,
+    "un par un, dernier paquet reçu, 99 % (ms)": 8.0325,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.02,
+    "par lots, dernier paquet reçu, médiane (ms)": 6.6365,
+    "par lots, dernier paquet reçu, 99 % (ms)": 7.917,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.7
+  },
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 1.349,
+    "un par un, dernier paquet reçu, médiane (ms)": 1.3519999999999999,
+    "un par un, dernier paquet reçu, 99 % (ms)": 3.483,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.006500000000000001,
+    "par lots, dernier paquet reçu, médiane (ms)": 1.335,
+    "par lots, dernier paquet reçu, 99 % (ms)": 2.1825,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.6
+  },
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 1.3115,
+    "un par un, dernier paquet reçu, médiane (ms)": 1.3145,
+    "un par un, dernier paquet reçu, 99 % (ms)": 1.9925000000000002,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.007,
+    "par lots, dernier paquet reçu, médiane (ms)": 1.3159999999999998,
+    "par lots, dernier paquet reçu, 99 % (ms)": 2.1365,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.6
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 6.6445,
+    "un par un, dernier paquet reçu, médiane (ms)": 6.6495,
+    "un par un, dernier paquet reçu, 99 % (ms)": 14.0105,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.0195,
+    "par lots, dernier paquet reçu, médiane (ms)": 6.6235,
+    "par lots, dernier paquet reçu, 99 % (ms)": 7.862500000000001,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.7
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 6.6265,
+    "un par un, dernier paquet reçu, médiane (ms)": 6.6295,
+    "un par un, dernier paquet reçu, 99 % (ms)": 7.808999999999999,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.0195,
+    "par lots, dernier paquet reçu, médiane (ms)": 6.6935,
+    "par lots, dernier paquet reçu, 99 % (ms)": 11.114,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.7
+  },
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, pris au tick, médiane (ms)": 1.3305,
+    "un par un, dernier paquet reçu, médiane (ms)": 1.3330000000000002,
+    "un par un, dernier paquet reçu, 99 % (ms)": 2.1639999999999997,
+    "un par un, reçus (%)": 100.0,
+    "par lots, pris au tick, médiane (ms)": 0.007,
+    "par lots, dernier paquet reçu, médiane (ms)": 1.3159999999999998,
+    "par lots, dernier paquet reçu, 99 % (ms)": 2.191,
+    "par lots, reçus (%)": 100.0
+   },
+   "secondes": 40.7
+  }
+ ]
+}
