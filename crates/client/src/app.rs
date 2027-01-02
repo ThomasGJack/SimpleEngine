@@ -1411,13 +1411,16 @@ pub fn grab_mouse(window: &Window, wanted: bool) -> Result<(), winit::error::Ext
 }
 
 impl App {
+    /// Sur le tas, et jamais recopiée dans la fonction qui lance le jeu : elle prendrait la moitié
+    /// de la pile du fil principal, qui ne fait que 1 Mo sous Windows.
+    #[inline(never)]
     fn new(
         mut options: Options,
         mut engine: Engine,
         mcp: Option<McpRuntime>,
         (streamer, synced): (Option<AssetStreamer>, Option<SyncReport>),
         asset_server: Option<AssetServer>,
-    ) -> Result<Self> {
+    ) -> Result<Box<Self>> {
         let paused = options.paused;
         let asset_root = options
             .assets
@@ -1511,7 +1514,7 @@ impl App {
             recorder.start(Some(se_debug::blackbox::folder_of(&asset_root)));
             engine.world.insert_resource(recorder);
         }
-        Ok(Self {
+        Ok(Box::new(Self {
             game_io,
             window_choice: crate::player_options::WindowChoice::default(),
             game_ui,
@@ -1576,7 +1579,7 @@ impl App {
             error: None,
             mod_browser: None,
             reader: None,
-        })
+        }))
     }
 
     /// Ouvre l'écran de chargement du lancement. `download` : attend les fichiers du serveur
@@ -3104,7 +3107,7 @@ fn run_with_window(
     let mut app = App::new(options, engine, mcp, (streamer, None), asset_server)?;
     app.launched = launched;
     app.start_loading(app.streamer.is_some());
-    event_loop.run_app_on_demand(&mut app)?;
+    event_loop.run_app_on_demand(&mut *app)?;
     if let Some(window) = &app.window {
         // Un shader en cours ne s'interrompt pas : le pilote le finit, parfois en plusieurs
         // secondes, sans garder une fenêtre figée devant le joueur.

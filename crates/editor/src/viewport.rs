@@ -20,17 +20,17 @@ use crate::orbit::{self, Orbit};
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// Moteur 3D en cours de création sur un autre fil.
-type Opening = se_core::beside::Job<Result<Renderer3d, RenderError>>;
+type Opening = se_core::beside::Job<Result<Box<Renderer3d>, RenderError>>;
 
-fn open_renderer(gpu: &GpuContext, beside: bool) -> Result<Renderer3d, RenderError> {
-    let mut renderer = Renderer3d::new(gpu, FORMAT)?;
+fn open_renderer(gpu: &GpuContext, beside: bool) -> Result<Box<Renderer3d>, RenderError> {
+    let mut renderer = Renderer3d::boxed(gpu, FORMAT)?;
     renderer.show_when_ready = beside;
     Ok(renderer)
 }
 
 /// Vue 3D : moteur 3D, modèles chargés et caméra libre.
 struct View3d {
-    renderer: Renderer3d,
+    renderer: Box<Renderer3d>,
     models: SceneModels,
     last_frame: std::time::Instant,
 }
@@ -197,7 +197,7 @@ impl Viewport {
     /// Moteur 3D de la vue, si la scène est en 3D.
     #[must_use]
     pub fn renderer_3d(&self) -> Option<&Renderer3d> {
-        self.three.as_ref().map(|three| &three.renderer)
+        self.three.as_ref().map(|three| &*three.renderer)
     }
 
     /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
