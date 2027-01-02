@@ -1,0 +1,570 @@
+{
+ "titre": "Mémoire des surfaces : gain maximal possible",
+ "versions": {
+  "essai": "9be293f29bbf1ee844fff1bf10bf63780e288e00"
+ },
+ "cibles": [
+  "client/banc_jeu",
+  "client/ville_rp"
+ ],
+ "passages": 2,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+  "surfaces reprises (%)": "reprennent leur lumière.*: (\\d+) %"
+ },
+ "mesures": [
+  {
+   "nom": "parking-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "parking-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   },
+   "contre": "parking-sans"
+  },
+  {
+   "nom": "parking-plafond-lumiere",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "lumiere"
+   },
+   "contre": "parking-sans"
+  },
+  {
+   "nom": "parking-plafond-soleil",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "soleil"
+   },
+   "contre": "parking-sans"
+  },
+  {
+   "nom": "parking-plafond-tout",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "tout"
+   },
+   "contre": "parking-sans"
+  },
+  {
+   "nom": "course-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "course-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   },
+   "contre": "course-sans"
+  },
+  {
+   "nom": "course-plafond-lumiere",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "lumiere"
+   },
+   "contre": "course-sans"
+  },
+  {
+   "nom": "course-plafond-soleil",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "soleil"
+   },
+   "contre": "course-sans"
+  },
+  {
+   "nom": "course-plafond-tout",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "tout"
+   },
+   "contre": "course-sans"
+  },
+  {
+   "nom": "lac-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "lac-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   },
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "lac-plafond-lumiere",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "lumiere"
+   },
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "lac-plafond-soleil",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "soleil"
+   },
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "lac-plafond-tout",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "tout"
+   },
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "ville-sans",
+   "version": "essai",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   },
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-avec",
+   "version": "essai",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   },
+   "contre": "ville-sans",
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-plafond-lumiere",
+   "version": "essai",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "env": {
+    "SE_SURFACE": "lumiere"
+   },
+   "contre": "ville-sans",
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-plafond-soleil",
+   "version": "essai",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "env": {
+    "SE_SURFACE": "soleil"
+   },
+   "contre": "ville-sans",
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-plafond-tout",
+   "version": "essai",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "env": {
+    "SE_SURFACE": "tout"
+   },
+   "contre": "ville-sans",
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  }
+ ],
+ "images": [
+  {
+   "nom": "parking-images-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "parking-images-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   }
+  },
+  {
+   "nom": "course-images-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "course-images-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   }
+  },
+  {
+   "nom": "lac-images-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "lac-images-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   }
+  }
+ ]
+}
