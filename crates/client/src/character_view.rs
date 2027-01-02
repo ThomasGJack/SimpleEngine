@@ -8,7 +8,7 @@ use glam::{Mat4, Quat, Vec3};
 use std::path::Path;
 
 use se_character::{Catalog, Character, Figure, LipSync, PartDraw};
-use se_render::{LivingLook, ModelId, ModelInstance, Renderer3d};
+use se_render::{InstanceList, LivingLook, ModelId, ModelInstance, Renderer3d};
 
 use crate::face_view::Face;
 
@@ -51,7 +51,7 @@ pub struct CharacterSlot {
 /// # Errors
 /// Pièce dont le modèle ne se charge pas (`load`).
 pub fn push_character(
-    instances: &mut Vec<ModelInstance>,
+    instances: &mut InstanceList,
     catalog: &Catalog,
     character: &Character,
     transform: Mat4,
@@ -110,7 +110,7 @@ pub fn push_character(
 pub fn resolve_characters(
     renderer: &Renderer3d,
     slots: &mut [CharacterSlot],
-    instances: &mut [ModelInstance],
+    instances: &mut InstanceList,
     palette: &mut Vec<Mat4>,
     weights: &mut Vec<f32>,
     now: f64,
@@ -311,7 +311,7 @@ impl CharacterRenderer {
             anyhow::bail!("rendu hors écran indisponible");
         };
         let catalog = self.models.catalog()?.clone();
-        let (mut instances, mut looks) = (Vec::new(), Vec::new());
+        let (mut instances, mut looks) = (InstanceList::default(), Vec::new());
         let mut slots = Vec::new();
         for (k, (character, transform, _)) in characters.iter().enumerate() {
             let models = &mut self.models;

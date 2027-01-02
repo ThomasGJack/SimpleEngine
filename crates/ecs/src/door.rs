@@ -12,6 +12,11 @@
 //! Absents exprès : le nom, la hiérarchie et les modèles d'entités d'origine. Le moteur a les
 //! siens ([`crate::Name`], [`crate::Parent`], `.seprefab`).
 
+/// Ensembles de composants : le numéro de celui d'une entité change dès qu'elle en gagne ou en perd un.
+pub mod archetype {
+    pub use bevy_ecs::archetype::{Archetype, ArchetypeId};
+}
+
 /// Lots de composants posés ou retirés ensemble.
 pub mod bundle {
     pub use bevy_ecs::bundle::*;
