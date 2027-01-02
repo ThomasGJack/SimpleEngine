@@ -56,6 +56,8 @@ pub use self::cylinder::Cylinder;
 #[cfg(feature = "alloc")]
 pub use self::heightfield3::*;
 #[cfg(feature = "dim3")]
+pub(crate) use self::polygonal_feature3d::{FACE_VERTICES, padded};
+#[cfg(feature = "dim3")]
 pub use self::polygonal_feature3d::PolygonalFeature;
 pub use self::segment_pseudo_normals::SegmentPseudoNormals;
 #[cfg(feature = "dim3")]

@@ -165,6 +165,8 @@ pub struct TextureTarget<'a> {
     pub size: (u32, u32),
     /// Une partie est en cours : les modèles qui manquent se lisent sans prendre tous les cœurs.
     pub playing: bool,
+    /// Montre le tri d'une autre caméra au lieu de la scène telle quelle.
+    pub sort: Option<&'a mut crate::sort_view::SortView>,
     /// [`DrawnView::revision`] des boîtes que l'appelant a encore ; `None` : aucune.
     pub known: Option<u64>,
 }
@@ -268,6 +270,7 @@ pub fn render_texture(
         view,
         size,
         playing,
+        sort,
         known,
     } = target;
     let around = Around {
@@ -280,15 +283,26 @@ pub fn render_texture(
     let Gathered {
         scene,
         agents,
-        movers,
+        mut movers,
         panels,
         camera,
-        settings,
+        mut settings,
         origin,
     } = gather(around, world, registry, alpha, models, dt, (eye, choose))?;
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
-    let instances = scene.view_instances(&views);
+    let mut instances = scene.view_instances(&views);
+    three.massive_mut().watched = None;
+    if let (Some(sort), Some(instances)) = (sort, instances.first_mut()) {
+        let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        sort.apply(
+            (gpu, &mut *three, &mut models.field_beam),
+            (origin, size),
+            |three| scene.camera_or_framing(three, aspect),
+            (instances, &mut movers),
+            &mut settings.post,
+        )?;
+    }
     for frame in &scene.frames(&views, &instances, (&agents, &movers), &panels, &settings) {
         three.draw(gpu, encoder, view, size, frame)?;
     }

@@ -243,3 +243,20 @@ fn keys_of_the_game_window_leave_the_scene_alone() {
     assert!((place(&mut editor, id) - start).length() < 1e-6);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Les boutons de la partie restent sous la souris quand le jeu démarre ou se met en pause.
+#[test]
+fn stop_stays_in_place_when_the_game_starts() {
+    let (mut editor, dir) = open("boutons");
+    let stop = |editor: &mut HeadlessEditor| {
+        editor.frames(4).unwrap();
+        let found = editor.widgets().iter().find(|w| w.label == "Arrêter");
+        found.unwrap().rect.center().x
+    };
+    let before = stop(&mut editor);
+    click(&mut editor, "Jouer");
+    assert!((stop(&mut editor) - before).abs() < 1.0, "au lancement");
+    click(&mut editor, "Pause");
+    assert!((stop(&mut editor) - before).abs() < 1.0, "en pause");
+    std::fs::remove_dir_all(dir).unwrap();
+}

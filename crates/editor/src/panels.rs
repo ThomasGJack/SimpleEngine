@@ -65,6 +65,7 @@ mod shots;
 mod sky;
 mod smoke_fire;
 mod soil;
+mod sort_view;
 mod structure;
 mod talk;
 mod tester;
@@ -1122,6 +1123,7 @@ impl EditorUi {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
             PaletteAction::LightMeter => self.light_meter.toggle(),
+            PaletteAction::SortView => state.toggle_sort_view(),
             PaletteAction::Quality => self.want_quality = true,
             PaletteAction::Shot => self.take_shot(state),
             PaletteAction::ShotSettings => self.shots.want_menu = true,
@@ -1771,7 +1773,10 @@ impl Viewer<'_> {
             self.game_input(ui, &response, rect)
         };
         self.mode_badge(&painter, rect, apart);
-        if playing {
+        let watching = self.viewport.is_3d && self.state.sort_view.is_some();
+        if playing && watching {
+            // La souris est à la vue libre du tri.
+        } else if playing {
             self.mouse_hint(&painter, rect);
         } else {
             self.coming_note(&painter, rect);

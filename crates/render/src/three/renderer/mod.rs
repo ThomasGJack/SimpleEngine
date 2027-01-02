@@ -23,6 +23,7 @@ mod reference_pass;
 mod setup;
 mod skin_pass;
 mod sky_alone;
+mod sort_view;
 mod strands_pass;
 mod streaming;
 mod velocity;
@@ -134,6 +135,7 @@ use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
 pub use sky_alone::SkyRender;
+pub use sort_view::{Fate, SortReport};
 pub use streaming::ModelMemory;
 pub use velocity::Mover;
 use velocity::VelocityPass;
@@ -360,6 +362,8 @@ pub struct Renderer3d {
     point_slots: [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
     /// Phase 93 : occlusion Hi-Z et dessin indirect (GPU avec calcul et dessin indirect).
     occlusion: Option<Occlusion>,
+    /// Tri montré d'ailleurs (`sort_view`) : créé à la première demande.
+    sort_occlusion: Option<Box<Occlusion>>,
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, RenderPipeline)>,
