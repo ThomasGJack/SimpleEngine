@@ -125,8 +125,8 @@ pub use crowd::{
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
 pub use door::{
-    bundle, change_detection, component, entity, error, event, lifecycle, message, observer,
-    prelude, query, relationship, resource, schedule, storage, system, world,
+    archetype, bundle, change_detection, component, entity, error, event, lifecycle, message,
+    observer, prelude, query, relationship, resource, schedule, storage, system, world,
 };
 pub use ecs_error::EcsError;
 pub use electric::{

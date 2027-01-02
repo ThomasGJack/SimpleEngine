@@ -7,6 +7,7 @@ mod feeds;
 mod flesh_cache;
 mod frame;
 mod hlod_pass;
+mod instance_list;
 mod instances;
 mod level_change;
 mod lights;
@@ -22,6 +23,8 @@ mod reference_pass;
 mod setup;
 mod skin_pass;
 mod sky_alone;
+mod sort_view;
+mod steady;
 mod strands_pass;
 mod streaming;
 mod velocity;
@@ -29,6 +32,7 @@ mod views;
 mod volumes;
 
 use crate::three::pipelines::RenderPipeline;
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -119,6 +123,7 @@ use crate::{GpuContext, ImageData, RenderError};
 pub(crate) use bindings::CLOUD_BINDINGS;
 use bindings::*;
 pub use frame::*;
+pub use instance_list::{InstanceList, Unchanged};
 use instances::WantedPose;
 use lights::*;
 pub(crate) use materials::pbr_source;
@@ -133,6 +138,7 @@ use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
 pub use sky_alone::SkyRender;
+pub use sort_view::{Fate, SortReport};
 pub use streaming::ModelMemory;
 pub use velocity::Mover;
 use velocity::VelocityPass;
@@ -305,7 +311,8 @@ pub struct Renderer3d {
     hlod: HlodCache,
     /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
     instance_scratch: InstanceScratch,
-    sort_scratch: SortScratch,
+    /// Ce qui est su des objets depuis l'image d'avant.
+    steady: steady::Steady,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
     /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
@@ -318,8 +325,6 @@ pub struct Renderer3d {
     /// de la dessiner (jusqu'à quelques minutes la première fois) ; sinon, il garde le programme
     /// général, dont l'image est la même. Pour les bancs qui mesurent des temps.
     pub fit_light_now: bool,
-    /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
-    hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
     maille: MailleRenderer,
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
@@ -355,6 +360,8 @@ pub struct Renderer3d {
     point_slots: [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
     /// Phase 93 : occlusion Hi-Z et dessin indirect (GPU avec calcul et dessin indirect).
     occlusion: Option<Occlusion>,
+    /// Tri montré d'ailleurs (`sort_view`) : créé à la première demande.
+    sort_occlusion: Option<Box<Occlusion>>,
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, RenderPipeline)>,

@@ -38,6 +38,10 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("get_logs", "errors, console, debug output"),
     ("screenshot", "capture image, see the scene"),
     (
+        "culling_show",
+        "frustum culling, occlusion culling, freeze camera, what is rendered, debug view",
+    ),
+    (
         "set_game_view",
         "second monitor, dual screen, game window, play mode view",
     ),
@@ -542,6 +546,7 @@ mod tests {
             "admin_",
             "collab_",
             "team_",
+            "culling_show",
             "set_game_view",
             "list_play_changes",
             "keep_play_changes",

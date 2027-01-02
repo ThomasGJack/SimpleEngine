@@ -16,7 +16,9 @@ use se_character::{Character, Figure, PartDraw, parse_hex, srgb_to_linear};
 use se_ecs::entity::Entity;
 use se_living::strands::{Cut, Style};
 use se_living::{eye, skin};
-use se_render::{GpuContext, HairModel, LivingLook, ModelData, ModelId, ModelInstance, Renderer3d};
+use se_render::{
+    GpuContext, HairModel, InstanceList, LivingLook, ModelData, ModelId, ModelInstance, Renderer3d,
+};
 
 use crate::character_view::CharacterSlot;
 
@@ -477,7 +479,7 @@ impl PeopleSystem {
         &mut self,
         (gpu, renderer): (&GpuContext, &mut Renderer3d),
         slots: &[CharacterSlot],
-        (instances, entities): (&mut Vec<ModelInstance>, &mut Vec<Entity>),
+        (instances, entities): (&mut InstanceList, &mut Vec<Entity>),
         palette: &mut Vec<Mat4>,
         around: &Around<'_>,
     ) {

@@ -181,9 +181,9 @@ pub use reference::{PathTraceSettings, ReferenceStats, reference_key};
 pub(crate) use reference::{meter, reference_post};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
-    AnimationPose, FleshCells, FleshLook, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance,
-    ModelMemory, ModelPrep, Mover, ORIGIN_REACH, ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE,
-    SkyRender, StereoEye, render_origin,
+    AnimationPose, Fate, FleshCells, FleshLook, Frame3d, InstanceList, MAX_MORPH_TARGETS, ModelId,
+    ModelInstance, ModelMemory, ModelPrep, Mover, ORIGIN_REACH, ORIGIN_STEP, Renderer3d,
+    SHADOW_MAP_SIZE, SkyRender, SortReport, StereoEye, Unchanged, render_origin,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
