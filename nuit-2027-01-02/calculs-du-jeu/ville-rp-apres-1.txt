@@ -27,7 +27,7 @@
 }
 navmesh : {
 {
-ville prête en 2.0 s : 1052710 objets (46140 pièces de ville, 1148 bâtiments, 60 magasins, 5000 piétons, 1500 voitures, 12 avions, 999998 arbres)
+ville prête en 1.9 s : 1052710 objets (46140 pièces de ville, 1148 bâtiments, 60 magasins, 5000 piétons, 1500 voitures, 12 avions, 999998 arbres)
 GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
 {
   "version": 1,
@@ -47,59 +47,59 @@ GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
   "planes": 12,
   "trees": 999998,
   "frames": 300,
-  "cpu_ms_avg": 12.388404333333334,
+  "cpu_ms_avg": 12.219332333333334,
   "cpu_stages_ms": {
     "survol": {
-      "HLOD": 0.28809800059999996,
-      "Lueur et TLAS": 1.5197486662666668,
-      "cibles et réglages": 0.04675266676,
-      "envoi anticipé au GPU (submit)": 0.3299566653333334,
-      "envoi au GPU (submit)": 1.8895033359999998,
-      "foules": 0.07688333357999999,
-      "hors du rendu": 3.479814659973333,
-      "massif, nature, effets": 0.045200666513333335,
-      "ombres et sondes (enregistrement)": 0.24682199999999996,
-      "plan d'éclairage et vues": 0.010758000046666667,
-      "scène et post-traitement (enregistrement)": 2.2164966720000003,
-      "tri des instances et bornes": 0.04025066665999999,
-      "tri par vue, poses et envoi des instances": 0.6622546662666667
+      "HLOD": 0.2902320013333332,
+      "Lueur et TLAS": 1.5525486633333339,
+      "cibles et réglages": 0.05226466658666666,
+      "envoi anticipé au GPU (submit)": 0.3327760010666667,
+      "envoi au GPU (submit)": 1.8455366579999997,
+      "foules": 0.07368999996000003,
+      "hors du rendu": 3.297828003740667,
+      "massif, nature, effets": 0.04475666658,
+      "ombres et sondes (enregistrement)": 0.2450673335333334,
+      "plan d'éclairage et vues": 0.010358666725999999,
+      "scène et post-traitement (enregistrement)": 2.2588326713333333,
+      "tri des instances et bornes": 0.053701332739999996,
+      "tri par vue, poses et envoi des instances": 0.6882713350666664
     },
     "voiture": {
-      "HLOD": 0.624807334666667,
-      "Lueur et TLAS": 3.9267453273333337,
-      "cibles et réglages": 0.04987199992666665,
-      "envoi anticipé au GPU (submit)": 0.7621059974666664,
-      "envoi au GPU (submit)": 2.1673893386666676,
-      "foules": 0.18450266615333336,
-      "hors du rendu": 3.477595999596665,
-      "massif, nature, effets": 0.05015333328666668,
-      "ombres et sondes (enregistrement)": 0.2700079990000001,
-      "plan d'éclairage et vues": 0.01344066669,
-      "scène et post-traitement (enregistrement)": 1.3288760040000007,
-      "tri des instances et bornes": 0.10341199901333335,
-      "tri par vue, poses et envoi des instances": 0.9653600008666656
+      "HLOD": 0.6053513336000003,
+      "Lueur et TLAS": 3.877991328666666,
+      "cibles et réglages": 0.05292600014666666,
+      "envoi anticipé au GPU (submit)": 0.7666086653333333,
+      "envoi au GPU (submit)": 2.1388893366666664,
+      "foules": 0.17556400060000008,
+      "hors du rendu": 3.379778002234669,
+      "massif, nature, effets": 0.046950666859999976,
+      "ombres et sondes (enregistrement)": 0.2681780011333334,
+      "plan d'éclairage et vues": 0.013072666652000001,
+      "scène et post-traitement (enregistrement)": 1.3177013322666662,
+      "tri des instances et bornes": 0.09232066610666663,
+      "tri par vue, poses et envoi des instances": 0.9574686663999997
     }
   },
-  "frame_ms_avg": 21.631589666666667,
-  "frame_ms_worst": 47.2029,
-  "fps_avg": 46.22868755415402,
-  "logic_ms_per_frame": 1.8342326666666668,
+  "frame_ms_avg": 21.478996666666664,
+  "frame_ms_worst": 36.903999999999996,
+  "fps_avg": 46.557109511167425,
+  "logic_ms_per_frame": 1.6979676666666665,
   "lamps": 0,
   "gpu": {
     "gpu_timing": true,
-    "gpu_ms": 11.809696,
+    "gpu_ms": 11.857216,
     "passes": [
       {
         "name": "Lueur : assemblage",
-        "ms": 0.30816
+        "ms": 0.315584
       },
       {
         "name": "Lueur (GI dynamique)",
-        "ms": 2.41264
+        "ms": 2.42128
       },
       {
         "name": "attente du CPU (Lueur soumis en avance)",
-        "ms": 1.522048
+        "ms": 1.439552
       },
       {
         "name": "préparation (CPU → GPU)",
@@ -107,7 +107,7 @@ GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
       },
       {
         "name": "Maille (parcours et rastérisation logicielle)",
-        "ms": 0.000832
+        "ms": 0.000608
       },
       {
         "name": "Maille et nature (préparation)",
@@ -115,15 +115,15 @@ GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
       },
       {
         "name": "ombre des nuages",
-        "ms": 0.022816
+        "ms": 0.022848
       },
       {
         "name": "nuages (Voûte)",
-        "ms": 2.176032
+        "ms": 2.201824
       },
       {
         "name": "ombres",
-        "ms": 0.202528
+        "ms": 0.202624
       },
       {
         "name": "sondes GI",
@@ -131,47 +131,47 @@ GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
       },
       {
         "name": "sonde de reflets",
-        "ms": 0.64512
+        "ms": 0.640576
       },
       {
         "name": "préparation (massif, nature, effets)",
-        "ms": 0.04128
+        "ms": 0.040416
       },
       {
         "name": "pré-passe et occlusion (Hi-Z)",
-        "ms": 0.142848
+        "ms": 0.141088
       },
       {
         "name": "scène (opaques, ciel, foules)",
-        "ms": 2.878208
+        "ms": 2.873216
       },
       {
         "name": "vitesse des objets",
-        "ms": 0.022112
+        "ms": 0.02032
       },
       {
         "name": "brouillard et pluie",
-        "ms": 0.065056
+        "ms": 0.064928
       },
       {
         "name": "rayons : ciel",
-        "ms": 0.000288
+        "ms": 0.00032
       },
       {
         "name": "rayons : tracé",
-        "ms": 1.77168
+        "ms": 1.5104
       },
       {
         "name": "rayons : lissage",
-        "ms": 0.29664
+        "ms": 0.569376
       },
       {
         "name": "reflets nets : tracé",
-        "ms": 0.176928
+        "ms": 0.183296
       },
       {
         "name": "reflets nets : lissage",
-        "ms": 0.1472
+        "ms": 0.148288
       },
       {
         "name": "rayons : fin",
@@ -179,78 +179,78 @@ GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
       },
       {
         "name": "post : éclairage écran (AO, SSR, contact)",
-        "ms": 0.271552
+        "ms": 0.272512
       },
       {
         "name": "post : TAA",
-        "ms": 0.133184
+        "ms": 0.133344
       },
       {
         "name": "post : exposition et bloom",
-        "ms": 0.059744
+        "ms": 0.059328
       },
       {
         "name": "post : composition, AA et sortie",
-        "ms": 0.03328
+        "ms": 0.03344
       },
       {
         "name": "agrandissement FSR et style",
-        "ms": 0.000288
+        "ms": 0.00032
       }
     ],
-    "cpu_ms": 7.427,
-    "submit_ms": 1.9434999,
+    "cpu_ms": 6.6987,
+    "submit_ms": 1.7042,
     "pipelines_created": 0,
     "pipelines_ms": 0.0,
     "pipeline_stutters": 0,
     "cpu_stages": [
       {
         "name": "cibles et réglages",
-        "ms": 0.0401
+        "ms": 0.0352
       },
       {
         "name": "HLOD",
-        "ms": 0.224
+        "ms": 0.2107
       },
       {
         "name": "tri des instances et bornes",
-        "ms": 0.0438
+        "ms": 0.044699997
       },
       {
         "name": "foules",
-        "ms": 0.1608
+        "ms": 0.1373
       },
       {
         "name": "Lueur et TLAS",
-        "ms": 2.4574
+        "ms": 2.4819
       },
       {
         "name": "envoi anticipé au GPU (submit)",
-        "ms": 0.30879998
+        "ms": 0.2739
       },
       {
         "name": "plan d'éclairage et vues",
-        "ms": 0.0094
+        "ms": 0.0073
       },
       {
         "name": "tri par vue, poses et envoi des instances",
-        "ms": 0.85999995
+        "ms": 0.83169997
       },
       {
         "name": "ombres et sondes (enregistrement)",
-        "ms": 0.3059
+        "ms": 0.2069
       },
       {
         "name": "massif, nature, effets",
-        "ms": 0.042299997
+        "ms": 0.0377
       },
       {
         "name": "scène et post-traitement (enregistrement)",
-        "ms": 1.3212
+        "ms": 0.9858
       },
       {
         "name": "envoi au GPU (submit)",
-        "ms": 1.6347
+        "ms": 1.4303
       }
     ],
     "instances": 23828,
@@ -346,7 +346,7 @@ GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
     "draw_calls": 7,
     "triangles": 10062,
     "cpu_pose_samples": 0,
-    "cpu_ms": 0.1588,
+    "cpu_ms": 0.13509999,
     "gpu_ms": null,
     "models": {
       "models/personnage_lod0.glb": 0
@@ -362,4 +362,4 @@ GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
   }
 }
 
-Résultat : 46 FPS (21.63 ms par image, pire 47.2 ms), 1052710 objets — écrit dans ville_rp_bench.json
+Résultat : 47 FPS (21.48 ms par image, pire 36.9 ms), 1052710 objets — écrit dans ville_rp_bench.json
