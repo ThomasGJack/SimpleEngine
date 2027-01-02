@@ -139,6 +139,10 @@ fn no_setting_breaks_a_system() {
                 };
                 let mut parts = base.clone();
                 parts[name] = value;
+                // Un manque de mémoire ferme le programme sans rien dire : le dernier essai reste lisible.
+                if with_images() {
+                    eprintln!("essai : {name}{path} = {absurd:e}");
+                }
                 let begun = Instant::now();
                 let done = catch_unwind(AssertUnwindSafe(|| {
                     let Some(id) = created(&mut state, &parts) else {
@@ -320,6 +324,10 @@ fn no_setting_breaks_a_finished_object() {
                     let args = json!({ "id": number, "name": name, "value": value });
                     state.run_tool("set_component", args).is_ok()
                 };
+                // Un manque de mémoire ferme le programme sans rien dire : le dernier essai reste lisible.
+                if with_images() {
+                    eprintln!("essai : {name}{path} = {absurd:e}");
+                }
                 let begun = Instant::now();
                 let done = catch_unwind(AssertUnwindSafe(|| {
                     if set(&mut state, value) {

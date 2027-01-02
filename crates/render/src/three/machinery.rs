@@ -84,7 +84,8 @@ pub(super) fn machinery(name: &str) -> Option<ModelData> {
     let view = words.next()?;
     let view = VIEWS.iter().find(|(_, n)| *n == view)?.0;
     let wood = words.next()? == "bois";
-    let part: PartKind = serde_json::from_str(words.next()?).ok()?;
+    let mut part: PartKind = serde_json::from_str(words.next()?).ok()?;
+    countable(&mut part);
     let mut kit = Kit {
         parts: Vec::new(),
         body: if wood { Mat::Wood } else { Mat::Steel },
@@ -97,6 +98,41 @@ pub(super) fn machinery(name: &str) -> Option<ModelData> {
         PartView::Straight => blade(&mut kit, &part),
     }
     Some(kit.build(name))
+}
+
+/// Plus grand nombre de dents, de filets ou d'ailes dessiné : serrés à ce point, on ne les
+/// distingue plus.
+const MOST: u32 = 2_000;
+
+/// Borne ce qui se dessine pièce par pièce, à taille égale. Un engrenage d'un milliard de dents
+/// demandait 96 Go et fermait le programme.
+fn countable(part: &mut PartKind) {
+    let cap = |count: &mut u32, size: Option<&mut f32>| {
+        if *count > MOST {
+            if let Some(size) = size {
+                *size *= *count as f32 / MOST as f32;
+            }
+            *count = MOST;
+        }
+    };
+    match part {
+        PartKind::Gear { teeth, module, .. } | PartKind::Rack { teeth, module } => {
+            cap(teeth, Some(module));
+        }
+        PartKind::Sprocket { teeth, pitch } => cap(teeth, Some(pitch)),
+        PartKind::Ratchet { teeth, .. } | PartKind::Escapement { teeth, .. } => cap(teeth, None),
+        PartKind::Windmill { blades, .. } => cap(blades, None),
+        PartKind::Worm { starts, .. } => cap(starts, None),
+        PartKind::Planetary { sun, ring, .. } => {
+            cap(sun, None);
+            cap(ring, None);
+        }
+        PartKind::Drum { lines, sheaves, .. } => {
+            cap(lines, None);
+            cap(sheaves, None);
+        }
+        _ => {}
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,7 +466,7 @@ fn spur(kit: &mut Kit, teeth: u32, module: f32, width: f32, bevel: f32) {
     let pitch = 0.5 * teeth as f32 * module;
     let outer = toothed(teeth, module, [1.25, 1.0], 0.0);
     let w = 0.5 * width;
-    let axle = (0.14 * pitch).clamp(0.7 * module, 0.08);
+    let axle = (0.14 * pitch).min(0.08).max(0.7 * module);
     if bevel > 0.0 {
         // La pointe du cône est du côté +Z.
         let half = bevel.to_radians();
@@ -812,7 +848,7 @@ fn thread(kit: &mut Kit, [low, high]: [f32; 2], lead: f32, starts: u32, length: 
     let each = lead / starts as f32;
     let (foot, tip) = (0.34 * each, 0.16 * each);
     let steps = 28.0;
-    let count = (length / lead * steps) as i32;
+    let count = (length / lead * steps).min(20_000.0) as i32;
     for s in 0..starts {
         let shift = s as f32 / starts as f32 * TAU;
         let ring = |k: i32| {
@@ -1292,6 +1328,22 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn a_billion_teeth_stay_drawable() {
+        for part in [
+            r#"{"gear":{"teeth":1000000000,"module":0.02,"width":0.1}}"#,
+            r#"{"gear":{"teeth":12,"module":0.3,"width":0.5}}"#,
+            r#"{"gear":{"teeth":4000000000,"module":0.02,"width":0.1,"ring":true}}"#,
+            r#"{"rack":{"teeth":1000000000,"module":0.01}}"#,
+            r#"{"sprocket":{"teeth":1000000000,"pitch":0.0127}}"#,
+            r#"{"ratchet":{"teeth":1000000000,"radius":0.2}}"#,
+            r#"{"escapement":{"teeth":1000000000,"pendulum":0.994}}"#,
+        ] {
+            let model = machinery(&format!("{PREFIX}mobile/acier/{part}")).expect(part);
+            assert!(!model.meshes.is_empty(), "{part}");
+        }
+    }
 
     #[test]
     fn a_gear_has_its_teeth_where_the_calculation_puts_them() {
