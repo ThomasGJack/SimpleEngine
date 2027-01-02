@@ -4588,7 +4588,8 @@ Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces c
 |---|---|
 | Défaut | La lumière des surfaces était calculée par blocs de 4³ voxels : un fil sur un voxel d'air ou une face enfouie attendait ses voisins occupés à lancer des rayons, et l'air était réécrit à chaque image |
 | Tri | `sort` range dans une liste les faces qui portent une surface ; `light` les éclaire, un fil par face ; `gather` s'occupe des rares faces qu'aucune sonde ne voit, dix fois plus chères que les autres. L'air n'est marqué que lorsque sa matière change |
-| Même résultat | Mêmes points, mêmes rayons, mêmes calculs : `tests/lueur.rs` et `tests/sylve_lueur.rs` donnent les mêmes valeurs qu'avant |
+| Faces sans sonde | Six rayons, toujours les mêmes : quand ni le décor ni la vue ne changent, elles ne les relancent qu'une fois sur quatre et gardent leur lumière indirecte entre-temps. Soleil et lampes restent recalculés à chaque passage, et tout l'est après un changement. Au lac, sur processeur, ces faces prenaient 60 % de ce qui restait |
+| Même résultat | Le tri donne les mêmes valeurs qu'avant, chiffre pour chiffre (`tests/lueur.rs`, `tests/sylve_lueur.rs`). Avec les faces sans sonde qui se relaient, l'écart reste sous 0,05 % |
 | Mémoire | 6,8 Mo de listes. Elles tiennent trois faces par voxel, air compris, et 131 072 faces sans sonde ; au-delà, une face attendrait l'image suivante |
 | Mesure | À faire sur PC-THOMAS (essai `lueur-faces-utiles`) |
 

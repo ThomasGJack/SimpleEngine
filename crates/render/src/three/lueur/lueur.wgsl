@@ -26,7 +26,7 @@
 @group(0) @binding(9) var lueur_vis: texture_2d<f32>;
 @group(0) @binding(10) var<storage, read> lueur_probes: array<ProbeState>;
 @group(0) @binding(11) var<storage, read_write> probes_rw: array<ProbeState>;
-@group(0) @binding(12) var cache_out: texture_storage_3d<r32uint, write>;
+@group(0) @binding(12) var cache_out: texture_storage_3d<r32uint, read_write>;
 @group(0) @binding(13) var lueur_cache: texture_3d<u32>;
 @group(0) @binding(14) var<storage, read_write> rays_rw: array<vec4<f32>>;
 @group(0) @binding(15) var<storage, read> rays_ro: array<vec4<f32>>;
@@ -473,6 +473,17 @@ fn store_face(f: LitFace, direct: vec3<f32>, irr: vec3<f32>) {
     textureStore(cache_out, lueur_cache_texel(f.c, f.v, f.face), vec4<u32>(lueur_pack_rgb9e5(radiance)));
 }
 
+// Vrai si une face qu'aucune sonde ne voit doit relancer ses rayons. Toujours les mêmes directions :
+// en régime calme (drapeau 64) le décor leur répond presque la même chose, une fois sur quatre suffit.
+fn gather_due(f: LitFace) -> bool {
+    if (lueur.frame.y & 64u) == 0u || voxel_dirty(u32(f.c), f.v) {
+        return true;
+    }
+    // Un bloc revient toutes les quatre mises à jour de son volume : ses faces se relaient.
+    let turn = lueur.frame.x / max(cascade_period(f.c), 1u) / 4u;
+    return ((u32(f.v.x + f.v.y + f.v.z + f.face) + turn) & 3u) == 0u;
+}
+
 // Un fil par face à éclairer : aucun n'attend les voxels d'air ni les faces enfouies.
 @compute @workgroup_size(64)
 fn light(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -499,8 +510,12 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
     // Mesurée devant la surface : le centre du voxel peut être dans le mur, où le test de
     // segment laisserait passer des sondes de l'autre côté.
-    let irr = lueur_irradiance(on_surface + f.n * f.voxel * 0.25, f.n, f.n, 0.0).rgb;
-    if irr.r + irr.g + irr.b <= 0.0 {
+    var irr = lueur_irradiance(on_surface + f.n * f.voxel * 0.25, f.n, f.n, 0.0).rgb;
+    let lonely = irr.r + irr.g + irr.b <= 0.0;
+    let before = textureLoad(cache_out, lueur_cache_texel(f.c, f.v, f.face + 6)).r;
+    if lonely && !gather_due(f) && before != LUEUR_BURIED {
+        irr = lueur_unpack_rgb9e5(before);
+    } else if lonely {
         // Aucune sonde ne voit cette face (ruelle plus étroite que l'écart des sondes,
         // bord des volumes) : sans rien, elle resterait noire. Quelques rayons d'ici (`gather`).
         let at = atomicAdd(&work[3], 1u);

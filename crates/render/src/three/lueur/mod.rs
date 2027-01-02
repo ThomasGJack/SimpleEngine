@@ -903,9 +903,16 @@ impl Slot {
                 storage(b, c, true)
             }
             Slot::FieldOut => storage_texture(b, FIELD_FORMAT, wgpu::TextureViewDimension::D3),
-            Slot::CacheOut | Slot::EmissionOut => {
-                storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3)
-            }
+            // Relu par les faces qui gardent leur lumière indirecte.
+            Slot::CacheOut => wgpu::BindGroupLayoutEntry {
+                ty: wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::ReadWrite,
+                    format: CACHE_FORMAT,
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                },
+                ..storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3)
+            },
+            Slot::EmissionOut => storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3),
             Slot::IrrOut | Slot::VisOut => {
                 storage_texture(b, ATLAS_FORMAT, wgpu::TextureViewDimension::D2)
             }
