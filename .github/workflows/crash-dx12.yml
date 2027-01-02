@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ["publiee", "en-cours"]
+        version: ["trace", "pile", "dxc"]
     env:
       GH_TOKEN: ${{ github.token }}
       PYTHONUTF8: "1"
@@ -34,13 +34,22 @@ jobs:
       - name: Moteur
         run: |
           mkdir -p /c/Jeux && cd /c/Jeux
-          if [ "${{ matrix.version }}" = publiee ]; then
+          if [ "${{ matrix.version }}" = aucune ]; then
             gh release download v0.2.3 -R "$GITHUB_REPOSITORY" -p 'SimpleEngine-0.2.3-windows-x64.zip'
             7z x -y -obrut SimpleEngine-0.2.3-windows-x64.zip > /dev/null
           else
             gh run download 53320573409 -R "$GITHUB_REPOSITORY" -n "moteur-$MOTEUR" -D brut
           fi
           find brut -name 'editor*.exe'
+          if [ "${{ matrix.version }}" = dxc ]; then
+            curl -sSL -o dxc.zip https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.9.2609.5/microsoft.direct3d.dxc.1.9.2609.5.nupkg
+            echo "73cfa082245918c2cc1ec6740250eb7377e83a757b3b3a3e16e0d71535bfbfc3  dxc.zip" | sha256sum -c
+            7z e -y -obrut/bin dxc.zip build/native/bin/x64/dxcompiler.dll > /dev/null && ls -la brut/bin
+          fi
+          if [ "${{ matrix.version }}" = pile ]; then
+            e=$(find "/c/Program Files/Microsoft Visual Studio" "/c/Program Files (x86)/Microsoft Visual Studio" -name editbin.exe -path '*Hostx64/x64*' 2>/dev/null | head -1)
+            MSYS_NO_PATHCONV=1 "$e" /STACK:16777216 brut/bin/editor.exe
+          fi
       - name: Jouer jusqu'à la fermeture
         run: |
           for k in editor client; do
@@ -56,10 +65,15 @@ jobs:
           moteur = next(Path("C:/Jeux/brut").rglob("bin/editor.exe"), None)
           moteur = moteur.parent.parent
           sortie = Path("C:/Jeux/sortie"); sortie.mkdir(exist_ok=True)
+          if "${{ matrix.version }}" == "trace":
+              lance = p.lance
+              cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+              p.lance = lambda ordre, *a: lance([cdb, "-g", "-G", "-o", "-logo", "C:/Jeux/cdb.log", "-c",
+                  'sxe -c ".echo PILE;.exr -1;r rsp;!teb;kn 400;lm;q" c00000fd;sxe -c ".echo ACCES;.exr -1;kn 80;lm;q" av;sxd eh;g'] + list(ordre), *a)
           ed = p.Editeur(moteur, sortie, Path("C:/Jeux/maison"))
           copie = Path("C:/Jeux/circuit")
           shutil.copytree("tests/temoins/0.2.3/examples/circuit", copie)
-          for nom, a in [("open_project", dict(path=str(copie), discard=True)), ("screenshot", {}), ("run", {}), ("pause", {}),
+          for nom, a in [("open_project", dict(path=str(copie), discard=True)), ("screenshot", {}), ("screenshot", {}), ("run", {}), ("pause", {}),
                          ("step", dict(n=40)), ("screenshot", {}), ("stop", {}), ("save_scene", {}), ("screenshot", {})]:
               t = time.time()
               try:
@@ -84,6 +98,4 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | Format-List FreePhysicalMemory, TotalVisibleMemorySize
           $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
           Test-Path $cdb
-          Get-ChildItem C:\Jeux\dumps -ErrorAction SilentlyContinue | ForEach-Object {
-            & $cdb -z $_.FullName -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -c '.ecxr;kn 60;lm;q' | Select-Object -Last 220
-          }
+          if (Test-Path C:\Jeux\cdb.log) { Get-Content C:\Jeux\cdb.log | Select-Object -Last 520 }
