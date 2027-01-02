@@ -685,6 +685,8 @@ pub(crate) struct LiquidRenderer {
     keeps: bool,
     /// L'image en cours reprend `kept`.
     reuses: bool,
+    /// Réglages envoyés pour la dernière image, si ses liquides étaient tous arrêtés.
+    sent: Vec<LiquidUniform>,
 }
 
 /// Géométrie d'une étendue.
@@ -927,6 +929,7 @@ impl LiquidRenderer {
             kept: None,
             keeps: false,
             reuses: false,
+            sent: Vec::new(),
         }
     }
 
@@ -999,6 +1002,7 @@ impl LiquidRenderer {
             });
         }
         self.flows.retain(|_, buffers| buffers.used);
+        self.keeps = false;
         self.reuses = tanks.is_empty() && self.may_reuse(&gpu.device, eye, size, reuse.as_ref());
         if self.reuses
             && let Some((from, _)) = self.kept.as_ref().and_then(|k| k.from)
@@ -1009,6 +1013,13 @@ impl LiquidRenderer {
                 for (row, column) in rows.iter_mut().zip(from.to_cols_array_2d()) {
                     *row = column;
                 }
+            }
+        }
+        if self.keeps {
+            // Rien ne coule : l'instant montré entre deux ticks ne déplace aucun point, et des
+            // réglages inchangés n'ont pas à repartir vers la carte.
+            for uniform in &mut uniforms {
+                uniform.count[1] = 0.0;
             }
         }
         for t in tanks {
@@ -1045,10 +1056,14 @@ impl LiquidRenderer {
         if self.looks.len() != known || self.tables.is_none() {
             self.upload_tables(gpu);
         }
+        let same = if self.keeps { self.sent.len() } else { 0 };
         for (i, uniform) in uniforms.iter().enumerate() {
             let data = bytemuck::bytes_of(uniform);
             if let Some((buffer, _)) = self.items.get(i) {
-                gpu.queue.write_buffer(buffer, 0, data);
+                let sent = self.sent[..same].get(i).map(bytemuck::bytes_of);
+                if sent != Some(data) {
+                    gpu.queue.write_buffer(buffer, 0, data);
+                }
                 continue;
             }
             let buffer = gpu
@@ -1068,6 +1083,8 @@ impl LiquidRenderer {
             });
             self.items.push((buffer, group));
         }
+        // Les autres liquides sont aussi réglés après coup ([`Self::lit_by_rays`]).
+        self.sent = if self.keeps { uniforms } else { Vec::new() };
         for (i, w) in water.iter().enumerate() {
             if let (Some(Shape::Sea(rank)), Some((liquid, _))) =
                 (self.waters.get(i), self.items.get(i))
