@@ -1,0 +1,643 @@
+{
+ "piste": "chargements-virage",
+ "titre": "Dernier Virage en jeu, et ouverture sans blocage de l'éditeur",
+ "versions": {
+  "apres": "b5bea256f1e40f6259ebdbebd948d44e18458339"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "ouverture-virage-apres": {
+   "mémoire vidéo des modèles (Mo)": {
+    "mediane": 200.0,
+    "min": 200.0,
+    "max": 200.0,
+    "passages": 3
+   },
+   "ouverture (ms)": {
+    "mediane": 17446.0,
+    "min": 17438.0,
+    "max": 17546.0,
+    "passages": 3
+   },
+   "première image (ms)": {
+    "mediane": 45.0,
+    "min": 44.0,
+    "max": 46.0,
+    "passages": 3
+   },
+   "image la plus longue (ms)": {
+    "mediane": 175.0,
+    "min": 175.0,
+    "max": 180.0,
+    "passages": 3
+   },
+   "mémoire vive des modèles (Mo)": {
+    "mediane": 34.0,
+    "min": 34.0,
+    "max": 34.0,
+    "passages": 3
+   }
+  },
+  "ouverture-virage-avant": {
+   "mémoire vidéo des modèles (Mo)": {
+    "mediane": 551.0,
+    "min": 551.0,
+    "max": 551.0,
+    "passages": 3
+   },
+   "ouverture (ms)": {
+    "mediane": 26669.0,
+    "min": 26652.0,
+    "max": 26783.0,
+    "passages": 3
+   },
+   "première image (ms)": {
+    "mediane": 21243.0,
+    "min": 21236.0,
+    "max": 21368.0,
+    "passages": 3
+   },
+   "image la plus longue (ms)": {
+    "mediane": 21243.0,
+    "min": 21236.0,
+    "max": 21368.0,
+    "passages": 3
+   },
+   "mémoire vive des modèles (Mo)": {
+    "mediane": 44.0,
+    "min": 44.0,
+    "max": 44.0,
+    "passages": 3
+   }
+  },
+  "ouverture-lac-apres": {
+   "mémoire vidéo des modèles (Mo)": {
+    "mediane": 801.0,
+    "min": 801.0,
+    "max": 936.0,
+    "passages": 3
+   },
+   "ouverture (ms)": {
+    "mediane": 14967.0,
+    "min": 14714.0,
+    "max": 15160.0,
+    "passages": 3
+   },
+   "première image (ms)": {
+    "mediane": 16.0,
+    "min": 16.0,
+    "max": 16.0,
+    "passages": 3
+   },
+   "image la plus longue (ms)": {
+    "mediane": 270.0,
+    "min": 229.0,
+    "max": 293.0,
+    "passages": 3
+   },
+   "mémoire vive des modèles (Mo)": {
+    "mediane": 494.0,
+    "min": 494.0,
+    "max": 584.0,
+    "passages": 3
+   }
+  },
+  "jeu-virage-apres": {
+   "carte graphique (ms)": {
+    "mediane": 9.17,
+    "min": 9.14,
+    "max": 9.18,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 4.02,
+    "min": 3.89,
+    "max": 4.04,
+    "passages": 3
+   },
+   "scène (ms)": {
+    "mediane": 3.137,
+    "min": 3.095,
+    "max": 3.137,
+    "passages": 3
+   },
+   "mémoire vidéo des modèles (Mo)": {
+    "mediane": 186.0,
+    "min": 186.0,
+    "max": 186.0,
+    "passages": 3
+   }
+  },
+  "jeu-virage-avant": {
+   "carte graphique (ms)": {
+    "mediane": 9.31,
+    "min": 9.29,
+    "max": 9.33,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 3.85,
+    "min": 3.84,
+    "max": 3.86,
+    "passages": 3
+   },
+   "scène (ms)": {
+    "mediane": 3.141,
+    "min": 3.134,
+    "max": 3.157,
+    "passages": 3
+   },
+   "mémoire vidéo des modèles (Mo)": {
+    "mediane": 518.0,
+    "min": 518.0,
+    "max": 518.0,
+    "passages": 3
+   }
+  },
+  "ouverture-lac-avant": {
+   "mémoire vidéo des modèles (Mo)": {
+    "mediane": 1022.0,
+    "min": 1022.0,
+    "max": 1022.0,
+    "passages": 2
+   },
+   "ouverture (ms)": {
+    "mediane": 31372.0,
+    "min": 31243.0,
+    "max": 31501.0,
+    "passages": 2
+   },
+   "première image (ms)": {
+    "mediane": 31317.5,
+    "min": 31189.0,
+    "max": 31446.0,
+    "passages": 2
+   },
+   "image la plus longue (ms)": {
+    "mediane": 31317.5,
+    "min": 31189.0,
+    "max": 31446.0,
+    "passages": 2
+   },
+   "mémoire vive des modèles (Mo)": {
+    "mediane": 793.0,
+    "min": 793.0,
+    "max": 793.0,
+    "passages": 2
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "jeu-virage-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 61 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.32,
+    "processeur (ms)": 3.95,
+    "scène (ms)": 3.154,
+    "mémoire vidéo des modèles (Mo)": 518.0
+   },
+   "secondes": 11.0
+  },
+  {
+   "mesure": "jeu-virage-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 60 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.19,
+    "processeur (ms)": 4.13,
+    "scène (ms)": 3.142,
+    "mémoire vidéo des modèles (Mo)": 244.0
+   },
+   "secondes": 10.5
+  },
+  {
+   "mesure": "ouverture-lac-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 1022.0,
+    "ouverture (ms)": 34983.0,
+    "première image (ms)": 34928.0,
+    "image la plus longue (ms)": 34928.0,
+    "mémoire vive des modèles (Mo)": 793.0
+   },
+   "secondes": 45.1
+  },
+  {
+   "mesure": "ouverture-lac-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 1117.0,
+    "ouverture (ms)": 19726.0,
+    "première image (ms)": 17.0,
+    "image la plus longue (ms)": 375.0,
+    "mémoire vive des modèles (Mo)": 704.0
+   },
+   "secondes": 23.1
+  },
+  {
+   "mesure": "ouverture-virage-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2655 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 551.0,
+    "ouverture (ms)": 26723.0,
+    "première image (ms)": 21287.0,
+    "image la plus longue (ms)": 21287.0,
+    "mémoire vive des modèles (Mo)": 44.0
+   },
+   "secondes": 30.3
+  },
+  {
+   "mesure": "ouverture-virage-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 200.0,
+    "ouverture (ms)": 17583.0,
+    "première image (ms)": 44.0,
+    "image la plus longue (ms)": 174.0,
+    "mémoire vive des modèles (Mo)": 34.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "ouverture-virage-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 200.0,
+    "ouverture (ms)": 17446.0,
+    "première image (ms)": 44.0,
+    "image la plus longue (ms)": 175.0,
+    "mémoire vive des modèles (Mo)": 34.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "ouverture-virage-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 551.0,
+    "ouverture (ms)": 26783.0,
+    "première image (ms)": 21368.0,
+    "image la plus longue (ms)": 21368.0,
+    "mémoire vive des modèles (Mo)": 44.0
+   },
+   "secondes": 30.4
+  },
+  {
+   "mesure": "ouverture-lac-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 936.0,
+    "ouverture (ms)": 15160.0,
+    "première image (ms)": 16.0,
+    "image la plus longue (ms)": 293.0,
+    "mémoire vive des modèles (Mo)": 584.0
+   },
+   "secondes": 18.3
+  },
+  {
+   "mesure": "ouverture-lac-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 405 MHz, cœur 457 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 1022.0,
+    "ouverture (ms)": 31182.0,
+    "première image (ms)": 31129.0,
+    "image la plus longue (ms)": 31129.0,
+    "mémoire vive des modèles (Mo)": 793.0
+   },
+   "secondes": 40.8
+  },
+  {
+   "mesure": "ouverture-lac-avant",
+   "passage": 1,
+   "essai": 1,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 405 MHz, cœur 487 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 1022.0,
+    "ouverture (ms)": 31388.0,
+    "première image (ms)": 31334.0,
+    "image la plus longue (ms)": 31334.0,
+    "mémoire vive des modèles (Mo)": 793.0
+   },
+   "secondes": 41.0
+  },
+  {
+   "mesure": "jeu-virage-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.18,
+    "processeur (ms)": 4.02,
+    "scène (ms)": 3.137,
+    "mémoire vidéo des modèles (Mo)": 186.0
+   },
+   "secondes": 10.2
+  },
+  {
+   "mesure": "jeu-virage-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 59 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.33,
+    "processeur (ms)": 3.86,
+    "scène (ms)": 3.157,
+    "mémoire vidéo des modèles (Mo)": 518.0
+   },
+   "secondes": 12.3
+  },
+  {
+   "mesure": "jeu-virage-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.29,
+    "processeur (ms)": 3.85,
+    "scène (ms)": 3.134,
+    "mémoire vidéo des modèles (Mo)": 518.0
+   },
+   "secondes": 12.3
+  },
+  {
+   "mesure": "jeu-virage-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.17,
+    "processeur (ms)": 4.04,
+    "scène (ms)": 3.137,
+    "mémoire vidéo des modèles (Mo)": 186.0
+   },
+   "secondes": 10.2
+  },
+  {
+   "mesure": "ouverture-lac-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 1022.0,
+    "ouverture (ms)": 31501.0,
+    "première image (ms)": 31446.0,
+    "image la plus longue (ms)": 31446.0,
+    "mémoire vive des modèles (Mo)": 793.0
+   },
+   "secondes": 41.2
+  },
+  {
+   "mesure": "ouverture-lac-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 801.0,
+    "ouverture (ms)": 14967.0,
+    "première image (ms)": 16.0,
+    "image la plus longue (ms)": 270.0,
+    "mémoire vive des modèles (Mo)": 494.0
+   },
+   "secondes": 18.2
+  },
+  {
+   "mesure": "ouverture-virage-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 645 MHz, 45 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 551.0,
+    "ouverture (ms)": 26652.0,
+    "première image (ms)": 21243.0,
+    "image la plus longue (ms)": 21243.0,
+    "mémoire vive des modèles (Mo)": 44.0
+   },
+   "secondes": 30.2
+  },
+  {
+   "mesure": "ouverture-virage-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 7001 MHz, cœur 1905 MHz, 45 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 200.0,
+    "ouverture (ms)": 17430.0,
+    "première image (ms)": 44.0,
+    "image la plus longue (ms)": 175.0,
+    "mémoire vive des modèles (Mo)": 34.0
+   },
+   "secondes": 20.3
+  },
+  {
+   "mesure": "ouverture-virage-apres",
+   "passage": 2,
+   "essai": 1,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 200.0,
+    "ouverture (ms)": 17438.0,
+    "première image (ms)": 46.0,
+    "image la plus longue (ms)": 180.0,
+    "mémoire vive des modèles (Mo)": 34.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "ouverture-virage-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 200.0,
+    "ouverture (ms)": 17546.0,
+    "première image (ms)": 45.0,
+    "image la plus longue (ms)": 175.0,
+    "mémoire vive des modèles (Mo)": 34.0
+   },
+   "secondes": 20.2
+  },
+  {
+   "mesure": "ouverture-virage-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 495 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 551.0,
+    "ouverture (ms)": 26669.0,
+    "première image (ms)": 21236.0,
+    "image la plus longue (ms)": 21236.0,
+    "mémoire vive des modèles (Mo)": 44.0
+   },
+   "secondes": 30.3
+  },
+  {
+   "mesure": "ouverture-lac-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 801.0,
+    "ouverture (ms)": 14714.0,
+    "première image (ms)": 16.0,
+    "image la plus longue (ms)": 229.0,
+    "mémoire vive des modèles (Mo)": 494.0
+   },
+   "secondes": 17.8
+  },
+  {
+   "mesure": "ouverture-lac-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 405 MHz, cœur 712 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 1022.0,
+    "ouverture (ms)": 31826.0,
+    "première image (ms)": 31772.0,
+    "image la plus longue (ms)": 31772.0,
+    "mémoire vive des modèles (Mo)": 793.0
+   },
+   "secondes": 41.4
+  },
+  {
+   "mesure": "ouverture-lac-avant",
+   "passage": 3,
+   "essai": 1,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "mémoire vidéo des modèles (Mo)": 1022.0,
+    "ouverture (ms)": 31243.0,
+    "première image (ms)": 31189.0,
+    "image la plus longue (ms)": 31189.0,
+    "mémoire vive des modèles (Mo)": 793.0
+   },
+   "secondes": 40.8
+  },
+  {
+   "mesure": "jeu-virage-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.14,
+    "processeur (ms)": 3.89,
+    "scène (ms)": 3.095,
+    "mémoire vidéo des modèles (Mo)": 186.0
+   },
+   "secondes": 9.6
+  },
+  {
+   "mesure": "jeu-virage-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 59 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.31,
+    "processeur (ms)": 3.84,
+    "scène (ms)": 3.141,
+    "mémoire vidéo des modèles (Mo)": 518.0
+   },
+   "secondes": 12.2
+  }
+ ]
+}

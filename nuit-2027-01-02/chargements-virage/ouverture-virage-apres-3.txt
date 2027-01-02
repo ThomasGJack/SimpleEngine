@@ -1,0 +1,2 @@
+751 objets montrés en 17546 ms, 1046 images ; première 45 ms, la plus longue 175 ms
+modèles : 34 Mo en mémoire vive, 200 Mo sur la carte graphique

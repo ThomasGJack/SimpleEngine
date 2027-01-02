@@ -1,0 +1,3 @@
+image 224 : 235 ms (logique 0, vue 202, interface 1) ; modèles Some((15, 27))
+13419 objets montrés en 13087 ms, 761 images ; première 16 ms, la plus longue 235 ms
+modèles : 494 Mo en mémoire vive, 801 Mo sur la carte graphique
