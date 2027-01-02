@@ -302,6 +302,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Les reflets montrent le décor du bon côté.** Dans le chrome, les vitres et les métaux, un sol en plein soleil sortait noir ou bleu : chaque surface y était éclairée par derrière. L'herbe et les murs y ont maintenant leur vraie lumière, et une pièce sombre ne luit plus du jardin.
+- **Les reflets tombent au bon endroit.** Le parquet au pied d'un mur reflétait la fenêtre d'à côté et virait au blanc bleuté. Le reflet tient maintenant compte de la distance des objets, sans ray tracing.
 - **Une corde lâchée en tas ne fige plus le jeu.** Une seule image pouvait demander plus de deux minutes de calcul ; le tas se pose maintenant, s'arrête, et ne coûte plus rien. Serrer un nœud demande deux fois moins de calcul.
 - **Un câble étiré bien au-delà de sa rupture casse tout de suite.** Déplacer à la main un objet pendu, ou poser une grue trop haut, pouvait lancer les objets à l'infini et bloquer l'éditeur. Une corde incassable ramène son objet sans le lancer.
 - **Une corde qui tombe de bout se love en boucles sur le sol** au lieu de s'empiler sur elle-même et d'exploser. Une caisse qui tombe sur sa propre corde ne la jette plus à cent mètres.

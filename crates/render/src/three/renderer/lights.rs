@@ -191,7 +191,8 @@ pub(super) fn capture_set(
             let targets = [
                 Some(wgpu::ColorTargetState {
                     format: HDR_FORMAT,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    // L'alpha n'est pas une opacité, mais une distance (`probe_distance`).
+                    blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 }),
                 None,
@@ -204,7 +205,7 @@ pub(super) fn capture_set(
                 (skinned, 1),
                 Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some("fs_probe"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &targets,
                 }),

@@ -188,3 +188,77 @@ fn a_sunlit_floor_stays_sunlit_in_a_mirror() {
         "sol au soleil : {floor}, dans le chrome : {mirrored}"
     );
 }
+
+/// Une sonde lue comme si tout était très loin montrait au pied d'un mur la fenêtre vue du milieu de
+/// la pièce.
+#[test]
+fn a_floor_reflects_what_is_really_in_front_of_it() {
+    let Some(mut r) = renderer() else { return };
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.02, 0.02, 0.02, 1.0]))
+        .unwrap();
+    let block = |at: [f32; 3], size: [f32; 3], material: MaterialOverride| ModelInstance {
+        material: Some(material),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::from(at)) * Mat4::from_scale(Vec3::from(size)),
+        )
+    };
+    let dark = MaterialOverride {
+        base_color: [0.02, 0.02, 0.02, 1.0],
+        roughness: 1.0,
+        ..MaterialOverride::default()
+    };
+    let mirror = MaterialOverride {
+        base_color: [1.0; 4],
+        metallic: 1.0,
+        roughness: 0.03,
+        ..MaterialOverride::default()
+    };
+    let window = MaterialOverride {
+        emissive: [2.0; 3],
+        ..dark
+    };
+    let instances = [
+        block([0.0, -0.1, 0.0], [8.0, 0.2, 8.0], mirror),
+        block([0.0, 2.0, -4.1], [8.0, 4.0, 0.2], dark),
+        block([0.0, 2.4, -3.99], [3.0, 0.8, 0.04], window),
+    ];
+    let mut post = PostSettings::preset(Quality::Medium);
+    post.exposure.auto = false;
+    post.anti_aliasing = AntiAliasing::None;
+    post.lueur.enabled = false;
+    post.ssr.enabled = false;
+    post.bloom.enabled = false;
+    let eye = Vec3::new(0.0, 1.5, 3.0);
+    let camera = Camera3d::look_at(eye, Vec3::new(0.0, 0.3, -1.5));
+    let frame = Frame3d {
+        post,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        light: DirectionalLight {
+            intensity: 0.0,
+            ambient: Vec3::ZERO,
+            ..DirectionalLight::default()
+        },
+        reflection_probe: Some(ReflectionProbe {
+            position: Vec3::new(0.0, 1.5, 0.0),
+        }),
+        ..Frame3d::new(camera, &instances)
+    };
+    let image = r.render_3d(&frame).unwrap();
+    let forward = (camera.target - camera.position).normalize();
+    let up = Vec3::X.cross(forward);
+    let scale = 0.5 * SIZE as f32 / (0.5 * camera.fov_y).tan();
+    // Luminosité du sol à la distance `z`, au milieu de l'image.
+    let floor = |z: f32| {
+        let to = Vec3::new(0.0, 0.0, z) - eye;
+        let y = 0.5 * SIZE as f32 - scale * to.dot(up) / to.dot(forward);
+        f32::from(image.rgba()[((y as u32 * SIZE + SIZE / 2) * 4 + 1) as usize])
+    };
+    let (foot, facing) = (floor(-3.5), floor(0.31));
+    assert!(
+        facing > 150.0,
+        "la fenêtre manque dans le reflet : {facing}"
+    );
+    assert!(foot < 40.0, "le pied du mur reflète la fenêtre : {foot}");
+}

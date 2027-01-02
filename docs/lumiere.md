@@ -323,6 +323,7 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 | 12 | Foule, massifs et Maille : matériau plus simple | Éclairages séparés | La foule suit le même éclairage que les objets | Massifs et Maille gardent un matériau simplifié |
 | 13 | Un métal reflétait sa propre couleur | Sonde de réflexion posée dans un objet | La sonde cherche seule une place libre | |
 | 14 | Un sol en plein soleil était noir dans le chrome | Les faces d'une sonde sont des images en miroir : chaque surface y était éclairée par derrière | Sens des triangles retourné dans les sondes ; une surface mate à l'ombre ne reflète plus une sonde au soleil | Une seule sonde d'office par scène |
+| 15 | Le sol près d'un mur reflétait la fenêtre d'à côté | La sonde était lue comme si tout était très loin | La sonde connaît la distance de ce qu'elle montre ; le reflet tombe au bon endroit | Ce que la sonde ne voit pas garde l'ancien reflet, ramené à la clarté d'ici |
 
 ### Reflets en mouvement
 

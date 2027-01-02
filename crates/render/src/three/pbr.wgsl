@@ -1422,6 +1422,75 @@ var<private> mirror_least: f32;
 // ne le remplacent pas.
 var<private> mirror_shown: bool;
 
+
+// Distance (m) de ce que la sonde de réflexion voit vers `toward`. Le ciel est très loin, comme ce qui
+// est à plus de 60 m : un nombre à 16 bits n'y suffit plus, et le reflet se couvrirait de rayures.
+// `mip` : flou, pour ce qui n'a pas besoin du bord des objets.
+fn probe_distance(toward: vec3<f32>, mip: f32) -> f32 {
+    let near = textureSampleLevel(env_cube, env_sampler, toward, mip).a - 1.0;
+    return select(1e4, 1.0 / max(near, 1e-3) - 1.0, near > 1.0 / 61.0);
+}
+
+// Vrai si `p`, depuis la sonde, est derrière ce qu'elle voit. Vue en biais, la surface d'où part le
+// rayon (en `start`, tournée vers `n`) semble lui barrer la route : ce qui est à sa hauteur ne compte
+// pas.
+fn probe_hides(p: vec3<f32>, start: vec3<f32>, n: vec3<f32>) -> bool {
+    let far = length(p);
+    let shown = probe_distance(p, 0.0);
+    return far > shown && dot(p * (shown / far) - start, n) > 0.5 * dot(p - start, n);
+}
+
+// Ce que la sonde montre à un rayon parti de `world_pos` : la couleur du point qu'il touche, cherché
+// dans les distances qu'elle connaît. Lue comme si tout était très loin, le pied d'un mur reflétait la
+// fenêtre d'à côté. a : 0 si la sonde ne voit pas `world_pos`.
+fn probe_seen(world_pos: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, mip: f32) -> vec4<f32> {
+    let start = world_pos - lights.probe.xyz;
+    let away = length(start);
+    // La sonde voit l'endroit si rien n'est devant, ou si ce qui y est tient dans le même plan : un sol
+    // vu en biais tombe rarement à la bonne distance.
+    let shown = probe_distance(start, 0.0) / max(away, 1e-3);
+    let aside = abs((shown - 1.0) * dot(start, n)) / max(away, 1e-3);
+    let sure = max(smoothstep(0.75, 0.95, shown), 1.0 - smoothstep(0.03, 0.08, aside));
+    if sure <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    // Jusqu'à deux fois plus flou que l'image d'ambiance : sa largeur est alors celle du reflet réel, et le bord
+    // d'un objet ne se découpe pas sur un parquet satiné.
+    return vec4<f32>(probe_march(start, n, dir, mip * clamp(mip, 1.0, 2.0)) * lights.sky.w, sure);
+}
+
+// Couleur, dans la sonde, du premier objet que touche un rayon net.
+fn probe_march(start: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, mip: f32) -> vec3<f32> {
+    let away = length(start);
+    // Le rayon avance depuis la surface, jamais depuis le ciel : par une fenêtre, tout serait loin.
+    var before = 0.0;
+    var t = 0.1 * max(away, 0.3);
+    for (var i = 0; i < 10; i++) {
+        if probe_hides(start + dir * t, start, n) {
+            // Touché entre les deux derniers pas : on resserre de moitié en moitié.
+            for (var k = 0; k < 8; k++) {
+                let middle = 0.5 * (before + t);
+                if probe_hides(start + dir * middle, start, n) {
+                    t = middle;
+                } else {
+                    before = middle;
+                }
+            }
+            let q = start + dir * t;
+            let far = length(q);
+            let touched = textureSampleLevel(env_cube, env_sampler, q, mip).rgb;
+            // Déjà loin derrière : le rayon est passé par une ouverture, derrière ce bord. Il garde ce
+            // qui se voyait juste avant. Plus le reflet est étalé, plus le passage est doux.
+            let behind = smoothstep(0.1, 0.25 + 0.15 * mip, (far - probe_distance(q, 0.0)) / far);
+            let past = textureSampleLevel(env_cube, env_sampler, start + dir * before * 0.97, mip).rgb;
+            return mix(touched, past, behind);
+        }
+        before = t;
+        t *= 1.6;
+    }
+    return textureSampleLevel(env_cube, env_sampler, dir, mip).rgb;
+}
+
 fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
@@ -1484,29 +1553,40 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     }
     if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
         // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.
-        env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb
-            * lights.sky.w
-            + flash * smoothstep(-0.1, 0.2, reflected.y);
-        if baked {
-            // Une surface mate reflète presque tout ce qui l'entoure : la lumière reçue ici le dit
-            // mieux qu'une sonde prise au milieu de la pièce.
-            let near = around * (0.85 + 0.3 * reflected.y);
-            // La sonde voit un autre endroit, parfois dehors : ce qu'elle montre est ramené à la clarté
-            // d'ici. Là où elle ne voit presque rien, la lumière reçue répond seule.
+        let mip = roughness * lights.probe.w;
+        env = textureSampleLevel(env_cube, env_sampler, reflected, mip).rgb * lights.sky.w;
+        // Un reflet très étalé ne montre aucune place précise.
+        let sharp = 1.0 - smoothstep(0.5, 0.75, roughness);
+        var seen = vec4<f32>(0.0);
+        if sharp > 0.0 {
+            seen = probe_seen(world_pos, n, reflected, mip) * vec4<f32>(1.0, 1.0, 1.0, sharp);
+        }
+        if known {
+            // La sonde ne voit pas cet endroit, parfois elle est dehors : ce qu'elle montre est ramené à
+            // la clarté d'ici.
             let there = textureSampleLevel(env_cube, env_sampler, n, lights.probe.w).rgb * lights.sky.w;
             let level = dot(there, LUMA);
-            let sure = smoothstep(0.1, 0.4, level / max(dot(around, LUMA), 1e-5));
-            env *= min(around / max(there, vec3<f32>(0.1 * level + 1e-6)), vec3<f32>(4.0));
-            env = mix(near, env, sure * (1.0 - smoothstep(0.4, 0.8, roughness)));
-        } else if known {
-            // Lumière calculée en direct, moins sûre : elle ne fait qu'assombrir une sonde prise au
-            // soleil, dont une pièce sombre ne doit pas refléter le jardin. Un miroir garde l'image, et un
-            // écart du simple au double reste permis : dehors, les deux calculs ne sont pas d'accord au
-            // dixième près.
-            let there = textureSampleLevel(env_cube, env_sampler, n, lights.probe.w).rgb * lights.sky.w;
-            let less = min(2.0 * dot(around, LUMA) / max(dot(there, LUMA), 1e-6), 1.0);
-            env *= mix(1.0, less, smoothstep(0.2, 0.6, roughness));
+            if baked {
+                // Une surface mate reflète presque tout ce qui l'entoure : la lumière reçue ici le dit
+                // mieux qu'une sonde prise au milieu de la pièce.
+                let near = around * (0.85 + 0.3 * reflected.y);
+                // Là où la sonde ne voit presque rien, la lumière reçue répond seule.
+                let sure = smoothstep(0.1, 0.4, level / max(dot(around, LUMA), 1e-5));
+                env *= min(around / max(there, vec3<f32>(0.1 * level + 1e-6)), vec3<f32>(4.0));
+                env = mix(mix(near, env, sure), seen.rgb, seen.a);
+                env = mix(env, near, smoothstep(0.4, 0.8, roughness));
+            } else {
+                // Lumière calculée en direct, moins sûre : elle ne fait qu'assombrir une sonde prise au
+                // soleil, dont une pièce sombre ne doit pas refléter le jardin. Un miroir garde l'image,
+                // et un écart du simple au double reste permis : dehors, les deux calculs ne sont pas
+                // d'accord au dixième près.
+                let less = min(2.0 * dot(around, LUMA) / max(level, 1e-6), 1.0);
+                env = mix(env * mix(1.0, less, smoothstep(0.2, 0.6, roughness)), seen.rgb, seen.a);
+            }
+        } else {
+            env = mix(env, seen.rgb, seen.a);
         }
+        env += flash * smoothstep(-0.1, 0.2, reflected.y);
     }
     if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 && mirror_searched(roughness) {
         // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache
@@ -1793,6 +1873,14 @@ fn trait_style(lit: vec3<f32>, base: vec3<f32>, index: u32, px: vec2<f32>, p: ve
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     let shaded = shade(in, front, textureSample(base_texture, base_sampler, in.uv), plain_detail());
     return seen_by_rays(shaded, in.unseen);
+}
+
+// Objet vu par une sonde : l'alpha dit aussi à quelle distance il est (`probe_distance`). Jamais
+// sous 1, pour qui n'y cherche que la présence d'un objet.
+@fragment
+fn fs_probe(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let shaded = shade(in, front, textureSample(base_texture, base_sampler, in.uv), plain_detail());
+    return vec4<f32>(shaded.color.rgb, 1.0 + 1.0 / (1.0 + distance(in.world_pos, scene.camera_pos.xyz)));
 }
 
 @fragment
@@ -2408,7 +2496,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         let fc = varnish.specular_albedo.x * coat;
         var coat_env = scene.ambient.rgb * (2.0 + 4.0 * max(reflect(-v, n).y, 0.0));
         if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
+            let seen = probe_seen(in.world_pos, n, reflect(-v, n), 0.0);
             coat_env = textureSampleLevel(env_cube, env_sampler, reflect(-v, n), 0.0).rgb * lights.sky.w;
+            coat_env = mix(coat_env, seen.rgb, seen.a);
         }
         under = 1.0 - fc;
         color = color * under + coat_env * fc
