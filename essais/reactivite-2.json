@@ -1,0 +1,121 @@
+{
+ "titre": "Images créées, coupure corrigée : ce qu'elles coûtent aux vraies images (ouvre une fenêtre)",
+ "versions": {
+  "apres": "50bf6bf57756f8cc16bd3d55e9183e6487b27257"
+ },
+ "cibles": [
+  "client:client"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "vraies images par seconde": "moyenne ([\\d.]+) FPS",
+  "image (ms, médiane)": "cadence : médiane ([\\d.]+) ms",
+  "carte graphique (ms)": "GPU, dernière image : ([\\d.]+) ms"
+ },
+ "mesures": [
+  {
+   "nom": "lac-60-sans",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne/lac-de-montagne.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "50",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "60"
+   ]
+  },
+  {
+   "nom": "lac-60-images-creees",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne/lac-de-montagne.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "50",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "60",
+    "--created-frames",
+    "on"
+   ],
+   "contre": "lac-60-sans",
+   "chiffres": {
+    "vraies images par seconde": "moyenne ([\\d.]+) FPS",
+    "image (ms, médiane)": "cadence : médiane ([\\d.]+) ms",
+    "carte graphique (ms)": "GPU, dernière image : ([\\d.]+) ms",
+    "images montrées toutes les (ms)": "montrée toutes les ([\\d.]+) ms",
+    "irrégularité (%)": "irrégularité (\\d+) %",
+    "calcul de l'image créée (ms)": "image créée ([\\d.]+)[,)]",
+    "attente entre les moitiés (ms)": "attente entre les deux moitiés ([\\d.]+)"
+   }
+  },
+  {
+   "nom": "arene-30-sans",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "examples/arene/arene.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "30",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "30"
+   ]
+  },
+  {
+   "nom": "arene-30-images-creees",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "examples/arene/arene.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "30",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "30",
+    "--created-frames",
+    "on"
+   ],
+   "contre": "arene-30-sans",
+   "chiffres": {
+    "vraies images par seconde": "moyenne ([\\d.]+) FPS",
+    "image (ms, médiane)": "cadence : médiane ([\\d.]+) ms",
+    "carte graphique (ms)": "GPU, dernière image : ([\\d.]+) ms",
+    "images montrées toutes les (ms)": "montrée toutes les ([\\d.]+) ms",
+    "irrégularité (%)": "irrégularité (\\d+) %",
+    "calcul de l'image créée (ms)": "image créée ([\\d.]+)[,)]",
+    "attente entre les moitiés (ms)": "attente entre les deux moitiés ([\\d.]+)"
+   }
+  }
+ ]
+}
