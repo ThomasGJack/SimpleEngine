@@ -38,6 +38,19 @@ fn lamp_lobe(n_dot_v: f32, roughness: f32) -> LampLobe {
     return lamp_lobe_mix(a, b, y - f32(j));
 }
 
+// Lobe du dernier matériau demandé : toutes les lampes d'un pixel ont le même.
+var<private> lamp_lobe_kept: LampLobe;
+var<private> lamp_lobe_of: vec2<f32> = vec2<f32>(-1.0);
+
+fn lamp_lobe_of_pixel(n_dot_v: f32, roughness: f32) -> LampLobe {
+    let of_material = vec2<f32>(n_dot_v, roughness);
+    if any(of_material != lamp_lobe_of) {
+        lamp_lobe_kept = lamp_lobe(n_dot_v, roughness);
+        lamp_lobe_of = of_material;
+    }
+    return lamp_lobe_kept;
+}
+
 // Distance, en tailles de panneau, à partir de laquelle il compte comme un point.
 const LAMP_FAR: f32 = 10.0;
 
@@ -86,7 +99,7 @@ fn lamp_area_light(s: LampShape, center: vec3<f32>, color: vec3<f32>, p: vec3<f3
     let flat = v - n * dot(n, v);
     let t = normalize(select(cross(n, select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.x) > 0.9)), flat, dot(flat, flat) > 1e-8));
     let b = cross(n, t);
-    let lobe = lamp_lobe(m.n_dot_v, m.roughness);
+    let lobe = lamp_lobe_of_pixel(m.n_dot_v, m.roughness);
     let k = lobe.inverse;
     // Repère de la surface puis lobe ramené au cosinus.
     let to_lobe = mat3x3<f32>(vec3<f32>(k.x, 0.0, k.w), vec3<f32>(0.0, k.z, 0.0), vec3<f32>(k.y, 0.0, 1.0))
