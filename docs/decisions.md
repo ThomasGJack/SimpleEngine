@@ -4511,7 +4511,8 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Ce qui est gardé | Seulement les champs touchés par la personne, à leur valeur finale, en un seul pas annulable | Ce que la physique ou un script a changé sur le même objet n'est pas un choix de la personne. |
 | Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
 | Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
-| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Gain non mesuré sur la carte du PC fixe. |
+| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Course de Dernier Virage sur la RTX 5070 Ti : 73 images par seconde dans sa fenêtre (1920 × 1009, écran à 75 Hz) avec la scène à côté, carte à 90 % ; 60 dans la scène seule (1963 × 738, écran à 60 Hz), carte à 53 %. |
+| Bouton « Jouer » | Largeur fixe, « Un pas » après « Arrêter » | « Arrêter » glissait sous la souris au lancement, et un clic tombait sur « Pause ». |
 | Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
 | Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
 | Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |
@@ -4526,3 +4527,19 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Envois du serveur | Lots remis au fil `se-envoi` ; moins de 16 paquets partent tout de suite | Réveiller un fil coûterait plus que quelques envois. |
 | `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
 | Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
+
+## Budget de mémoire vidéo dépassé (2 janvier 2027)
+
+Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande : un objet absent est pire qu'un dépassement, que le pilote absorbe.
+
+## Montrer ce que le moteur dessine (1er janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Le tri montré | Refait à part pour la caméra observée, avec la même grille, les mêmes seuils et le même test d'occlusion | L'image du jeu ne change pas et ne coûte rien de plus quand la vue est fermée. Un test compare le bilan aux compteurs de l'image. |
+| Deux présentations | « En couleurs » (rouge hors du champ, jaune caché, violet trop petit) et « Retirés » | La première explique pourquoi, la seconde montre ce qui reste. |
+| Caméra observée | Figée, ou celle du jeu suivie en direct | Figée pour regarder en détail, suivie pour voir la ville apparaître et disparaître. |
+| Pendant une partie | La souris est à la vue, le clavier reste au jeu, sauf si le jeu tient la souris | On peut conduire et regarder le tri en même temps. |
+| Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
+| Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
+| Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |

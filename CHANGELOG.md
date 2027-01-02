@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Voir ce que le moteur ne dessine pas.** Le bouton en forme d'œil de la vue 3D fige la caméra et te laisse voler autour : ce qui est hors du champ est rouge, ce qui est caché derrière un mur est jaune, ce qui est trop petit est violet, ou tout cela disparaît. Une légende donne la part des triangles évités. Marche aussi pendant une partie, en suivant la caméra du jeu, et par l'outil MCP `culling_show`.
 - **Un jeu caché laisse la machine tranquille.** Fenêtre réduite ou entièrement couverte : plus aucune image n'est calculée, la partie continue et un joueur en ligne reste connecté. Avant, un jeu réduit tournait au contraire à vide, à pleine vitesse. L'éditeur fait de même, et garde le jeu en test et l'IA actifs.
 - **Le serveur n'attend plus ses envois.** Les paquets d'un tick partent ensemble, sur leur propre fil : pour 1 000 joueurs, le tick y passait 6,6 ms, maintenant 0,02 ms (PC fixe, Windows). Tous les paquets arrivent, pas plus tard qu'avant ; sous Linux, plus tôt.
 - **Sous Windows, l'image passe avant les chargements.** Processeur entièrement occupé, une image demandait 16,3 ms de calcul ; elle en demande 4,1. En échange, un chargement qui occupe tous les cœurs dure environ un quart de plus.
@@ -282,6 +283,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Un tas de gravats finit toujours par se poser.** Un morceau dont une face a plus de quatre coins n'était porté que d'un côté et basculait sans fin ; sur 72 immeubles effondrés, plus aucun morceau ne bouge.
 - **Une pièce arrivée en haut de sa course est bien reconnue en butée** par l'explication d'une machine, même à l'instant où elle n'appuie pas.
+- **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
+- **« Arrêter » et « Pause » ne bougent plus au lancement du jeu.** Le bouton « Jouer » garde la même largeur pendant la partie : on n'appuie plus sur « Pause » en visant « Arrêter ».
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
 - **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
 - **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.

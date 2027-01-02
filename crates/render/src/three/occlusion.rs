@@ -445,7 +445,11 @@ impl Occlusion {
                 "se_render.occlusion_instances",
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
             ),
-            ranks: Growable::new(device, "se_render.occlusion_ranks", storage),
+            ranks: Growable::new(
+                device,
+                "se_render.occlusion_ranks",
+                storage | wgpu::BufferUsages::COPY_SRC,
+            ),
             readback: Readback::new(device),
             pending: (0, 0, 0),
             pending_groups: Vec::new(),
@@ -650,22 +654,15 @@ impl Occlusion {
         self.pending_groups.extend_from_slice(input.group_sizes);
     }
 
-    /// Enregistre la pyramide, le tri et l'écriture des arguments (après la pré-passe).
-    /// `instances` : tampon d'instances du moteur, dont les `main_len` premières sont
-    /// celles de la caméra.
-    pub fn record(
-        &mut self,
+    fn cull_group(
+        &self,
         device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        targets: &Targets,
         instances: &wgpu::Buffer,
         main_len: u32,
-    ) {
-        let Some(targets) = &self.targets else {
-            return;
-        };
-        let (candidates, groups, entries) = self.pending;
+    ) -> wgpu::BindGroup {
         let words = |n: u64| wgpu::BufferSize::new(n.max(4));
-        let cull_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.occlusion_cull"),
             layout: &self.cull_layout,
             entries: &[
@@ -706,7 +703,75 @@ impl Occlusion {
                     resource: self.ranks.buffer.as_entire_binding(),
                 },
             ],
+        })
+    }
+
+    /// Pyramide de profondeur de la pré-passe.
+    fn build_pyramid(&self, pass: &mut wgpu::ComputePass<'_>, targets: &Targets) {
+        let (w, h) = targets.size;
+        pass.set_pipeline(if targets.samples > 1 {
+            &self.hiz_init_ms.1
+        } else {
+            &self.hiz_init.1
         });
+        pass.set_bind_group(0, &targets.init_group, &[]);
+        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        pass.set_pipeline(&self.hiz_down.1);
+        for (i, group) in targets.down_groups.iter().enumerate() {
+            let level = i as u32 + 1;
+            let (mw, mh) = ((w >> level).max(1), (h >> level).max(1));
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(mw.div_ceil(8), mh.div_ceil(8), 1);
+        }
+    }
+
+    /// Test seul, sans recopier d'instance ni écrire de dessin : un bit par candidat visible,
+    /// prêt à lire dans le tampon rendu. Pour montrer le tri (`sort_view`).
+    pub fn record_marks(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        instances: &wgpu::Buffer,
+    ) -> Option<wgpu::Buffer> {
+        let targets = self.targets.as_ref()?;
+        let (candidates, ..) = self.pending;
+        if candidates == 0 {
+            return None;
+        }
+        // Le test ne lit pas les instances : la plus petite plage suffit.
+        let cull_group = self.cull_group(device, targets, instances, 1);
+        encoder.clear_buffer(&self.ranks.buffer, 0, None);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("se_render.sort_view"),
+                timestamp_writes: None,
+            });
+            self.build_pyramid(&mut pass, targets);
+            pass.set_bind_group(0, &cull_group, &[]);
+            pass.set_pipeline(&self.cull[0]);
+            pass.dispatch_workgroups(candidates.div_ceil(64), 1, 1);
+        }
+        let bytes = u64::from(candidates.div_ceil(32)) * 4;
+        let marks = Readback::create(device, bytes);
+        encoder.copy_buffer_to_buffer(&self.ranks.buffer, 0, &marks, 0, bytes);
+        Some(marks)
+    }
+
+    /// Enregistre la pyramide, le tri et l'écriture des arguments (après la pré-passe).
+    /// `instances` : tampon d'instances du moteur, dont les `main_len` premières sont
+    /// celles de la caméra.
+    pub fn record(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        instances: &wgpu::Buffer,
+        main_len: u32,
+    ) {
+        let Some(targets) = &self.targets else {
+            return;
+        };
+        let (candidates, groups, entries) = self.pending;
+        let cull_group = self.cull_group(device, targets, instances, main_len);
         let args_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.occlusion_args"),
             layout: &self.write_args.0,
@@ -735,21 +800,7 @@ impl Occlusion {
                 label: Some("se_render.occlusion"),
                 timestamp_writes: None,
             });
-            let (w, h) = targets.size;
-            pass.set_pipeline(if targets.samples > 1 {
-                &self.hiz_init_ms.1
-            } else {
-                &self.hiz_init.1
-            });
-            pass.set_bind_group(0, &targets.init_group, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-            pass.set_pipeline(&self.hiz_down.1);
-            for (i, group) in targets.down_groups.iter().enumerate() {
-                let level = i as u32 + 1;
-                let (mw, mh) = ((w >> level).max(1), (h >> level).max(1));
-                pass.set_bind_group(0, group, &[]);
-                pass.dispatch_workgroups(mw.div_ceil(8), mh.div_ceil(8), 1);
-            }
+            self.build_pyramid(&mut pass, targets);
             if candidates > 0 {
                 let [test, scan, compact] = &self.cull;
                 let workgroups = candidates.div_ceil(64);

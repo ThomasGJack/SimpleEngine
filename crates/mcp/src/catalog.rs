@@ -254,6 +254,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ungroup_entities",
             "set_snap",
             "focus_view",
+            "culling_show",
             "set_game_view",
             "list_play_changes",
             "keep_play_changes",

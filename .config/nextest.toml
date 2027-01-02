@@ -31,6 +31,12 @@ gpu-pc = { max-threads = 4 }
 filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_vehicle) & binary(casse_foule)) | (package(se_invite) & binary(reel)) | (package(editor) & (binary(invitations) | binary(fidelite))) | (package(se_mcp) & binary(evacuation_tools)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(reglage_auto) | binary(serveur_hostile) | binary(vent158_reseau)))'
 threads-required = "num-test-threads"
 
+# Les trois essais les plus longs sans carte graphique : 3 à 4 min avec la machine entière, plus de
+# 10 min (ou leur propre délai dépassé) dès qu'un autre essai lourd tourne à côté.
+[[profile.default.overrides]]
+filter = '(package(client) & binary(caustiques) & (test(a_pool_in_real_time_follows_the_reference) | test(a_far_glass_in_real_time_follows_the_reference))) | (package(editor) & binary(photo_en_objet))'
+threads-required = "num-test-threads"
+
 # Essais les plus lourds pour la carte graphique (lumière complète, neige, réglage de la qualité) :
 # sans carte, chacun occupe plusieurs cœurs pendant des minutes. À quatre de front sur quatre cœurs,
 # ils se ralentissaient les uns les autres jusqu'au délai de 10 min ; seuls, les plus longs mesurés
