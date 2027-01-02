@@ -605,7 +605,53 @@ pub fn render_view(
     state: &mut EditorState,
     size: (u32, u32),
 ) -> Result<(), String> {
-    let playing = state.mode() == PlayMode::Playing;
+    if state.game_apart().is_none() {
+        if state.play_place() == crate::play_place::PlayPlace::Here {
+            viewport.drop_game(egui_renderer);
+        } else {
+            viewport.rest_game(egui_renderer);
+        }
+        return render_one(viewport, gpu, egui_renderer, state, size, false);
+    }
+    // La scène d'abord : les mesures gardées dans le monde (qualité effective, finesse des
+    // liquides) sont celles de la dernière vue dessinée, le jeu.
+    let chase = viewport.chase.take();
+    let mut drawn = Ok(());
+    if viewport.scene_due() {
+        state.quality_of(false);
+        drawn = viewport.render(gpu, egui_renderer, &mut state.engine, size, false, None);
+    }
+    state.quality_of(true);
+    let mut game = match viewport.game.take() {
+        Some(game) => game,
+        None => {
+            let mut game = Box::new(Viewport::new(gpu, &state.assets_root));
+            game.set_clear_color(viewport.clear_color());
+            game
+        }
+    };
+    game.chase = chase;
+    let scaled = |pixels: u32| ((pixels as f32 * viewport.game_scale) as u32).max(1);
+    let size = (
+        scaled(viewport.game_pixels.0),
+        scaled(viewport.game_pixels.1),
+    );
+    let played = render_one(&mut game, gpu, egui_renderer, state, size, true);
+    viewport.chase = chase;
+    viewport.game = Some(game);
+    drawn.and(played)
+}
+
+/// `apart` : la vue ne montre que le jeu, même en pause.
+fn render_one(
+    viewport: &mut Viewport,
+    gpu: &GpuContext,
+    egui_renderer: &mut egui_wgpu::Renderer,
+    state: &mut EditorState,
+    size: (u32, u32),
+    apart: bool,
+) -> Result<(), String> {
+    let playing = apart || state.mode() == PlayMode::Playing;
     state.shots.collect(gpu);
     if let Some(order) = state.shots.waiting.front_mut() {
         order.settled = true;

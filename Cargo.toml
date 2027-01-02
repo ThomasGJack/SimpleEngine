@@ -94,6 +94,7 @@ members = [
     "crates/store",
     "crates/community",
     "crates/launcher",
+    "crates/threads",
     "crates/trail",
     "crates/trials",
     "crates/web",
@@ -181,6 +182,7 @@ se_terrain = { path = "crates/terrain" }
 se_patine = { path = "crates/patine" }
 se_proc = { path = "crates/proc" }
 se_vehicle = { path = "crates/vehicle" }
+se_threads = { path = "crates/threads" }
 se_trail = { path = "crates/trail" }
 se_living_city = { path = "crates/living_city" }
 se_race = { path = "crates/race" }
@@ -317,6 +319,12 @@ tiny-skia = { version = "0.11", default-features = false, features = ["std", "si
 # Phase 8 : réseau client/serveur
 renet2 = "1.0"
 renet2_netcode = { version = "1.0", default-features = false, features = ["native_transport"] }
+# Linux : plusieurs paquets remis au système en un appel (`sendmmsg`), sans `unsafe` chez nous.
+# Déjà présent par d'autres dépendances.
+rustix = { version = "1.1", default-features = false, features = ["std", "net"] }
+
+# Windows : rang des fils, sans `unsafe` chez nous (`se_threads`).
+thread-priority = "3.1"
 
 # Phase 10 : persistance PostgreSQL
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
@@ -344,6 +352,8 @@ rayon = "1"
 # Phase 101 : allocateur compteur (bancs et tests « zéro allocation par tick »), sans `unsafe`
 # de notre côté. Dépendance de développement seulement.
 stats_alloc = "0.1"
+# Mesures de la machine pour la boîte noire (phase 228) : processeur, mémoire, carte graphique.
+sysinfo = { version = "0.40", default-features = false, features = ["system", "gpu"] }
 psd = "0.3"
 # Phase 86 (Greffe) : versions des mods (déjà dans l'arbre), signature ed25519 des auteurs,
 # aléa du système pour leurs clés (déjà dans l'arbre).

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::play_place::{GameWindow, PlayPlace};
 use crate::quality::PreviewQuality;
 use crate::shot::ShotPrefs;
 
@@ -50,6 +51,10 @@ pub struct Prefs {
     pub quality: PreviewQuality,
     /// Captures d'écran.
     pub shot: ShotPrefs,
+    /// Où le jeu se lance.
+    pub play_place: PlayPlace,
+    /// Dernière place de la fenêtre du jeu.
+    pub game_window: Option<GameWindow>,
 }
 
 impl Default for Prefs {
@@ -62,6 +67,8 @@ impl Default for Prefs {
             zoom: 1.0,
             quality: PreviewQuality::default(),
             shot: ShotPrefs::default(),
+            play_place: PlayPlace::default(),
+            game_window: None,
         }
     }
 }
@@ -140,6 +147,13 @@ mod tests {
                 all_pixels: true,
                 shortcut: crate::shot::Shortcut::parse("Ctrl+J").unwrap(),
             },
+            play_place: PlayPlace::Window,
+            game_window: Some(GameWindow {
+                at: [-1920, 40],
+                size: [1280, 720],
+                maximized: true,
+                fullscreen: false,
+            }),
             ..Prefs::default()
         };
         mine.save(&file).unwrap();

@@ -86,6 +86,9 @@ struct OpenScope {
 pub struct Profiler {
     origin: Instant,
     recording: bool,
+    /// Chaque image est mesurée pour [`Profiler::take_last`], enregistrement lancé ou non.
+    watched: bool,
+    last: Option<FrameProfile>,
     capacity: usize,
     frames: VecDeque<FrameProfile>,
     next_index: u64,
@@ -129,6 +132,8 @@ impl Profiler {
         Self {
             origin: Instant::now(),
             recording: false,
+            watched: false,
+            last: None,
             capacity: capacity.max(1),
             frames: VecDeque::new(),
             next_index: 0,
@@ -152,9 +157,24 @@ impl Profiler {
     /// Arrête l'enregistrement (les images restent lisibles).
     pub fn stop(&mut self) {
         self.recording = false;
-        self.frame_start = None;
-        self.open.clear();
-        self.current.clear();
+        if !self.watched {
+            self.frame_start = None;
+            self.open.clear();
+            self.current.clear();
+        }
+    }
+
+    /// Mesure chaque image pour [`Self::take_last`], sans rien garder d'autre.
+    pub fn watch(&mut self, on: bool) {
+        self.watched = on;
+        if !on {
+            self.last = None;
+        }
+    }
+
+    /// Dernière image mesurée, rendue une seule fois. Il faut [`Self::watch`].
+    pub fn take_last(&mut self) -> Option<FrameProfile> {
+        self.last.take()
     }
 
     /// `true` si l'enregistrement est en cours.
@@ -165,7 +185,7 @@ impl Profiler {
 
     /// Début d'une image.
     pub fn begin_frame(&mut self) {
-        if !self.recording {
+        if !self.recording && !self.watched {
             return;
         }
         self.frame_start = Some(Instant::now());
@@ -175,7 +195,7 @@ impl Profiler {
 
     /// Fin d'une image : elle rejoint l'anneau.
     pub fn end_frame(&mut self) {
-        let Some(start) = self.frame_start.take() else {
+        let Some(start) = self.frame_start else {
             return;
         };
         let now = Instant::now();
@@ -183,6 +203,7 @@ impl Profiler {
         while !self.open.is_empty() {
             self.close_scope();
         }
+        self.frame_start = None;
         let frame = FrameProfile {
             index: self.next_index,
             start_us: micros(start - self.origin),
@@ -190,6 +211,13 @@ impl Profiler {
             gpu_ms: self.pending_gpu.take(),
             scopes: std::mem::take(&mut self.current),
         };
+        if !self.recording {
+            self.last = Some(frame);
+            return;
+        }
+        if self.watched {
+            self.last = Some(frame.clone());
+        }
         self.next_index += 1;
         if self.frames.len() == self.capacity {
             self.frames.pop_front();
@@ -473,6 +501,22 @@ mod tests {
         assert_eq!(frame.gpu_ms, Some(1.5));
         let names: Vec<_> = prof.stats().into_iter().map(|s| s.name).collect();
         assert_eq!(names, ["frame", "gpu", "logique", "scripts"]);
+    }
+
+    #[test]
+    fn a_watched_frame_is_given_once_and_not_kept() {
+        let mut p = Profiler::default();
+        p.watch(true);
+        p.begin_frame();
+        p.open_scope("logique");
+        p.end_frame();
+        assert_eq!(p.take_last().map(|f| f.scopes.len()), Some(1));
+        assert!(p.take_last().is_none());
+        assert_eq!(p.frame_count(), 0, "rien n'est enregistré sans demande");
+        p.begin_frame();
+        p.stop();
+        p.end_frame();
+        assert!(p.take_last().is_some(), "l'arrêt ne coupe pas l'image");
     }
 
     #[test]

@@ -2,11 +2,13 @@
 //! cocher, couleurs, textes. Aucun composant n'a besoin de code ici, un nouveau a ses champs tout
 //! de suite.
 
+use std::collections::BTreeSet;
+
 use egui::{RichText, Ui, vec2};
 use se_command::EntityId;
 use serde_json::{Map, Value, json};
 
-use super::{Viewer, commit_component};
+use super::{Viewer, changed_fields, commit_component};
 use crate::names;
 use crate::state::Severity;
 use crate::theme::color;
@@ -21,6 +23,8 @@ pub(super) struct Pending {
     id: EntityId,
     component: String,
     original: Value,
+    /// Champs touchés : pendant un essai, le jeu change aussi les autres.
+    touched: BTreeSet<String>,
 }
 
 impl Pending {
@@ -65,7 +69,7 @@ impl Viewer<'_> {
             .as_ref()
             .is_some_and(|p| now != Some((p.id, p.component.as_str())));
         if other && let Some(p) = self.ui_state.field_edit.take() {
-            commit_component(self.state, p.id, &p.component, p.original);
+            commit_component(self.state, p.id, &p.component, &p.original, &p.touched);
         }
     }
 
@@ -94,17 +98,21 @@ impl Viewer<'_> {
         if touch.changed && edited != *value {
             self.settle_fields(Some((id, name)));
             if let Some(entity) = self.state.entity(id) {
+                let mut touched = BTreeSet::new();
+                changed_fields(value, &edited, "", &mut touched);
                 let engine = &mut self.state.engine;
                 let mut target = engine.world.entity_mut(entity);
                 // Aperçu en direct ; la commande annulable est créée au relâchement.
                 match engine.registry.insert(&mut target, name, edited) {
                     Ok(()) => {
                         se_ecs::refresh_children(&mut engine.world, entity);
-                        self.ui_state.field_edit.get_or_insert_with(|| Pending {
+                        let pending = self.ui_state.field_edit.get_or_insert_with(|| Pending {
                             id,
                             component: name.to_owned(),
                             original: value.clone(),
+                            touched: BTreeSet::new(),
                         });
+                        pending.touched.append(&mut touched);
                     }
                     Err(e) => self.state.say(Severity::Warn, e.to_string()),
                 }

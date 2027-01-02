@@ -140,6 +140,7 @@ fn draw_until<S>(
     gap: Duration,
     mut draw: impl FnMut(&mut S, Instant) -> bool,
 ) {
+    se_threads::game();
     while !shared.done.load(Ordering::Acquire) {
         let now = Instant::now();
         if now < due {

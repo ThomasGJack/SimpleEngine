@@ -37,11 +37,51 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("run", "play, start game"),
     ("get_logs", "errors, console, debug output"),
     ("screenshot", "capture image, see the scene"),
+    (
+        "set_game_view",
+        "second monitor, dual screen, game window, play mode view",
+    ),
+    (
+        "list_play_changes",
+        "live edit, play mode changes, tweak while playing",
+    ),
+    (
+        "keep_play_changes",
+        "apply play mode changes, save live edits",
+    ),
+    (
+        "discard_play_changes",
+        "revert play mode changes, drop live edits",
+    ),
     ("press_action", "simulate input, keyboard, play the game"),
     ("record_video", "capture gameplay clip"),
     ("tester_", "automatic playtest, qa bot, find bugs"),
     ("auto_tune", "optimize graphics, improve fps, frame rate"),
     ("get_render_profile", "why slow, gpu cost, fps"),
+    (
+        "performance_report",
+        "why is my game slow, lag, low fps, stutter, frame drops, bottleneck",
+    ),
+    (
+        "performance_timeline",
+        "fps over time, frame time graph, cpu ram gpu usage history, statistics",
+    ),
+    (
+        "performance_memory",
+        "what uses memory, ram full, vram, memory leak",
+    ),
+    (
+        "performance_compare",
+        "before after, faster or slower, regression",
+    ),
+    (
+        "performance_record",
+        "recorded play sessions, telemetry, black box, marker",
+    ),
+    (
+        "get_hardware",
+        "computer specs, cpu model, gpu, ram size, system info",
+    ),
     ("profile_", "performance profiling, slow, cpu time"),
     ("get_profile", "performance profiling, slow, cpu time"),
     ("get_tick_profile", "performance, slow, cpu time"),
@@ -502,6 +542,10 @@ mod tests {
             "admin_",
             "collab_",
             "team_",
+            "set_game_view",
+            "list_play_changes",
+            "keep_play_changes",
+            "discard_play_changes",
         ];
         let defs = crate::tool_defs();
         for (start, _) in KEYWORDS {

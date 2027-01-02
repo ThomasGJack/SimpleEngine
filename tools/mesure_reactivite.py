@@ -49,7 +49,8 @@ class WindowsScreen:
         self.g.SelectObject(self.dc, ctypes.c_void_p(bitmap))
 
         class Mouse(ctypes.Structure):
-            _fields_ = [("type", t.DWORD), ("dx", t.LONG), ("dy", t.LONG), ("data", t.DWORD),
+            # Windows 64 bits aligne la suite sur 8 octets, et refuse sans rien dire une autre taille.
+            _fields_ = [("type", t.DWORD), ("align", t.DWORD), ("dx", t.LONG), ("dy", t.LONG), ("data", t.DWORD),
                         ("flags", t.DWORD), ("time", t.DWORD), ("extra", ctypes.c_size_t)]
 
         self.Mouse = Mouse
@@ -69,8 +70,9 @@ class WindowsScreen:
         self.send(dx, 0x2001)  # relatif, sans regrouper
 
     def send(self, dx, flags):
-        event = self.Mouse(0, dx, 0, 0, flags, 0, 0)
-        self.u.SendInput(1, ctypes.byref(event), ctypes.sizeof(event))
+        event = self.Mouse(0, 0, dx, 0, 0, flags, 0, 0)
+        if self.u.SendInput(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
+            raise OSError("Windows a refusé le geste de souris")
 
 
 class X11Screen:

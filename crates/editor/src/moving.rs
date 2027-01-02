@@ -19,7 +19,7 @@ pub enum Place {
 }
 
 impl Place {
-    fn of(state: &EditorState, entity: se_ecs::entity::Entity) -> Option<Self> {
+    pub(crate) fn of(state: &EditorState, entity: se_ecs::entity::Entity) -> Option<Self> {
         let world = &state.engine.world;
         match world.get::<Transform3d>(entity) {
             Some(t) => Some(Self::Solid(*t)),
@@ -173,6 +173,7 @@ impl EditorState {
     pub fn preview(&mut self, grip: &Grip, change: &Change) {
         for held in &grip.items {
             self.put(held.id, grip.changed(held.start, change));
+            self.hold(held.id);
         }
     }
 
