@@ -32,3 +32,4 @@ if ((Get-FileHash $dll -Algorithm SHA256).Hash -ne $dllHash) {
     Write-Host "ECHEC : empreinte inattendue pour $dll" -ForegroundColor Red; exit 1
 }
 Write-Host "DXC $version : $dll"
+exit 0
