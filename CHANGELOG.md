@@ -277,6 +277,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Une corde lâchée en tas ne fige plus le jeu.** Une seule image pouvait demander plus de deux minutes de calcul ; le tas se pose maintenant, s'arrête, et ne coûte plus rien. Serrer un nœud demande deux fois moins de calcul.
 - **Un câble étiré bien au-delà de sa rupture casse tout de suite.** Déplacer à la main un objet pendu, ou poser une grue trop haut, pouvait lancer les objets à l'infini et bloquer l'éditeur. Une corde incassable ramène son objet sans le lancer.
+- **Une corde qui tombe de bout se love en boucles sur le sol** au lieu de s'empiler sur elle-même et d'exploser. Une caisse qui tombe sur sa propre corde ne la jette plus à cent mètres.
 - **La houle ne traverse plus une île plate** posée au niveau de la mer : des plaques d'eau sombre passaient sur le sol.
 - **Un personnage ou un animal dont le modèle a une jambe écrasée** ne fait plus planter le calcul de sa marche.
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.

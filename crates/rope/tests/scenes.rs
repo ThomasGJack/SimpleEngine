@@ -565,3 +565,45 @@ fn a_bridge_sags_under_a_load_then_falls_under_a_heavier_one() {
         assert!(p.is_finite() && p.y > -10.5, "{p}");
     }
 }
+
+/// Une caisse lâchée avec sa corde pendue dessous tombe sur son propre tas de corde : rien ne casse,
+/// et aucun brin n'est jeté au loin. Une cordelette de 12 mm écrasée en boule peut encore casser.
+#[test]
+fn a_crate_falling_on_its_own_rope_throws_nothing_away() {
+    for (half, diameter, holds) in [
+        (0.3, 0.06, true),
+        (0.5, 0.06, true),
+        (0.3, 0.02, true),
+        (0.2, 0.012, false),
+    ] {
+        let mut e = engine();
+        thing(&mut e, 1, Vec3::Y * -0.5, Vec3::new(30.0, 0.5, 30.0), None);
+        let mass = 100.0 * 8.0 * half * half * half;
+        let load = thing(&mut e, 2, Vec3::Y * 10.0, Vec3::splat(half), Some(mass));
+        let tail = rope(
+            &mut e,
+            3,
+            Vec3::Y * (10.0 - half),
+            Rope {
+                diameter: Some(diameter),
+                from: Some(EntityId(2)),
+                from_anchor: Vec3::Y * -half,
+                to_free: true,
+                to_anchor: Vec3::Y * -9.5,
+                length: Some(9.5),
+                ..Rope::default()
+            },
+        );
+        for tick in 0..140 {
+            run(&mut e, 0.05);
+            let report = e.world.resource::<Ropes>().report(tail).unwrap();
+            let far = report.along.iter().map(|p| Vec3::from(p.0).length());
+            let far = far.fold(at(&e, load).length(), f32::max);
+            assert!(
+                far < 15.0 && (report.whole > 0.0 || !holds),
+                "{half} {diameter}, tick {tick} : à {far} m, cassée : {}",
+                report.whole <= 0.0
+            );
+        }
+    }
+}

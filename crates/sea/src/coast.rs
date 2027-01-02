@@ -36,7 +36,7 @@ const TONGUE: f32 = 0.15;
 /// hauteur : ceci n'éteint que ce qui irait bien plus loin.
 const SPENT: f32 = 200.0;
 /// Même distance (m) sur un sol sec et plat : rien ne fait redescendre l'eau, elle s'y étale.
-const SPREAD: f32 = 8.0;
+const SPREAD: f32 = 4.0;
 /// Pentes entre lesquelles un sol sec passe du plat à la plage.
 const FLAT: [f32; 2] = [0.002, 0.01];
 /// Bande du bord de la carte où elle rejoint le large.

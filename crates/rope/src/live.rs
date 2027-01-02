@@ -32,6 +32,8 @@ const HAULED: f64 = 3.0;
 /// Durée (s) pendant laquelle un palan tendu bien au-delà de sa rupture résiste encore, quand le
 /// calcul ne trouve pas son équilibre et ne dit donc pas sa vraie tension.
 const TEARING: f64 = 0.01;
+/// Part de sa force que garde une corde molle, étirée par endroits par un calcul qui s'égare.
+const LIMP: f64 = 0.02;
 /// Fermeté d'une attache (N/m).
 const PINNED: f64 = 1e9;
 /// Le sous-pas est coupé pour que la plus lente vibration tourne de moins que cela (rad).
@@ -1199,7 +1201,17 @@ impl Isle {
                                 s.broke = true;
                             }
                         }
-                        if !s.unbreakable && chain.tear_stretched() {
+                        // Molle d'un bout à l'autre, une corde étirée par endroits ne l'est que par le
+                        // calcul, en boule sous un objet : elle se détend au lieu de casser.
+                        let loose = match ends {
+                            [Some(a), Some(b)] => {
+                                web.place(a).distance(web.place(b)) < 0.9 * chain.rest()
+                            }
+                            _ => true,
+                        };
+                        if loose && chain.is_stretched() {
+                            s.soft = s.soft.min(LIMP);
+                        } else if !s.unbreakable && chain.tear_stretched() {
                             s.broke = true;
                         }
                         chain.soften(s.soft);

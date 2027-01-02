@@ -27,6 +27,15 @@ const MOST_TOUCHING: usize = 480;
 /// Points d'une corde au plus.
 pub const MOST_NODES: usize = 1200;
 
+/// Rayon des boucles d'une corde qui se love en tombant, en rayons de corde.
+const COIL: f64 = 12.0;
+/// Vitesse (m/s) à partir de laquelle une corde qui arrive de bout se love.
+const LANDING: f64 = 1.0;
+/// Part verticale à partir de laquelle un brin arrive « de bout ».
+const UPRIGHT: f64 = 0.7;
+/// Une corde de plus de points que cela ne se love plus : son tas est déjà assez détaillé.
+const COILED: usize = 240;
+
 /// Finesse demandée.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grain {
@@ -239,6 +248,9 @@ impl Chain {
                 if let Some(b) = before {
                     touch.follow(b);
                 }
+                let closing = (speed - node.velocity).dot(near.normal).max(0.0);
+                let due = 0.5 * radius + 2.0 * closing * h;
+                touch.rise(before, (radius - near.distance, due), h);
                 // Les plus proches d'abord.
                 let mut entry = Some((near.distance, touch));
                 for slot in &mut found {
@@ -446,6 +458,62 @@ impl Chain {
             }
             i += 1;
         }
+        // En dernier : ses points neufs, encore presque alignés, seraient repris aussitôt.
+        changed |= self.coil(grain);
+        if changed {
+            self.renew();
+        }
+        changed
+    }
+
+    /// Une corde qui tombe de bout sur le sol ne s'y empile pas sur elle-même : elle flambe et se
+    /// love. Le brin qui arrive est coupé juste au-dessus du sol, et son nouveau point part de côté
+    /// aussi vite que la corde descend, en tournant d'un tour de boucle à l'autre.
+    fn coil(&mut self, grain: Grain) -> bool {
+        let mut changed = false;
+        let mut arc = 0.0;
+        let mut i = 0;
+        while i < self.segments.len() && self.nodes.len() < COILED {
+            let s = &self.segments[i];
+            let (rest, radius) = (s.rest, self.laws[usize::from(s.law)].radius);
+            let loops = (COIL * radius).max(grain.shortest);
+            let [a, b] = [&self.nodes[i], &self.nodes[i + 1]];
+            let way = b.at - a.at;
+            let along = way.normalize_or_zero();
+            let closing = (a.velocity - b.velocity).dot(along);
+            let down = [a, b].map(|n| n.touches() || n.crossed);
+            // Dressé au-dessus de son appui : une corde qui retombe de part et d'autre d'une barre
+            // ne se love pas.
+            let (steep, under) = if down[0] { (along.y, a) } else { (-along.y, b) };
+            // Sur son tas : des points proches y touchent déjà le sol.
+            let piled = || {
+                let near = |n: &Node| n.touches() && n.at.distance(under.at) < loops;
+                under.touches() || self.nodes.iter().any(near)
+            };
+            if !s.cut()
+                && rest > 1.5 * loops
+                && closing > LANDING
+                && (0.5..1.0).contains(&(way.length() / rest))
+                && down[0] != down[1]
+                && steep > UPRIGHT
+                && piled()
+            {
+                let t = if down[0] { loops } else { rest - loops } / rest;
+                let side = along.any_orthonormal_vector();
+                let turn = (arc + t * rest) / loops;
+                let aside = side * turn.cos() + along.cross(side) * turn.sin();
+                self.split(i, t, None);
+                let node = &mut self.nodes[i + 1];
+                node.at += aside * (0.5 * radius);
+                node.velocity += aside * closing;
+                node.fresh = true;
+                changed = true;
+                arc += t * rest;
+                i += 1;
+            }
+            arc += self.segments[i].rest;
+            i += 1;
+        }
         if changed {
             self.renew();
         }
@@ -585,26 +653,32 @@ impl Chain {
         self.renew();
     }
 
-    /// Fait lâcher les brins étirés bien au-delà de leur rupture et de plus d'une largeur de main :
-    /// leur place le dit, même quand l'équilibre n'a pas été trouvé. Rend `true` s'il y en a.
+    /// Ce brin est-il étiré bien au-delà de sa rupture, et de plus d'une largeur de main ? Sa place
+    /// le dit, même quand l'équilibre n'a pas été trouvé.
+    fn overdrawn(&self, s: &Segment) -> bool {
+        let [a, b] = s.ends.map(|e| self.nodes[e as usize].at);
+        let most = 1.0 + 2.0 * self.laws[usize::from(s.law)].longest_strain();
+        let length = a.distance(b);
+        !s.cut() && length > s.rest * most && length - s.rest > HAND
+    }
+
+    /// Un brin au moins est-il étiré bien au-delà de sa rupture ?
+    pub(crate) fn is_stretched(&self) -> bool {
+        self.segments.iter().any(|s| self.overdrawn(s))
+    }
+
+    /// Fait lâcher ces brins. Rend `true` s'il y en a.
     pub(crate) fn tear_stretched(&mut self) -> bool {
-        let mut torn = false;
-        for s in &mut self.segments {
-            let law = &self.laws[usize::from(s.law)];
-            let [a, b] = s.ends.map(|e| self.nodes[e as usize].at);
-            let length = a.distance(b);
-            if !s.cut()
-                && length > s.rest * (1.0 + 2.0 * law.longest_strain())
-                && length - s.rest > HAND
-            {
-                (s.whole, s.tension) = (0.0, 0.0);
-                torn = true;
-            }
+        let torn: Vec<usize> = (0..self.segments.len())
+            .filter(|i| self.overdrawn(&self.segments[*i]))
+            .collect();
+        for i in &torn {
+            (self.segments[*i].whole, self.segments[*i].tension) = (0.0, 0.0);
         }
-        if torn {
+        if !torn.is_empty() {
             self.renew();
         }
-        torn
+        !torn.is_empty()
     }
 
     /// Tire `share` fois moins fort, ou de nouveau comme avant avec l'inverse.
