@@ -229,6 +229,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Des ombres par rayons bien moins chères, à l'œil identiques.** En haute qualité, chaque pixel garde d'une image à l'autre les ombres de ce qui ne bouge pas ; les rayons ne repartent qu'au bord des ombres, sur ce qui vient d'apparaître et vers ce qui bouge. Actif d'office avec Vulkan (`shadow_memory` dans `ray_tracing`).
+- **Une forêt cachée derrière un mur ne coûte plus rien à éclairer.** La carte graphique écarte maintenant les feuilles et les grillages cachés avant de calculer leur lumière, dans toutes les qualités et sur toutes les cartes. Au parking de Dernier Virage, sur une RTX 5070 Ti en 1080p, une image demande 32 à 37 % de temps en moins ; l'image est la même au pixel près. Rien à régler.
+- **Les nuages cachés par le décor ne sont presque plus calculés.** Derrière les montagnes, les arbres et les maisons, le ciel se refait huit fois moins souvent, juste assez pour être prêt quand il se découvre. De même pour son reflet, là où l'eau est cachée. Sans différence visible, caméra rapide comprise. Rien à régler.
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
 - **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
@@ -270,6 +272,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.
+- **L'éditeur ne se fige plus sous Windows quand un panneau est détaché** dans sa propre fenêtre.
 - **Le logo SimpleEngine s'affiche enfin** en haut à gauche de la fenêtre et dans la barre des tâches, à la place de l'icône blanche de Windows : éditeur, jeux, launcher et fichiers `.exe`.
 - **Serveur d'équipe : un envoi refusé dit pourquoi.** Pour un gros fichier, la connexion se coupait et l'éditeur n'affichait qu'une erreur de réseau.
 - **Le testeur de jeux dit ce qu'il fait pendant ses vérifications** : pour chaque défaut, s'il joue la partie, prend l'image ou la rejoue, dans le panneau comme par MCP.

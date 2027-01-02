@@ -50,6 +50,12 @@ fn set_index(kind: u32) -> usize {
     }
 }
 
+/// Un feuillage de la variante `kind` ne se dessine qu'avec [`PbrSet::laid`] : la mémoire des ombres
+/// teste la profondeur avant son shader, qui découpe trop tard.
+fn needs_laid(source: Source, kind: u32) -> bool {
+    source.rays && source.notes && kind & 15 == 1
+}
+
 /// Variantes que demandent `meshes`, pour un objet opaque et pour un objet transparent.
 pub(super) fn mesh_kinds<'a>(meshes: impl Iterator<Item = &'a GpuMesh>) -> [Kinds; 2] {
     let mut kinds = [0; 2];
@@ -133,7 +139,7 @@ impl Renderer3d {
     }
 
     /// Les pipelines à rayons tiennent la mémoire des ombres. Une découpe doit être faite avant la
-    /// scène (`depth_first`) : sa profondeur y est écrite avant que le shader ne la voie.
+    /// scène (`depth_first`), qui la dessine alors sans écrire sa profondeur (`PbrSet::laid`).
     pub(super) fn notes_shadows(&self, settings: &PostSettings) -> bool {
         self.rt.as_ref().is_some_and(|rt| rt.can_note)
             && settings.ray_tracing.shadow_memory
@@ -177,6 +183,7 @@ impl Renderer3d {
                 sets[set_index(*kind)].is_some_and(|set| {
                     set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                         .ready()
+                        && (!needs_laid(source, *kind) || set.laid().is_none_or(Later::ready))
                 })
             })
             .fold(0, |ready, kind| ready | 1 << kind)
@@ -189,6 +196,21 @@ impl Renderer3d {
             if let Some(set) = sets[set_index(kind)] {
                 set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                     .plan(jobs);
+                if let Some(laid) = set.laid().filter(|_| needs_laid(source, kind)) {
+                    laid.plan(jobs);
+                }
+            }
+        }
+    }
+
+    /// Ajoute à `jobs` les pipelines des maillages dont la profondeur est déjà dessinée, pour ceux de
+    /// `kinds` : en attendant, leurs pipelines ordinaires donnent la même image.
+    fn plan_laid(&self, source: Source, kinds: Kinds, jobs: &mut Vec<Job>) {
+        let sets = self.family_sets(source, (None, false));
+        // Ni os, ni blend shapes, ni verre.
+        for kind in (0..KINDS).filter(|kind| kinds >> kind & 1 == 1 && kind & 14 == 0) {
+            if let Some(laid) = sets[set_index(kind)].and_then(PbrSet::laid) {
+                laid.plan(jobs);
             }
         }
     }
@@ -310,6 +332,7 @@ impl Renderer3d {
             self.spare_sources.retain(|(known, _)| *known != source);
             self.spare_sources.push((source, loaded));
             self.plan_kinds(source, (None, false), loaded, &mut jobs);
+            self.plan_laid(source, loaded, &mut jobs);
             for shader in self.custom.keys() {
                 self.plan_kinds(source, (Some(*shader), false), PLAIN, &mut jobs);
             }
