@@ -1,6 +1,7 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
+  "lumiere-precalculee-6-sol",
   "pages-virtuelles-4",
   "flaques-posees-2",
   "lueur-faces-utiles",
@@ -11,7 +12,7 @@
   "lueur-rayons-utiles",
   "reactivite-2",
   "calculs-du-jeu-lac",
-  "lumiere-precalculee-5",
+  "lumiere-precalculee-6",
   "panneaux-lointains",
   "detail-variable-camera"
  ]
