@@ -593,7 +593,7 @@ struct LiquidOut {
 const SILT: vec3<f32> = vec3<f32>(0.27, 0.19, 0.11);
 
 struct WaterOut {
-    @builtin(position) @invariant clip: vec4<f32>,
+    @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) crest: f32,
@@ -990,18 +990,17 @@ fn kept_light(at: vec3<f32>) -> vec4<f32> {
     return select(vec4<f32>(0.0), vec4<f32>(sum.rgb / max(sum.a, 1e-4), 1.0), sum.a > 0.0);
 }
 
-// Liquide arrêté repris d'une image gardée : un programme court, dessiné avant `fs_water`, qui ne
-// calcule plus que les points laissés vides ici.
+// Liquide arrêté quand rien ne bouge : toute sa couleur vient de l'image gardée. Un point que la
+// gigue découvre loin de tout liquide déjà vu attend la prochaine image complète.
 @fragment
 fn fs_kept(in: WaterOut) -> LiquidOut {
-    let n = normalize(in.normal);
     let kept = kept_light(in.world);
     if kept.a < 0.5 {
         discard;
     }
     var same: LiquidOut;
     same.color = vec4<f32>(kept.rgb, UNDER_WATER);
-    same.normal = vec4<f32>(n, 2.0);
+    same.normal = vec4<f32>(normalize(in.normal), 2.0);
     return same;
 }
 
@@ -1009,6 +1008,15 @@ fn fs_kept(in: WaterOut) -> LiquidOut {
 fn fs_water(in: WaterOut) -> LiquidOut {
     let pixel = length(fwidth(in.world.xz));
     var n = normalize(in.normal);
+    if liquid.center.w > 1.5 && liquid.wakes[4].x > 0.5 {
+        let kept = kept_light(in.world);
+        if kept.a > 0.0 {
+            var same: LiquidOut;
+            same.color = vec4<f32>(kept.rgb, UNDER_WATER);
+            same.normal = vec4<f32>(n, 2.0);
+            return same;
+        }
+    }
     let time = nature.camera.w;
     // Rides : aucune sur un liquide calme, dont la surface est un miroir plan.
     let running = liquid.center.w > 1.5;
