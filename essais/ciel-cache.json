@@ -244,6 +244,46 @@
     "{\"ray_tracing\":{\"shadow_memory\":false}}"
    ],
    "contre": "parking-haut-avant"
+  },
+  {
+   "nom": "lac-haut-apres-memoire-ombres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}"
+   ],
+   "contre": "lac-haut-apres"
+  },
+  {
+   "nom": "parking-haut-apres-memoire-ombres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":true}}"
+   ],
+   "contre": "parking-haut-apres"
   }
  ],
  "images": [
