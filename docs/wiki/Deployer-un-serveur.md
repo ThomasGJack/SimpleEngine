@@ -20,7 +20,7 @@ Toutes ces méthodes, sauf la première, demandent les [sources du moteur](Compi
 1. Dans l'éditeur, clique sur **Exporter → Jeu pour ordinateur**. Pour un jeu en ligne, le résultat contient `game/`, à donner aux joueurs, et `serveur/`.
 2. Copie `serveur/` sur la machine qui accueille la partie.
 3. Ouvre `Lancer le serveur.bat` sous Windows, ou `lancer-serveur.sh` sous Linux et macOS.
-4. Écris l'adresse de cette machine dans `game/multijoueur.toml` avant de distribuer le jeu.
+4. Écris l'adresse de cette machine dans `game/multijoueur.toml` avant de distribuer le jeu. Un jeu qui s'ouvre sur « Jouer entre amis » montre alors aussi **Rejoindre le serveur du jeu**.
 
 Le programme du serveur est fait pour le système qui l'a construit : pour une machine Linux, lance le build sous Linux.
 

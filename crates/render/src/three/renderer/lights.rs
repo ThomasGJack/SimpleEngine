@@ -943,11 +943,7 @@ impl Renderer3d {
                 sig.add(instance.model.0);
                 sig.add(model.map_or(0, |m| m.revision));
                 sig.add_matrix(&instance.transform.to_cols_array_2d());
-                let through = instance
-                    .material
-                    .as_ref()
-                    .and_then(|m| m.let_through(instance.tint));
-                if let Some(through) = through {
+                if let Some(through) = instance.let_through() {
                     through.iter().for_each(|c| sig.add(c.to_bits()));
                 }
             }

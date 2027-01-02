@@ -20,11 +20,10 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+    # Le rendu, le chargement, les entrées : presque tout le moteur peut bloquer un jeu Android.
     paths:
-      - "crates/android/**"
-      - "crates/build/src/android/**"
-      - "crates/client/src/app.rs"
-      - "crates/client/src/touch_view.rs"
+      - "crates/**"
+      - "Cargo.lock"
       - ".github/workflows/android.yml"
 
 concurrency:

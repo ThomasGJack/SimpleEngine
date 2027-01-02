@@ -152,7 +152,7 @@ pub(super) type DrawKey = (bool, bool, Option<ShaderId>, bool, ModelId, bool);
 pub(super) fn draw_key(i: &ModelInstance) -> DrawKey {
     let m = i.material.as_ref();
     (
-        m.is_some_and(MaterialOverride::is_transparent),
+        i.is_transparent(),
         m.is_some_and(MaterialOverride::has_layers_or_style),
         m.and_then(|m| m.shader),
         m.is_some_and(|m| m.outline > 0.0),

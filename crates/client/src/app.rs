@@ -1460,7 +1460,14 @@ impl App {
                     ui_messages.extend(more);
                 }
                 let first = online.friends && options.ui.is_none();
-                let server = crate::online_menu::has_server(&online.address);
+                let exe = std::env::current_exe().ok();
+                let beside = exe.as_deref().and_then(Path::parent);
+                let server = crate::net_game::server_address(beside, &online.address)
+                    .map(|address| crate::online_menu::has_server(&address))
+                    .unwrap_or_else(|e| {
+                        ui_messages.push(format!("{e:#}"));
+                        false
+                    });
                 let added = crate::friends::add_home(&mut engine.world, first, server);
                 ui_messages.extend(added);
             }

@@ -117,6 +117,23 @@ impl ModelInstance {
         living: None,
     };
 
+    /// Dessinée avec les objets transparents : par son matériau, ou par l'alpha de sa teinte. Parmi
+    /// les opaques, elle montrerait le fond de l'image au lieu de ce qui est derrière elle.
+    #[must_use]
+    pub fn is_transparent(&self) -> bool {
+        self.tint[3] < MaterialOverride::SOLID
+            || (self.material.as_ref()).is_some_and(MaterialOverride::is_transparent)
+    }
+
+    /// Part de chaque couleur laissée par une face ; `None` : opaque.
+    pub(super) fn let_through(&self) -> Option<[f32; 3]> {
+        let plain = MaterialOverride::default();
+        self.material
+            .as_ref()
+            .unwrap_or(&plain)
+            .let_through(self.tint)
+    }
+
     /// Place vide ([`Self::ABSENT`]).
     #[must_use]
     pub fn is_absent(&self) -> bool {
