@@ -454,12 +454,8 @@ impl WindowRenderer {
         }
         let mut config = self.config.clone();
         if self.creates_frames() {
-            // Deux images par tour. DirectX 12 ne sait pas attendre entre les deux : sans synchro,
-            // la seconde remplacerait la première aussitôt.
+            // Deux images par tour.
             config.desired_maximum_frame_latency = config.desired_maximum_frame_latency.max(2);
-            if self.gpu.adapter.get_info().backend == wgpu::Backend::Dx12 {
-                config.present_mode = wgpu::PresentMode::Fifo;
-            }
         }
         if let Some(surface) = &self.surface {
             surface.configure(&self.gpu.device, &config);
@@ -730,8 +726,15 @@ impl WindowRenderer {
     /// appeler avant de lire les entrées : l'image montre alors un geste plus récent que si elle
     /// attendait une fois calculée. Sans effet si l'image est déjà là.
     pub fn wait_surface(&mut self) {
-        // Les images créées ont leur propre attente, une fois l'image envoyée à la carte.
-        if self.ready.is_some() || self.is_minimized() || self.creates_frames() {
+        if self.ready.is_some() || self.is_minimized() {
+            return;
+        }
+        // Avec des images créées, c'est le fil d'affichage qui demande les images de l'écran.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(creation) = &self.creation {
+            let asked = crate::clock::Instant::now();
+            creation.presenter.wait_copied();
+            self.surface_wait_ms = asked.elapsed().as_secs_f32() * 1000.0;
             return;
         }
         self.take_surface();
@@ -864,9 +867,16 @@ impl WindowRenderer {
         let (Some(creation), Some(three)) = (&self.creation, &mut self.three) else {
             return Ok(FrameStatus::Skipped);
         };
-        let asked = crate::clock::Instant::now();
+        // Sans effet si [`Self::wait_surface`] l'a déjà fait.
         creation.presenter.wait_copied();
-        self.surface_wait_ms = asked.elapsed().as_secs_f32() * 1000.0;
+        // Les cartes graphiques affichent dans l'ordre du travail reçu : la vraie image d'avant part
+        // entre les deux moitiés de celle-ci, sans que la carte attende.
+        if let Some(half) = three.take_first_half() {
+            self.gpu.queue.submit([half]);
+        }
+        let asked = crate::clock::Instant::now();
+        creation.presenter.wait_shown();
+        self.surface_wait_ms += asked.elapsed().as_secs_f32() * 1000.0;
         three.submit(&self.gpu, encoder);
         if let Some(timer) = self.timer.as_mut() {
             timer.after_submit();
@@ -879,7 +889,6 @@ impl WindowRenderer {
             created: created.then(|| group(&images[1])),
             real: group(&images[0]),
             copy: creation.copy.clone(),
-            timed: self.gpu.adapter.get_info().backend != wgpu::Backend::Dx12,
         });
         Ok(FrameStatus::Presented)
     }

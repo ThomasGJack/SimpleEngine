@@ -137,6 +137,8 @@ def gesture(screen, dx, seconds):
     if abs(total) < 5:
         return None
     left = [(t, abs(shift(columns(image, w, h), end))) for t, image in seen]
+    if os.environ.get("SUIVI"):
+        print([(round(t), d) for t, d in left])
     first = next(t for t, d in left if d < abs(total) * 0.9)
     done = next(t for t, d in left if d <= max(1, abs(total) * 0.05))
     return first, done

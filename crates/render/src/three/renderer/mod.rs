@@ -395,6 +395,8 @@ pub struct Renderer3d {
     warming: bool,
     /// Morceaux finis de cette image de préparation.
     warm_parts: Vec<wgpu::CommandBuffer>,
+    /// Première moitié de l'image, à envoyer à part pour montrer la précédente au milieu.
+    first_half: Option<wgpu::CommandBuffer>,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -461,6 +463,13 @@ impl Renderer3d {
     pub fn real_target(&mut self, gpu: &GpuContext, size: (u32, u32)) -> Option<wgpu::TextureView> {
         let between = self.between.as_mut()?;
         Some(between.target(&gpu.device, size))
+    }
+
+    /// Première moitié de l'image que [`Self::draw`] vient d'enregistrer, quand des images sont
+    /// créées : à envoyer à la carte graphique avant le reste ([`Self::submit`]). Une image
+    /// présentée entre les deux s'affiche au milieu du travail, même si la carte ne s'arrête jamais.
+    pub fn take_first_half(&mut self) -> Option<wgpu::CommandBuffer> {
+        self.first_half.take()
     }
 
     /// Dessine dans `target` l'image du milieu entre les deux dernières vraies. `false` si elles ne
@@ -918,6 +927,13 @@ impl Renderer3d {
                 });
             self.warm_parts
                 .push(std::mem::replace(encoder, next).finish());
+        } else if self.between.is_some() && self.first_half.is_none() && self.timer.is_half(label) {
+            let next = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.second_half"),
+                });
+            self.first_half = Some(std::mem::replace(encoder, next).finish());
         }
     }
 

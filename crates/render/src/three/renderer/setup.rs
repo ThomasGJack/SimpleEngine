@@ -680,6 +680,7 @@ impl Renderer3d {
             loading_frame: true,
             warming: false,
             warm_parts: Vec::new(),
+            first_half: None,
             pipeline_stutters: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),

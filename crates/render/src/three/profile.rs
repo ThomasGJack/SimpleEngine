@@ -241,6 +241,20 @@ impl CpuTimer {
     }
 }
 
+/// Passe dont la fin coupe l'image au plus près de la moitié.
+fn half_pass(passes: &[PassTime]) -> Option<&str> {
+    let half = passes.iter().map(|p| p.ms).sum::<f32>() / 2.0;
+    let mut done = 0.0;
+    passes
+        .iter()
+        .map(|p| {
+            done += p.ms;
+            ((done - half).abs(), p.name.as_str())
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, name)| name)
+}
+
 /// État du tampon de relecture.
 const FREE: u8 = 0;
 const COPIED: u8 = 1;
@@ -460,6 +474,15 @@ impl GpuTimer {
         let query = &self.slots[self.current].query;
         encoder.write_timestamp(query, self.marks.len() as u32);
         self.marks.push(label);
+    }
+
+    /// `label` finit la passe la plus proche de la moitié du travail, d'après la dernière image
+    /// mesurée. Sans horodatage : la scène, presque toujours au milieu.
+    pub fn is_half(&self, label: &str) -> bool {
+        if self.last.is_empty() {
+            return label.starts_with("scène");
+        }
+        half_pass(&self.last) == Some(label)
     }
 
     /// Fin d'une image : copie les horodatages vers le tampon de relecture.

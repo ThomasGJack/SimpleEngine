@@ -126,8 +126,8 @@ pub fn resolve(
     }
 }
 
-/// Une image créée ne sert que si le jeu va moins vite que l'écran : sinon elle prendrait la place
-/// d'une vraie.
+/// Une image créée ne sert que si l'écran a la place d'en montrer deux par vraie image : sinon elle
+/// prendrait celle d'une vraie, et le jeu répondrait moins vite.
 #[derive(Debug, Clone, Copy, Default)]
 struct Usefulness {
     useful: bool,
@@ -143,9 +143,9 @@ impl Usefulness {
     /// rafraîchissements de l'écran (ms).
     fn update(&mut self, interval: f32, load: f32, refresh: f32) -> bool {
         let says = if self.useful {
-            load >= refresh * 0.8
+            load >= refresh * 1.5
         } else {
-            interval > refresh * 1.15
+            interval > refresh * 1.7
         };
         if says == self.useful {
             self.doubt = 0.0;
@@ -484,7 +484,12 @@ mod tests {
     }
 
     #[test]
-    fn created_images_stop_when_the_game_follows_the_screen() {
+    fn created_images_never_take_the_place_of_real_ones() {
+        // Écran à 60 Hz, jeu à 50 images par seconde : il tomberait à 30.
+        let mut choice = Usefulness::default();
+        for _ in 0..200 {
+            assert!(!choice.update(20.0, 20.0, 16.7));
+        }
         // Écran à 144 Hz, jeu à 60 images par seconde.
         let mut choice = Usefulness::default();
         assert!(!choice.update(16.7, 16.0, 6.9), "on attend une seconde");

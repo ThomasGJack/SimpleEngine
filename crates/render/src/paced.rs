@@ -1,8 +1,9 @@
 //! Affichage des images créées : l'image du milieu dès qu'elle est prête, la vraie une
 //! demi-période plus tard.
 //!
-//! Un fil à part présente les deux. Le jeu prépare l'image suivante pendant ce temps, et la carte
-//! graphique ne s'arrête jamais. Seules les vraies images comptent dans les images par seconde.
+//! Un fil à part présente les deux, pendant que le jeu prépare l'image suivante. Les cartes affichent
+//! dans l'ordre du travail reçu : le calcul de l'image suivante est donc coupé en deux, et la vraie
+//! image part entre les moitiés. La carte graphique ne s'arrête pas. Seules les vraies images comptent dans les images par seconde.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -28,9 +29,6 @@ pub(crate) struct Pair {
     pub created: Option<wgpu::BindGroup>,
     pub real: wgpu::BindGroup,
     pub copy: wgpu::RenderPipeline,
-    /// Faux sur DirectX 12, qui n'affiche qu'une fois finis tous les travaux déjà envoyés : les
-    /// deux images partent ensemble, et l'écran les espace.
-    pub timed: bool,
 }
 
 #[derive(Default)]
@@ -112,13 +110,18 @@ impl Presenter {
         }
     }
 
-    /// Attend que tout soit montré. `true` si la surface est à régler de nouveau.
-    pub fn finish(&self) -> bool {
+    /// Attend que la dernière paire soit montrée.
+    pub fn wait_shown(&self) {
         let mut state = self.shared.lock();
         while state.shown < state.asked {
             state = self.shared.wait(state);
         }
-        std::mem::take(&mut state.broken)
+    }
+
+    /// Attend que tout soit montré. `true` si la surface est à régler de nouveau.
+    pub fn finish(&self) -> bool {
+        self.wait_shown();
+        std::mem::take(&mut self.shared.lock().broken)
     }
 
     /// La surface n'a pas accepté la dernière image.
@@ -288,17 +291,17 @@ fn show(
     shared.update(|s| s.copied = s.shown + 1);
     let mut held = Duration::ZERO;
     // Sans image créée, on attend quand même la carte : la cadence reste suivie.
-    if pair.timed {
-        let waited = device.poll(wgpu::PollType::Wait {
-            submission_index: Some(first.clone().unwrap_or(sent)),
-            timeout: Some(PATIENCE),
-        });
-        let done = Instant::now();
-        let half = period.half(done);
-        if waited.is_ok() && first.is_some() {
-            held = half;
-            wait_until(done + half);
-        }
+    let waited = device.poll(wgpu::PollType::Wait {
+        submission_index: Some(first.clone().unwrap_or(sent)),
+        timeout: Some(PATIENCE),
+    });
+    let done = Instant::now();
+    let half = period.half(done);
+    if waited.is_ok() && first.is_some() {
+        // Un peu avant la moitié : si la carte travaille déjà à l'image suivante, c'est elle qui
+        // donne le moment, et la seconde moitié doit arriver avant qu'elle manque de travail.
+        held = half * 9 / 10;
+        wait_until(done + held);
     }
     present(frame, false, held);
     Some(())
