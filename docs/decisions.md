@@ -4541,6 +4541,16 @@ Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des 
 
 Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
 
+## Rayons de Lueur tous utiles (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | Chaque sonde occupait un groupe de 64 fils, et tous lançaient un rayon. Avec 32 rayons par sonde (qualité moyenne), la moitié était jetée ; avec 16 (qualité automatique), les trois quarts |
+| Correction | Un fil par rayon voulu : un groupe de 64 sert deux sondes à 32 rayons, quatre à 16. Mêmes rayons, mêmes directions : `tests/lueur.rs` donne les mêmes valeurs, chiffre pour chiffre |
+| Couleurs compactes | La puissance de deux de `rgb9e5` s'écrit directement dans les bits du nombre : un pixel en lit jusqu'à 24, et `exp2` est lente sur une carte graphique |
+| Profil | Lueur se lit en quatre étapes : assemblage, lumière des surfaces, rayons des sondes, puis « Lueur (GI dynamique) » pour le mélange et le reste |
+| Mesure | À faire sur PC-THOMAS (essai `lueur-rayons-utiles`) : comparer la somme des quatre étapes, et la carte entière |
+
 ## Ciel caché par le décor (2 janvier 2027)
 
 Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du ciel, mais la Voûte en calculait tous les nuages.

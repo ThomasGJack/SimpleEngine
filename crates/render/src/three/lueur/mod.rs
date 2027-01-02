@@ -1399,7 +1399,7 @@ impl LueurRenderer {
         &mut self,
         gpu: &GpuContext,
         // Phase 184 : relève à part l'assemblage du champ, puis la lumière et les sondes.
-        (encoder, timer): (&mut wgpu::CommandEncoder, Option<&mut GpuTimer>),
+        (encoder, mut timer): (&mut wgpu::CommandEncoder, Option<&mut GpuTimer>),
         settings: &Lueur,
         eye: Vec3,
         light: &LueurLight,
@@ -1934,7 +1934,7 @@ impl LueurRenderer {
                 );
             }
         }
-        if let Some(timer) = timer {
+        if let Some(timer) = timer.as_mut() {
             timer.mark(encoder, "Lueur : assemblage");
         }
         let light_group = bind(&light_slots, &variant.light.0);
@@ -1944,11 +1944,16 @@ impl LueurRenderer {
         let cascades_used = layout.cascades.len() as u32;
         for k in 0..iterations {
             let offset = (u64::from(k) * PARAM_STRIDE) as u32;
+            let begin = |encoder: &mut wgpu::CommandEncoder, label| {
+                encoder
+                    .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some(label),
+                        timestamp_writes: None,
+                    })
+                    .forget_lifetime()
+            };
             {
-                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("se_render.lueur_light"),
-                    timestamp_writes: None,
-                });
+                let mut cpass = begin(encoder, "se_render.lueur_light");
                 cpass.set_pipeline(&variant.light.1);
                 cpass.set_bind_group(0, &light_group, &[offset]);
                 cpass.dispatch_workgroups(
@@ -1956,12 +1961,25 @@ impl LueurRenderer {
                     LUEUR_FIELD_DIMS[1] * cascades_used / 4,
                     LUEUR_FIELD_DIMS[2] / 4,
                 );
+            }
+            if let Some(timer) = timer.as_mut().filter(|_| continuous) {
+                timer.mark(encoder, "Lueur : lumière des surfaces");
+            }
+            {
+                let mut cpass = begin(encoder, "se_render.lueur_trace");
                 cpass.set_pipeline(&self.relocate.1);
                 cpass.set_bind_group(0, &relocate_group, &[offset]);
                 cpass.dispatch_workgroups(probe_count.div_ceil(64), 1, 1);
                 cpass.set_pipeline(&variant.trace.1);
                 cpass.set_bind_group(0, &trace_group, &[offset]);
-                cpass.dispatch_workgroups(probe_count, 1, 1);
+                let rays = probe_count * settings.rays_per_probe;
+                cpass.dispatch_workgroups(rays.div_ceil(64), 1, 1);
+            }
+            if let Some(timer) = timer.as_mut().filter(|_| continuous) {
+                timer.mark(encoder, "Lueur : rayons des sondes");
+            }
+            {
+                let mut cpass = begin(encoder, "se_render.lueur_blend");
                 cpass.set_pipeline(&self.blend.1);
                 cpass.set_bind_group(0, &blend_group, &[offset]);
                 cpass.dispatch_workgroups(probe_count, 1, 1);

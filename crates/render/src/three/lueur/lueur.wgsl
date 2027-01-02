@@ -553,11 +553,13 @@ fn ray_direction(ray: u32, count: u32, rot: mat3x3<f32>) -> vec3<f32> {
     return rot * vec3<f32>(r * cos(phi), z, r * sin(phi));
 }
 
+// Un fil par rayon, tous utiles : un groupe sert autant de sondes que leurs rayons le permettent.
 @compute @workgroup_size(64)
-fn trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) ray: u32) {
-    let idx = i32(wg.x);
-    let c = idx / PROBES_PER_CASCADE;
+fn trace(@builtin(global_invocation_id) id: vec3<u32>) {
     let rays = u32(lueur.settings.y);
+    let idx = i32(id.x / rays);
+    let ray = id.x % rays;
+    let c = idx / PROBES_PER_CASCADE;
     if c >= lueur_cascade_count() || cascade_period(c) == 0u {
         return;
     }
@@ -569,9 +571,7 @@ fn trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
         return;
     }
     let origin = lueur_probe_center(c, i) + state.offset.xyz;
-    // Tous les fils du groupe lancent un rayon (pas de divergence autour des requêtes de
-    // rayons) ; seuls les `rays` premiers écrivent.
-    let dir = ray_direction(ray % rays, rays, probe_rotation(index));
+    let dir = ray_direction(ray, rays, probe_rotation(index));
     let far = length(lueur_extent(lueur_cascade_count() - 1));
     let t = lueur_trace(origin, dir, far, i32(lueur.misc.w));
     var out = vec4<f32>(lueur_sky(dir), 1e4);
@@ -584,9 +584,7 @@ fn trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
         }
         out = vec4<f32>(radiance + hit_emission, t);
     }
-    if ray < rays {
-        rays_rw[u32(index) * MAX_RAYS + ray] = out;
-    }
+    rays_rw[u32(index) * MAX_RAYS + ray] = out;
 }
 
 // --- 5. Intégration dans l'atlas (cache de radiance) --------------------------------------
