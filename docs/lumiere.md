@@ -596,6 +596,16 @@ Le marché de nuit (144 lampes), comparé à l'image de référence à 240 × 13
 
 L'ultra choisissait déjà ses lampes avec un arbre ; seuls ses rayons d'ombre changent.
 
+Trouver une lampe utile, c'est aussi lancer un rayon d'ombre de plus : avec deux rayons de rebond, la nuit coûtait 5 à 6 % de plus. Au-delà de huit lampes, un seul suffit et rend ce coût (RTX 5070 Ti, 1920 × 1080, haute, ms par image, 2 janvier 2027) :
+
+| Scène | Avant | Deux rayons | Un rayon, retenu |
+|---|---|---|---|
+| Ville de mille lampes | 5,98 | 6,35 | 5,86 |
+| Marché de nuit | 3,74 | 3,92 | 3,70 |
+| Parking de Dernier Virage | 28,10 | 27,71 | 27,33 |
+
+Au marché, l'écart à l'image de référence reste de 0,145 immobile, et passe de 0,145 à 0,146 en mouvement.
+
 ### Corps animés au soleil (27 décembre 2026)
 
 Les rayons de l'éclairage « ultra » ne contiennent ni les squelettes, ni les formes, ni les foules. Au moment de poser la lumière sur l'image (`fs_compose` de `raytrace/light.wgsl`), la part du soleil est retirée là où la carte d'ombre des seuls objets animés le cache. Ce retrait se fait après le débruitage : l'ombre n'a ni grain, ni retard.
