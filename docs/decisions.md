@@ -4517,6 +4517,17 @@ Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages v
 
 Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
 
+Ce que la réparation des carrés ajoute, quand 500 objets démarrent ensemble dans la même ville (même PC, médiane de 3 passages) :
+
+| Mesure | Carrés défaits | Carrés réparés |
+|---|---|---|
+| Image médiane | 8,8 ms | 8,8 ms |
+| 99ᵉ centile | 56,8 ms | 10,6 ms |
+| Pire image | 69,4 ms | 22,0 ms |
+| Images lentes | 51 | 1 |
+
+L'image finale est la même à 3 niveaux sur 255 près, sur 0,06 % des pixels. La ville RP ne change pas (21,3 ms, pire image vers 37 ms) : ses à-coups viennent d'ailleurs.
+
 ## Boîte noire (phase 228) — 2027-01-01
 
 | Sujet | Décision | Raison |
