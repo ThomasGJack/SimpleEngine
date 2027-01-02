@@ -3823,7 +3823,8 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
-| Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte presque deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
+| Muscles des personnages et des créatures | Leurs articulations sont marquées `staged` : leur groupe reste au solveur de Rapier, même si la scène impose le solveur maison | Ils sont réglés avec lui. Vitesses, forces et déformations des chutes de référence sont alors identiques au chiffre près, et cinq fois moins chères qu'avec le système direct |
 | Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
 | Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
 | Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
@@ -3842,7 +3843,21 @@ Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a355
 
 La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
 
-**Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
+Comparé le 2 janvier 2027 sur le PC fixe (`banc_solveurs`, médiane de trois passages, temps moyen d'un tick ; médiane pour les foules) :
+
+| Scène | Rapier | Maison | Auto |
+|---|---|---|---|
+| 20 000 corps dont 5 000 actifs en cinquante bacs | 10,4 ms | 5,4 ms | 5,6 ms |
+| 800 corps actifs | 2,5 ms | 2,2 ms | 2,5 ms (Rapier) |
+| 1 000 caisses en un tas | 0,83 ms | 1,25 ms | 0,81 ms (Rapier) |
+| 4 000 caisses en un tas | 1,69 ms | 3,93 ms | 1,52 ms (Rapier) |
+| Vingt chaînes de trente maillons | 3,44 ms | 4,47 ms | 3,44 ms (Rapier) |
+
+Un immeuble qui s'effondre reste à Rapier. Un seul effondrement ne mesure rien : d'un départ à l'autre, son coût varie de 18 % en moins à 11 % en plus. Le PC fixe donnait ainsi 7 % de perte dans une scène et 12 % de gain dans une autre. Sur vingt-quatre départs (quatre cœurs d'un serveur partagé), le tick moyen passe de 11,16 à 10,90 ms avec Rapier et les huit coins par face, un écart dans le bruit (2,0 %, à 1,4 % près). Au début, le choix automatique comptait les voisinages au lieu des corps et s'allumait quelques ticks dans les éclats emmêlés, pour 1,9 % de trop (à 0,7 % près) : il ne compte plus que les corps éveillés.
+
+Dans une foule, les contacts ne se recherchent qu'une fois par tick. Le banc de référence passe à cette cadence aux mêmes seuils ; le solveur maison y perd 0,005 % de l'énergie d'un pendule en dix battements, contre 3,6 % avec Rapier.
+
+**Limites.** Les muscles des personnages sont réglés avec Rapier et y restent : avec le solveur maison, une perte de tonus tombait plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3). Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
 
 Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
 
@@ -4598,6 +4613,17 @@ Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages v
 
 Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
 
+Ce que la réparation des carrés ajoute, quand 500 objets démarrent ensemble dans la même ville (même PC, médiane de 3 passages) :
+
+| Mesure | Carrés défaits | Carrés réparés |
+|---|---|---|
+| Image médiane | 8,8 ms | 8,8 ms |
+| 99ᵉ centile | 56,8 ms | 10,6 ms |
+| Pire image | 69,4 ms | 22,0 ms |
+| Images lentes | 51 | 1 |
+
+L'image finale est la même à 3 niveaux sur 255 près, sur 0,06 % des pixels. La ville RP ne change pas (21,3 ms, pire image vers 37 ms) : ses à-coups viennent d'ailleurs.
+
 ## Boîte noire (phase 228) — 2027-01-01
 
 | Sujet | Décision | Raison |
@@ -4665,3 +4691,54 @@ Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun
 | Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
 | Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
 | Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |
+
+## Serveur compilé d'après de vraies parties (2 janvier 2027)
+
+Mesuré sur le PC fixe, même code : tick de la ville de la démo de 1,66 à 1,50 ms, foule et caisses de 1,51 à 1,42 ms. L'empreinte de l'état est la même à chaque tick, sur 200 ticks (sous Linux). Serveur entier sous Linux, avec ses envois : ville 6,8 à 5,8 ms, village 3D et 60 bots 3,8 à 3,2, carte 2D et 200 bots 3,1 à 2,4.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Ce qui est compilé ainsi | Le serveur livré, Windows et Linux | Le profil vient de parties sans fenêtre. Dans le jeu et l'éditeur, le code jamais vu passerait pour rare et serait ralenti. |
+| Le profil | Refait à chaque version par `scripts/serveur-guide.sh`, jamais dans le dépôt | Il vieillit avec le code, pèse 11 Mo et ne sert qu'au système qui l'a fait. |
+| Où | Un job à part de `release.yml`, sur les machines de GitHub | Deux compilations complètes : environ une heure de plus avant la publication. |
+| Échec de ce job | La version part avec le serveur compilé normalement | Un gain de vitesse ne doit pas bloquer une publication. |
+
+## Vue qui suit la souris sans attendre la logique (1er janvier 2027)
+
+La logique avance vingt fois par seconde et l'image montre un instant entre les deux derniers ticks : la vue avait donc un tick entier de retard sur la souris, 50 ms, quelle que soit la cadence d'images.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Ce qui est corrigé | L'orientation seule, juste avant de lire la scène ; la place de la caméra reste interpolée | Le regard ne dépend que du joueur, on sait d'avance ce que le tick suivant en fera. La place dépend des murs et de la physique. |
+| Où vit la correction | `ShownPose`, la pose montrée | La simulation ne change pas d'un bit : rejeu, sauvegardes et scripts lisent la même caméra. |
+| Redresser l'image finie (« reprojection tardive ») | Écarté | Elle décale une image déjà calculée : bords vides à remplir, reflets et arme faux. Recalculer la caméra avant le dessin donne une image exacte. |
+| Caméra d'un script | Composant `CameraLook`, à poser par l'auteur du jeu | Le moteur ne peut pas deviner quelles actions tournent une caméra. S'il se trompe trois ticks de suite, il cesse d'anticiper. |
+| Ticks longs | Le geste est montré avec le retard de l'affichage | Pendant un long tick, les images suivent un mouvement passé pour rester régulières ; un regard sans retard y avancerait par à-coups. |
+| Véhicule | Pas de correction | La caméra suit la voiture, pas la souris. |
+| Attente de l'écran | Avant de lire les entrées (`wait_surface`) | Attendre une fois l'image calculée montrait un geste plus vieux de toute l'attente. |
+
+## Images créées entre deux vraies (2 janvier 2027)
+
+Le moteur peut ajouter une image calculée entre deux vraies (`set_frame_pacing`, `created_frames`). C'est une option, coupée par défaut : le mouvement est plus fluide, mais la vue termine son geste jusqu'à une image plus tard.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Compteur | Les images créées ne comptent jamais dans les FPS, elles sont écrites à part | Elles ne rendent pas le jeu plus rapide. |
+| Calcul | Chaque pixel des deux vraies images est envoyé au milieu, avec les vitesses déjà calculées pour l'anticrénelage et la profondeur | Pas de réseau de neurones ni de code d'un fabricant : marche sur toutes les cartes. Moins de 0,5 % de pixels nettement faux, contre 5 à 7 % pour un mélange. |
+| Interface | Dessinée nette sur les deux images | La déformer avec la scène brouillerait les textes. |
+| Espacement | Le calcul de l'image suivante part en deux moitiés, la vraie image est présentée entre les deux | Une carte graphique affiche dans l'ordre du travail reçu. Attendre la bonne heure ne suffit pas : la vraie image sortait collée à la suivante (irrégularité 84 %, 4 % ensuite). |
+| Carte déjà au maximum | La vraie image part dès que la première moitié va finir, même avant l'heure idéale | Attendre l'heure laissait la carte sans travail 11 ms par image : sur le lac, les vraies images tombaient de 21 à 15 par seconde. Un espacement moins régulier vaut mieux que des vraies images perdues. |
+| Où couper l'image | À la fin de la passe la plus proche de la moitié parmi celles où l'image peut être coupée, ou à la suivante si elle manque | Certaines vues avaient leur moitié dans l'eau ou les rayons, où la coupure n'est pas possible : l'image partait entière après l'attente, et le lac tombait de 31 à 18 vraies images par seconde. |
+| Quand | Seulement si l'écran a la place de deux images par vraie image | À 50 images par seconde sur un écran à 60 Hz, le jeu tomberait à 30 vraies images. |
+| Écran partagé, casque, navigateur | Pas d'image créée | Plusieurs vues, ou un affichage que le moteur ne règle pas. |
+| Coupe, caméra qui saute | Pas d'image créée pour cette paire | Rien ne relie les deux images. |
+
+## Mémoire des surfaces : pas dans cette forme (2 janvier 2027)
+
+Chaque point du décor immobile gardait la lumière de ses lampes et de ses rebonds, retrouvée à l'image suivante. Mesures sur PC-THOMAS (RTX 5070 Ti, 1080p, qualité haute), code gardé sur la branche `perf/memoire-des-surfaces`.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Garder la lumière point par point | Non retenu | 66 à 78 % des points sont repris, sans aucun gain : parking 20,09 ms sans et 20,03 avec, course 9,05 et 9,30, lac 21,57 et 22,12. |
+| Recalculer à part les seuls points qui en ont besoin | Pas maintenant | Éviter le calcul d'un point sur deux ne rapporte rien s'ils sont dispersés, et 7 % s'ils sont réunis par carreaux de 8 × 8. Il faudrait séparer la lumière du dessin des objets, un gros chantier dont le gain n'est pas prouvé. |
+| Où chercher | Le coût des lampes | Les lampes gratuites partout feraient gagner 42 % au parking, les rebonds 4 %. |

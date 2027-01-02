@@ -18,6 +18,12 @@ target/sebuild-paquet --cargo build --release --locked -p editor -p client -p se
 target/sebuild-paquet --cargo build --release --locked -p installer
 # Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
 target/sebuild-paquet --cargo build --profile dist --locked -p client --no-default-features
+# Serveur compilé d'après de vraies parties (scripts/serveur-guide.sh), s'il a été fabriqué avant.
+if [ -f target/serveur-guide/server ]; then
+  install -m 0755 target/serveur-guide/server target/release/server
+else
+  echo "attention : target/serveur-guide absent, serveur compilé sans profil" >&2
+fi
 target/sebuild-paquet --check target/release/{editor,client,server,simpleengine-setup} target/dist/client
 
 stage="$out/SimpleEngine-$version-$target"

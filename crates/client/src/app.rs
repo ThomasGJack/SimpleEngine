@@ -18,6 +18,7 @@
 //!   --fps-limit N     limite d'images par seconde (0 = aucune ; phase 97)
 //!   --present MODE    vsync (défaut), fast (mailbox) ou immediate (phase 97)
 //!   --latency N       images en attente d'affichage au plus, 1 à 3 (défaut 2 ; phase 97)
+//!   --created-frames on|off   une image calculée entre deux vraies (défaut off)
 //!   --scripts DOSSIER scripts Luau (défaut : <assets>/scripts s'il existe), rechargés à chaud
 //!   --mcp             serveur MCP HTTP sur 127.0.0.1 (jeton dans la configuration)
 //!   --mcp-config F    configuration MCP (défaut : .simpleengine/mcp.toml, créée au besoin)
@@ -116,7 +117,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --tick-cos
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
                             --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
-                            --present, --latency, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish, \
+                            --present, --latency, --created-frames, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish, \
                             --vr, --vr-simulated, --no-vr, --vr-no-mirror, --vr-screenshot";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
@@ -316,7 +317,7 @@ impl Options {
                             )
                         })?);
                 }
-                "--fps-limit" | "--present" | "--latency" => {
+                "--fps-limit" | "--present" | "--latency" | "--created-frames" => {
                     let value = args.next();
                     options
                         .pacing
@@ -2151,10 +2152,13 @@ impl App {
         let started = Instant::now();
         // Ticks longs : lire maintenant l'état du tick déjà calculé, vers lequel avancer
         // pendant le suivant. Ticks courts : aucune image intermédiaire n'est attendue.
-        if !self.clock.lag().is_zero()
-            && let Err(e) = self.aim_at_tick(goal)
-        {
-            say!("[rendu] images intermédiaires : {e:#}");
+        if !self.clock.lag().is_zero() {
+            // Elles tournent vers ce que la souris a déjà fait, même pas encore lu par la logique.
+            self.game_io.sample_look(&mut self.engine.world);
+            (self.game_io).show_look(&mut self.engine.world, Duration::ZERO, 1.0);
+            if let Err(e) = self.aim_at_tick(goal) {
+                say!("[rendu] images intermédiaires : {e:#}");
+            }
         }
         let extraction = started.elapsed();
         let (Some(renderer), Some(shown)) = (self.renderer.take(), self.shown.take()) else {
@@ -2522,6 +2526,7 @@ impl App {
         if !self.paused && !self.tuner.running() {
             let _s = profiler.scope("logique");
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
+            self.game_io.sample_look(&mut self.engine.world);
             let screen = self.renderer.as_ref().map(WindowRenderer::size);
             // Souris gardée par le jeu : on vise le centre de l'écran.
             let cursor = if self.mouse_captured {
@@ -2534,6 +2539,7 @@ impl App {
             let started = Instant::now();
             if self.engine.advance(time) > 0 {
                 self.ticked = Some(started.elapsed());
+                se_camera::live::settle(&mut self.engine.world);
             }
             self.game_io.after_ticks(&mut self.engine.world);
         }
@@ -2828,6 +2834,9 @@ impl App {
         let dt = drawn_at.duration_since(self.last_drawn).as_secs_f32();
         let render_scope = profiler.scope("rendu");
         let is_3d = view3d::has_3d(&mut self.engine.world);
+        if is_3d {
+            (self.game_io).show_look(&mut self.engine.world, self.clock.lag(), alpha);
+        }
         let views = if is_3d {
             Vec::new()
         } else {
@@ -2903,7 +2912,12 @@ impl App {
                 self.fps = f64::from(self.fps_frames) / window.as_secs_f64();
                 self.fps_frames = 0;
                 self.fps_window = Instant::now();
-                say!("{:.1} FPS — tick {}", self.fps, self.engine.tick_count());
+                say!(
+                    "{:.1} FPS{} — tick {}",
+                    self.fps,
+                    self.pacing.created_note(self.fps),
+                    self.engine.tick_count()
+                );
                 if is_3d
                     && let Some(renderer) = &mut self.renderer
                     && let Ok(three) = renderer.renderer_3d()
@@ -3118,6 +3132,14 @@ impl ApplicationHandler for App {
             let line = crate::game_ui::GameUi::typed_line(&self.engine.world);
             if let Some(edit) = self.ime.update(window, line.as_ref()) {
                 crate::game_ui::GameUi::edit_line(&mut self.engine.world, &edit);
+            }
+            // Attendre l'écran ici, pas une fois l'image calculée : les gestes faits pendant
+            // l'attente arrivent avant la demande de dessin et sont dans l'image.
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::game_io::live_look()
+                && let Some(renderer) = &mut self.renderer
+            {
+                renderer.wait_surface();
             }
             window.request_redraw();
         }

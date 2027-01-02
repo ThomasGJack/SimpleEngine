@@ -32,6 +32,12 @@ if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red
 # Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
 & $sebuild --cargo build --profile dist --locked -p client --no-default-features
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build (runtime)" -ForegroundColor Red; exit $LASTEXITCODE }
+# Serveur compile d'apres de vraies parties (scripts/serveur-guide.sh), s'il a ete fabrique avant.
+if (Test-Path "target\serveur-guide\server.exe") {
+    Copy-Item -Force "target\serveur-guide\server.exe" "target\release\server.exe"
+} else {
+    Write-Host "attention : target\serveur-guide absent, serveur compile sans profil" -ForegroundColor Yellow
+}
 & $sebuild --check target\release\editor.exe target\release\client.exe target\release\server.exe target\release\simpleengine-setup.exe target\dist\client.exe
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : chemins personnels dans un exécutable" -ForegroundColor Red; exit $LASTEXITCODE }
 
