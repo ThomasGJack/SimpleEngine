@@ -1,0 +1,15 @@
+{
+ "titre": "Fenêtre du jeu réduite : l'éditeur ne doit plus tourner à vide",
+ "versions": {"avant": "9bd5119db9ff70383db0e457ade447739256d5b7", "apres": "bde348dd038497a0f2d7f8d326ffdef941b18e83"},
+ "cibles": ["editor:editor"],
+ "passages": 1,
+ "chiffres": {
+  "ouverte (images/s)": "^fenetre ouverte : ([\\d.]+) images/s",
+  "réduite (images/s)": "^fenetre reduite : ([\\d.]+) images/s",
+  "rouverte (images/s)": "^fenetre rouverte : ([\\d.]+) images/s"
+ },
+ "mesures": [
+  {"nom": "fenetre-avant", "version": "avant", "banc": "editor", "delai": 120, "env": {"SIMPLEENGINE_DATA": "{images}"}, "args": ["--project", "examples/arene", "--detach", "Jeu", "--seconds", "90"]},
+  {"nom": "fenetre-apres", "version": "apres", "contre": "fenetre-avant", "banc": "editor", "delai": 120, "env": {"SIMPLEENGINE_DATA": "{images}"}, "args": ["--project", "examples/arene", "--detach", "Jeu", "--seconds", "90"]}
+ ]
+}
