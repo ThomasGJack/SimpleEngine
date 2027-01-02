@@ -1,14 +1,13 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "jeu-second-ecran",
   "reactivite",
   "memoire-des-surfaces",
   "chargements-memoire",
   "reseau-fils",
   "lumiere-precalculee",
+  "calculs-carres-repares",
   "feuillages-caches",
-  "cartes-sans-rayons",
   "feuilles-decoupees",
   "detail-variable-cout",
   "ultra-relais",
