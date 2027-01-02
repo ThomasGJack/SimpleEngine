@@ -127,8 +127,8 @@ pub use frame::*;
 pub use instance_list::{InstanceList, Unchanged};
 use instances::WantedPose;
 use lights::*;
-pub(crate) use materials::pbr_source;
 use materials::*;
+pub(crate) use materials::{noted_source, pbr_source};
 use model::*;
 pub use model::{MAX_MORPH_TARGETS, ModelPrep};
 pub(crate) use model::{MaterialUniform, upload_rgba_format};
@@ -380,7 +380,7 @@ pub struct Renderer3d {
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
     /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
-    prepared_kinds: (bool, bool, usize),
+    prepared_kinds: (bool, bool, usize, bool),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
@@ -918,6 +918,7 @@ impl Renderer3d {
         self.env_position = None;
         if let Some(rt) = self.rt.as_mut() {
             rt.hybrid.forget();
+            rt.memory.forget();
             if let Some(light) = rt.light.as_mut() {
                 light.forget();
             }

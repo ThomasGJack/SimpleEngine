@@ -56,6 +56,7 @@ impl Renderer3d {
         }
         if let Some(rt) = self.rt.as_mut() {
             rt.hybrid.move_origin(delta);
+            rt.memory.forget();
         }
         self.maille.move_origin(delta);
         self.lueur.set_origin(origin);

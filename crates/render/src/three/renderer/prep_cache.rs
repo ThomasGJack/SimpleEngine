@@ -15,6 +15,7 @@ use crate::texture::Summary;
 use crate::three::floors::Floors;
 use crate::three::lueur::MeshField;
 use crate::three::model::{MeshData, ModelData, MorphTarget};
+use crate::three::raytrace::Cutout;
 use crate::three::simplify::LodLevel;
 
 /// À augmenter dès que `build_lods`, `MeshField::from_model`, `Floors::new` ou `Summary` donne un
@@ -231,6 +232,8 @@ fn decode(raw: &[u8], model: &ModelData) -> Option<(ModelPrep, Vec<Summary>)> {
         lods,
         field,
         floors,
+        // Plus vite refait que relu.
+        cutout: Cutout::new(model),
     };
     whole.then_some((prep, summaries))
 }

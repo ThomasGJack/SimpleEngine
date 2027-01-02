@@ -918,6 +918,20 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Ombres fines par rayons | Deux rayons par pixel (un avant), répartis dans la surface que le pixel voit et décalés à chaque image | D'un seul point par pixel, l'ombre d'un poteau plus fine qu'un pixel passait entre deux rayons. Les bords d'ombre sont plus lisses : images de référence `soleil`, `metal` et `verre` refaites après contrôle à l'œil |
 | Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. Avec les autres changements du lot 6, l'image passe de 14,3 à 8,0 ms après la fusion sur le PC fixe ; la part de chacun n'est pas mesurée. `rayon` était déjà dans le moteur |
 
+## Ombres ray tracées des feuillages — 2027-01-02
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Opacity micromaps | Pas employées | Absentes de wgpu 30 et 31, et réservées à quelques cartes |
+| Mesh shaders | Pas employés pour l'instant | Expérimentaux dans wgpu 30, et leurs shaders ne passent que sous Vulkan. Le dessin de la scène est lent par ses lampes et ses ombres, pas par ses triangles ; Maille traite déjà les modèles très denses |
+| Précision d'affichage variable (VRS) | Pas employée | Absente de wgpu 30 et 31. Même en calculant un pixel sur quatre partout, elle retirerait au mieux 46 % du temps de la carte sur le parking de la démo, 23 % en course et 20 % en ville (calculé : trois quarts du dessin de la scène, 12,3 ms sur 20,1 au parking, RTX 5070 Ti, 1080p ; en pratique, éviter un pixel sur deux n'a rien rapporté, et 7 % par carreaux de 8 × 8) : une image plus grossière n'est admise que pour 50 % de gain |
+| Feuille découpée par sa texture (`AlphaMode::Cut`) | Chaque triangle est partagé en 16 au chargement ; les morceaux pleins font une structure à part, opaque, que seuls les rayons d'ombre voient (masque 8) | Un rayon traversait chaque feuille en perdant une part moyenne de sa lumière, après deux recherches. Il s'arrête maintenant au premier morceau, sur toute carte qui a le ray tracing |
+| Gain mesuré (RTX 5070 Ti, 1080p, « haute », trois passages) | Parking : carte graphique 28,0 → 26,3 ms, processeur 7,5 → 6,2 ; lac : 26,6 → 24,6 et 6,5 → 5,0 ; course : rien de changé | Mesuré seul. En plus des feuillages cachés écartés avant l'éclairage, il reste 4 % au parking et 6 % au lac sur la carte, 19 et 23 % sur le processeur |
+| Massifs de fleurs plus sombres au parking | Gardés ainsi | L'ombre exacte a les mêmes zones sombres : la part moyenne comptait tout le vide de la planche de textures, et une petite plante ne faisait presque pas d'ombre |
+| Surface gardée | Ce qu'un morceau arrondit passe au suivant | Des aiguilles plus fines qu'un morceau donnent la même densité d'ombre. Sur trois arbres de la démo, l'écart à l'ombre exacte (découpe 64 fois plus fine) passe de 2,0 à 0,9 niveau sur 255 |
+| Path tracing et ultra | Gardent les triangles du modèle | Ils lisent les sommets touchés, qui doivent être ceux du modèle |
+| Au-delà de 60 000 feuilles par modèle, objet à demi effacé ou d'une autre matière | Comme avant | La structure pèserait plus qu'elle ne rapporte ; une feuille effacée laisse passer une part de lumière |
+
 ## Liquides et gaz réels (phase 153) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -3809,7 +3823,7 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
-| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte presque deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
+| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. Une fois pris, il est gardé jusqu'à 600 corps et tant qu'aucun groupe n'en tient plus de la moitié : changer de solveur à chaque tick faisait tomber des piles chargées. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte presque deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
 | Muscles des personnages et des créatures | Leurs articulations sont marquées `staged` : leur groupe reste au solveur de Rapier, même si la scène impose le solveur maison | Ils sont réglés avec lui. Vitesses, forces et déformations des chutes de référence sont alors identiques au chiffre près, et cinq fois moins chères qu'avec le système direct |
 | Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
 | Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
@@ -4488,6 +4502,73 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Mémoire des ombres (1er janvier 2027)
+
+Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombre (19 ms sur 33 à 35, RTX 5070 Ti, 1080p), presque tous vers un décor qui ne bouge pas. Or ce que le décor immobile laisse passer vers le soleil ou vers une lampe, depuis un point donné, ne change pas d'une image à l'autre.
+
+| Sujet | Décision |
+|---|---|
+| Principe | Chaque pixel écrit la réponse de ses rayons (tous libres, tous arrêtés, ou mêlée) pour le soleil et ses deux lampes les plus fortes, sur 8 octets. L'image suivante retrouve le même point (matrice d'avant, profondeur comparée) et se passe de rayons si lui et ses huit voisins, jusqu'à deux pixels, disent la même chose depuis cinq images |
+| Ce qui est toujours lancé | Bords et pénombres, surfaces qui viennent d'apparaître, et la recherche de ce qui bouge (`tlas_moving`). Un carré de 8 x 8 pixels sur huit est revérifié à chaque image : une ombre fine ne peut pas rester perdue |
+| Quand le décor change | Seuls les points que les objets ajoutés ou retirés séparaient du soleil, et les lampes dont la portée les touche, repartent de rien : huit boîtes au plus, les plus proches réunies. Une lampe qui bouge change de numéro : sa mémoire est vide. Le soleil peut avancer d'un millième de radian par image |
+| Décor lointain regroupé | Un carré fusionné qui remplace ses objets au même endroit (à 1 m près) ne compte pas comme un changement : il fait la même ombre. Sans cette règle, le parking de Dernier Virage repartait de rien à chaque image et n'épargnait aucun rayon ; avec elle, 31 % des pixels au soleil dès 160 x 90 |
+| Où l'écrire | Dans le shader des surfaces, sans passe de plus. Il lui faut le test de profondeur avant l'éclairage (`SHADER_EARLY_DEPTH_TEST`), que wgpu 30 ne donne qu'avec Vulkan : ailleurs, tous les rayons sont lancés, comme avant |
+| Feuillage découpé | Le test de profondeur forcé écrit la profondeur avant que le shader ne découpe : sans précaution, chaque feuille cachait ce qui est derrière sa carte entière (plaques blanches sur l'herbe du parking, corrigé). Un feuillage découpé passe donc toujours par le pipeline « laid », qui n'écrit pas la profondeur ; essai `cut_leaves_show_what_is_behind` |
+| Exclus | Personnages animés, blend shapes, matières vivantes, couches et styles sur une matière à cartes, verre, shaders du jeu, écran partagé, réalité virtuelle, captures isolées et éclairage « ultra » |
+| Coût | 16 octets par pixel de mémoire vidéo (33 Mo en 1080p) |
+| Image | Écart moyen de 0 à 0,016 niveau sur 255 avec l'image où tous les rayons sont lancés, contre 0,07 à 0,98 entre deux tirages des mêmes rayons : il se perd dans le grain déjà présent |
+| Rayons épargnés (essais, 240 x 135) | 52 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
+
+`Renderer3d::spared_shadow_rays` donne la part des pixels épargnés.
+
+Mesure sur PC-THOMAS (essai `affichage-leger`, 2 janvier 2027, haute qualité, 1080p, 3 passages, carte entière en ms) :
+
+| Scène | Avant les trois techniques | Feuillages et ciel cachés | Avec la mémoire des ombres en plus |
+|---|---|---|---|
+| Parking de Dernier Virage | 28,15 | 19,50 | 18,62 |
+| Lac de montagne | 26,65 | 20,59 | 20,72 |
+| Course | 9,27 | 8,66 | 8,76 |
+
+**Coupée par défaut.** Une fois les feuillages cachés écartés, elle ne gagne plus que 4,5 % au parking, où les lampes sont nombreuses, et perd 0,6 % au lac et 1,2 % dans la course, avec 0,1 à 0,2 ms de processeur et 33 Mo de plus. Un jeu plein de lampes l'allume par `{"ray_tracing":{"shadow_memory":true}}`. Images vérifiées au parking et au lac : 0,02 niveau d'écart moyen au plus.
+
+Cet essai montrait la ville 7 % plus lente : c'était un arrêt de 2 s pendant le banc hors écran, le temps de compiler une matière à couches vue pour la première fois. `start_spare` oubliait les pipelines « laid », et la mémoire des ombres vidait ceux à rayons après les avoir prévus. Corrigé, et vérifié par `no_pipeline_is_created_during_the_game` ; la carte elle-même passait de 14,6 à 11,6 ms. Mesurée de nouveau (essai `affichage-leger-ville`, 3 passages) : 32,99 puis 26,03 ms par image (-21 %).
+
+## Feuillages cachés écartés avant l'éclairage (2 janvier 2027)
+
+La profondeur des objets opaques est déjà dessinée en premier (`Culling::depth_first`) pour n'éclairer que ce qui se voit. Mais un shader qui découpe ses pixels (`discard` : feuillage, grillage) et écrit la profondeur oblige la carte à l'exécuter avant de savoir si le pixel est caché : la forêt derrière un mur était éclairée en entier.
+
+| Sujet | Décision |
+|---|---|
+| Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
+| Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
+| Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
+| Image | Identique au bit près sur PC-THOMAS (six images 1080p du parking, en « bas » et « moyen »), et dans `crates/render/tests/profondeur.rs` |
+
+Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des ombres coupée en « haut » :
+
+| Scène | Bas | Moyen | Haut |
+|---|---|---|---|
+| Parking de Dernier Virage | 6,74 puis 4,24 ms (-37 %, un seul passage valide) | 12,28 puis 8,33 ms (-32 %) | 30,18 puis 19,19 ms (-36 %) |
+| Course de Dernier Virage | 1,32 puis 1,16 ms (-13 %) | 4,03 puis 3,65 ms (-9 %) | non mesuré : mémoire de la carte ralentie |
+| Lac de montagne sans ses modèles (ciel et eau seuls) | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
+
+Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
+
+## Ciel caché par le décor (2 janvier 2027)
+
+Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du ciel, mais la Voûte en calculait tous les nuages.
+
+| Sujet | Décision |
+|---|---|
+| Principe | La Voûte passe après la profondeur des objets opaques (`Culling::depth_first`). Une petite passe (`hidden.wgsl`) note, pour chaque rayon de la couche, si un pixel du ciel se voit ; un rayon qui ne sert à aucun pixel visible n'est lancé qu'une image sur huit |
+| Pourquoi pas jamais | Essayé : image identique à l'arrêt et en tournant, mais flou de 0,8 niveau en moyenne sur les nuages qui se découvrent quand on passe à 30 m/s devant des immeubles. Avec une image sur huit, l'écart tombe à 0,18 niveau, perdu dans l'écart de 1 niveau que la reprise a déjà avec le calcul complet |
+| Marge | Trois rayons autour de ce qui se voit : tout ce qu'un pixel visible peut lire est exact |
+| Ciel reflété dans l'eau | Même règle : une image de 32 x 18 points dit où l'on voit peut-être de l'eau (décor plus bas que l'eau la plus haute), avec deux points de marge pour les vagues. Un reflet n'est jamais laissé vide : sans image d'avant, il commence par un ciel sans nuage. Mer agitée, rivières et liquides qui coulent : tout le reflet est calculé, comme avant |
+| Ce qui reste calculé en entier | La première image, et le ciel derrière ce que la pré-passe ne dessine pas (terrain volumique, foules, herbe) |
+| Mesure | PC-THOMAS, 1920 x 1080, carte entière, avant puis après (reflets compris) : lac bas 6,45 puis 6,22 ms, moyen 11,50 puis 11,19 ms, haut 21,92 puis 21,59 ms, soit 1,5 à 3,5 %. Parking, sans les reflets : 0,2 à 0,5 %, dans le bruit. Images du lac presque identiques (écart moyen sous 0,01 niveau). La passe « profondeur d'abord » (0,49 ms) n'est pas un coût nouveau : elle était comptée dans « scène » |
+| Pourquoi si peu | Un rayon sur huit était réparti en damier. Une carte graphique calcule des pixels voisins ensemble : un seul rayon lancé retenait tout son groupe. Le tour passe désormais par carrés de 16 x 16 rayons, pour le même écart d'image au banc ; gain à mesurer sur PC-THOMAS (essai `ciel-cache-carres`) |
+
 ## Cordes en tas et câbles cassés (2 janvier 2027)
 
 Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le jeu dès qu'une corde tombait en tas ou qu'un câble de grue cassait.
@@ -4504,7 +4585,10 @@ Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le je
 | Brin posé au sol plus court que sa longueur | Il pousse ses bouts de l'effort d'Euler, `π²·EI/L²` | C'est une tige qui a flambé entre deux points. Sans cet effort, la corde posée perdait la moitié de sa longueur. Limité aux brins posés sur un appui : partout, il faisait glisser une corde pendue sur une autre. |
 | Nombre impossible dans un composant | Il est borné là où il sert, sans changer la scène | Un système qui panique reste arrêté pour tout le jeu : un seul objet mal réglé touchait tous les autres. L'essai `reglages_absurdes` remplace chaque nombre de chaque composant et le surveille. |
 | Eau sur une case de liquide | La pluie et les sources s'arrêtent à 256 m d'épaisseur | La hauteur est un entier : au-delà, les cases voisines pouvaient le faire déborder. Un lac rempli à la main garde sa profondeur. |
-| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. Une cordelette de 12 mm écrasée en boule peut encore casser. |
+| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. |
+| Corde arrêtée avant l'équilibre | Si le temps manque, si un objet appuie ou appuyait dessus moins d'une seconde avant, ou si ses brins gardent plus du double de l'énergie disponible, le pas est refait point par point (`Web::fall_back`). Hors d'un tas écrasé, il n'est gardé que s'il détend la corde sans la passer au travers d'une autre | Le calcul interrompu laissait des brins étirés, de 4 J à 2 300 J en quelques millisecondes. Refaire tous les pas incertains faussait les nœuds et le frottement sur un poteau. Sur douze caisses tombées sur leur corde, onze tas se posent en 2 à 5 s, contre six ; le dernier bouge encore à 9 s |
+| Changements gardés à l'arrêt du jeu | Les détachements passent d'abord, puis les objets, parents avant enfants, objets créés pendant le jeu compris. Attaché, un objet ne garde que sa place dans son parent | L'essai `essai_hasard` (`SE_SUITES`, `SE_GRAINE`) compare la scène gardée à celle obtenue sans jouer |
+| Écran demandé par un script | Sans nouvelle du script pendant 60 s, une fois le reste prêt, il propose de continuer | Un script arrêté sur une erreur laissait le joueur devant l'écran |
 | Corde posée dans le sol | Remonte à 0,5 m/s | Elle en jaillissait à 30 m/s. |
 | Sol sec et plat au bord de la mer | Une vague s'y éteint en 4 m, contre 200 m sur une plage en pente, et le sol boit les trois derniers centimètres | Rien ne fait redescendre l'eau : elle s'étale. Sans cela, un film couvrait toute une île posée au niveau de la mer. |
 

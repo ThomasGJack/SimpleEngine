@@ -315,6 +315,9 @@ const DETECTION_RATE: f32 = 20.0;
 /// `rapier3d` : objets rapides, chocs et frottements y gagnent, et le temps ne manque pas.
 const CLOSE_LOOK_BODIES: usize = 1_000;
 
+/// Corps éveillés jusqu'auxquels [`SolverKind::Auto`] garde le solveur maison une fois pris.
+const KEEP_OWN_BODIES: usize = 600;
+
 /// Part des corps éveillés que peut tenir un seul groupe pour que [`SolverKind::Auto`] prenne le
 /// solveur maison : il résout un groupe sur un seul fil, `rapier3d` le partage.
 const LARGEST_GROUP: usize = 4;
@@ -1856,8 +1859,16 @@ impl Physics3d {
         let own = cfg!(not(target_arch = "wasm32"))
             && match config.solver {
                 // Des éclats emmêlés peuvent être peu nombreux : Rapier les pose plus vite.
+                // Pris, le solveur maison est gardé jusque bien plus bas : chaque solveur reprend les
+                // charges de l'autre de travers, et un nombre d'objets qui oscille autour du seuil
+                // ferait tomber les piles chargées.
+                SolverKind::Auto if self.stats.own_solver => {
+                    active > KEEP_OWN_BODIES
+                        && (searches < count || busy <= CLOSE_LOOK_BODIES)
+                        && self.scattered(LARGEST_GROUP / 2)
+                }
                 SolverKind::Auto => {
-                    active > CLOSE_LOOK_BODIES && searches < count && self.scattered()
+                    active > CLOSE_LOOK_BODIES && searches < count && self.scattered(LARGEST_GROUP)
                 }
                 SolverKind::Rapier => false,
                 SolverKind::Simple => true,
@@ -1889,10 +1900,11 @@ impl Physics3d {
         count
     }
 
-    /// Vrai si aucun groupe d'objets qui se touchent ne tient plus du quart des corps éveillés.
-    fn scattered(&self) -> bool {
+    /// Vrai si aucun groupe d'objets qui se touchent ne tient plus d'un `part`-ième des corps
+    /// éveillés.
+    fn scattered(&self, part: usize) -> bool {
         let (islands, bodies) = (&self.world.islands, &self.world.bodies);
-        let most = islands.num_active_bodies() / LARGEST_GROUP;
+        let most = islands.num_active_bodies() / part;
         let mut sizes: HashMap<u32, usize> = HashMap::new();
         islands.active_bodies().all(|h| {
             islands.persistent_island_of(bodies, h).is_none_or(|group| {
