@@ -38,43 +38,43 @@
 | mouvement-apres | liquides, dessin (ms) | 0.2025 | 0.197 à 0.208 | 2 |  |
 | mouvement-apres | envoi à la carte (ms) | 0.7535 | 0.752 à 0.755 | 2 | +15.2 % contre mouvement-sans-liquide |
 | mouvement-apres | préparation (ms) | 0.04 | 0.039 à 0.041 | 2 | +166.7 % contre mouvement-sans-liquide |
-| fixe-apres-complet | image (ms) | 4.87 | 4.87 à 4.87 | 1 | +46.2 % contre fixe-sans-liquide |
-| fixe-apres-complet | tick (ms) | 0.11 | 0.11 à 0.11 | 1 | +450.0 % contre fixe-sans-liquide |
-| fixe-apres-complet | carte graphique (ms) | 2.7 | 2.7 à 2.7 | 1 | +35.0 % contre fixe-sans-liquide |
-| fixe-apres-complet | liquides, dessin (ms) | 0.52 | 0.52 à 0.52 | 1 |  |
-| fixe-apres-complet | envoi à la carte (ms) | 1.109 | 1.109 à 1.109 | 1 | +66.4 % contre fixe-sans-liquide |
-| fixe-apres-complet | préparation (ms) | 0.056 | 0.056 à 0.056 | 1 | +261.3 % contre fixe-sans-liquide |
-| fixe-sans-liquide-1440p | image (ms) | 7.14 | 7.14 à 7.14 | 1 |  |
-| fixe-sans-liquide-1440p | tick (ms) | 0.02 | 0.02 à 0.02 | 1 |  |
-| fixe-sans-liquide-1440p | carte graphique (ms) | 5.89 | 5.89 à 5.89 | 1 |  |
-| fixe-sans-liquide-1440p | envoi à la carte (ms) | 0.635 | 0.635 à 0.635 | 1 |  |
-| fixe-sans-liquide-1440p | préparation (ms) | 0.014 | 0.014 à 0.014 | 1 |  |
-| fixe-avant-1440p | image (ms) | 8.15 | 8.15 à 8.15 | 1 | +14.1 % contre fixe-sans-liquide-1440p |
-| fixe-avant-1440p | tick (ms) | 0.1 | 0.1 à 0.1 | 1 | +400.0 % contre fixe-sans-liquide-1440p |
-| fixe-avant-1440p | carte graphique (ms) | 6.22 | 6.22 à 6.22 | 1 | +5.6 % contre fixe-sans-liquide-1440p |
-| fixe-avant-1440p | liquides, dessin (ms) | 0.603 | 0.603 à 0.603 | 1 |  |
-| fixe-avant-1440p | envoi à la carte (ms) | 0.73 | 0.73 à 0.73 | 1 | +15.0 % contre fixe-sans-liquide-1440p |
-| fixe-avant-1440p | préparation (ms) | 0.055 | 0.055 à 0.055 | 1 | +292.9 % contre fixe-sans-liquide-1440p |
-| fixe-apres-1440p | image (ms) | 8.55 | 8.55 à 8.55 | 1 | +19.7 % contre fixe-sans-liquide-1440p |
-| fixe-apres-1440p | tick (ms) | 0.1 | 0.1 à 0.1 | 1 | +400.0 % contre fixe-sans-liquide-1440p |
-| fixe-apres-1440p | carte graphique (ms) | 6.68 | 6.68 à 6.68 | 1 | +13.4 % contre fixe-sans-liquide-1440p |
-| fixe-apres-1440p | liquides, dessin (ms) | 0.096 | 0.096 à 0.096 | 1 |  |
-| fixe-apres-1440p | envoi à la carte (ms) | 0.76 | 0.76 à 0.76 | 1 | +19.7 % contre fixe-sans-liquide-1440p |
-| fixe-apres-1440p | préparation (ms) | 0.035 | 0.035 à 0.035 | 1 | +150.0 % contre fixe-sans-liquide-1440p |
-| mouvement-sans-liquide-1440p | image (ms) | 6.86 | 6.86 à 6.86 | 1 |  |
-| mouvement-sans-liquide-1440p | tick (ms) | 0.02 | 0.02 à 0.02 | 1 |  |
-| mouvement-sans-liquide-1440p | carte graphique (ms) | 5.68 | 5.68 à 5.68 | 1 |  |
-| mouvement-sans-liquide-1440p | envoi à la carte (ms) | 0.649 | 0.649 à 0.649 | 1 |  |
-| mouvement-sans-liquide-1440p | préparation (ms) | 0.015 | 0.015 à 0.015 | 1 |  |
-| mouvement-avant-1440p | image (ms) | 9.48 | 9.48 à 9.48 | 1 | +38.2 % contre mouvement-sans-liquide-1440p |
-| mouvement-avant-1440p | tick (ms) | 0.12 | 0.12 à 0.12 | 1 | +500.0 % contre mouvement-sans-liquide-1440p |
-| mouvement-avant-1440p | carte graphique (ms) | 7.23 | 7.23 à 7.23 | 1 | +27.3 % contre mouvement-sans-liquide-1440p |
-| mouvement-avant-1440p | liquides, dessin (ms) | 0.895 | 0.895 à 0.895 | 1 |  |
-| mouvement-avant-1440p | envoi à la carte (ms) | 0.822 | 0.822 à 0.822 | 1 | +26.7 % contre mouvement-sans-liquide-1440p |
-| mouvement-avant-1440p | préparation (ms) | 0.058 | 0.058 à 0.058 | 1 | +286.7 % contre mouvement-sans-liquide-1440p |
-| mouvement-apres-1440p | image (ms) | 10.49 | 10.49 à 10.49 | 1 | +52.9 % contre mouvement-sans-liquide-1440p |
-| mouvement-apres-1440p | tick (ms) | 0.15 | 0.15 à 0.15 | 1 | +650.0 % contre mouvement-sans-liquide-1440p |
-| mouvement-apres-1440p | carte graphique (ms) | 7.94 | 7.94 à 7.94 | 1 | +39.8 % contre mouvement-sans-liquide-1440p |
-| mouvement-apres-1440p | liquides, dessin (ms) | 0.447 | 0.447 à 0.447 | 1 |  |
-| mouvement-apres-1440p | envoi à la carte (ms) | 0.795 | 0.795 à 0.795 | 1 | +22.5 % contre mouvement-sans-liquide-1440p |
-| mouvement-apres-1440p | préparation (ms) | 0.045 | 0.045 à 0.045 | 1 | +200.0 % contre mouvement-sans-liquide-1440p |
+| fixe-apres-complet | image (ms) | 4.955 | 4.87 à 5.04 | 2 | +48.8 % contre fixe-sans-liquide |
+| fixe-apres-complet | tick (ms) | 0.105 | 0.1 à 0.11 | 2 | +425.0 % contre fixe-sans-liquide |
+| fixe-apres-complet | carte graphique (ms) | 2.76 | 2.7 à 2.82 | 2 | +38.0 % contre fixe-sans-liquide |
+| fixe-apres-complet | liquides, dessin (ms) | 0.5165 | 0.513 à 0.52 | 2 |  |
+| fixe-apres-complet | envoi à la carte (ms) | 1.0195 | 0.93 à 1.109 | 2 | +53.0 % contre fixe-sans-liquide |
+| fixe-apres-complet | préparation (ms) | 0.0535 | 0.051 à 0.056 | 2 | +245.2 % contre fixe-sans-liquide |
+| fixe-sans-liquide-1440p | image (ms) | 7.24 | 7.14 à 7.34 | 2 |  |
+| fixe-sans-liquide-1440p | tick (ms) | 0.02 | 0.02 à 0.02 | 2 |  |
+| fixe-sans-liquide-1440p | carte graphique (ms) | 5.835 | 5.78 à 5.89 | 2 |  |
+| fixe-sans-liquide-1440p | envoi à la carte (ms) | 0.6285 | 0.622 à 0.635 | 2 |  |
+| fixe-sans-liquide-1440p | préparation (ms) | 0.014 | 0.014 à 0.014 | 2 |  |
+| fixe-avant-1440p | image (ms) | 7.915 | 7.68 à 8.15 | 2 | +9.3 % contre fixe-sans-liquide-1440p |
+| fixe-avant-1440p | tick (ms) | 0.1 | 0.1 à 0.1 | 2 | +400.0 % contre fixe-sans-liquide-1440p |
+| fixe-avant-1440p | carte graphique (ms) | 6.09 | 5.96 à 6.22 | 2 | +4.4 % contre fixe-sans-liquide-1440p |
+| fixe-avant-1440p | liquides, dessin (ms) | 0.6005 | 0.598 à 0.603 | 2 |  |
+| fixe-avant-1440p | envoi à la carte (ms) | 0.738 | 0.73 à 0.746 | 2 | +17.4 % contre fixe-sans-liquide-1440p |
+| fixe-avant-1440p | préparation (ms) | 0.054 | 0.053 à 0.055 | 2 | +285.7 % contre fixe-sans-liquide-1440p |
+| fixe-apres-1440p | image (ms) | 8.02 | 7.49 à 8.55 | 2 | +10.8 % contre fixe-sans-liquide-1440p |
+| fixe-apres-1440p | tick (ms) | 0.1 | 0.1 à 0.1 | 2 | +400.0 % contre fixe-sans-liquide-1440p |
+| fixe-apres-1440p | carte graphique (ms) | 6.27 | 5.86 à 6.68 | 2 | +7.5 % contre fixe-sans-liquide-1440p |
+| fixe-apres-1440p | liquides, dessin (ms) | 0.0965 | 0.096 à 0.097 | 2 |  |
+| fixe-apres-1440p | envoi à la carte (ms) | 0.726 | 0.692 à 0.76 | 2 | +15.5 % contre fixe-sans-liquide-1440p |
+| fixe-apres-1440p | préparation (ms) | 0.0335 | 0.032 à 0.035 | 2 | +139.3 % contre fixe-sans-liquide-1440p |
+| mouvement-sans-liquide-1440p | image (ms) | 6.885 | 6.86 à 6.91 | 2 |  |
+| mouvement-sans-liquide-1440p | tick (ms) | 0.02 | 0.02 à 0.02 | 2 |  |
+| mouvement-sans-liquide-1440p | carte graphique (ms) | 5.58 | 5.48 à 5.68 | 2 |  |
+| mouvement-sans-liquide-1440p | envoi à la carte (ms) | 0.7965 | 0.649 à 0.944 | 2 |  |
+| mouvement-sans-liquide-1440p | préparation (ms) | 0.016 | 0.015 à 0.017 | 2 |  |
+| mouvement-avant-1440p | image (ms) | 9.9 | 9.48 à 10.29 | 3 | +43.8 % contre mouvement-sans-liquide-1440p |
+| mouvement-avant-1440p | tick (ms) | 0.12 | 0.12 à 0.12 | 3 | +500.0 % contre mouvement-sans-liquide-1440p |
+| mouvement-avant-1440p | carte graphique (ms) | 7.73 | 7.23 à 7.95 | 3 | +38.5 % contre mouvement-sans-liquide-1440p |
+| mouvement-avant-1440p | liquides, dessin (ms) | 0.915 | 0.895 à 0.981 | 3 |  |
+| mouvement-avant-1440p | envoi à la carte (ms) | 0.8 | 0.793 à 0.822 | 3 | +0.4 % contre mouvement-sans-liquide-1440p |
+| mouvement-avant-1440p | préparation (ms) | 0.057 | 0.056 à 0.058 | 3 | +256.2 % contre mouvement-sans-liquide-1440p |
+| mouvement-apres-1440p | image (ms) | 8.82 | 8.56 à 10.49 | 3 | +28.1 % contre mouvement-sans-liquide-1440p |
+| mouvement-apres-1440p | tick (ms) | 0.13 | 0.11 à 0.15 | 3 | +550.0 % contre mouvement-sans-liquide-1440p |
+| mouvement-apres-1440p | carte graphique (ms) | 6.67 | 6.45 à 7.94 | 3 | +19.5 % contre mouvement-sans-liquide-1440p |
+| mouvement-apres-1440p | liquides, dessin (ms) | 0.404 | 0.392 à 0.447 | 3 |  |
+| mouvement-apres-1440p | envoi à la carte (ms) | 0.827 | 0.795 à 0.898 | 3 | +3.8 % contre mouvement-sans-liquide-1440p |
+| mouvement-apres-1440p | préparation (ms) | 0.047 | 0.045 à 0.051 | 3 | +193.8 % contre mouvement-sans-liquide-1440p |
