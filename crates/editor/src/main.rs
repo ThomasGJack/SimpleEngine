@@ -1091,7 +1091,11 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             _ => {}
         }
-        if repaint && let Some(gfx) = &self.gfx {
+        // egui redemande une image à chaque image demandée : au repos, la boucle tournerait à vide.
+        if repaint
+            && !self.at_rest()
+            && let Some(gfx) = &self.gfx
+        {
             gfx.main.window.request_redraw();
         }
     }
