@@ -1,0 +1,207 @@
+{
+ "piste": "flaques-posees-2-eclair",
+ "titre": "Vingt flaques posées, troisième version (phase 185)",
+ "versions": {
+  "avant": "30d3b8535e5334afaafc6c4e7a49b6078451762d",
+  "apres": "ead6c5f224e1f4b2071f7c87f727a15acbef83d0"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "fixe-apres": {
+   "image (ms)": {
+    "mediane": 3.75,
+    "min": 3.75,
+    "max": 3.75,
+    "passages": 1
+   },
+   "tick (ms)": {
+    "mediane": 0.1,
+    "min": 0.1,
+    "max": 0.1,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 2.06,
+    "min": 2.06,
+    "max": 2.06,
+    "passages": 1
+   },
+   "liquides, dessin (ms)": {
+    "mediane": 0.042,
+    "min": 0.042,
+    "max": 0.042,
+    "passages": 1
+   },
+   "envoi à la carte (ms)": {
+    "mediane": 0.756,
+    "min": 0.756,
+    "max": 0.756,
+    "passages": 1
+   },
+   "préparation (ms)": {
+    "mediane": 0.042,
+    "min": 0.042,
+    "max": 0.042,
+    "passages": 1
+   }
+  },
+  "fixe-sans-liquide": {
+   "image (ms)": {
+    "mediane": 3.25,
+    "min": 3.25,
+    "max": 3.25,
+    "passages": 1
+   },
+   "tick (ms)": {
+    "mediane": 0.02,
+    "min": 0.02,
+    "max": 0.02,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 1.97,
+    "min": 1.97,
+    "max": 1.97,
+    "passages": 1
+   },
+   "envoi à la carte (ms)": {
+    "mediane": 0.653,
+    "min": 0.653,
+    "max": 0.653,
+    "passages": 1
+   },
+   "préparation (ms)": {
+    "mediane": 0.015,
+    "min": 0.015,
+    "max": 0.015,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "fixe-sans-liquide",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 3.42,
+    "tick (ms)": 0.02,
+    "carte graphique (ms)": 1.99,
+    "envoi à la carte (ms)": 1.107,
+    "préparation (ms)": 0.034
+   },
+   "secondes": 8.9
+  },
+  {
+   "mesure": "fixe-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "clavier ou souris utilisés",
+   "notes": [
+    "mémoire 14001 MHz, cœur 817 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 4.12,
+    "tick (ms)": 0.11,
+    "carte graphique (ms)": 2.35,
+    "liquides, dessin (ms)": 0.351,
+    "envoi à la carte (ms)": 0.777,
+    "préparation (ms)": 0.052
+   },
+   "secondes": 14.0
+  },
+  {
+   "mesure": "fixe-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "clavier ou souris utilisés",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 3.89,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.16,
+    "liquides, dessin (ms)": 0.059,
+    "envoi à la carte (ms)": 0.777,
+    "préparation (ms)": 0.034
+   },
+   "secondes": 17.5
+  },
+  {
+   "mesure": "fixe-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 3.75,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.06,
+    "liquides, dessin (ms)": 0.042,
+    "envoi à la carte (ms)": 0.756,
+    "préparation (ms)": 0.042
+   },
+   "secondes": 16.8
+  },
+  {
+   "mesure": "fixe-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 810 MHz, cœur 997 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 4.1,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.39,
+    "liquides, dessin (ms)": 0.348,
+    "envoi à la carte (ms)": 0.719,
+    "préparation (ms)": 0.048
+   },
+   "secondes": 14.0
+  },
+  {
+   "mesure": "fixe-avant",
+   "passage": 1,
+   "essai": 1,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 810 MHz, cœur 990 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 4.2,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.33,
+    "liquides, dessin (ms)": 0.352,
+    "envoi à la carte (ms)": 0.817,
+    "préparation (ms)": 0.06
+   },
+   "secondes": 14.0
+  },
+  {
+   "mesure": "fixe-sans-liquide",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 3.25,
+    "tick (ms)": 0.02,
+    "carte graphique (ms)": 1.97,
+    "envoi à la carte (ms)": 0.653,
+    "préparation (ms)": 0.015
+   },
+   "secondes": 8.1
+  }
+ ]
+}
