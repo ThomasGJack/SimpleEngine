@@ -1,0 +1,59 @@
+{
+ "titre": "Ville : l'arrêt de 2 s du banc corrigé, toutes les techniques ensemble",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "14a70a820c2ca728b72d8c12744cb3e9bd036f91"
+ },
+ "cibles": [
+  "client/ville_rp"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène"
+ },
+ "mesures": [
+  {
+   "nom": "ville-avant",
+   "version": "avant",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-apres",
+   "version": "apres",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   },
+   "contre": "ville-avant"
+  }
+ ]
+}
