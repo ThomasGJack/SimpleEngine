@@ -1,0 +1,31 @@
+jeu « Lac de montagne » 0.1.0 : projet « demos/lac-de-montagne/lac-de-montagne.seproj »
+plateforme : mode local
+appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1×, rendu « haut »
+réglages du joueur chargés (settings.toml)
+SimpleEngine 0.2.3 — scène « demos/lac-de-montagne\assets\scenes/lac.sescene » chargée : 13547 entités, logique à 20 Hz
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+ouverture 3D (Vulkan) : 11.8 s, dont moteur 0.1 s, modèles 10.8 s, shaders 0.0 s, 2 images de préparation 1.0 s
+chargement « launch:lac.sescene » : 13.59 s (engine 1.77 s, models 10.84 s, shaders 10.84 s, prepare 0.98 s), image la plus longue 76 ms (dessin 0 ms), à 12.5 s
+première image 13.7 s après le lancement
+0.1 FPS — tick 0
+37.5 FPS — tick 20
+25.6 FPS (+ 25 images créées) — tick 39
+26.5 FPS (+ 26 images créées) — tick 60
+25.1 FPS (+ 25 images créées) — tick 81
+24.7 FPS (+ 24 images créées) — tick 102
+24.5 FPS (+ 24 images créées) — tick 123
+24.1 FPS (+ 24 images créées) — tick 145
+22.9 FPS (+ 23 images créées) — tick 166
+22.6 FPS (+ 23 images créées) — tick 187
+21.1 FPS (+ 21 images créées) — tick 208
+20.7 FPS (+ 21 images créées) — tick 229
+20.1 FPS (+ 20 images créées) — tick 251
+21.6 FPS (+ 22 images créées) — tick 271
+23.1 FPS (+ 23 images créées) — tick 292
+27.2 FPS (+ 27 images créées) — tick 313
+27.9 FPS (+ 28 images créées) — tick 333
+27.7 FPS (+ 28 images créées) — tick 353
+réglages du joueur sauvegardés (local)
+bilan : 451 images en 30.0 s, moyenne 15.0 FPS, 360 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
+cadence : médiane 41.9 ms, 99e centile 53.9 ms, pire 54.6 ms, 0 saccades ; 227 images montrées pendant la logique, retard d'affichage 0 ms ; 1 shaders compilés en cours de partie ; 408 images créées en plus, une image montrée toutes les 31.9 ms (irrégularité 56 %), vraie image retenue 15.2 ms
+GPU, dernière image : 33.69 ms (Lueur (GI dynamique) 2.51, attente du CPU (Lueur soumis en avance) 0.06, nuages (Voûte) 4.94, sonde de reflets 0.68, pré-passe et occlusion (Hi-Z) 0.40, scène (opaques, ciel, foules) 19.81, liquides (verre) 0.44, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.82, brouillard et pluie 0.10, rayons : tracé 2.72, rayons : lissage 0.35, reflets nets : tracé 0.18, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.18, post : TAA 0.13, post : exposition et bloom 0.06)

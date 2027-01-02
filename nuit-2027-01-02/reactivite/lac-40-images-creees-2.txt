@@ -1,0 +1,31 @@
+jeu « Lac de montagne » 0.1.0 : projet « demos/lac-de-montagne/lac-de-montagne.seproj »
+plateforme : mode local
+appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1×, rendu « haut »
+réglages du joueur chargés (settings.toml)
+SimpleEngine 0.2.3 — scène « demos/lac-de-montagne\assets\scenes/lac.sescene » chargée : 13547 entités, logique à 20 Hz
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+ouverture 3D (Vulkan) : 11.8 s, dont moteur 0.1 s, modèles 10.6 s, shaders 0.0 s, 2 images de préparation 1.1 s
+chargement « launch:lac.sescene » : 13.60 s (engine 1.79 s, models 10.72 s, shaders 10.71 s, prepare 1.10 s), image la plus longue 77 ms (dessin 0 ms), à 13.5 s
+première image 13.7 s après le lancement
+0.1 FPS — tick 0
+36.9 FPS — tick 20
+26.4 FPS (+ 25 images créées) — tick 41
+25.8 FPS (+ 25 images créées) — tick 60
+25.2 FPS (+ 25 images créées) — tick 81
+24.7 FPS (+ 24 images créées) — tick 102
+24.5 FPS (+ 24 images créées) — tick 123
+24.5 FPS (+ 24 images créées) — tick 145
+23.4 FPS (+ 23 images créées) — tick 165
+22.2 FPS (+ 22 images créées) — tick 187
+20.8 FPS (+ 21 images créées) — tick 208
+20.6 FPS (+ 20 images créées) — tick 229
+20.2 FPS (+ 20 images créées) — tick 251
+21.4 FPS (+ 21 images créées) — tick 272
+22.6 FPS (+ 23 images créées) — tick 293
+24.2 FPS (+ 24 images créées) — tick 314
+23.9 FPS (+ 24 images créées) — tick 334
+27.3 FPS (+ 27 images créées) — tick 355
+réglages du joueur sauvegardés (local)
+bilan : 443 images en 30.0 s, moyenne 14.8 FPS, 361 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
+cadence : médiane 44.4 ms, 99e centile 55.0 ms, pire 55.9 ms, 0 saccades ; 222 images montrées pendant la logique, retard d'affichage 0 ms ; 1 shaders compilés en cours de partie ; 400 images créées en plus, une image montrée toutes les 30.8 ms (irrégularité 66 %), vraie image retenue 15.1 ms
+GPU, dernière image : 33.40 ms (Lueur (GI dynamique) 1.76, nuages (Voûte) 5.15, sonde de reflets 0.17, pré-passe et occlusion (Hi-Z) 0.39, scène (opaques, ciel, foules) 20.34, liquides (verre) 0.41, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.83, brouillard et pluie 0.10, rayons : tracé 2.99, rayons : lissage 0.35, reflets nets : tracé 0.17, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.18, post : TAA 0.13, post : exposition et bloom 0.06)
