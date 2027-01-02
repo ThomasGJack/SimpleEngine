@@ -1,0 +1,117 @@
+{
+ "titre": "Images créées : ce qu'elles coûtent aux vraies images (ouvre une fenêtre, créneau à la main)",
+ "versions": {
+  "apres": "2e802ae69ff7977c52c575f38d7547d39cdcd351"
+ },
+ "cibles": [
+  "client:client"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "vraies images par seconde": "moyenne ([\\d.]+) FPS",
+  "image (ms, médiane)": "cadence : médiane ([\\d.]+) ms",
+  "carte graphique (ms)": "GPU, dernière image : ([\\d.]+) ms"
+ },
+ "mesures": [
+  {
+   "nom": "lac-60-sans",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne/lac-de-montagne.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "30",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "60"
+   ]
+  },
+  {
+   "nom": "lac-60-images-creees",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne/lac-de-montagne.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "30",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "60",
+    "--created-frames",
+    "on"
+   ],
+   "contre": "lac-60-sans",
+   "chiffres": {
+    "vraies images par seconde": "moyenne ([\\d.]+) FPS",
+    "image (ms, médiane)": "cadence : médiane ([\\d.]+) ms",
+    "carte graphique (ms)": "GPU, dernière image : ([\\d.]+) ms",
+    "images montrées toutes les (ms)": "montrée toutes les ([\\d.]+) ms",
+    "irrégularité (%)": "irrégularité (\\d+) %"
+   }
+  },
+  {
+   "nom": "lac-40-sans",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne/lac-de-montagne.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "30",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "40"
+   ]
+  },
+  {
+   "nom": "lac-40-images-creees",
+   "version": "apres",
+   "banc": "client",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne/lac-de-montagne.seproj",
+    "--window-size",
+    "1920x1080",
+    "--position",
+    "0,0",
+    "--seconds",
+    "30",
+    "--quality",
+    "high",
+    "--no-vsync",
+    "--fps-limit",
+    "40",
+    "--created-frames",
+    "on"
+   ],
+   "contre": "lac-40-sans",
+   "chiffres": {
+    "vraies images par seconde": "moyenne ([\\d.]+) FPS",
+    "image (ms, médiane)": "cadence : médiane ([\\d.]+) ms",
+    "carte graphique (ms)": "GPU, dernière image : ([\\d.]+) ms",
+    "images montrées toutes les (ms)": "montrée toutes les ([\\d.]+) ms",
+    "irrégularité (%)": "irrégularité (\\d+) %"
+   }
+  }
+ ]
+}
