@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use glam::{DVec3, Mat3, Mat4, Vec3};
+use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period, image_time};
@@ -78,8 +78,8 @@ use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
-    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, SeaEye,
-    Sky, TankSurface, WaterSurface,
+    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, Reuse,
+    SeaEye, Sky, TankSurface, WaterSurface,
 };
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
@@ -133,6 +133,7 @@ use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
 pub use sky_alone::SkyRender;
+pub use streaming::ModelMemory;
 pub use velocity::Mover;
 use velocity::VelocityPass;
 pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
@@ -422,6 +423,8 @@ pub struct Renderer3d {
     level_change: level_change::LevelChange,
     /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
     split: (usize, usize),
+    /// Les liquides arrêtés gardent leur couleur d'une image à l'autre.
+    keeps_liquids: bool,
     /// Caméra d'un panneau en cours de dessin, dans une partie : elle est éclairée par ce que
     /// l'image principale a déjà calculé (Lueur, sondes), sans rien y changer.
     borrows_light: bool,

@@ -58,7 +58,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_profile",
-            description: "Statistiques du profileur (en cours ou dernier enregistrement). `frames: n` ajoute le détail des n dernières images.",
+            description: "Statistiques du profileur (en cours ou dernier enregistrement). `frames: n` ajoute le détail des n dernières images. Une image mesurée est un tour du jeu, qui peut en montrer plusieurs à l'écran : pour les FPS vus par le joueur, `performance_report`.",
             schema: object(
                 json!({ "frames": { "type": "integer", "minimum": 0, "maximum": 600 } }),
                 &[],

@@ -20,8 +20,16 @@ fn scope_color(name: &str) -> Color32 {
 const GPU_COLOR: Color32 = Color32::from_rgb(0xe0, 0x6c, 0xd8);
 
 impl Viewer<'_> {
-    #[allow(clippy::too_many_lines)]
     pub(super) fn profiler_ui(&mut self, ui: &mut Ui) {
+        // Dans sa propre fenêtre, rien d'autre ne fait défiler le panneau.
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.profiler_parts(ui));
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn profiler_parts(&mut self, ui: &mut Ui) {
+        self.blackbox_ui(ui);
         self.detail_ui(ui);
         let profiler = self.state.profiler.clone();
         let recording = profiler.is_recording();

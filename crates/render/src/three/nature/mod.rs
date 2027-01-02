@@ -25,7 +25,7 @@ pub use liquid::{
     LiquidKinds, LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface, WakeField, WakeTable,
     WakeTrail,
 };
-pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
+pub(crate) use liquid::{LiquidRenderer, LiquidTargets, Reuse};
 pub(crate) use sea::SeaEye;
 pub use sea::SeaView;
 

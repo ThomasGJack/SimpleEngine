@@ -20,7 +20,7 @@ const DRAWN_BOXES: usize = 300;
 impl Viewer<'_> {
     /// Caméra, sélection et outils de la vue 3D.
     pub(super) fn viewport_3d_ui(&mut self, ui: &mut Ui, response: &egui::Response, rect: Rect) {
-        let playing = self.state.mode() == crate::state::PlayMode::Playing;
+        let playing = self.state.playing_in_scene();
         let was_looking = self.ui_state.travel.looking();
         let travelling = self.begin_travel(ui, response, rect);
         if !playing && !travelling {

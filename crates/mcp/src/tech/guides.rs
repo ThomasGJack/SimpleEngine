@@ -2238,8 +2238,18 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "fsr",
             "dlss",
         ],
-        use_first: "Mesurer avant de changer : get_render_profile pour l'image, get_tick_profile pour la logique. Le moteur écarte déjà ce qui est caché (Tamis), allège les modèles (Maille) et les simulations lointaines : pas de LOD ni de culling à coder.",
+        use_first: "Mesurer avant de changer : performance_report dit ce qui a ralenti la partie que l'on vient de jouer (processeur, carte graphique, RAM) ; get_render_profile détaille l'image, get_tick_profile la logique. Le moteur écarte déjà ce qui est caché (Tamis), allège les modèles (Maille) et les simulations lointaines : pas de LOD ni de culling à coder.",
         recipe: &[
+            step(
+                "performance_report",
+                r#"{}"#,
+                "Pourquoi le jeu rame, d'après la dernière partie jouée.",
+            ),
+            step(
+                "performance_memory",
+                r#"{}"#,
+                "Ce qui remplit la RAM et la mémoire vidéo.",
+            ),
             step(
                 "get_render_capabilities",
                 r#"{}"#,
@@ -2288,8 +2298,13 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Ne pas juger sur une compilation de développement ni sur une seule image : prendre la médiane.",
             "Un script lent se voit avec script_budget avant d'être réécrit.",
         ],
-        check: "perf_baseline avant le changement, perf_check après.",
+        check: "perf_baseline avant le changement, perf_check après ; en jouant, performance_compare entre les deux parties.",
         also: &[
+            "performance_timeline",
+            "performance_compare",
+            "performance_recordings",
+            "performance_record",
+            "get_hardware",
             "get_render_profile",
             "gpu_timings",
             "script_budget",

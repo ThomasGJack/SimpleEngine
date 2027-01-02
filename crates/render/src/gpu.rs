@@ -193,6 +193,17 @@ impl GpuContext {
         self.adapter.get_info().name
     }
 
+    /// `true` si la mémoire vidéo est prise sur la mémoire vive : puce intégrée au processeur, ou
+    /// processeur qui dessine.
+    #[must_use]
+    pub fn shares_memory(&self) -> bool {
+        let kind = self.adapter.get_info().device_type;
+        matches!(
+            kind,
+            wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu
+        )
+    }
+
     /// `true` si le processeur dessine à la place d'une carte graphique.
     #[must_use]
     pub fn is_software(&self) -> bool {

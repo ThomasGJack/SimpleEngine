@@ -98,6 +98,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
 | `.setrail` | Trajet enregistré ou généré Sillage (un échantillon par tick : position, rotation, vitesse, entrées) | JSON |
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick (reproduire un bug) | JSON |
+| `.seblackbox` | Boîte noire : mesures du moteur et de la machine deux fois par seconde, à-coups, événements et contenu de la mémoire d'une partie (une ligne JSON par élément) | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
 | `.sepatine` | Matière Patine : graphe de nœuds, réglages simples, taille réelle (+ dossier `.patine` : images PNG et `patine.json`) | JSON |
 | `.setree` | Arbre d'une phrase : espèce, âge, saison, santé, neige, vent, graine | JSON |

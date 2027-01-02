@@ -27,6 +27,8 @@ pub struct WindowGfx {
     pub egui_state: egui_winit::State,
     /// Rendu egui.
     pub renderer: egui_wgpu::Renderer,
+    /// Attente de l'écran avant la dernière image (ms).
+    pub surface_wait_ms: f64,
     /// Lecteur d'écran du système (phase 165).
     reader: Option<ReaderLink>,
     /// Copie des textures d'egui (police, aperçus) : egui ne les envoie qu'une fois, il faut
@@ -218,6 +220,7 @@ impl WindowGfx {
             egui_state,
             renderer,
             reader: None,
+            surface_wait_ms: 0.0,
             textures: HashMap::new(),
         })
     }
@@ -238,6 +241,19 @@ impl WindowGfx {
             reader.obey(&mut self.egui_state);
         }
         self.egui_state.take_egui_input(&self.window)
+    }
+
+    /// La fenêtre attend le rafraîchissement de son écran, ou non (une autre donne le rythme).
+    pub fn set_vsync(&mut self, gpu: &GpuContext, on: bool) {
+        let mode = if on {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&gpu.device, &self.config);
+        }
     }
 
     /// Redimensionne la surface.
@@ -291,7 +307,10 @@ impl WindowGfx {
     }
 
     fn draw(&mut self, gpu: &GpuContext, jobs: &[egui::ClippedPrimitive], ppp: f32) {
-        let frame = match self.surface.get_current_texture() {
+        let asked = Instant::now();
+        let got = self.surface.get_current_texture();
+        self.surface_wait_ms = asked.elapsed().as_secs_f64() * 1000.0;
+        let frame = match got {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {

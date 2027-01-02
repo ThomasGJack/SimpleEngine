@@ -663,6 +663,7 @@ impl Renderer3d {
             budget: BudgetController::default(),
             level_change: level_change::LevelChange::default(),
             split: (0, 1),
+            keeps_liquids: true,
             borrows_light: false,
             main_probes: [false; 2],
             view_histories: Vec::new(),
@@ -776,6 +777,11 @@ impl Renderer3d {
     #[must_use]
     pub fn shader_count(&self) -> crate::ShaderCount {
         self.background.count()
+    }
+
+    /// `false` : les liquides arrêtés sont recalculés à chaque image, pour comparer.
+    pub fn keep_still_liquids(&mut self, keep: bool) {
+        self.keeps_liquids = keep;
     }
 
     /// Attend la fin des créations lancées à côté du jeu depuis la deuxième image.
