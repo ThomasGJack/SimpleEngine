@@ -112,6 +112,9 @@ $current = $state.current
 $exe = Join-Path $dir "versions\$current\bin\editor.exe"
 Check "la nouvelle version devient la version courante" (Test-Path $exe) $current
 $hub = Join-Path $dir "SimpleEngine Setup.exe"
+# Sans elle, image noire ou fermeture sur un PC sans pilote Vulkan (DirectX 12).
+$dxc = Join-Path $dir "versions\$current\bin\dxcompiler.dll"
+Check "compilateur de shaders DirectX installé" (Test-Path $dxc)
 
 # 2. Raccourcis et registre.
 $menuLnk = Join-Path $menu "SimpleEngine.lnk"
@@ -224,6 +227,18 @@ Check "projet d'une version plus récente : une fenêtre l'explique, l'éditeur 
 Photo "projet-trop-recent"
 Close $window
 foreach ($p in (Started "editor")) { Close $p }
+
+# Machine sans pilote Vulkan dont un antivirus aurait retiré la DLL : un message, pas une image noire.
+Rename-Item -LiteralPath $dxc "dxcompiler.retiree"
+$env:WGPU_BACKEND = "dx12"
+$editor = Start-Process $exe -PassThru
+Start-Sleep 20
+$editor.Refresh()
+Check "sans cette DLL, un message l'explique" ([bool](-not $editor.HasExited -and $editor.MainWindowTitle -eq "SimpleEngine")) $(if ($editor.HasExited) { "fermé sans rien dire" } else { "fenêtre « $($editor.MainWindowTitle) »" })
+Photo "sans-dxc"
+Close $editor
+$env:WGPU_BACKEND = $null
+Rename-Item -LiteralPath (Join-Path (Split-Path $dxc) "dxcompiler.retiree") "dxcompiler.dll"
 
 # 6. Une seconde installation ailleurs : retirer la première garde les raccourcis de la seconde.
 $second = Join-Path $base "Seconde"
