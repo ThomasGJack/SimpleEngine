@@ -31,7 +31,7 @@ BRANCHE_RESULTATS = "chore/resultats-pc"
 COMPILATEURS = {"cargo.exe", "rustc.exe", "link.exe", "rust-lld.exe", "lld-link.exe", "cl.exe", "cargo-nextest.exe"}
 MEMOIRE_MIN = 5000  # MHz : 14001 en charge, 810 quand la carte se met au repos
 plus_haute = [0]  # mémoire la plus rapide vue par cette file
-REPRISES = 2
+REPRISES = 1
 LIMITE_ENVOI = 80_000_000
 
 

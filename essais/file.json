@@ -1,9 +1,9 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "lumiere-precalculee",
   "calculs-carres-repares",
   "solveur-foules",
+  "pgo",
   "solveur-immeuble",
   "chargements-virage",
   "reactivite",
@@ -17,7 +17,6 @@
   "flaques-posees",
   "detail-variable-camera",
   "ultra-relais",
-  "pgo",
   "feuillages-caches-lac",
   "cartes-sans-rayons-lac",
   "cartes-sans-rayons-effets",
