@@ -225,7 +225,7 @@ fn place_leg(
 ) -> Quat {
     let [a, b] = leg.bones;
     let to = ankle - hip;
-    let far = to.length().clamp((a - b).abs() + 1e-4, a + b - 1e-4);
+    let far = to.length().min(a + b - 1e-4).max((a - b).abs() + 1e-4);
     let along = to.normalize_or(Vec3::NEG_Y);
     let right = forward.cross(Vec3::Y);
     let side = bend.cross(-along).normalize_or(right);

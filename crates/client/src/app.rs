@@ -445,6 +445,7 @@ impl Options {
         let game = if let Some(pak) = &self.pak {
             Some(GameSource::from_pak(pak)?)
         } else if let Some(project) = &self.project {
+            GameSource::keep_prepared_assets();
             Some(GameSource::from_project(project)?)
         } else if !self.scene_explicit {
             GameSource::pak_next_to_exe()
@@ -3199,6 +3200,11 @@ fn run_with_window(
     app.start_loading(app.streamer.is_some());
     play_first();
     event_loop.run_app_on_demand(&mut *app)?;
+    if let Some(window) = &app.window {
+        // Un shader en cours ne s'interrompt pas : le pilote le finit, parfois en plusieurs
+        // secondes, sans garder une fenêtre figée devant le joueur.
+        window.set_visible(false);
+    }
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");
     }

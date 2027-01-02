@@ -103,10 +103,12 @@ struct SeaForm {
 fn sea_form(state: vec4<f32>, depth: f32, slope: f32, spread: f32) -> SeaForm {
     var f: SeaForm;
     f.depth = depth;
+    // Le sol boit le dernier film d'eau (SOAK de surf.rs).
+    let soaked = max(0.03 - max(depth, 0.0), 0.0);
     if depth > state.z || spread < 1e-4 {
         f.limit = 1e6;
         f.swash = 0.0;
-        f.setup = 0.0;
+        f.setup = -soaked;
         f.number = state.w * state.w / SEA_GRAVITY;
         f.shallow = false;
         return f;
@@ -117,7 +119,7 @@ fn sea_form(state: vec4<f32>, depth: f32, slope: f32, spread: f32) -> SeaForm {
     let wet = max(depth, 0.0);
     f.limit = index * wet / 2.0;
     f.swash = 0.55 / 1.4 * beach.y / (2.0 * spread);
-    f.setup = 1.1 * beach.x * clamp(1.0 - wet / max(height / index, 1e-3), 0.0, 1.0);
+    f.setup = 1.1 * beach.x * clamp(1.0 - wet / max(height / index, 1e-3), 0.0, 1.0) - soaked;
     let x = state.w * sqrt(max(wet, 0.1) / SEA_GRAVITY);
     f.number = state.w * state.w / SEA_GRAVITY * pow(max(1.0 - exp(-pow(x, 2.5)), 1e-6), -0.4);
     f.shallow = true;
@@ -148,7 +150,7 @@ fn sea_loose(f: SeaForm) -> f32 {
 // Hauteur, puis rapport de la vague à sa limite.
 fn sea_surface(f: SeaForm, c: f32, s: f32) -> vec2<f32> {
     if !f.shallow {
-        return vec2<f32>(c, 0.0);
+        return vec2<f32>(c + f.setup, 0.0);
     }
     let size = length(vec2<f32>(c, s));
     if size < 1e-5 {

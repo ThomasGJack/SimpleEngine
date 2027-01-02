@@ -104,6 +104,10 @@ const RARE: f32 = 1.4;
 /// Une vague dépasse d'autant sa limite avant de céder (exposant du raccord).
 const HOLD: i32 = 16;
 
+/// Épaisseur d'eau (m) que le sol boit au sec : sans elle, un film restait sur un sol plat posé au
+/// niveau de la mer.
+const SOAK: f32 = 0.03;
+
 /// Loi de la surface en un endroit : tout ce qui ne dépend pas de la vague qui passe.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Form {
@@ -123,13 +127,14 @@ impl Form {
     /// `spread` : écart type de la hauteur ici, avant déferlement.
     #[must_use]
     pub fn new(sea: &SeaNow, shore: Shore, spread: f32) -> Self {
+        let soaked = (SOAK - shore.depth.max(0.0)).max(0.0);
         // Sur plus d'une longueur d'onde d'eau, une vague ignore le fond.
         if shore.depth > sea.length() || spread < 1e-4 {
             return Self {
                 depth: shore.depth,
                 limit: 1e6,
                 swash: 0.0,
-                setup: 0.0,
+                setup: -soaked,
                 number: sea.middle * sea.middle / GRAVITY,
                 shallow: false,
             };
@@ -148,7 +153,7 @@ impl Form {
             // 2 % des vagues dépassent 1,4 fois la hauteur significative (Rayleigh) : elles
             // montent là où Stockdon les a vues.
             swash: 0.55 / RARE * swash / (2.0 * spread),
-            setup: 1.1 * mean * (1.0 - wet / breaks.max(1e-3)).clamp(0.0, 1.0),
+            setup: 1.1 * mean * (1.0 - wet / breaks.max(1e-3)).clamp(0.0, 1.0) - soaked,
             number: guo(sea.middle, wet.max(0.1)),
             shallow: true,
         }
@@ -181,7 +186,7 @@ impl Form {
     #[must_use]
     pub fn surface(&self, cosine: f32, sine: f32) -> (f32, f32) {
         if !self.shallow {
-            return (cosine, 0.0);
+            return (cosine + self.setup, 0.0);
         }
         let size = cosine.hypot(sine);
         if size < 1e-5 {
