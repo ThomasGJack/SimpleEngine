@@ -2,7 +2,8 @@
  "titre": "Ciel caché par le décor : ses nuages refaits huit fois moins souvent",
  "versions": {
   "avant": "12a1f40bbaf94b380f7c7b9408ed93fd3fb9da4c",
-  "apres": "84deff770cfdea4471e66e3ca10603dce9a1efd9"
+  "apres": "84deff770cfdea4471e66e3ca10603dce9a1efd9",
+  "reflet": "50cb602f4f769258fe2fa525e0a51c403def72dd"
  },
  "cibles": [
   "client/banc_jeu"
@@ -284,6 +285,62 @@
     "{\"ray_tracing\":{\"shadow_memory\":true}}"
    ],
    "contre": "parking-haut-apres"
+  },
+  {
+   "nom": "lac-bas-reflet",
+   "version": "reflet",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "low",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ],
+   "contre": "lac-bas-apres"
+  },
+  {
+   "nom": "lac-moyen-reflet",
+   "version": "reflet",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ],
+   "contre": "lac-moyen-apres"
+  },
+  {
+   "nom": "lac-haut-reflet",
+   "version": "reflet",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ],
+   "contre": "lac-haut-apres"
   }
  ],
  "images": [
@@ -350,6 +407,48 @@
   {
    "nom": "lac-images-haut-apres",
    "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}",
+    "--png",
+    "{images}"
+   ],
+   "contre": "lac-haut-avant"
+  },
+  {
+   "nom": "lac-images-moyen-reflet",
+   "version": "reflet",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--png",
+    "{images}"
+   ],
+   "contre": "lac-moyen-avant"
+  },
+  {
+   "nom": "lac-images-haut-reflet",
+   "version": "reflet",
    "banc": "banc_jeu",
    "args": [
     "--project",
