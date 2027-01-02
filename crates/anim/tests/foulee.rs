@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glam::{DVec3, Quat, Vec3};
 use se_anim::anatomy::BodyPart;
-use se_anim::gait::{GaitKind, GaitReport, MOST_SLIP, Subject, Trial, sole_of_glb};
+use se_anim::gait::{GaitKind, GaitReport, MOST_SLIP, Subject, Trial, Walker, sole_of_glb};
 use se_anim::joints::read_joints;
 use se_anim::skeleton_from_glb_bytes;
 use se_anim::stride::ModelGait;
@@ -270,5 +270,21 @@ fn a_sudden_turn_from_rest_does_not_drag_the_feet() {
                 }
             }
         }
+    }
+}
+
+/// Modèle abîmé, le genou sur la cheville : pas de foulée, et surtout pas de plantage.
+#[test]
+fn a_crushed_shin_gives_no_stride() {
+    let path = format!(
+        "{}/../../assets/models/personnage.glb",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let skeleton = skeleton_from_glb_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let ankle = Walker::of(&skeleton, None).unwrap().legs[0].chain[2];
+    for length in [0.0, 1e-6, f32::NAN] {
+        let mut crushed = skeleton.clone();
+        crushed.nodes[ankle].translation *= length;
+        assert!(Walker::of(&crushed, None).is_none(), "tibia × {length}");
     }
 }
