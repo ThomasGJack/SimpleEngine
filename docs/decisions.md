@@ -4651,3 +4651,13 @@ Le moteur peut ajouter une image calculée entre deux vraies (`set_frame_pacing`
 | Quand | Seulement si l'écran a la place de deux images par vraie image | À 50 images par seconde sur un écran à 60 Hz, le jeu tomberait à 30 vraies images. |
 | Écran partagé, casque, navigateur | Pas d'image créée | Plusieurs vues, ou un affichage que le moteur ne règle pas. |
 | Coupe, caméra qui saute | Pas d'image créée pour cette paire | Rien ne relie les deux images. |
+
+## Mémoire des surfaces : pas dans cette forme (2 janvier 2027)
+
+Chaque point du décor immobile gardait la lumière de ses lampes et de ses rebonds, retrouvée à l'image suivante. Mesures sur PC-THOMAS (RTX 5070 Ti, 1080p, qualité haute), code gardé sur la branche `perf/memoire-des-surfaces`.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Garder la lumière point par point | Non retenu | 66 à 78 % des points sont repris, sans aucun gain : parking 20,09 ms sans et 20,03 avec, course 9,05 et 9,30, lac 21,57 et 22,12. |
+| Recalculer à part les seuls points qui en ont besoin | Pas maintenant | Éviter le calcul d'un point sur deux ne rapporte rien s'ils sont dispersés, et 7 % s'ils sont réunis par carreaux de 8 × 8. Il faudrait séparer la lumière du dessin des objets, un gros chantier dont le gain n'est pas prouvé. |
+| Où chercher | Le coût des lampes | Les lampes gratuites partout feraient gagner 42 % au parking, les rebonds 4 %. |
