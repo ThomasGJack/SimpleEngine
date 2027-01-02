@@ -1,22 +1,6 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "reactivite",
-  "reseau-envois",
-  "memoire-des-surfaces",
-  "feuillages-caches",
-  "nuages-legers",
-  "chargements-memoire",
-  "lumiere-precalculee",
-  "calculs-carres-repares",
-  "feuilles-decoupees",
-  "detail-variable-cout",
-  "pgo",
-  "ultra-relais",
-  "cartes-sans-rayons-effets",
-  "lampes-utiles",
-  "reseau-fils",
-  "affichage-leger",
-  "detail-variable-camera"
+  "reactivite"
  ]
 }
