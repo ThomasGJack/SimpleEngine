@@ -1,0 +1,22 @@
+{
+ "piste": "jeu-second-ecran",
+ "titre": "Jeu sur un deuxième écran (essai à la main, rien à mesurer par la file)",
+ "versions": {
+  "apres": "e9158489e5626d552374411361108187b806788b"
+ },
+ "etat": "terminé",
+ "mesures": {},
+ "passages": [
+  {
+   "mesure": "a-la-main",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "échec : code 1",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {},
+   "secondes": 0.3
+  }
+ ]
+}

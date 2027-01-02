@@ -1,0 +1,1 @@
+Error: option « --help » inconnue ; options : --project, --new-project, --modkit, --scene, --seconds, --detach, --mcp-config
