@@ -1,7 +1,7 @@
 {
  "titre": "Images créées : ce qu'elles coûtent aux vraies images (ouvre une fenêtre, créneau à la main)",
  "versions": {
-  "apres": "2e802ae69ff7977c52c575f38d7547d39cdcd351"
+  "apres": "1190e9c7a1d4d2e973498166d4a24a6a4625b447"
  },
  "cibles": [
   "client:client"
