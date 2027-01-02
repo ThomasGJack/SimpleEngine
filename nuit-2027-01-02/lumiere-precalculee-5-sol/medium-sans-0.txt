@@ -1,0 +1,81 @@
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |
+|---|---|---|---|---|---|
+  piece_fenetre : référence (7.0 s)
+  piece_fenetre : caméra immobile et deux trajets (11.0 s)
+  piece_fenetre : temps par passe (12.0 s)
+| piece_fenetre | 0.125 | 0.124 | 0.052 | 0.49 | 1.34 |
+    Lueur (GI dynamique)                                  0.382 ms
+    attente du CPU (Lueur soumis en avance)               0.247 ms
+    brouillard et pluie                                   0.044 ms
+    nuages (Voûte)                                        0.165 ms
+    ombres                                                0.016 ms
+    post : SSAO                                           0.075 ms
+    post : composition, AA et sortie                      0.066 ms
+    post : exposition et bloom                            0.041 ms
+    post : éclairage écran (AO, SSR, contact)             0.058 ms
+    profondeur d'abord                                    0.011 ms
+    pré-passe et occlusion (Hi-Z)                         0.068 ms
+    scène (opaques, ciel, foules)                         0.454 ms
+    sonde de reflets                                      0.031 ms
+  piece_fermee : référence (11.5 s)
+  piece_fermee : caméra immobile et deux trajets (12.0 s)
+  piece_fermee : temps par passe (13.0 s)
+| piece_fermee | 0.182 | 0.179 | 0.053 | 0.56 | 1.25 |
+    Lueur (GI dynamique)                                  0.473 ms
+    attente du CPU (Lueur soumis en avance)               0.015 ms
+    ombres                                                0.012 ms
+    post : SSAO                                           0.086 ms
+    post : composition, AA et sortie                      0.073 ms
+    post : exposition et bloom                            0.042 ms
+    post : éclairage écran (AO, SSR, contact)             0.047 ms
+    profondeur d'abord                                    0.013 ms
+    pré-passe et occlusion (Hi-Z)                         0.065 ms
+    scène (opaques, ciel, foules)                         0.470 ms
+    sonde de reflets                                      0.028 ms
+  salle_lampes : référence (15.3 s)
+  salle_lampes : caméra immobile et deux trajets (16.0 s)
+  salle_lampes : temps par passe (17.0 s)
+| salle_lampes | 0.172 | 0.175 | 0.032 | 0.71 | 2.01 |
+    Lueur (GI dynamique)                                  0.608 ms
+    attente du CPU (Lueur soumis en avance)               0.016 ms
+    ombres                                                0.013 ms
+    post : SSAO                                           0.086 ms
+    post : composition, AA et sortie                      0.072 ms
+    post : exposition et bloom                            0.042 ms
+    post : éclairage écran (AO, SSR, contact)             0.048 ms
+    profondeur d'abord                                    0.015 ms
+    pré-passe et occlusion (Hi-Z)                         0.069 ms
+    scène (opaques, ciel, foules)                         1.064 ms
+    sonde de reflets                                      0.036 ms
+  exterieur_soleil : référence (7.0 s)
+  exterieur_soleil : caméra immobile et deux trajets (8.7 s)
+  exterieur_soleil : temps par passe (9.7 s)
+| exterieur_soleil | 0.112 | 0.113 | 0.010 | 0.68 | 1.57 |
+    Lueur (GI dynamique)                                  0.467 ms
+    attente du CPU (Lueur soumis en avance)               0.198 ms
+    brouillard et pluie                                   0.045 ms
+    nuages (Voûte)                                        0.217 ms
+    ombres                                                0.033 ms
+    post : SSAO                                           0.055 ms
+    post : composition, AA et sortie                      0.079 ms
+    post : exposition et bloom                            0.050 ms
+    post : éclairage écran (AO, SSR, contact)             0.140 ms
+    profondeur d'abord                                    0.015 ms
+    pré-passe et occlusion (Hi-Z)                         0.073 ms
+    scène (opaques, ciel, foules)                         0.423 ms
+    sonde de reflets                                      0.036 ms
+  piece_reference_jour : référence (4.3 s)
+  piece_reference_jour : caméra immobile et deux trajets (4.8 s)
+  piece_reference_jour : temps par passe (5.9 s)
+| piece_reference_jour | 0.305 | 0.298 | 0.062 | 0.77 | 1.61 |
+    Lueur (GI dynamique)                                  0.641 ms
+    attente du CPU (Lueur soumis en avance)               0.015 ms
+    ombres                                                0.024 ms
+    post : SSAO                                           0.078 ms
+    post : composition, AA et sortie                      0.068 ms
+    post : éclairage écran (AO, SSR, contact)             0.067 ms
+    profondeur d'abord                                    0.020 ms
+    pré-passe et occlusion (Hi-Z)                         0.075 ms
+    scène (opaques, ciel, foules)                         0.698 ms
+    sonde de reflets                                      0.033 ms
