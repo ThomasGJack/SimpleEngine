@@ -68,6 +68,6 @@ fn lamp_area_light(s: LampShape, center: vec3<f32>, color: vec3<f32>, p: vec3<f3
         corners[i] = vec3<f32>(k.x * q.x + k.y * q.z, k.z * q.y, k.w * q.x + q.z);
     }
     let sharp = lamp_polygon_factor(corners, vec3<f32>(0.0, 0.0, 1.0)) / area;
-    out.specular = m.specular_albedo * color * mix(sharp, e / LAMP_PI, lobe.tail);
+    out.specular = m.specular_albedo * color * brdf_polish * mix(sharp, e / LAMP_PI, lobe.tail);
     return out;
 }

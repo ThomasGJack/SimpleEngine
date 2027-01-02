@@ -4549,7 +4549,27 @@ Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces c
 | Correction | Un fil par rayon voulu : un groupe de 64 sert deux sondes à 32 rayons, quatre à 16. Mêmes rayons, mêmes directions : `tests/lueur.rs` donne les mêmes valeurs, chiffre pour chiffre |
 | Couleurs compactes | La puissance de deux de `rgb9e5` s'écrit directement dans les bits du nombre : un pixel en lit jusqu'à 24, et `exp2` est lente sur une carte graphique |
 | Profil | Lueur se lit en quatre étapes : assemblage, lumière des surfaces, rayons des sondes, puis « Lueur (GI dynamique) » pour le mélange et le reste |
-| Mesure | À faire sur PC-THOMAS (essai `lueur-rayons-utiles`) : comparer la somme des quatre étapes, et la carte entière |
+| Mesure | Sur la RTX 5070 Ti de PC-THOMAS, au lac en qualité moyenne : Lueur 1,95 à 1,97 ms avant, 1,93 à 1,95 après, images identiques. Les rayons ne coûtaient presque rien : 1,84 ms vont à la lumière des surfaces |
+
+## Faces utiles du cache monde (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | La lumière des surfaces était calculée par blocs de 4³ voxels : un fil sur un voxel d'air ou une face enfouie attendait ses voisins occupés à lancer des rayons, et l'air était réécrit à chaque image |
+| Tri | `sort` range dans une liste les faces qui portent une surface ; `light` les éclaire, un fil par face ; `gather` s'occupe des rares faces qu'aucune sonde ne voit, dix fois plus chères que les autres. L'air n'est marqué que lorsque sa matière change |
+| Même résultat | Mêmes points, mêmes rayons, mêmes calculs : `tests/lueur.rs` et `tests/sylve_lueur.rs` donnent les mêmes valeurs qu'avant |
+| Mémoire | 6,8 Mo de listes. Elles tiennent trois faces par voxel, air compris, et 131 072 faces sans sonde ; au-delà, une face attendrait l'image suivante |
+| Mesure | À faire sur PC-THOMAS (essai `lueur-faces-utiles`) |
+
+## Pas d'éclat au fond de l'eau (2 janvier 2027)
+
+| Sujet | Décision |
+|---|---|
+| Défaut | Au lac de montagne, des traînées vertes et cyan brillaient sur l'eau près de la rive. Le fond était éclairé comme à l'air libre : le soleil bas y faisait un éclat éblouissant, que l'eau traversée teintait en vert |
+| Loi | L'eau a presque l'indice d'un caillou (1,33 contre 1,5) : de face, il reflète 0,4 % de la lumière au lieu de 4 %, et la réfraction empêche une lumière rasante d'arriver au fond |
+| Correction | `polish_at` (`pbr.wgsl`) retire aux non-métaux, sous le niveau de l'eau la plus proche, le reflet du soleil et des lampes. Un métal garde le sien. Le reflet du ciel était déjà retiré (`liquid_copy.wgsl`) |
+| Limite | Seule l'étendue la plus proche de la caméra compte, et pas un liquide qui coule en suivant le relief |
+| Essai | `a_lake_bed_does_not_glare` (`tests/lumiere.rs`) |
 
 ## Ciel caché par le décor (2 janvier 2027)
 

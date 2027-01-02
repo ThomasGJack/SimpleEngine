@@ -71,6 +71,10 @@ struct Lights {
     pool_size: vec4<f32>,
     // Part de la lumière absorbée par mètre d'eau ; w : bleu du bassin.
     pool_sigma: vec4<f32>,
+    // Eau la plus proche, rivières et lacs compris : xy : milieu (X, Z), z : niveau, w : 1 si elle
+    // existe ; puis demi-largeur et demi-longueur.
+    drowned: vec4<f32>,
+    drowned_half: vec4<f32>,
 };
 
 struct Material {
@@ -1408,6 +1412,15 @@ fn under_water(p: vec3<f32>, up: f32, light: vec3<f32>, open: vec3<f32>) -> vec3
     return 0.934 * (from_sky / clear * seen + bounced * kept);
 }
 
+// Un fond de lac ne renvoie pas l'éclat du soleil ni des lampes : l'eau a presque le même indice que
+// lui, et un non-métal y reflète dix fois moins que dans l'air. Sans cela, le soleil bas dessinait
+// sur le fond une tache éblouissante, que l'eau traversée teintait en vert.
+fn polish_at(p: vec3<f32>, metallic: f32) -> f32 {
+    let away = abs(p.xz - lights.drowned.xy);
+    let inside = lights.drowned.w > 0.5 && p.y < lights.drowned.z && all(away < lights.drowned_half.xy);
+    return select(1.0, metallic, inside);
+}
+
 // Part de lumière réfléchie sous laquelle une matière vivante ne cherche pas son reflet par un rayon
 // (`living_pbr.wgsl`) ; 0 : elle le cherche toujours.
 var<private> mirror_least: f32;
@@ -2154,6 +2167,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Phase 159 : la pluie assombrit et fait briller, puis laisse des flaques qui sèchent.
     // Sous un toit, rien n'arrive.
     let open = open_sky(in.world_pos, n);
+    brdf_polish = polish_at(in.world_pos, metallic);
     let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic, open);
     let roughness = soaked.roughness;
     n = normalize(mix(n, vec3<f32>(-soaked.slope.x, 1.0, -soaked.slope.y), soaked.puddle));

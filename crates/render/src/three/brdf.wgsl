@@ -20,6 +20,10 @@ const BRDF_MIN_ROUGHNESS: f32 = 0.04;
 // Part réfléchie de face par un matériau non métallique (indice de réfraction 1,5).
 const BRDF_DIELECTRIC_F0: f32 = 0.04;
 
+// Part du reflet des lumières que garde la surface (0 : dans l'eau, qui a presque le même indice
+// qu'elle, un caillou poli ne brille plus).
+var<private> brdf_polish: f32 = 1.0;
+
 // Matériau vu depuis une direction : tout ce qui ne dépend pas de la lumière.
 struct BrdfView {
     f0: vec3<f32>,
@@ -128,7 +132,7 @@ fn brdf_eval(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> BrdfParts
     let f = brdf_fresnel(dot(v, h), m.f0);
     let single = brdf_ggx(max(dot(n, h), 0.0), dot(c, c), alpha) * brdf_smith_visibility(m.n_dot_v, n_dot_l, alpha);
     let e = brdf_energy(n_dot_l, m.roughness);
-    out.specular = (f * single + m.multi * (1.0 - e.x)) * n_dot_l;
+    out.specular = (f * single + m.multi * (1.0 - e.x)) * (n_dot_l * brdf_polish);
     let spec_l = mix(e.y, e.x, BRDF_DIELECTRIC_F0) + m.dielectric_multi * (1.0 - e.x);
     out.diffuse = m.diffuse * (m.diffuse_scale * (1.0 - spec_l) * n_dot_l
         * brdf_relief_shape(m.relief, m.n_dot_v, n_dot_l, dot(v, l)));
