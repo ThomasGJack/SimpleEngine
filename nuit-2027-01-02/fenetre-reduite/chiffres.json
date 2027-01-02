@@ -6,29 +6,108 @@
   "apres": "bde348dd038497a0f2d7f8d326ffdef941b18e83"
  },
  "etat": "terminé",
- "mesures": {},
+ "mesures": {
+  "fenetre-apres": {
+   "ouverte (images/s)": {
+    "mediane": 63.35,
+    "min": 63.35,
+    "max": 63.35,
+    "passages": 1
+   },
+   "réduite (images/s)": {
+    "mediane": 60.1,
+    "min": 60.1,
+    "max": 60.1,
+    "passages": 1
+   },
+   "rouverte (images/s)": {
+    "mediane": 75.0,
+    "min": 75.0,
+    "max": 75.0,
+    "passages": 1
+   }
+  },
+  "fenetre-avant": {
+   "ouverte (images/s)": {
+    "mediane": 62.55,
+    "min": 62.55,
+    "max": 62.55,
+    "passages": 1
+   },
+   "réduite (images/s)": {
+    "mediane": 60.1,
+    "min": 60.1,
+    "max": 60.1,
+    "passages": 1
+   },
+   "rouverte (images/s)": {
+    "mediane": 75.0,
+    "min": 75.0,
+    "max": 75.0,
+    "passages": 1
+   }
+  }
+ },
  "passages": [
   {
    "mesure": "fenetre-avant",
    "passage": 0,
    "essai": 0,
-   "fausse": "échec : code 1",
+   "fausse": null,
    "notes": [
-    "carte peu utilisée"
+    "mémoire 14001 MHz, cœur 2865 MHz, 47 °C"
    ],
-   "chiffres": {},
-   "secondes": 0.4
+   "chiffres": {
+    "ouverte (images/s)": 62.75,
+    "réduite (images/s)": 60.0,
+    "rouverte (images/s)": 75.0
+   },
+   "secondes": 38.4
   },
   {
    "mesure": "fenetre-apres",
    "passage": 0,
    "essai": 0,
-   "fausse": "échec : code 1",
+   "fausse": null,
    "notes": [
-    "carte peu utilisée"
+    "mémoire 14001 MHz, cœur 2865 MHz, 46 °C"
    ],
-   "chiffres": {},
-   "secondes": 0.4
+   "chiffres": {
+    "ouverte (images/s)": 75.0,
+    "réduite (images/s)": 59.8,
+    "rouverte (images/s)": 75.0
+   },
+   "secondes": 39.2
+  },
+  {
+   "mesure": "fenetre-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 45 °C"
+   ],
+   "chiffres": {
+    "ouverte (images/s)": 63.35,
+    "réduite (images/s)": 60.1,
+    "rouverte (images/s)": 75.0
+   },
+   "secondes": 38.4
+  },
+  {
+   "mesure": "fenetre-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 45 °C"
+   ],
+   "chiffres": {
+    "ouverte (images/s)": 62.55,
+    "réduite (images/s)": 60.1,
+    "rouverte (images/s)": 75.0
+   },
+   "secondes": 38.4
   }
  ]
 }

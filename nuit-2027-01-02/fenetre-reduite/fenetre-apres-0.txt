@@ -1,1 +1,7 @@
-Error: --detach : panneau « Jeu » inconnu ; panneaux : Scène, Objets, Inspecteur, Messages, Journal IA, Fichiers, Pixel art, Cinématique, Réflexion IA, Particules, Instinct, Code, Git, Profileur, Éditeur d'UI, Semis, Patine, Arbres, Atelier, Créatures, Fidélité, Chargement, Photo en objet, Testeur
+SimpleEngine 0.2.3 — éditeur, projet « examples/arene »
+MCP : claude mcp add --transport http simpleengine http://127.0.0.1:7878/mcp --header "Authorization: Bearer JETON" (JETON : jeton du client « claude-code » dans E:\se-bancs\sorties\nuit-2027-01-02\fenetre-reduite\images\fenetre-apres\mcp.toml)
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+fenetre ouverte : 75.0 images/s (réduite : Some(false), visible : Some(true), écran : Some(75000))
+fenetre reduite : 59.8 images/s (réduite : Some(true), visible : Some(true), écran : Some(75000))
+fenetre rouverte : 75.0 images/s (réduite : Some(false), visible : Some(true), écran : Some(75000))
+fenetre ouverte : 75.0 images/s (réduite : Some(false), visible : Some(true), écran : Some(75000))
