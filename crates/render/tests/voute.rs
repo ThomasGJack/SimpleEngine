@@ -61,6 +61,8 @@ struct Case {
     poured: bool,
     /// Lune, étoiles (phase 211).
     heavens: Option<Heavens>,
+    /// Rangée d'immeubles devant le ciel ; `true` : celui qu'ils cachent n'est pas calculé.
+    street: Option<bool>,
 }
 
 impl Case {
@@ -78,6 +80,7 @@ impl Case {
             lake: None,
             poured: false,
             heavens: None,
+            street: None,
         }
     }
 }
@@ -304,6 +307,26 @@ impl Studio {
             Mat4::from_translation(Vec3::new(eye.x, -0.5, eye.z))
                 * Mat4::from_scale(Vec3::new(40_000.0, 1.0, 40_000.0)),
         )];
+        // Des immeubles de 12 m tous les 20 m, à 25 m de l'œil : la moitié du ciel passe entre eux.
+        let street: Vec<_> = (-20..=20)
+            .map(|k| {
+                let place = Vec3::new(k as f32 * 20.0, 30.0, -25.0);
+                ModelInstance::new(
+                    self.cube,
+                    Mat4::from_translation(place) * Mat4::from_scale(Vec3::new(12.0, 80.0, 4.0)),
+                )
+            })
+            .collect();
+        let objects: &[_] = match case.street {
+            Some(_) => &street,
+            None if eye.y > 100.0 => &ground,
+            None => &[],
+        };
+        let mut post = PostSettings {
+            sky: shot.vault,
+            ..PostSettings::off()
+        };
+        post.culling.depth_first = case.street.unwrap_or(post.culling.depth_first);
         let mut water: Vec<_> = (case.lake.iter())
             .map(|&wave_height| WaterSurface {
                 center: Vec3::new(eye.x, -shot.origin.y as f32, eye.z),
@@ -330,11 +353,8 @@ impl Studio {
             clouds: clouds.as_ref(),
             continuous: shot.at > shot.first,
             time: sky.time,
-            post: PostSettings {
-                sky: shot.vault,
-                ..PostSettings::off()
-            },
-            ..Frame3d::new(camera, if eye.y > 100.0 { &ground } else { &[] })
+            post,
+            ..Frame3d::new(camera, objects)
         };
         self.r.render_3d(&frame).unwrap()
     }
@@ -494,6 +514,44 @@ fn the_sky_looks_the_same_while_moving() {
                 after.1 < before.1.max(50.0) * 1.1,
                 "{name} : {before:?} {after:?}"
             );
+        }
+    }
+}
+
+/// Le ciel caché par le décor n'est pas calculé, et celui qui se découvre est juste aussitôt, que la
+/// caméra tourne ou passe vite devant des immeubles proches.
+#[test]
+fn hidden_sky_comes_back_right() {
+    let Some(r) = renderer(W, H) else { return };
+    let mut studio = Studio::new(r);
+    let street = |turn, speed, hides| Case {
+        turn,
+        speed: Vec3::new(speed, 0.0, 0.0),
+        street: Some(hides),
+        ..Case::new("rue", Some(still([0.35, 0.0, 0.2, 0.0])))
+    };
+    for (turn, speed) in [(0.0, 0.0), (40.0, 0.0), (0.0, 30.0)] {
+        for quality in [Quality::Low, Quality::High] {
+            let vault = SkyVault {
+                bounces: 0,
+                ..PostSettings::preset(quality).sky
+            };
+            let truth = studio.truth(&street(turn, speed, true), 20);
+            let (all, before) = studio.sequence(&street(turn, speed, false), 0, 20, vault);
+            let (seen, after) = studio.sequence(&street(turn, speed, true), 0, 20, vault);
+            let name = format!("rue, {turn}° et {speed} m par seconde, {quality:?}");
+            save(&format!("{name}, tout"), &all);
+            save(&format!("{name}, caché"), &seen);
+            let (full, short, apart) = (gap(&truth, &all), gap(&truth, &seen), gap(&all, &seen));
+            println!(
+                "{name} : {before} puis {after} ms, écart au calcul complet {full:?} puis \
+                 {short:?}, entre les deux {apart:?}"
+            );
+            assert!(
+                short.0 < full.0 * 1.05 + 0.02,
+                "{name} : {full:?} {short:?}"
+            );
+            assert!(short.1 < full.1 * 1.1 + 2.0, "{name} : {full:?} {short:?}");
         }
     }
 }

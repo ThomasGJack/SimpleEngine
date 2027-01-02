@@ -4505,3 +4505,15 @@ Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des 
 | Lac de montagne sans ses modèles (ciel et eau seuls) | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
 
 Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
+
+## Ciel caché par le décor (2 janvier 2027)
+
+Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du ciel, mais la Voûte en calculait tous les nuages.
+
+| Sujet | Décision |
+|---|---|
+| Principe | La Voûte passe après la profondeur des objets opaques (`Culling::depth_first`). Une petite passe (`hidden.wgsl`) note, pour chaque rayon de la couche, si un pixel du ciel se voit ; un rayon qui ne sert à aucun pixel visible n'est lancé qu'une image sur huit |
+| Pourquoi pas jamais | Essayé : image identique à l'arrêt et en tournant, mais flou de 0,8 niveau en moyenne sur les nuages qui se découvrent quand on passe à 30 m/s devant des immeubles. Avec une image sur huit, l'écart tombe à 0,18 niveau, perdu dans l'écart de 1 niveau que la reprise a déjà avec le calcul complet |
+| Marge | Trois rayons autour de ce qui se voit : tout ce qu'un pixel visible peut lire est exact |
+| Ce qui reste calculé en entier | La première image, le reflet du ciel dans l'eau, et le ciel derrière ce que la pré-passe ne dessine pas (terrain volumique, foules, herbe) |
+| Mesure | Passe nommée « profondeur d'abord » à part de « scène » dans le profil ; le gain reste à mesurer sur PC-THOMAS (essai `ciel-cache`) |

@@ -832,44 +832,6 @@ impl Renderer3d {
         });
         self.rain.prepare(gpu, self.nature.over_layouts(), rain);
         self.mark_pass(gpu, encoder, "ombre des nuages");
-        match &frame.sky {
-            Some(sky) if vault => {
-                let living = frame.clouds.filter(|_| sky.living);
-                self.vault.wake(&gpu.device, living.is_some(), msaa);
-                if living.is_some() {
-                    let layouts = [self.nature.shared().0, self.clouds.shared().0];
-                    self.vault.wake_over(&gpu.device, layouts);
-                    if settings.sky.bounces > 0 {
-                        let jobs = (self.vault).wake_bounce(&gpu.device, layouts, self.patient);
-                        self.spare.run(jobs, false);
-                    }
-                }
-                self.vault.prepare(
-                    gpu,
-                    encoder,
-                    SkyGroups {
-                        nature: self.nature.shared().1,
-                        clouds: self.clouds.shared().1,
-                    },
-                    &VaultInput {
-                        sky,
-                        clouds: living,
-                        camera: &frame.camera,
-                        origin: frame.origin,
-                        size,
-                        settings: settings.sky,
-                        view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
-                        mirror: LiquidRenderer::mirrors_sky(
-                            main_view_proj,
-                            frame.camera.position,
-                            frame.water,
-                        ),
-                    },
-                );
-                self.mark_pass(gpu, encoder, "nuages (Voûte)");
-            }
-            _ => self.vault.rest(),
-        }
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.sun_tint_passes(encoder, &culled, &plan);
         self.mark_pass(gpu, encoder, "ombres");
@@ -1104,12 +1066,59 @@ impl Renderer3d {
             (size, msaa, settings.culling.depth_first),
             rt_group.is_some(),
         );
+        let groups = (&culled.main[..], culled.occlusion.as_ref());
+        let laid = settings.culling.depth_first
+            && !order.is_empty()
+            && self.depth_prepass(encoder, groups, (msaa, strands));
+        self.mark_pass(gpu, encoder, "profondeur d'abord");
+        // Après la profondeur : le ciel que le décor cache n'est pas calculé.
+        match &frame.sky {
+            Some(sky) if vault => {
+                let living = frame.clouds.filter(|_| sky.living);
+                self.vault.wake(&gpu.device, living.is_some(), msaa);
+                if living.is_some() {
+                    let layouts = [self.nature.shared().0, self.clouds.shared().0];
+                    self.vault.wake_over(&gpu.device, layouts);
+                    if settings.sky.bounces > 0 {
+                        let jobs = (self.vault).wake_bounce(&gpu.device, layouts, self.patient);
+                        self.spare.run(jobs, false);
+                    }
+                }
+                self.vault.prepare(
+                    gpu,
+                    encoder,
+                    SkyGroups {
+                        nature: self.nature.shared().1,
+                        clouds: self.clouds.shared().1,
+                    },
+                    &VaultInput {
+                        sky,
+                        clouds: living,
+                        camera: &frame.camera,
+                        origin: frame.origin,
+                        size,
+                        settings: settings.sky,
+                        view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
+                        mirror: LiquidRenderer::mirrors_sky(
+                            main_view_proj,
+                            frame.camera.position,
+                            frame.water,
+                        ),
+                        depth: (self.post.targets.as_ref())
+                            .filter(|_| laid)
+                            .map(|t| (&t.depth, msaa)),
+                    },
+                );
+                self.mark_pass(gpu, encoder, "nuages (Voûte)");
+            }
+            _ => self.vault.rest(),
+        }
         self.draw_scene(
             (&gpu.device, &mut *encoder),
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             (order.is_empty(), strands, skin == Some(SkinWay::Together)),
-            (msaa, late || has_liquid, settings.culling.depth_first),
+            (msaa, late || has_liquid, laid),
             rt_group.as_ref(),
         );
         self.mark_pass(gpu, encoder, "scène (opaques, ciel, foules)");

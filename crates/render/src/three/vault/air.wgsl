@@ -2,7 +2,8 @@
 // Chaque shader déclare `smooth_edge` et lit la table de l'air à sa façon : `air_size`, `air_part`.
 
 struct Vault {
-    // Matrice de l'image précédente, et position qu'y avait la caméra (w : inutilisé).
+    // Matrice de l'image précédente, et position qu'y avait la caméra. w : 0 si tout le ciel est
+    // calculé ; sinon le décor en cache, et ses rayons se relaient en huit images (1 à 8).
     before_view_proj: mat4x4<f32>,
     before_eye: vec4<f32>,
     // xyz : chemin de la caméra depuis l'image précédente, vu d'un nuage que le vent pousse.

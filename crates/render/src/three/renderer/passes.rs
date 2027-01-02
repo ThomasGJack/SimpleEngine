@@ -586,7 +586,7 @@ impl Renderer3d {
     }
 
     /// Passe principale : ciel, géométrie massive, objets opaques et herbe vers le
-    /// tampon HDR + normales.
+    /// tampon HDR + normales. `depth_first` : `depth_prepass` est passée.
     pub(super) fn draw_scene(
         &self,
         (device, encoder): (&wgpu::Device, &mut wgpu::CommandEncoder),
@@ -596,9 +596,6 @@ impl Renderer3d {
         (msaa, keep, depth_first): (u32, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
     ) {
-        let depth_first = depth_first
-            && !empty
-            && self.depth_prepass(encoder, (groups, indirect), (msaa, strands));
         // Mèches rangées ici, éclairées après les autres objets.
         let strands = strands && depth_first;
         if strands {
