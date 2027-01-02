@@ -200,9 +200,6 @@ fn myriade_light(i: u32) -> MyriadeLight {
 const MYRIADE_MAX_RAYS: u32 = 4u;
 // Part de la lumière ombrée sous laquelle les lampes sans rayon à elles n'en reçoivent pas.
 const MYRIADE_FAINT: f32 = 0.02;
-// Part de la lumière déjà reçue par le pixel sous laquelle l'ombre d'une lampe ne se voit pas : un
-// demi pour cent, à peine plus d'un cran d'un écran à 256 niveaux.
-const UNSEEN: f32 = 0.005;
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 
 // Caméra principale seulement (les captures de sondes gardent les 8 lumières de la phase 20).
@@ -923,7 +920,7 @@ fn varnished(in: VertexOut, cn: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f3
     mirror_shown = coat < 0.25;
     let env = indirect_light(in.world_pos, cn, v, varnish, vec3<f32>(0.0), 0.0, coat_roughness).env;
     let shine = (brdf_eval(varnish, cn, v, l).specular * shadow * scene.light_color.rgb
-        + mapped_point_lights(in.world_pos, cn, v, varnish, false, lit * under / max(coat, 1e-3))) * coat;
+        + mapped_point_lights(in.world_pos, cn, v, varnish, false, vec3<f32>(0.0))) * coat;
     let diffuse = light.diffuse * under;
     let below = (lit + light.env * m.specular_albedo) * under + diffuse + shine;
     if coat < 0.25 {
@@ -996,7 +993,6 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
 // partagent `rays` rayons. Sans TAA : les plus fortes. Avec TAA, qui débruite : les plus fortes
 // aussi, sauf le dernier rayon, qui tire une lampe parmi toutes les autres et parle pour elles.
 // Tirer tous les rayons au sort visait souvent deux fois la même lampe, la plus forte.
-// `lit` : lumière que le pixel reçoit déjà ; les lampes qu'elle noie se passent de rayon.
 struct MyriadeShade {
     // Lumière sûre (sans ombre par rayon, ou lumières visées par les rayons du pixel).
     lit: vec3<f32>,
@@ -1006,7 +1002,7 @@ struct MyriadeShade {
     vis: f32,
 };
 
-fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, lit: vec3<f32>, trace: bool) -> MyriadeShade {
+fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, trace: bool) -> MyriadeShade {
     var out: MyriadeShade;
     out.vis = 1.0;
     let cl = myriade_cluster(frag, p);
@@ -1071,9 +1067,8 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
             }
         }
     }
-    let unseen = UNSEEN * dot(lit + direct, LUMA);
-    if total_w <= unseen {
-        out.lit = direct + shadowed;
+    if total_w <= 0.0 {
+        out.lit = direct;
         return out;
     }
     // Poids de chaque lumière visée dans la visibilité moyenne : sa contribution.
@@ -1081,7 +1076,7 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
     if stochastic {
         // Les plus fortes parlent pour elles, la lumière tirée au sort pour toutes les autres ;
         // le TAA moyenne les tirages d'une image à l'autre.
-        if left_w > max(MYRIADE_FAINT * total_w, unseen) {
+        if left_w > MYRIADE_FAINT * total_w {
             pick_k[sorted] = left_w;
         }
         out.lit = direct;
@@ -1131,13 +1126,13 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
 // Ombres par rayon en demi-résolution horizontale : le pixel de gauche de chaque paire
 // trace, celui de droite reprend sa visibilité par la dérivée fine (même quad), sauf au
 // bord d'un objet où il trace lui-même. Appelé en flot de contrôle uniforme.
-fn myriade_shade(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, lit: vec3<f32>) -> vec3<f32> {
+fn myriade_shade(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let right = (u32(frag.x) & 1u) == 1u;
     let dp = dpdxFine(p);
     let dn = dpdxFine(n);
     let edge = dot(dp, dp) > 0.09 || dot(dn, dn) > 0.04;
     let full = (myriade.grid.w & 8u) != 0u;
-    let r = myriade_direct(frag, p, n, v, m, lit, !right || edge || full);
+    let r = myriade_direct(frag, p, n, v, m, !right || edge || full);
     let dv = dpdxFine(r.vis);
     var vis = r.vis;
     if right && !edge && !full {
@@ -2178,6 +2173,8 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         let shown = mix(0.9, upside, clamp(water.z / max(fog + water.z, 0.01), 0.0, 1.0));
         base = vec4<f32>(mix(base.rgb, vec3<f32>(shown), clamp(veil * 3.0, 0.0, 1.0)), base.a);
     }
+    // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
+    // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
     let myriade_on = myriade_active();
     // Une matière posée sur l'objet remplace celle du modèle : ce n'est plus une feuille.
     let leaf = select(0.0, max(-material.emissive.w, 0.0), DETAIL && in.material_index == 0u);
@@ -2185,9 +2182,22 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     if leaf > 0.0 {
         n = leaf_normal(n, normalize(scene.camera_pos.xyz - in.world_pos));
     }
-    // Sans éclairage : ni soleil ni lampes.
-    let unlit = shading == 5u;
-    let bare = base.rgb;
+    var myriade_light = vec3<f32>(0.0);
+    if myriade_on {
+        let mv = normalize(scene.camera_pos.xyz - in.world_pos);
+        let mm = brdf_view(base.rgb, metallic, roughness, dot(n, mv));
+        myriade_light = myriade_shade(in.clip.xy, in.world_pos, n, mv, mm);
+    }
+    if myriade_on && (myriade.grid.w & 16u) != 0u {
+        return scene_out(myriade_light, 1.0, n, roughness);
+    }
+    if shading == 5u {
+        var flat_color = base.rgb + s.emissive;
+        if styled {
+            flat_color = trait_style(flat_color * 1.5, base.rgb, in.material_index, in.clip.xy, in.local_pos, 1.0) / 1.5;
+        }
+        return scene_out(flat_color * scene.light_color.w, base.a, n, roughness);
+    }
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
     let snow = scene.shadow.y * open * smoothstep(0.55, 0.9, n.y);
     base = vec4<f32>(mix(base.rgb, vec3<f32>(0.92, 0.94, 0.97), snow), base.a);
@@ -2218,7 +2228,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // au-delà, le vernis suit une autre normale.
     var shadow = vec3<f32>(0.0);
     let sunny = cloud_shadow(in.world_pos);
-    if !unlit && sunny > SUNLESS
+    if sunny > SUNLESS
         && (n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) || leaf > 0.0) {
         // Une feuille éclairée par derrière cherche son ombre du côté du soleil.
         let lit_n = select(n, leaf_n * sign(dot(leaf_n, l) + 1e-6), leaf > 0.0);
@@ -2269,32 +2279,16 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     }
     var direct = (diffuse + specular * shadow) * scene.light_color.rgb;
     var sent = PaneLight(vec3<f32>(0.0), vec3<f32>(0.0));
-    if !unlit && sunny > SUNLESS {
+    if sunny > SUNLESS {
         sent = pane_light(in.world_pos, smooth_normal(n), in.clip.xy, footprint);
     }
     if any(sent.kept > vec3<f32>(0.0)) {
         let mirrored = brdf_eval(m, n, v, sent.dir);
         direct += (mirrored.diffuse + mirrored.specular) * sent.kept * scene.light_color.rgb * sunny;
     }
-    if !unlit {
-        direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct);
-    }
-    // Phase 71 : Myriade, après ce que le soleil et les autres lampes apportent, mais avant tout
-    // retour anticipé (les dérivées fines qui partagent les rayons entre pixels voisins demandent
-    // un flot de contrôle uniforme).
+    direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct);
     if myriade_on {
-        let myriade_light = myriade_shade(in.clip.xy, in.world_pos, n, v, m, direct);
         direct += myriade_light;
-        if (myriade.grid.w & 16u) != 0u {
-            return scene_out(myriade_light, 1.0, n, roughness);
-        }
-    }
-    if unlit {
-        var flat_color = bare + s.emissive;
-        if styled {
-            flat_color = trait_style(flat_color * 1.5, bare, in.material_index, in.clip.xy, in.local_pos, 1.0) / 1.5;
-        }
-        return scene_out(flat_color * scene.light_color.w, base.a, n, roughness);
     }
 
     if (lueur.frame.y & 48u) != 0u && (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5 {
@@ -2327,11 +2321,10 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         g.f0 = vec3<f32>(r0);
         g.multi = vec3<f32>(0.0);
         g.diffuse = vec3<f32>(0.0);
-        let mirrored = glass_mirror(in, env, roughness) * fr;
-        var shine = brdf_eval(g, n, v, l).specular * shadow * scene.light_color.rgb;
-        shine += mapped_point_lights(in.world_pos, n, v, g, false, shine + mirrored);
+        let shine = brdf_eval(g, n, v, l).specular * shadow * scene.light_color.rgb
+            + mapped_point_lights(in.world_pos, n, v, g, false, vec3<f32>(0.0));
         let body = (direct + ambient_diffuse) * (1.0 - fr) * s.opacity;
-        let light = shine + mirrored + body + s.emissive;
+        let light = shine + glass_mirror(in, env, roughness) * fr + body + s.emissive;
         let filter_color = sqrt(clamp(base.rgb, vec3<f32>(1e-4), vec3<f32>(1.0)));
         let clearest = max(filter_color.r, max(filter_color.g, filter_color.b));
         let kept = (1.0 - fr) * (1.0 - s.opacity) * clearest;

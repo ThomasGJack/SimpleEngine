@@ -68,6 +68,10 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
     let v = normalize(scene.camera_pos.xyz - in.world_pos);
     let m = brdf_view(base.rgb, metallic, roughness, dot(n, v));
     let clustered = myriade_active();
+    var direct = vec3<f32>(0.0);
+    if clustered {
+        direct = myriade_shade(in.clip.xy, in.world_pos, n, v, m);
+    }
     let l = normalize(-scene.light_dir.xyz);
     let sun = brdf_eval(m, n, v, l);
     // Dos au soleil, `sun` est nul : l'ombre n'est pas cherchée.
@@ -77,11 +81,8 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
             * cloud_shadow(in.world_pos);
     }
     let sunlight = (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
-    var direct = sunlight;
+    direct += sunlight;
     direct += mapped_point_lights(in.world_pos, n, v, m, clustered, direct);
-    if clustered {
-        direct += myriade_shade(in.clip.xy, in.world_pos, n, v, m, direct);
-    }
     let indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement.
     return scene_out_lit(direct + material.emissive.rgb, sunlight, base.a, n, m, indirect, 1.0);

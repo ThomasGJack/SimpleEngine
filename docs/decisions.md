@@ -4499,8 +4499,6 @@ Détails et mesures : `docs/lumiere.md`, « Lampes utiles ».
 | Case trop chargée | Au-delà de 126 lampes, elle renvoie à toutes | Aucune lampe n'est jamais oubliée, donc la lumière moyenne reste juste |
 | Rayons d'ombre tirés au sort | Le premier vise toujours la lampe la plus forte du pixel, le dernier tire parmi les autres | Deux tirages libres visaient 1,3 lampe différente en moyenne. Le grain des ombres est divisé par six pour le même nombre de rayons |
 | Lampes très faibles | Sans rayon si, ensemble, elles donnent moins de 2 % de la lumière du pixel (`MYRIADE_FAINT`) ; elles gardent alors la part d'ombre de la plus forte | Leur ombre ne se voit pas |
-| Lampes noyées par le soleil | Éclairent sans rayon d'ombre sous 0,5 % de la lumière du pixel | À peine plus d'un cran d'écran : l'ombre ne se verrait pas, et ces rayons coûtaient jusqu'à 2,5 ms au parking en plein jour |
-| Panneaux lointains | Calculés comme un point au-delà de dix fois leur taille | 1 % d'écart en moyenne ; le calcul complet du polygone prenait 2,9 ms au parking |
 | Rayons de rebond en haute | Moitié moins au-delà de huit lampes | Chaque rayon trouve sa lampe et lance son ombre : deux coûtaient 5 à 6 % de plus la nuit, un seul coûte 1 à 3 % de moins qu'avant, avec beaucoup moins de taches |
 | Rayons d'ombre en ultra | 2 au lieu de 4 | Avec la règle ci-dessus, deux suffisent |
 

@@ -606,26 +606,6 @@ Trouver une lampe utile, c'est aussi lancer un rayon d'ombre de plus : avec deux
 
 Au marché, l'écart à l'image de référence reste de 0,145 immobile, et passe de 0,145 à 0,146 en mouvement.
 
-### Lampes noyées et panneaux lointains (2 janvier 2027)
-
-Au parking de Dernier Virage, à 10 h du matin, les 76 lampes prenaient la moitié de l'image : 8,9 ms sur 17,6. Couper une à une les parts du calcul dit où va ce temps (RTX 5070 Ti, 1920 × 1080, haute ; les gains se recouvrent et ne s'additionnent pas) :
-
-| Part retirée | Temps gagné |
-|---|---|
-| Forme des panneaux lumineux | 2,88 ms |
-| Ombres par rayons des lampes à carte d'ombre | 2,77 ms |
-| Ombres par rayons des lampes de Myriade | 2,54 ms |
-| Matière | 0,88 ms |
-| Lampes dans le vernis et le verre | 0,59 ms |
-
-Trois corrections, à image égale :
-
-- **Un panneau lointain compte comme un point.** À plus de dix fois sa taille et bien au-dessus de l'horizon de la surface, toute sa surface se voit sous le même angle : la formule exacte du polygone se réduit à celle de son centre, à 1 % près en moyenne. Le reflet suit la même règle une fois ramené au lobe de la matière, donc un métal poli garde le calcul complet (`lamp_quad_factor`, `lamp_area.wgsl`).
-- **Le lobe de la matière est lu une fois par pixel**, au lieu d'une fois par panneau.
-- **Une lampe noyée ne lance plus de rayon d'ombre.** Myriade passe après le soleil et sait ce que le pixel reçoit déjà : sous 0,5 % de cette lumière, à peine plus d'un cran d'écran, l'ombre ne se verrait pas (`UNSEEN`, `pbr.wgsl`). Le vernis et le verre comptent de même la lumière déjà présente.
-
-Contrôle en rendu logiciel : au parking (640 × 360), l'image s'écarte de l'ancienne de 0,01 niveau sur 255 au plus en moyenne, et de 5 au pire pixel. Au marché de nuit et dans la salle des lampes, l'écart à la référence ne bouge pas (0,228 et 0,158 immobile, 0,222 et 0,163 en mouvement).
-
 ### Corps animés au soleil (27 décembre 2026)
 
 Les rayons de l'éclairage « ultra » ne contiennent ni les squelettes, ni les formes, ni les foules. Au moment de poser la lumière sur l'image (`fs_compose` de `raytrace/light.wgsl`), la part du soleil est retirée là où la carte d'ombre des seuls objets animés le cache. Ce retrait se fait après le débruitage : l'ombre n'a ni grain, ni retard.
