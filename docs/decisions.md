@@ -4512,3 +4512,7 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Envois du serveur | Lots remis au fil `se-envoi` ; moins de 16 paquets partent tout de suite | Réveiller un fil coûterait plus que quelques envois. |
 | `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
 | Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
+
+## Budget de mémoire vidéo dépassé (2 janvier 2027)
+
+Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande : un objet absent est pire qu'un dépassement, que le pilote absorbe.

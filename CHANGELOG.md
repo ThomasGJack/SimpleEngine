@@ -278,6 +278,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
 - **« Arrêter » et « Pause » ne bougent plus au lancement du jeu.** Le bouton « Jouer » garde la même largeur pendant la partie : on n'appuie plus sur « Pause » en visant « Arrêter ».
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
 - **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
