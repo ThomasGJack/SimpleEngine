@@ -1,0 +1,296 @@
+{
+ "piste": "cartes-sans-rayons-lac",
+ "titre": "Cartes sans rayons : temps de chaque passe (lac avec ses modèles)",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "lac-moyen": {
+   "carte graphique (ms)": {
+    "mediane": 13.32,
+    "min": 13.32,
+    "max": 13.32,
+    "passages": 1
+   },
+   "processeur (ms)": {
+    "mediane": 3.15,
+    "min": 3.15,
+    "max": 3.15,
+    "passages": 1
+   },
+   "scène (ms)": {
+    "mediane": 4.981,
+    "min": 4.981,
+    "max": 4.981,
+    "passages": 1
+   },
+   "Lueur (ms)": {
+    "mediane": 0.9704999999999999,
+    "min": 0.9704999999999999,
+    "max": 0.9704999999999999,
+    "passages": 1
+   },
+   "sonde de reflets (ms)": {
+    "mediane": 0.36,
+    "min": 0.36,
+    "max": 0.36,
+    "passages": 1
+   },
+   "sondes GI (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "ombres (ms)": {
+    "mediane": 1.241,
+    "min": 1.241,
+    "max": 1.241,
+    "passages": 1
+   },
+   "nuages (ms)": {
+    "mediane": 3.129,
+    "min": 3.129,
+    "max": 3.129,
+    "passages": 1
+   },
+   "éclairage écran (ms)": {
+    "mediane": 0.118,
+    "min": 0.118,
+    "max": 0.118,
+    "passages": 1
+   },
+   "exposition et bloom (ms)": {
+    "mediane": 0.066,
+    "min": 0.066,
+    "max": 0.066,
+    "passages": 1
+   },
+   "composition (ms)": {
+    "mediane": 0.083,
+    "min": 0.083,
+    "max": 0.083,
+    "passages": 1
+   },
+   "brouillard (ms)": {
+    "mediane": 0.123,
+    "min": 0.123,
+    "max": 0.123,
+    "passages": 1
+   },
+   "passe tardive (ms)": {
+    "mediane": 0.029,
+    "min": 0.029,
+    "max": 0.029,
+    "passages": 1
+   },
+   "Maille (ms)": {
+    "mediane": 0.001,
+    "min": 0.001,
+    "max": 0.001,
+    "passages": 1
+   },
+   "ombre des nuages (ms)": {
+    "mediane": 0.028,
+    "min": 0.028,
+    "max": 0.028,
+    "passages": 1
+   }
+  },
+  "lac-bas": {
+   "carte graphique (ms)": {
+    "mediane": 7.64,
+    "min": 7.64,
+    "max": 7.64,
+    "passages": 1
+   },
+   "processeur (ms)": {
+    "mediane": 2.25,
+    "min": 2.25,
+    "max": 2.25,
+    "passages": 1
+   },
+   "scène (ms)": {
+    "mediane": 3.66,
+    "min": 3.66,
+    "max": 3.66,
+    "passages": 1
+   },
+   "Lueur (ms)": {
+    "mediane": 0.001,
+    "min": 0.001,
+    "max": 0.001,
+    "passages": 1
+   },
+   "sonde de reflets (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "sondes GI (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "ombres (ms)": {
+    "mediane": 0.445,
+    "min": 0.445,
+    "max": 0.445,
+    "passages": 1
+   },
+   "nuages (ms)": {
+    "mediane": 2.127,
+    "min": 2.127,
+    "max": 2.127,
+    "passages": 1
+   },
+   "exposition et bloom (ms)": {
+    "mediane": 0.059,
+    "min": 0.059,
+    "max": 0.059,
+    "passages": 1
+   },
+   "composition (ms)": {
+    "mediane": 0.051,
+    "min": 0.051,
+    "max": 0.051,
+    "passages": 1
+   },
+   "brouillard (ms)": {
+    "mediane": 0.111,
+    "min": 0.111,
+    "max": 0.111,
+    "passages": 1
+   },
+   "passe tardive (ms)": {
+    "mediane": 0.02,
+    "min": 0.02,
+    "max": 0.02,
+    "passages": 1
+   },
+   "Maille (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "ombre des nuages (ms)": {
+    "mediane": 0.024,
+    "min": 0.024,
+    "max": 0.024,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "lac-bas",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.64,
+    "processeur (ms)": 2.27,
+    "scène (ms)": 3.67,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.444,
+    "nuages (ms)": 2.12,
+    "exposition et bloom (ms)": 0.059,
+    "composition (ms)": 0.051,
+    "brouillard (ms)": 0.111,
+    "passe tardive (ms)": 0.018,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024
+   },
+   "secondes": 26.8
+  },
+  {
+   "mesure": "lac-moyen",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 13.37,
+    "processeur (ms)": 3.14,
+    "scène (ms)": 5.023,
+    "Lueur (ms)": 0.9835,
+    "sonde de reflets (ms)": 0.352,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 1.228,
+    "nuages (ms)": 3.138,
+    "éclairage écran (ms)": 0.118,
+    "exposition et bloom (ms)": 0.063,
+    "composition (ms)": 0.089,
+    "brouillard (ms)": 0.118,
+    "passe tardive (ms)": 0.035,
+    "Maille (ms)": 0.001,
+    "ombre des nuages (ms)": 0.027
+   },
+   "secondes": 27.8
+  },
+  {
+   "mesure": "lac-moyen",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 13.32,
+    "processeur (ms)": 3.15,
+    "scène (ms)": 4.981,
+    "Lueur (ms)": 0.9704999999999999,
+    "sonde de reflets (ms)": 0.36,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 1.241,
+    "nuages (ms)": 3.129,
+    "éclairage écran (ms)": 0.118,
+    "exposition et bloom (ms)": 0.066,
+    "composition (ms)": 0.083,
+    "brouillard (ms)": 0.123,
+    "passe tardive (ms)": 0.029,
+    "Maille (ms)": 0.001,
+    "ombre des nuages (ms)": 0.028
+   },
+   "secondes": 28.3
+  },
+  {
+   "mesure": "lac-bas",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.64,
+    "processeur (ms)": 2.25,
+    "scène (ms)": 3.66,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.445,
+    "nuages (ms)": 2.127,
+    "exposition et bloom (ms)": 0.059,
+    "composition (ms)": 0.051,
+    "brouillard (ms)": 0.111,
+    "passe tardive (ms)": 0.02,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024
+   },
+   "secondes": 25.2
+  }
+ ]
+}
