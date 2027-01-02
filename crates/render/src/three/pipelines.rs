@@ -26,12 +26,23 @@ pub fn limit_shader_threads(count: usize) {
     native::PLACES.limit(count);
 }
 
+/// Pipelines du moteur 3D créés depuis le lancement, tous fils confondus.
+static ALL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Programmes graphiques compilés par le moteur 3D depuis le lancement, y compris ceux préparés
+/// à côté du jeu, que le profil d'une image ne voit pas.
+#[must_use]
+pub fn pipelines_compiled() -> u32 {
+    ALL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn timed<T>(create: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     #[cfg(not(target_arch = "wasm32"))]
     let _place = native::PLACES.take();
     let out = create();
     let ms = start.elapsed().as_secs_f32() * 1000.0;
+    ALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     CREATED.with(|c| {
         let (count, total) = c.get();
         c.set((count + 1, total + ms));
@@ -130,6 +141,7 @@ pub(crate) fn on_few_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(native::spare_cores())
         .thread_name(|_| "shaders".to_owned())
+        .start_handler(|_| se_threads::background())
         .build();
     match pool {
         Ok(pool) => pool.install(work),
@@ -400,7 +412,10 @@ mod native {
                 // Sans fil disponible, chaque pipeline attendra sa première utilisation.
                 if let Ok(thread) = std::thread::Builder::new()
                     .name("shaders".to_owned())
-                    .spawn(move || hired.work(&stop))
+                    .spawn(move || {
+                        se_threads::background();
+                        hired.work(&stop);
+                    })
                 {
                     self.threads.push(thread);
                 }

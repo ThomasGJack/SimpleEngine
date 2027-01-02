@@ -14,7 +14,6 @@ use super::Viewer;
 use crate::fx;
 use crate::icons::Icon;
 use crate::orbit::{Orbit, Side, on_plane};
-use crate::state::PlayMode;
 use crate::theme::{self, color};
 
 /// Durée d'un cadrage, en secondes.
@@ -175,7 +174,7 @@ impl Viewer<'_> {
     /// d'objet. Rend vrai si la souris est à la vue.
     pub(super) fn begin_travel(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) -> bool {
         let solid = self.viewport.is_3d;
-        let playing = self.state.mode() == PlayMode::Playing;
+        let playing = self.state.playing_in_scene();
         self.ui_state.travel.read_keys(ui);
         if solid && playing {
             self.ui_state.travel.gesture = None;
@@ -336,7 +335,7 @@ impl Viewer<'_> {
     /// Applique les gestes, la molette et le clavier à la vue 2D.
     pub(super) fn travel_2d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
         // La molette va au jeu en lecture, s'il s'en sert (phase 131).
-        let playing = self.state.mode() == PlayMode::Playing;
+        let playing = self.state.playing_in_scene();
         let wheel_to_game = playing && self.state.game_io.uses_wheel();
         let wheel = Wheel::read(ui);
         if response.hovered()
@@ -480,7 +479,7 @@ impl Viewer<'_> {
         let solid = self.viewport.is_3d;
         let needed = if solid { 330.0 } else { 250.0 };
         let side = ui.spacing().interact_size.y + 6.0;
-        if self.state.mode() == PlayMode::Playing {
+        if self.state.playing_in_scene() {
             // La souris est au jeu, ou la vue trop petite : reste le raccourci.
             let small = rect.width() < 260.0 || rect.height() < 160.0;
             if !small && !self.ui_state.game_mouse.captured() {

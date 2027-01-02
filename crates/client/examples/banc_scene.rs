@@ -976,7 +976,7 @@ impl Live {
 
     /// Un tour de la boucle du jeu : la logique due, les images montrées pendant ce temps, puis
     /// l'image de ce tour. Même suite que `advance_game` et `draw_window` du client.
-    fn turn(&mut self, renderer: &mut WindowRenderer) -> Result<()> {
+    fn turn(&mut self, renderer: &mut Option<WindowRenderer>) -> Result<()> {
         let now = Instant::now();
         // Comme la fenêtre du jeu : une image très longue ne déclenche pas de rattrapage énorme.
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
@@ -993,6 +993,7 @@ impl Live {
                 if !self.clock.lag().is_zero()
                     && shown.at < goal
                     && let Picture::Scene3d(frame) = &mut shown.picture
+                    && let Some(renderer) = renderer.as_mut()
                 {
                     let Engine {
                         world, registry, ..
@@ -1001,33 +1002,41 @@ impl Live {
                     shown.goal = Some(goal);
                 }
                 let extraction = started.elapsed();
-                let (clock, mut last) = (self.clock, self.last_drawn);
-                let mut parts = Vec::new();
+                let (clock, last) = (self.clock, self.last_drawn);
                 let engine = &mut self.engine;
-                let mut refused = 0;
-                let (ended, images) = run_beside(
+                // Le moteur de rendu est prêté à l'autre fil, comme dans le client.
+                let Some(own) = renderer.take() else {
+                    return Ok(());
+                };
+                let beside = run_beside(
                     last + self.gap,
                     self.gap,
+                    (own, shown, last, Vec::new(), 0),
                     || {
                         engine.advance(elapsed);
                         Instant::now()
                     },
-                    |at| {
+                    move |(renderer, shown, last, parts, refused), at| {
                         let to = clock.shown(after, at.duration_since(now), step, 1.0);
-                        let dt = at.duration_since(last).as_secs_f32();
+                        let dt = at.duration_since(*last).as_secs_f32();
                         let drawn = matches!(
                             shown.draw(renderer, None, to, dt),
                             Ok(FrameStatus::Presented)
                         );
                         if drawn {
-                            last = at;
+                            *last = at;
                             parts.push((parts_of(renderer, at), Note::new(renderer)));
                         } else {
-                            refused += 1;
+                            *refused += 1;
                         }
                         drawn
                     },
                 );
+                let (ended, images) = (beside.result, beside.shown);
+                let Some((own, shown, last, parts, refused)) = beside.state else {
+                    return Ok(());
+                };
+                *renderer = Some(own);
                 let ms = |d: Duration| d.as_secs_f64() * 1e3;
                 let since = images.last().copied().unwrap_or(started + extraction);
                 lead = Lead {
@@ -1059,6 +1068,9 @@ impl Live {
         if let Some(spent) = ticked {
             self.clock.ticked(spent, step);
         }
+        let Some(renderer) = renderer.as_mut() else {
+            return Ok(());
+        };
         let tick = self.engine.tick_count() as f64;
         let position = tick - 1.0 + f64::from(self.engine.alpha());
         let at = self.clock.shown(position, now.elapsed(), step, 1.0);
@@ -1271,9 +1283,9 @@ impl Surge {
 
     /// Une image ; `false` quand tout est joué.
     fn step(&mut self) -> Result<bool> {
-        let Some(renderer) = &mut self.renderer else {
+        if self.renderer.is_none() {
             return Ok(true);
-        };
+        }
         let all = SYSTEMS.map(|(_, n)| n);
         let length = Duration::from_secs(self.options.seconds.into());
         let live = match &mut self.live {
@@ -1289,7 +1301,10 @@ impl Surge {
                 (self.live).insert(Live::new(&self.options, &all, self.budget, self.gap)?)
             }
         };
-        live.turn(renderer)?;
+        live.turn(&mut self.renderer)?;
+        let Some(renderer) = &mut self.renderer else {
+            bail!("moteur de rendu perdu");
+        };
         if let (Some(profile), Stage::Before(since)) = (&mut self.profile, &self.stage) {
             if since.elapsed() >= length {
                 let errors = renderer.gpu().health.report().validation_errors;
