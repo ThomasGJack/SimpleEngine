@@ -39,6 +39,8 @@ pub mod ktx2;
 mod mirror;
 mod offscreen;
 pub mod optics;
+#[cfg(not(target_arch = "wasm32"))]
+mod paced;
 mod perf_overlay;
 mod prepared;
 mod screenshot;
@@ -49,7 +51,7 @@ mod three;
 mod window;
 
 pub use app_icon::with_app_icon;
-pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
+pub use cadence::{CadenceSummary, CreatedFrames, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
 pub use compare::{
@@ -101,15 +103,15 @@ pub use three::{
     EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel,
     FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, Folds,
     FoliageParams, Frame3d, Gi, GrassMap, GrassPatch, HAIR_BONES, HEAT_POINTS, HairModel, HeatLook,
-    Heavens, Interpolation, KTX2_MIME, LINK_PITCH, LiquidKinds, LiquidLook, LivingLook, LodChain,
-    LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS, MAX_MORPH_TARGETS,
-    MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS,
-    MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps, MaterialOverride,
-    MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelMemory, ModelPrep, MoonLook,
-    MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, Nature, NatureRenderer, NodeData, NprStyle,
-    OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, PartDetail, PartView, ParticleParams,
-    ParticleSystem, PlanetBelow, PlanetPoint, PointLight, PostSettings, ProbeGrid, Quality,
-    ROPE_LAY, RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Relief,
+    Heavens, InstanceList, Interpolation, KTX2_MIME, LINK_PITCH, LiquidKinds, LiquidLook,
+    LivingLook, LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS,
+    MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS,
+    MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps,
+    MaterialOverride, MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelMemory, ModelPrep,
+    MoonLook, MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, Nature, NatureRenderer, NodeData,
+    NprStyle, OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, PartDetail, PartView,
+    ParticleParams, ParticleSystem, PlanetBelow, PlanetPoint, PointLight, PostSettings, ProbeGrid,
+    Quality, ROPE_LAY, RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Relief,
     Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, SeaView, ShaderId, ShadingModel,
     ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr,
     StereoEye, StyleMode, StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind,
@@ -151,8 +153,8 @@ pub use three::{
     SkyRender, StratusLayer, WATER_TILE, WetWheel, WiperArm,
 };
 pub use three::{
-    DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,
-    VitrailStats, reference_key,
+    DynamicResolution, PathTraceSettings, ReferenceStats, Unchanged, UpscaleMode, Upscaler,
+    Upscaling, VitrailStats, reference_key,
 };
 pub use three::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use three::{

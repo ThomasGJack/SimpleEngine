@@ -70,7 +70,7 @@ impl Limb {
     pub(crate) fn reach(&self, target: Vec3) -> (Quat, f32) {
         let (upper, lower) = (self.leg.upper, self.leg.lower);
         let least = (upper - lower).abs() * 1.02 + 1e-4;
-        let far = target.length().clamp(least, (upper + lower) * 0.998);
+        let far = target.length().min((upper + lower) * 0.998).max(least);
         let (alpha, bend) = triangle(upper, lower, far);
         let turn = Quat::from_rotation_arc(self.down, target.normalize_or(self.down));
         (
@@ -511,6 +511,8 @@ fn muscle(
 ) -> rp::GenericJoint {
     let stiffness = torque / FULL_EFFORT;
     let damping = stiffness * DAMPING * (scale / 9.81).sqrt();
+    // Les cerveaux ont appris avec le solveur de Rapier.
+    joint = joint.staged();
     for axis in axes {
         joint = joint
             .motor_model(*axis, rp::MotorModel::ForceBased)

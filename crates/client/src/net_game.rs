@@ -3191,7 +3191,10 @@ impl NetApp {
         let lag = self.clock.lag();
         let position = match &mut self.shown {
             Some(shown) if !lag.is_zero() => {
-                shown.advance(picture, overlay, self.drawn_at, goal);
+                let old = shown.advance(picture, overlay, self.drawn_at, goal);
+                if let Picture::Scene3d(old) = old {
+                    old.recycle(&mut self.models);
+                }
                 if at < self.last_drawn + self.pacing.interval(self.refresh) {
                     // Le fil de rendu s'en charge à l'heure de l'image suivante.
                     self.pacing.refresh(
@@ -3247,8 +3250,9 @@ impl NetApp {
         let window = since.elapsed();
         if window >= FPS_EVERY {
             println!(
-                "{:.1} FPS — tick {} — {}",
+                "{:.1} FPS{} — tick {} — {}",
                 f64::from(*images) / window.as_secs_f64(),
+                (self.pacing).created_note(f64::from(*images) / window.as_secs_f64()),
                 self.session.engine.tick_count(),
                 self.session.status()
             );
@@ -3496,6 +3500,13 @@ impl ApplicationHandler for NetApp {
                 } else {
                     GameUi::edit_line(&mut self.session.engine.world, &edit);
                 }
+            }
+            // Voir la fenêtre du jeu en solo : les gestes faits pendant l'attente de l'écran
+            // comptent dans l'image.
+            if crate::game_io::live_look()
+                && let Some(renderer) = &mut self.renderer
+            {
+                renderer.wait_surface();
             }
             window.request_redraw();
         }

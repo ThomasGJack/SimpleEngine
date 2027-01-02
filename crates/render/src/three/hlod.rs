@@ -4,10 +4,11 @@
 //! une petite palette (une texture d'un texel par objet) : le shader PBR ordinaire suffit.
 //!
 //! Un carré n'est fusionné qu'une fois son contenu stable quelques images (signature
-//! inchangée) ; s'il change (objet déplacé, ajouté, retiré), il repasse en objets séparés
-//! jusqu'à la prochaine fusion.
+//! inchangée). S'il change ensuite, il est **réparé** : les triangles d'un objet parti
+//! s'effacent, un objet arrivé se dessine à part jusqu'à la prochaine fusion. Un changement que
+//! l'on ne sait pas suivre le rend en objets séparés.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use glam::{DVec3, Mat3, Vec3};
@@ -174,6 +175,86 @@ pub(crate) fn instance_hash(i: &ModelInstance) -> u64 {
     h ^ (h >> 33)
 }
 
+/// Sommets d'un objet dans le maillage fusionné : début et nombre.
+pub(crate) type Share = [u32; 2];
+
+/// Ce que contient le maillage fusionné d'un carré, pour le réparer sans le refaire.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Content {
+    /// Objets fusionnés, par place dans la scène : empreinte et sommets ; empreinte `None` : effacé.
+    members: Vec<(u32, Option<u64>, Share)>,
+    erased: usize,
+    /// Objets arrivés depuis, dessinés à part, et leur empreinte.
+    extras: BTreeMap<u32, u64>,
+    /// Sommets à effacer sur la carte graphique.
+    pub wipe: Vec<Share>,
+}
+
+impl Content {
+    /// `members` : place et empreinte de chaque objet fusionné, dans l'ordre de la scène.
+    pub fn new(members: &[(u32, u64)], shares: &[Share]) -> Self {
+        let shares = shares.iter().copied().chain(std::iter::repeat([0, 0]));
+        let members = members.iter().zip(shares);
+        Self {
+            members: members
+                .map(|((k, h), share)| (*k, Some(*h), share))
+                .collect(),
+            ..Self::default()
+        }
+    }
+
+    /// L'objet `k`, d'empreinte `hash`, quitte le carré : ce que le maillage perd d'empreinte.
+    /// `None` : il n'y est pas.
+    pub fn remove(&mut self, k: u32, hash: u64) -> Option<u64> {
+        if self.extras.get(&k) == Some(&hash) {
+            self.extras.remove(&k);
+            return Some(0);
+        }
+        let at = self.members.binary_search_by_key(&k, |m| m.0).ok()?;
+        let member = &mut self.members[at];
+        if member.1 != Some(hash) {
+            return None;
+        }
+        member.1 = None;
+        self.erased += 1;
+        if member.2[1] > 0 {
+            self.wipe.push(member.2);
+        }
+        Some(hash)
+    }
+
+    /// L'objet `k` arrive : il sera dessiné à part.
+    pub fn add(&mut self, k: u32, hash: u64) {
+        self.extras.insert(k, hash);
+    }
+
+    /// Empreinte des objets dessinés à part.
+    pub fn extra_hash(&self) -> u64 {
+        self.extras.values().fold(0, |sum, h| sum.wrapping_add(*h))
+    }
+
+    /// Oublie les objets dessinés à part. Vrai s'il y en avait.
+    pub fn forget_extras(&mut self) -> bool {
+        !std::mem::take(&mut self.extras).is_empty()
+    }
+
+    pub fn extras(&self) -> impl Iterator<Item = u32> {
+        self.extras.keys().copied()
+    }
+
+    /// Une nouvelle fusion vaut la peine : des objets à part, ou un quart du maillage effacé.
+    pub fn worn(&self) -> bool {
+        !self.extras.is_empty() || self.erased * 4 > self.members.len()
+    }
+
+    /// L'objet `k` est dans le maillage.
+    #[cfg(debug_assertions)]
+    pub fn holds(&self, k: u32, hash: u64) -> bool {
+        (self.members.binary_search_by_key(&k, |m| m.0))
+            .is_ok_and(|at| self.members[at].1 == Some(hash))
+    }
+}
+
 /// État d'un carré d'une image à l'autre.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HlodCell {
@@ -183,8 +264,9 @@ pub(crate) struct HlodCell {
     pub stable: u32,
     /// Le contenu a déjà changé depuis l'apparition du carré (objets qui bougent).
     pub changed: bool,
-    /// Modèle fusionné et la signature qu'il représente.
+    /// Modèle fusionné et la signature des objets qu'il représente encore.
     pub built: Option<(u64, ModelId)>,
+    pub content: Content,
     /// Boîte du contenu du carré (monde).
     pub bounds: (Vec3, Vec3),
     /// Distance de la caméra au carré quand il a été fusionné : les objets trop petits à
@@ -196,6 +278,28 @@ pub(crate) struct HlodCell {
 }
 
 impl HlodCell {
+    /// Un objet du carré passe de `old` à `new` (empreintes) : répare sa fusion, s'il en a une.
+    pub fn repair(&mut self, k: u32, old: Option<u64>, new: Option<u64>) {
+        let Some((built, _)) = self.built.as_mut() else {
+            return;
+        };
+        // Un départ inconnu laisse une signature fausse : le carré repasse en objets séparés.
+        if let Some(lost) = old.and_then(|hash| self.content.remove(k, hash)) {
+            *built = built.wrapping_sub(lost);
+        }
+        if let Some(hash) = new {
+            self.content.add(k, hash);
+        }
+    }
+
+    /// Le maillage et les objets à part sont tout le contenu du carré.
+    #[must_use]
+    pub fn whole(&self) -> bool {
+        (self.built).is_some_and(|(built, _)| {
+            built.wrapping_add(self.content.extra_hash()) == self.signature
+        })
+    }
+
     /// La fusion faite à `built_distance` convient-elle encore à `distance` ?
     #[must_use]
     pub fn fits(&self, distance: f32) -> bool {
@@ -280,6 +384,9 @@ impl HlodCache {
                 )
             })
             .collect();
+        for cell in self.cells.values_mut() {
+            cell.content.forget_extras();
+        }
         for merge in &mut self.merges {
             merge.cell = (merge.cell.0 - x, merge.cell.1 - z);
         }
@@ -312,8 +419,11 @@ pub(crate) struct Merge {
     pub distance: f32,
     /// Images écoulées depuis le lancement.
     pub age: u32,
+    /// Un objet du carré a changé depuis : même à contenu égal, leurs places ne sont plus les
+    /// mêmes. Le résultat est jeté.
+    pub stale: bool,
     /// Modèle fusionné, déjà envoyé au GPU par le fil de fusion ; `None` s'il n'y a rien à voir.
-    pub result: BackgroundJob<Option<(ModelData, MergedParts)>>,
+    pub result: BackgroundJob<(Option<(ModelData, MergedParts)>, Content)>,
 }
 
 /// Ce que le fil de fusion prépare d'un carré en plus de sa géométrie.
@@ -348,13 +458,14 @@ const BOX_FACES: [(Vec3, [usize; 4]); 6] = [
 
 /// Fusionne `members` (repère monde) en un modèle placé à `origin` : géométrie des niveaux
 /// les plus simples (ou une boîte pour les petits objets), normales tournées, une couleur
-/// de palette par objet.
+/// de palette par objet. Renvoie aussi les sommets de chaque objet.
 pub(crate) fn merge_cell(
     members: &[ModelInstance],
     source: impl Fn(ModelId) -> Option<Arc<HlodSource>>,
     origin: Vec3,
     sizes: MergeSizes,
-) -> Option<ModelData> {
+) -> (Option<ModelData>, Vec<Share>) {
+    let mut shares = vec![[0, 0]; members.len()];
     let mut sources: HashMap<u32, Option<Arc<HlodSource>>> = HashMap::new();
     let mut vertices: Vec<Vertex3d> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
@@ -405,6 +516,7 @@ pub(crate) fn merge_cell(
         metallic += m;
         roughness += r;
         kept += 1.0;
+        let first = vertices.len() as u32;
         if size < sizes.box_below {
             let (lo, hi) = src.bounds;
             let corners: [Vec3; 8] = std::array::from_fn(|c| {
@@ -429,6 +541,7 @@ pub(crate) fn merge_cell(
                     indices.extend([start, start + 1, start + 2, start, start + 2, start + 3]);
                 }
             }
+            shares[k as usize] = [first, vertices.len() as u32 - first];
             continue;
         }
         for mesh in &src.meshes {
@@ -452,12 +565,15 @@ pub(crate) fn merge_cell(
                 }
             }
         }
+        shares[k as usize] = [first, vertices.len() as u32 - first];
     }
     if indices.is_empty() {
-        return None;
+        return (None, shares);
     }
-    let image = ImageData::from_rgba(PALETTE_WIDTH, rows, palette).ok()?;
-    Some(ModelData {
+    let Ok(image) = ImageData::from_rgba(PALETTE_WIDTH, rows, palette) else {
+        return (None, shares);
+    };
+    let merged = ModelData {
         notes: Vec::new(),
         lods: Vec::new(),
         origin: format!("HLOD ({} objets)", members.len()),
@@ -480,7 +596,8 @@ pub(crate) fn merge_cell(
         }],
         images: vec![image],
         skeleton: super::animation::Skeleton::default(),
-    })
+    };
+    (Some(merged), shares)
 }
 
 /// Couleur moyenne (linéaire) d'un modèle fusionné, pondérée par la surface des triangles :
@@ -566,7 +683,9 @@ mod tests {
             drop_below: 0.0,
             box_below: 0.0,
         };
-        let merged = merge_cell(&[i], |_| source.clone(), Vec3::ZERO, sizes).expect("fusion");
+        let merged = merge_cell(&[i], |_| source.clone(), Vec3::ZERO, sizes)
+            .0
+            .expect("fusion");
         assert_eq!(merged.images[0].rgba()[0], 188);
         assert_eq!(&merged.images[0].rgba()[1..3], &[0, 0]);
     }
@@ -593,7 +712,7 @@ mod tests {
             drop_below: 0.0,
             box_below: 0.0,
         };
-        let merged = merge_cell(
+        let (merged, shares) = merge_cell(
             &[a, b],
             |_| source.clone(),
             Vec3::new(10.0, 0.0, 0.0),
@@ -602,6 +721,8 @@ mod tests {
         let Some(merged) = merged else {
             panic!("fusion vide");
         };
+        let each = cube.meshes[0].vertices.len() as u32;
+        assert_eq!(shares, [[0, each], [each, each]]);
         assert_eq!(merged.triangle_count(), cube.triangle_count() * 2);
         let Some((lo, hi)) = merged.bounds() else {
             panic!("pas de bornes");
@@ -622,9 +743,11 @@ mod tests {
             drop_below: 2.0,
             box_below: 4.0,
         };
-        let Some(small) = merge_cell(&[a, b], |_| source.clone(), Vec3::ZERO, sizes) else {
+        let (Some(small), shares) = merge_cell(&[a, b], |_| source.clone(), Vec3::ZERO, sizes)
+        else {
             panic!("fusion vide");
         };
+        assert_eq!(shares, [[0, 0], [0, 24]]);
         assert_eq!(small.triangle_count(), 12);
         let Some((lo, hi)) = small.bounds() else {
             panic!("pas de bornes");
@@ -633,5 +756,35 @@ mod tests {
             (lo.x - 19.0).abs() < 1e-4 && (hi.x - 21.0).abs() < 1e-4,
             "{lo} {hi}"
         );
+    }
+
+    #[test]
+    fn a_repaired_cell_still_holds_all_its_objects() {
+        let content = Content::new(&[(3, 10), (5, 20), (9, 30)], &[[0, 24], [24, 24], [48, 0]]);
+        let mut cell = HlodCell {
+            signature: 60,
+            built: Some((60, ModelId(7))),
+            content,
+            ..HlodCell::default()
+        };
+        assert!(cell.whole() && !cell.content.worn());
+        // 5 s'en va : ses sommets sont à effacer.
+        cell.signature = 40;
+        assert!(!cell.whole());
+        cell.repair(5, Some(20), None);
+        assert!(cell.whole());
+        assert_eq!(cell.content.wipe, [[24, 24]]);
+        // 12 arrive puis change, et 9, trop petit pour être dans le maillage, s'en va.
+        cell.signature = 10 + 44;
+        cell.repair(12, None, Some(40));
+        cell.repair(12, Some(40), Some(44));
+        cell.repair(9, Some(30), None);
+        assert!(cell.whole() && cell.content.worn());
+        assert_eq!(cell.content.extras().collect::<Vec<_>>(), [12]);
+        assert_eq!(cell.content.wipe.len(), 1);
+        // Un départ inconnu : le carré ne sait plus ce qu'il contient.
+        cell.signature -= 10;
+        cell.repair(4, Some(10), None);
+        assert!(!cell.whole());
     }
 }

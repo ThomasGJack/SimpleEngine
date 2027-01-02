@@ -129,9 +129,40 @@ jobs:
           if-no-files-found: error
           path: target/moteur-navigateur
 
+  # Le serveur de jeu, compilé d'après de vraies parties : tick 6 à 9 % plus court, même simulation.
+  # Sur les machines de GitHub, à côté des autres jobs. S'il échoue, la version part avec le serveur
+  # compilé normalement.
+  serveur-guide:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: windows, os: windows-latest }
+          - { nom: linux, os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - name: Dépendances système
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - name: Compiler, jouer, recompiler
+        shell: bash
+        run: ./scripts/serveur-guide.sh target/serveur-guide
+      - uses: actions/upload-artifact@v4
+        with:
+          name: serveur-guide-${{ matrix.nom }}
+          if-no-files-found: error
+          path: target/serveur-guide
+
   windows:
-    needs: [meta, android, navigateur]
-    if: ${{ !inputs.linux_seulement }}
+    needs: [meta, android, navigateur, serveur-guide]
+    # Sans serveur-guide (échec ou délai dépassé), la version se fait quand même.
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.navigateur.result == 'success' && !inputs.linux_seulement }}
     runs-on: ${{ inputs.runner_windows || vars.SE_RUNNER || 'windows-latest' }}
     # Chez GitHub, 96 minutes sans cache pour la 0.2.2.
     timeout-minutes: 150
@@ -160,6 +191,11 @@ jobs:
         with:
           name: moteur-navigateur
           path: target/moteur-navigateur
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: serveur-guide-windows
+          path: target/serveur-guide
       - name: Installeur Windows
         run: scripts/ci-installeur-windows.sh "${{ needs.meta.outputs.version }}"
       - uses: actions/upload-artifact@v4
@@ -204,7 +240,8 @@ jobs:
           retention-days: 7
 
   linux:
-    needs: [meta, android, navigateur]
+    needs: [meta, android, navigateur, serveur-guide]
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.navigateur.result == 'success' }}
     # Un programme Linux exige au moins la glibc de la machine qui l'a compilé : « latest » le rendait
     # impossible à lancer sur Ubuntu 24.04 et Debian 13.
     runs-on: ubuntu-22.04
@@ -230,6 +267,11 @@ jobs:
         with:
           name: moteur-navigateur
           path: target/moteur-navigateur
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: serveur-guide-linux
+          path: target/serveur-guide
       - name: Installeur Linux
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
       - name: Serveur d'équipe

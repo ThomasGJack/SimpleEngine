@@ -140,7 +140,7 @@ impl Cell {
                     let p = self.mix.state(volume, self.kelvin).pressure;
                     volume *= p / self.around;
                 }
-                self.volume = volume.clamp(1e-9, self.capacity);
+                self.volume = volume.min(self.capacity).max(1e-9);
                 self.state = self.mix.state(self.volume, self.kelvin);
                 self.state.pressure = self.around;
             }

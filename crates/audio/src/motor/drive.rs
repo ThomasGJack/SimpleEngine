@@ -249,7 +249,8 @@ impl EarGearbox {
                 at(self.gear).max(idle)
             }
         }
-        .clamp(idle, redline);
+        .max(idle)
+        .min(redline);
         if self.rpm <= 0.0 {
             self.rpm = idle;
         }

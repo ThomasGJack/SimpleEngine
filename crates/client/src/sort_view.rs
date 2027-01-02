@@ -10,8 +10,8 @@ use std::borrow::Cow;
 use anyhow::Result;
 use glam::{DVec3, Mat3, Mat4, Quat, Vec3};
 use se_render::{
-    Camera3d, Fate, GpuContext, MaterialOverride, ModelData, ModelId, ModelInstance, Mover,
-    PostSettings, Renderer3d, ShadingModel, SortReport,
+    Camera3d, Fate, GpuContext, InstanceList, MaterialOverride, ModelData, ModelId, ModelInstance,
+    Mover, PostSettings, Renderer3d, ShadingModel, SortReport,
 };
 
 /// Couleur (linéaire) des objets hors du champ.
@@ -134,7 +134,7 @@ impl SortView {
         (gpu, three, beam): (&GpuContext, &mut Renderer3d, &mut Option<ModelId>),
         (origin, size): (DVec3, (u32, u32)),
         game: impl FnOnce(&Renderer3d) -> Camera3d,
-        (instances, movers): (&mut Cow<'_, [ModelInstance]>, &mut Vec<Mover>),
+        (instances, movers): (&mut Cow<'_, InstanceList>, &mut Vec<Mover>),
         post: &mut PostSettings,
     ) -> Result<()> {
         let (camera, size) = self.camera(origin, size, || game(three));
@@ -166,7 +166,7 @@ impl SortView {
                 ..ModelInstance::new(beam, beam_between(a, b, side))
             }
         }));
-        *instances = Cow::Owned(shown);
+        *instances = Cow::Owned(shown.into());
         self.report = Some(report);
         self.seen = Some((origin, camera, size));
         Ok(())

@@ -110,6 +110,15 @@ fn write_instances(
     });
 }
 
+/// Objets dans l'ordre de dessin, leurs clés et leurs sphères ; places changées depuis la dernière
+/// image, si on les connaît.
+type Ordered<'a> = (
+    &'a [&'a ModelInstance],
+    &'a [u128],
+    &'a [Sphere],
+    Option<&'a [u32]>,
+);
+
 impl Renderer3d {
     /// Phase 91 — Tamis : trie les instances pour chaque vue, prépare leurs données
     /// (poses, matériaux, blend shapes) une seule fois, et écrit le tampon d'instances :
@@ -118,12 +127,12 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
-        (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
+        (order, keys, spheres, moved): Ordered<'_>,
         (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
         (mut views, occlusion_focal): (Vec<CullView>, Option<f32>),
     ) -> CulledViews {
         let cull = settings.culling.enabled;
-        self.cull_grid.build(spheres);
+        self.cull_grid.follow(spheres, moved);
         let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
         let mut lists: Vec<(Vec<u32>, ViewCounts)> =
             self.cull_grid.query_many(spheres, &queries, cull);

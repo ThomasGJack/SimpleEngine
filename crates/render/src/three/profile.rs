@@ -248,6 +248,41 @@ impl CpuTimer {
     }
 }
 
+/// Temps entre les deux moitiés d'une image coupée pour montrer la précédente.
+pub(crate) const HALF_WAIT_PASS: &str = "attente entre les deux moitiés";
+
+/// Passe dont la fin coupe l'image au plus près de la moitié, parmi `cuts`, celles où l'image peut
+/// être coupée. Rend sa place dans `passes`.
+fn half_pass(passes: &[PassTime], cuts: &[&str]) -> Option<usize> {
+    let work = |p: &PassTime| {
+        if p.name.starts_with("attente") {
+            0.0
+        } else {
+            p.ms
+        }
+    };
+    let half = passes.iter().map(work).sum::<f32>() / 2.0;
+    let mut done = 0.0;
+    (passes.iter().enumerate())
+        .map(|(i, p)| {
+            done += work(p);
+            (i, (done - half).abs())
+        })
+        .filter(|(i, _)| cuts.contains(&passes[*i].name.as_str()))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// `label` est la passe de la moitié, ou une suivante si celle-ci manque à cette image : sans
+/// coupure, la carte resterait sans travail jusqu'à la présentation de l'image d'avant.
+fn cuts_at(passes: &[PassTime], cuts: &[&str], label: &str) -> bool {
+    let at = passes.iter().position(|p| p.name == label);
+    match (at, half_pass(passes, cuts)) {
+        (Some(at), Some(half)) => at >= half,
+        _ => label.starts_with("scène"),
+    }
+}
+
 /// État du tampon de relecture.
 const FREE: u8 = 0;
 const COPIED: u8 = 1;
@@ -335,6 +370,8 @@ pub(crate) struct GpuTimer {
     period_ns: f32,
     /// Marques écrites dans l'image en cours d'enregistrement.
     marks: Vec<&'static str>,
+    /// Passes à la fin desquelles l'image peut être coupée en deux.
+    cuts: Vec<&'static str>,
     /// Dernier résultat lu.
     pub last: Vec<PassTime>,
     pub last_total: f32,
@@ -357,6 +394,7 @@ impl GpuTimer {
             current: 0,
             period_ns: queue.get_timestamp_period(),
             marks: Vec::new(),
+            cuts: Vec::new(),
             last: Vec::new(),
             last_total: 0.0,
             image: 0,
@@ -469,6 +507,24 @@ impl GpuTimer {
         self.marks.push(label);
     }
 
+    /// L'image peut être coupée en deux à la fin de la passe `label`. `true` si c'est le moment, au
+    /// plus près de la moitié du travail d'après la dernière image mesurée. Sans horodatage : la
+    /// scène, presque toujours au milieu.
+    pub fn is_half(&mut self, label: &'static str) -> bool {
+        if !self.cuts.contains(&label) {
+            self.cuts.push(label);
+        }
+        cuts_at(&self.last, &self.cuts, label)
+    }
+
+    /// Travail jusqu'à la fin de la passe `label`, à la dernière image mesurée (ms).
+    pub fn until(&self, label: &str) -> f32 {
+        let end = self.last.iter().position(|p| p.name == label);
+        let passes = &self.last[..end.map_or(0, |i| i + 1)];
+        let work = passes.iter().filter(|p| !p.name.starts_with("attente"));
+        work.map(|p| p.ms).sum()
+    }
+
     /// Fin d'une image : copie les horodatages vers le tampon de relecture.
     pub fn end_frame(&mut self, encoder: &mut wgpu::CommandEncoder) {
         if !self.recording || self.marks.len() < 2 {
@@ -493,5 +549,38 @@ impl GpuTimer {
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
         }
         self.read_mapped();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cut_is_near_half_and_never_missed() {
+        let passes = |list: &[(&str, f32)]| -> Vec<PassTime> {
+            let pass = |&(name, ms): &(&str, f32)| PassTime {
+                name: name.to_owned(),
+                ms,
+            };
+            list.iter().map(pass).collect()
+        };
+        let cuts = ["ciel", "scène", "post"];
+        let heavy_water = passes(&[
+            ("ciel", 4.0),
+            ("scène", 5.0),
+            (HALF_WAIT_PASS, 30.0),
+            ("eau", 4.0),
+            ("rayons", 9.0),
+            ("post", 1.0),
+        ]);
+        // La moitié (11,5 ms) tombe après l'eau, où l'image ne peut pas être coupée.
+        assert!(!cuts_at(&heavy_water, &cuts, "ciel"));
+        assert!(cuts_at(&heavy_water, &cuts, "scène"));
+        // La scène manque à cette image : la coupure se fait à la passe suivante.
+        assert!(cuts_at(&heavy_water, &cuts, "post"));
+        // Rien de mesuré, ou passe inconnue : la scène.
+        assert!(cuts_at(&[], &cuts, "scène (opaques)"));
+        assert!(!cuts_at(&heavy_water, &cuts, "ombres"));
     }
 }

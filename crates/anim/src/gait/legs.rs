@@ -146,7 +146,9 @@ impl Walker {
         let (a, b) = (make(a), make(b));
         let pelvis = skeleton.nodes.get(a.chain[0])?.parent?;
         let leg = (a.hip.y + b.hip.y) * 0.5;
-        if leg < 0.05 {
+        // Cuisse ou tibia écrasé (modèle abîmé, os confondus) : aucun genou à plier.
+        let bends = |l: &Leg| l.bones.iter().all(|b| b.is_finite() && *b > 0.02 * leg);
+        if !(leg >= 0.05 && leg.is_finite() && bends(&a) && bends(&b)) {
             return None;
         }
         let torso = skeleton

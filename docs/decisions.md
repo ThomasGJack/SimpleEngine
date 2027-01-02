@@ -3809,7 +3809,8 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
-| Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte presque deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
+| Muscles des personnages et des créatures | Leurs articulations sont marquées `staged` : leur groupe reste au solveur de Rapier, même si la scène impose le solveur maison | Ils sont réglés avec lui. Vitesses, forces et déformations des chutes de référence sont alors identiques au chiffre près, et cinq fois moins chères qu'avec le système direct |
 | Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
 | Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
 | Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
@@ -3828,7 +3829,21 @@ Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a355
 
 La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
 
-**Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
+Comparé le 2 janvier 2027 sur le PC fixe (`banc_solveurs`, médiane de trois passages, temps moyen d'un tick ; médiane pour les foules) :
+
+| Scène | Rapier | Maison | Auto |
+|---|---|---|---|
+| 20 000 corps dont 5 000 actifs en cinquante bacs | 10,4 ms | 5,4 ms | 5,6 ms |
+| 800 corps actifs | 2,5 ms | 2,2 ms | 2,5 ms (Rapier) |
+| 1 000 caisses en un tas | 0,83 ms | 1,25 ms | 0,81 ms (Rapier) |
+| 4 000 caisses en un tas | 1,69 ms | 3,93 ms | 1,52 ms (Rapier) |
+| Vingt chaînes de trente maillons | 3,44 ms | 4,47 ms | 3,44 ms (Rapier) |
+
+Un immeuble qui s'effondre reste à Rapier. Un seul effondrement ne mesure rien : d'un départ à l'autre, son coût varie de 18 % en moins à 11 % en plus. Le PC fixe donnait ainsi 7 % de perte dans une scène et 12 % de gain dans une autre. Sur vingt-quatre départs (quatre cœurs d'un serveur partagé), le tick moyen passe de 11,16 à 10,90 ms avec Rapier et les huit coins par face, un écart dans le bruit (2,0 %, à 1,4 % près). Au début, le choix automatique comptait les voisinages au lieu des corps et s'allumait quelques ticks dans les éclats emmêlés, pour 1,9 % de trop (à 0,7 % près) : il ne compte plus que les corps éveillés.
+
+Dans une foule, les contacts ne se recherchent qu'une fois par tick. Le banc de référence passe à cette cadence aux mêmes seuils ; le solveur maison y perd 0,005 % de l'énergie d'un pendule en dix battements, contre 3,6 % avec Rapier.
+
+**Limites.** Les muscles des personnages sont réglés avec Rapier et y restent : avec le solveur maison, une perte de tonus tombait plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3). Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
 
 Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
 
@@ -4473,6 +4488,61 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Cordes en tas et câbles cassés (2 janvier 2027)
+
+Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le jeu dès qu'une corde tombait en tas ou qu'un câble de grue cassait.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Travail d'un sous-pas | Borné à un million de produits de blocs ; au-delà, trois passages par pas et plus aucun pas refait | Un tas n'a pas d'équilibre à trouver. La borne est comptée, pas chronométrée : même résultat sur toutes les machines. |
+| Contacts d'un tas | Au-delà de 800, un seul par couple de bouts de corde de quatre rayons, six au plus autour d'un brin | Il n'y a pas la place pour plus. Les nœuds restent sous ce nombre et ne changent pas. |
+| Tas posé | S'endort quand son milieu n'a pas bougé de 5 cm en 1,5 s, même si des brins s'agitent encore | L'agitation vient du calcul, pas du mouvement. Une vraie secousse le réveille. |
+| Corde trop étirée | Casse d'après la place de ses points, au double de l'allongement de rupture | Un pas loin de l'équilibre ne dit pas la vraie tension, et la rupture attendait un pas juste qui ne venait jamais. |
+| Corde incassable trop étirée | Tire trois fois le poids de son objet, pas plus | Sa raideur entière lançait l'objet à des centaines de mètres par seconde. |
+| Vitesse donnée par une corde | 150 m/s au plus | Au-dessus de ce que fouette un câble d'acier qui casse. |
+| Corde qui tombe de bout | Coupée juste au-dessus du sol ; le point neuf part de côté aussi vite qu'elle descend, en tournant | Un brin ne résiste pas à la compression : il se repliait sur lui-même. C'est ainsi qu'une vraie corde se love. |
+| Brin posé au sol plus court que sa longueur | Il pousse ses bouts de l'effort d'Euler, `π²·EI/L²` | C'est une tige qui a flambé entre deux points. Sans cet effort, la corde posée perdait la moitié de sa longueur. Limité aux brins posés sur un appui : partout, il faisait glisser une corde pendue sur une autre. |
+| Nombre impossible dans un composant | Il est borné là où il sert, sans changer la scène | Un système qui panique reste arrêté pour tout le jeu : un seul objet mal réglé touchait tous les autres. L'essai `reglages_absurdes` remplace chaque nombre de chaque composant et le surveille. |
+| Eau sur une case de liquide | La pluie et les sources s'arrêtent à 256 m d'épaisseur | La hauteur est un entier : au-delà, les cases voisines pouvaient le faire déborder. Un lac rempli à la main garde sa profondeur. |
+| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. Une cordelette de 12 mm écrasée en boule peut encore casser. |
+| Corde posée dans le sol | Remonte à 0,5 m/s | Elle en jaillissait à 30 m/s. |
+| Sol sec et plat au bord de la mer | Une vague s'y éteint en 4 m, contre 200 m sur une plage en pente, et le sol boit les trois derniers centimètres | Rien ne fait redescendre l'eau : elle s'étale. Sans cela, un film couvrait toute une île posée au niveau de la mer. |
+
+## Rémanence : ne recalculer que ce qui a changé (1er janvier 2027)
+
+Le rendu relisait, triait et comparait tous les objets à chaque image, même immobiles. Il garde maintenant ce qu'il en a déduit.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Liste des objets | `InstanceList` remplace `Vec<ModelInstance>` et note chaque place écrite. **Toute écriture passe par elle** ; un lecteur compare seulement les places notées depuis sa dernière lecture (`Unchanged`) | Comparer 200 000 objets coûte autant que les relire. Sans `Unchanged`, le rendu relit tout, comme avant. |
+| Preuve | En debug, chaque image est refaite en entier et comparée (`Steady::verify`) ; `tests/remanence.rs` compare deux rendus au pixel près sur une suite de changements | Un oubli de mise à jour se verrait par un objet figé, rare et difficile à reproduire. |
+| Objets remuants | Un objet qui a bougé depuis moins de 600 images reste hors du carré fusionné de son quartier | Avant, il défaisait le carré à chaque image : tout le quartier était redessiné objet par objet. Conséquence acceptée : au loin, le décor autour d'un objet mobile est la version fusionnée, celle qu'on voit quand rien ne bouge. |
+| Carré réparé | Un objet qui quitte un carré fusionné y est effacé (ses sommets ramenés en un point), un objet qui arrive est dessiné à part ; nouvelle fusion au calme, ou quand un quart du maillage est effacé | Défaire le carré coûtait une cinquantaine d'images lentes quand 500 objets démarraient ensemble. Le contenu est suivi par empreinte : un changement inconnu défait le carré comme avant. `tests/remanence.rs` compare un carré réparé à un carré neuf. |
+| Objet supprimé ou créé | Une suppression laisse une place vide (`ModelInstance::ABSENT`), une création reprend la sienne ; la liste est refaite quand il y a trop de places vides | Décaler la liste obligeait à tout relire. L'ordre de dessin ne change pas. |
+| Images intermédiaires | La copie rendue au tick suivant est rattrapée (`InstanceList::follow`) au lieu d'être recopiée ; seules les entités qui ont changé de place passent par une table (`Origins`) | La copie de 200 000 objets coûtait plus que leur lecture. |
+
+Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages valides, avant la réparation des carrés) :
+
+| Temps par image | Avant | Après |
+|---|---|---|
+| Ville de 200 000 objets, 500 en mouvement | 64,4 ms | 8,9 ms |
+| Même ville, rien ne bouge | 11,0 ms | 7,7 ms |
+| Ville RP, midi | 25,4 ms | 21,5 ms |
+| Course (temps de la carte graphique) | 9,3 ms | inchangé |
+
+Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
+
+Ce que la réparation des carrés ajoute, quand 500 objets démarrent ensemble dans la même ville (même PC, médiane de 3 passages) :
+
+| Mesure | Carrés défaits | Carrés réparés |
+|---|---|---|
+| Image médiane | 8,8 ms | 8,8 ms |
+| 99ᵉ centile | 56,8 ms | 10,6 ms |
+| Pire image | 69,4 ms | 22,0 ms |
+| Images lentes | 51 | 1 |
+
+L'image finale est la même à 3 niveaux sur 255 près, sur 0,06 % des pixels. La ville RP ne change pas (21,3 ms, pire image vers 37 ms) : ses à-coups viennent d'ailleurs.
+
 ## Boîte noire (phase 228) — 2027-01-01
 
 | Sujet | Décision | Raison |
@@ -4525,7 +4595,7 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Ordre des triangles | Essayé, puis retiré | 38 à 42 % de sommets calculés en moins, mais aucun gain net sur la RTX 5070 Ti : de 1,3 % plus lent à 0,4 % plus rapide selon la scène. |
 | Route refaite à l'ouverture d'une course | L'ancienne reste sur le disque tant qu'une scène ou un objet prêt à poser la demande | L'effacer avant l'enregistrement laissait le jeu sans route si la personne fermait sans enregistrer. |
 | Captures et tests | Attendent tout, sans compression | Une même scène donne la même image d'une machine à l'autre. |
-| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti). Un jeu le faisait déjà derrière son écran d'attente. |
+| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti), 0,27 s depuis. Un jeu le faisait déjà derrière son écran d'attente. |
 | Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
 | Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |
 
@@ -4553,3 +4623,44 @@ Les chiffres viennent d'un rendu sur processeur, sans carte graphique.
 | Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
 | Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
 | Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |
+
+## Serveur compilé d'après de vraies parties (2 janvier 2027)
+
+Mesuré sur le PC fixe, même code : tick de la ville de la démo de 1,66 à 1,50 ms, foule et caisses de 1,51 à 1,42 ms. L'empreinte de l'état est la même à chaque tick, sur 200 ticks (sous Linux). Serveur entier sous Linux, avec ses envois : ville 6,8 à 5,8 ms, village 3D et 60 bots 3,8 à 3,2, carte 2D et 200 bots 3,1 à 2,4.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Ce qui est compilé ainsi | Le serveur livré, Windows et Linux | Le profil vient de parties sans fenêtre. Dans le jeu et l'éditeur, le code jamais vu passerait pour rare et serait ralenti. |
+| Le profil | Refait à chaque version par `scripts/serveur-guide.sh`, jamais dans le dépôt | Il vieillit avec le code, pèse 11 Mo et ne sert qu'au système qui l'a fait. |
+| Où | Un job à part de `release.yml`, sur les machines de GitHub | Deux compilations complètes : environ une heure de plus avant la publication. |
+| Échec de ce job | La version part avec le serveur compilé normalement | Un gain de vitesse ne doit pas bloquer une publication. |
+
+## Vue qui suit la souris sans attendre la logique (1er janvier 2027)
+
+La logique avance vingt fois par seconde et l'image montre un instant entre les deux derniers ticks : la vue avait donc un tick entier de retard sur la souris, 50 ms, quelle que soit la cadence d'images.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Ce qui est corrigé | L'orientation seule, juste avant de lire la scène ; la place de la caméra reste interpolée | Le regard ne dépend que du joueur, on sait d'avance ce que le tick suivant en fera. La place dépend des murs et de la physique. |
+| Où vit la correction | `ShownPose`, la pose montrée | La simulation ne change pas d'un bit : rejeu, sauvegardes et scripts lisent la même caméra. |
+| Redresser l'image finie (« reprojection tardive ») | Écarté | Elle décale une image déjà calculée : bords vides à remplir, reflets et arme faux. Recalculer la caméra avant le dessin donne une image exacte. |
+| Caméra d'un script | Composant `CameraLook`, à poser par l'auteur du jeu | Le moteur ne peut pas deviner quelles actions tournent une caméra. S'il se trompe trois ticks de suite, il cesse d'anticiper. |
+| Ticks longs | Le geste est montré avec le retard de l'affichage | Pendant un long tick, les images suivent un mouvement passé pour rester régulières ; un regard sans retard y avancerait par à-coups. |
+| Véhicule | Pas de correction | La caméra suit la voiture, pas la souris. |
+| Attente de l'écran | Avant de lire les entrées (`wait_surface`) | Attendre une fois l'image calculée montrait un geste plus vieux de toute l'attente. |
+
+## Images créées entre deux vraies (2 janvier 2027)
+
+Le moteur peut ajouter une image calculée entre deux vraies (`set_frame_pacing`, `created_frames`). C'est une option, coupée par défaut : le mouvement est plus fluide, mais la vue termine son geste jusqu'à une image plus tard.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Compteur | Les images créées ne comptent jamais dans les FPS, elles sont écrites à part | Elles ne rendent pas le jeu plus rapide. |
+| Calcul | Chaque pixel des deux vraies images est envoyé au milieu, avec les vitesses déjà calculées pour l'anticrénelage et la profondeur | Pas de réseau de neurones ni de code d'un fabricant : marche sur toutes les cartes. Moins de 0,5 % de pixels nettement faux, contre 5 à 7 % pour un mélange. |
+| Interface | Dessinée nette sur les deux images | La déformer avec la scène brouillerait les textes. |
+| Espacement | Le calcul de l'image suivante part en deux moitiés, la vraie image est présentée entre les deux | Une carte graphique affiche dans l'ordre du travail reçu. Attendre la bonne heure ne suffit pas : la vraie image sortait collée à la suivante (irrégularité 84 %, 4 % ensuite). |
+| Carte déjà au maximum | La vraie image part dès que la première moitié va finir, même avant l'heure idéale | Attendre l'heure laissait la carte sans travail 11 ms par image : sur le lac, les vraies images tombaient de 21 à 15 par seconde. Un espacement moins régulier vaut mieux que des vraies images perdues. |
+| Où couper l'image | À la fin de la passe la plus proche de la moitié parmi celles où l'image peut être coupée, ou à la suivante si elle manque | Certaines vues avaient leur moitié dans l'eau ou les rayons, où la coupure n'est pas possible : l'image partait entière après l'attente, et le lac tombait de 31 à 18 vraies images par seconde. |
+| Quand | Seulement si l'écran a la place de deux images par vraie image | À 50 images par seconde sur un écran à 60 Hz, le jeu tomberait à 30 vraies images. |
+| Écran partagé, casque, navigateur | Pas d'image créée | Plusieurs vues, ou un affichage que le moteur ne règle pas. |
+| Coupe, caméra qui saute | Pas d'image créée pour cette paire | Rien ne relie les deux images. |

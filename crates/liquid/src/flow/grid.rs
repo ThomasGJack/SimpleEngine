@@ -16,6 +16,9 @@ pub(super) const CELLS: usize = TILE * TILE;
 pub(super) const UNITS: f32 = 1_048_576.0;
 /// Hauteur d'un mur infranchissable, en unités.
 pub(super) const WALL: i32 = 1 << 30;
+/// Épaisseur (256 m, en unités) au-delà de laquelle une case ne reçoit plus ni pluie ni source :
+/// ses voisines peuvent encore s'y déverser sans déborder d'un entier.
+const BRIM: i32 = WALL / 4;
 /// Altitude maximale du sol par rapport à la base de la grille (m).
 pub(super) const MAX_BED: f32 = 900.0;
 /// Côté maximal d'une grille, en cases.
@@ -466,7 +469,8 @@ impl FlowGrid {
     pub fn pour(&mut self, x: u32, z: u32, volume: f64) -> f64 {
         let area = f64::from(self.cell) * f64::from(self.cell);
         let wanted = volume / area * f64::from(UNITS);
-        let wanted = wanted.clamp(-f64::from(WALL), f64::from(WALL)) as i32;
+        let room = self.at(x, z).map_or(0, |(t, c)| BRIM - self.depth[t][c]);
+        let wanted = wanted.clamp(-f64::from(WALL), f64::from(room.max(0))) as i32;
         f64::from(self.pour_units(x, z, wanted)) / f64::from(UNITS) * area
     }
 
@@ -513,8 +517,11 @@ impl FlowGrid {
         for z in 0..self.size[1] {
             for x in 0..self.size[0] {
                 // Un toit plus haut que la grille n'en reçoit pas.
-                if self.at(x, z).is_some_and(|(t, c)| self.bed[t][c] < WALL) {
-                    self.pour_units(x, z, amount);
+                if let Some((t, c)) = self.at(x, z)
+                    && self.bed[t][c] < WALL
+                {
+                    let room = (BRIM - self.depth[t][c]).max(0);
+                    self.pour_units(x, z, amount.min(room));
                 }
             }
         }
