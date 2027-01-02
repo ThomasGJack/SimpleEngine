@@ -315,7 +315,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une cordelette écrasée en tas sous une caisse ne fouette plus.** Arrêté avant l'équilibre, le calcul étirait la corde tout seul et la relançait, jusqu'à projeter la caisse. Un calcul de secours la pose à sa place.
 - **Des piles chargées ne tombent plus quand le nombre d'objets oscille autour de mille.** La physique passait d'un solveur à l'autre à chaque tick ; elle garde maintenant celui qu'elle a pris.
 - **Un écran de chargement ne reste plus affiché pour toujours** quand un script appelle `loading.show()` et s'arrête avant `loading.hide()` : au bout d'une minute, le joueur peut continuer. « Continuer » retire aussi cet écran.
-- **Fenêtre du jeu réduite pendant un essai :** l'éditeur ne tourne plus à vide à pleine puissance.
 - **Une corde lâchée en tas ne fige plus le jeu.** Une seule image pouvait demander plus de deux minutes de calcul ; le tas se pose maintenant, s'arrête, et ne coûte plus rien. Serrer un nœud demande deux fois moins de calcul.
 - **Un câble étiré bien au-delà de sa rupture casse tout de suite.** Déplacer à la main un objet pendu, ou poser une grue trop haut, pouvait lancer les objets à l'infini et bloquer l'éditeur. Une corde incassable ramène son objet sans le lancer.
 - **Une corde qui tombe de bout se love en boucles sur le sol** au lieu de s'empiler sur elle-même et d'exploser. Une caisse qui tombe sur sa propre corde ne la jette plus à cent mètres.
