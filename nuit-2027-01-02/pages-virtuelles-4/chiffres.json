@@ -1,0 +1,205 @@
+{
+ "piste": "pages-virtuelles-4",
+ "titre": "Ombres par carrés : quel shader demande huit secondes de plus",
+ "versions": {
+  "avant": "a3fc9071f4d237ac46fe2df3a6e014a46aaf0ab4",
+  "apres": "3156ddb4c27b269d8747c749326ceee8bf1cfd38",
+  "centre": "dcc8bcffad66247e6e1469eddd63d308a17e98b9",
+  "sans-coin": "37a0d06d822d6435a54c05bf0c98ff3355bc5032"
+ },
+ "etat": "interrompu (essai en cours)",
+ "mesures": {
+  "course-sans-coin": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 18.8,
+    "min": 18.8,
+    "max": 18.8,
+    "passages": 1
+   },
+   "matière, le plus long (ms)": {
+    "mediane": 3377.0,
+    "min": 3377.0,
+    "max": 3377.0,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.96,
+    "min": 4.96,
+    "max": 4.96,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.49,
+    "min": 2.49,
+    "max": 2.49,
+    "passages": 1
+   }
+  },
+  "course-centre": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 23.86,
+    "min": 23.86,
+    "max": 23.86,
+    "passages": 1
+   },
+   "matière, le plus long (ms)": {
+    "mediane": 3187.5,
+    "min": 3187.5,
+    "max": 3187.5,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.4,
+    "min": 4.4,
+    "max": 4.4,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.47,
+    "min": 2.47,
+    "max": 2.47,
+    "passages": 1
+   }
+  },
+  "course-apres": {
+   "shaders finis avant la mesure (s)": {
+    "mediane": 17.97,
+    "min": 17.97,
+    "max": 17.97,
+    "passages": 1
+   },
+   "matière, le plus long (ms)": {
+    "mediane": 3157.5,
+    "min": 3157.5,
+    "max": 3157.5,
+    "passages": 1
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.31,
+    "min": 4.31,
+    "max": 4.31,
+    "passages": 1
+   },
+   "processeur médian (ms)": {
+    "mediane": 2.44,
+    "min": 2.44,
+    "max": 2.44,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "course-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 9.05,
+    "matière, le plus long (ms)": 11.5,
+    "carte graphique (ms)": 4.4,
+    "processeur médian (ms)": 2.42
+   },
+   "secondes": 16.1
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 18.68,
+    "matière, le plus long (ms)": 4103.5,
+    "carte graphique (ms)": 4.21,
+    "processeur médian (ms)": 2.49
+   },
+   "secondes": 46.2
+  },
+  {
+   "mesure": "course-centre",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 17.89,
+    "matière, le plus long (ms)": 3249.0,
+    "carte graphique (ms)": 4.31,
+    "processeur médian (ms)": 2.44
+   },
+   "secondes": 41.2
+  },
+  {
+   "mesure": "course-sans-coin",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "clavier ou souris utilisés",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2854 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 17.99,
+    "matière, le plus long (ms)": 3261.0,
+    "carte graphique (ms)": 4.26,
+    "processeur médian (ms)": 2.48
+   },
+   "secondes": 41.1
+  },
+  {
+   "mesure": "course-sans-coin",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2854 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 18.8,
+    "matière, le plus long (ms)": 3377.0,
+    "carte graphique (ms)": 4.96,
+    "processeur médian (ms)": 2.49
+   },
+   "secondes": 42.3
+  },
+  {
+   "mesure": "course-centre",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 1995 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 23.86,
+    "matière, le plus long (ms)": 3187.5,
+    "carte graphique (ms)": 4.4,
+    "processeur médian (ms)": 2.47
+   },
+   "secondes": 46.1
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2842 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "shaders finis avant la mesure (s)": 17.97,
+    "matière, le plus long (ms)": 3157.5,
+    "carte graphique (ms)": 4.31,
+    "processeur médian (ms)": 2.44
+   },
+   "secondes": 40.3
+  }
+ ]
+}
