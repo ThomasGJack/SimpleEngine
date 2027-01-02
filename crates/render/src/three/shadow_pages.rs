@@ -25,6 +25,9 @@ const MAX_RECTS: usize = MAX_PIECES / 4;
 const ROUGH_RECTS: usize = 8;
 /// Ce que coûte un carré vidé et rempli, en triangles.
 const PAGE_COST: f32 = 200.0;
+/// Ce que coûte un objet redessiné, en triangles : le processeur prépare et envoie chaque dessin,
+/// même petit.
+const DRAW_COST: f32 = 1000.0;
 /// Objets comptés au plus pour estimer le coût d'un rectangle.
 const SAMPLE: usize = 2048;
 
@@ -385,6 +388,8 @@ impl PageMap {
 struct Cost {
     /// Carrés touchés, triangles, et triangles par carré pour un objet rangé par cases.
     casters: Vec<(Rect, f32, Option<f32>)>,
+    /// Coût du dessin de chaque objet compté, quelle que soit la part dessinée.
+    draw: f32,
 }
 
 impl Cost {
@@ -397,41 +402,61 @@ impl Cost {
                 Some(((*t)?, weight, c.split.then(|| weight / (side * side))))
             })
             .collect();
-        Self { casters }
+        Self {
+            casters,
+            draw: DRAW_COST * every as f32,
+        }
     }
 
     fn of(&self, rect: &Rect) -> f32 {
         let area = rect.area() as f32;
         let drawn = self.casters.iter().filter(|(t, ..)| t.meets(rect));
-        let drawn = drawn.map(|(_, all, each)| each.map_or(*all, |each| all.min(each * area)));
+        let drawn =
+            drawn.map(|(_, all, each)| self.draw + each.map_or(*all, |each| all.min(each * area)));
         area * PAGE_COST + drawn.sum::<f32>()
     }
 
     /// Réunit les rectangles tant que cela fait moins à dessiner : deux voisins font souvent
     /// redessiner deux fois les mêmes objets. Rend aussi le coût total.
     fn regroup(&self, mut rects: Vec<Rect>) -> (Vec<Rect>, f32) {
+        let side = rects.len();
         let mut costs: Vec<f32> = rects.iter().map(|r| self.of(r)).collect();
+        // Coût de chaque paire réunie, gardé d'un tour à l'autre : seules celles d'un rectangle qui
+        // change se recomptent.
+        let mut pairs = vec![0.0f32; side * side];
+        let recount = |pairs: &mut [f32], rects: &[Rect], i: usize| {
+            for k in (0..rects.len()).filter(|k| *k != i) {
+                pairs[i.min(k) * side + i.max(k)] = self.of(&rects[i].with(&rects[k]));
+            }
+        };
+        for i in 0..side {
+            recount(&mut pairs, &rects[..=i], i);
+        }
         while rects.len() > 1 {
-            let mut best: Option<(f32, f32, usize, usize)> = None;
+            let mut best: Option<(f32, usize, usize)> = None;
             for i in 0..rects.len() {
                 for j in i + 1..rects.len() {
-                    let both = self.of(&rects[i].with(&rects[j]));
-                    let more = both - costs[i] - costs[j];
+                    let more = pairs[i * side + j] - costs[i] - costs[j];
                     if best.is_none_or(|(m, ..)| more < m) {
-                        best = Some((more, both, i, j));
+                        best = Some((more, i, j));
                     }
                 }
             }
-            let Some((more, both, i, j)) = best else {
+            let Some((more, i, j)) = best else {
                 break;
             };
             if more > 0.0 && rects.len() <= MAX_RECTS {
                 break;
             }
+            costs[i] = pairs[i * side + j];
             let other = rects.swap_remove(j);
             costs.swap_remove(j);
             rects[i] = rects[i].with(&other);
-            costs[i] = both;
+            // Le dernier rectangle a pris la place `j`.
+            if j < rects.len() {
+                recount(&mut pairs, &rects, j);
+            }
+            recount(&mut pairs, &rects, i);
         }
         let total = costs.iter().sum();
         (rects, total)

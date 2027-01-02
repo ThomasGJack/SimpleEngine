@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use glam::{Mat4, Vec3};
 
-use super::cull::Frustum;
+use super::cull::{Frustum, Side};
 use super::model::MeshData;
 
 /// Un maillage plus simple se dessine d'un coup.
@@ -91,18 +91,11 @@ impl Cells {
     /// Suites d'indices à dessiner dans la vue `view` d'une instance posée par `transform`.
     pub(crate) fn seen(&self, view: &Frustum, transform: Mat4) -> Vec<Range<u32>> {
         let mut out: Vec<Range<u32>> = Vec::new();
+        // Les plans de la vue viennent au maillage, pas les coins de chaque case à la vue.
+        let view = view.seen_from(transform);
         for cell in &self.0 {
-            let corners: [Vec3; 8] = std::array::from_fn(|k| {
-                let end = |bit: usize, axis: usize| {
-                    if k >> bit & 1 == 1 {
-                        cell.hi[axis]
-                    } else {
-                        cell.lo[axis]
-                    }
-                };
-                transform.transform_point3(Vec3::new(end(0, 0), end(1, 1), end(2, 2)))
-            });
-            if !view.may_see(&corners) {
+            let (middle, half) = ((cell.lo + cell.hi) * 0.5, (cell.hi - cell.lo) * 0.5);
+            if view.aabb(middle, half) == Side::Outside {
                 continue;
             }
             match out.last_mut() {

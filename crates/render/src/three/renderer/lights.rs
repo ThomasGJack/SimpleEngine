@@ -1030,7 +1030,9 @@ impl Renderer3d {
         }
         let mut steps: Vec<Option<SunStep>> = suns.iter().map(|_| None).collect();
         let parts: Vec<_> = (maps.iter_mut()).zip(&suns).zip(&mut steps).collect();
-        par_each(parts, |((map, &v), out)| {
+        // Peu d'objets : réveiller des fils coûterait plus que le travail.
+        let work: usize = suns.iter().map(|&v| lists[v].0.len()).sum();
+        par_each_if(work, parts, |((map, &v), out)| {
             let index = views[v].slot as usize;
             let (Some(window), Some((_, cols))) =
                 (plan.windows.get(index), plan.shadow_views.get(index))

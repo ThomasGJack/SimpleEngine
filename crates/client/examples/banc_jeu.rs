@@ -4,7 +4,7 @@
 //! cargo run --release -p client --example banc_jeu -- --project demos/dernier-virage
 //!     [--scene scenes/rassemblement.sescene] [--quality low,high] [--size 1600x900]
 //!     [--frames 120] [--set '{"lueur":{"enabled":false}}'] [--png dossier] [--at 0,5]
-//!     [--cine cine/travelling.secine] [--warmup 90] [--beside yes] [--cache dossier]
+//!     [--cine cine/travelling.secine] [--warmup 90] [--beside yes] [--shaders later] [--cache dossier]
 //! ```
 //!
 //! La caméra suit le tracé d'une course (`TrackPoint`), voitures devant elle ; sans tracé, elle
@@ -51,6 +51,8 @@ struct Options {
     at: Option<Vec3>,
     cine: Option<Cinematic>,
     warmup: u32,
+    /// Ne pas finir les shaders avant la mesure : sur un rendu logiciel, cela prend des minutes.
+    shaders_later: bool,
     beside: bool,
     cache: Option<PathBuf>,
 }
@@ -67,6 +69,7 @@ fn parse() -> Result<Options> {
         at: None,
         cine: None,
         warmup: WARMUP,
+        shaders_later: false,
         beside: false,
         cache: None,
     };
@@ -95,6 +98,7 @@ fn parse() -> Result<Options> {
             "--set" => o.set = Some(serde_json::from_str(&value)?),
             "--cine" => cine = Some(value),
             "--warmup" => o.warmup = value.parse()?,
+            "--shaders" => o.shaders_later = value == "later",
             "--beside" => o.beside = value == "yes",
             "--cache" => {
                 o.beside = true;
@@ -108,7 +112,7 @@ fn parse() -> Result<Options> {
                 o.at = Some(Vec3::new(x.trim().parse()?, 0.0, z.trim().parse()?));
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png, --at, --cine, --warmup, --beside, --cache"
+                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png, --at, --cine, --warmup, --beside, --shaders, --cache"
             ),
         }
     }
@@ -313,6 +317,7 @@ fn main() -> Result<()> {
             arriving = models.coming().is_some() || se_render::images_to_lighten() > 0;
         }
         let mut passes: Vec<(String, f64)> = Vec::new();
+        let mut stages: Vec<(String, f64)> = Vec::new();
         let (mut gpu, mut cpu, mut counts) = (0.0, 0.0, Value::Null);
         let mut shadows = (0u64, 0.0f64);
         // Secondes à finir les shaders avant la mesure, puis millisecondes à en attendre pendant.
@@ -359,7 +364,7 @@ fn main() -> Result<()> {
             let shot = (frame.checked_sub(o.warmup))
                 .filter(|f| f % every == every - 1)
                 .and(o.png.as_ref());
-            if frame == o.warmup {
+            if frame == o.warmup && !o.shaders_later {
                 // Hors écran, une image attend ses shaders au lieu de montrer l'objet plus tard : ceux
                 // que la caméra découvrirait pendant la mesure se finissent ici, et se comptent à part.
                 let since = std::time::Instant::now();
@@ -407,6 +412,12 @@ fn main() -> Result<()> {
             shaders.1 += f64::from(profile.pipelines_ms);
             gpu += f64::from(profile.gpu_ms);
             cpu += f64::from(profile.cpu_ms);
+            for stage in &profile.cpu_stages {
+                match stages.iter_mut().find(|(n, _)| *n == stage.name) {
+                    Some(known) => known.1 += f64::from(stage.ms),
+                    None => stages.push((stage.name.clone(), f64::from(stage.ms))),
+                }
+            }
             for pass in &profile.passes {
                 match passes.iter_mut().find(|(n, _)| *n == pass.name) {
                     Some(known) => known.1 += f64::from(pass.ms),
@@ -444,6 +455,9 @@ fn main() -> Result<()> {
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (name, ms) in passes {
             println!("  {:7.3} ms  {name}", ms / n);
+        }
+        for (name, ms) in stages {
+            println!("  processeur : {:7.3} ms  {name}", ms / n);
         }
         if let Some(counts) = counts.as_object_mut() {
             counts.remove("passes");
