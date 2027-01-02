@@ -1,8 +1,8 @@
 {
- "titre": "Mémoire des ombres",
+ "titre": "Affichage léger : les trois techniques, avec et sans la mémoire des ombres",
  "versions": {
   "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
-  "apres": "197b9ad89080ebc2b2f81360beb3777e627122ea"
+  "apres": "81bdeccac15e5c976b53623abc3d4ad0810a9add"
  },
  "cibles": [
   "client/banc_jeu",
@@ -242,8 +242,8 @@
  ],
  "images": [
   {
-   "nom": "lac-images-sans",
-   "version": "apres",
+   "nom": "lac-images-avant",
+   "version": "avant",
    "banc": "banc_jeu",
    "args": [
     "--project",
@@ -256,8 +256,6 @@
     "1920x1080",
     "--frames",
     "480",
-    "--set",
-    "{\"ray_tracing\":{\"shadow_memory\":false}}",
     "--png",
     "{images}"
    ]
@@ -281,42 +279,29 @@
     "{\"ray_tracing\":{\"shadow_memory\":true}}",
     "--png",
     "{images}"
-   ]
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$",
+    "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+    "pixels au soleil sans rayon (%)": "pixels sans rayon d'ombre à la dernière image : soleil (\\d+) %"
+   }
   },
   {
-   "nom": "course-images-sans",
-   "version": "apres",
+   "nom": "parking-images-avant",
+   "version": "avant",
    "banc": "banc_jeu",
    "args": [
     "--project",
     "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
     "--quality",
     "high",
     "--size",
     "1920x1080",
     "--frames",
     "480",
-    "--set",
-    "{\"ray_tracing\":{\"shadow_memory\":false}}",
-    "--png",
-    "{images}"
-   ]
-  },
-  {
-   "nom": "course-images-avec",
-   "version": "apres",
-   "banc": "banc_jeu",
-   "args": [
-    "--project",
-    "demos/dernier-virage",
-    "--quality",
-    "high",
-    "--size",
-    "1920x1080",
-    "--frames",
-    "480",
-    "--set",
-    "{\"ray_tracing\":{\"shadow_memory\":true}}",
     "--png",
     "{images}"
    ]
@@ -361,7 +346,13 @@
     "{\"ray_tracing\":{\"shadow_memory\":true}}",
     "--png",
     "{images}"
-   ]
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$",
+    "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+    "pixels au soleil sans rayon (%)": "pixels sans rayon d'ombre à la dernière image : soleil (\\d+) %"
+   }
   }
  ]
 }
