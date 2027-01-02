@@ -1,0 +1,232 @@
+{
+ "piste": "lumiere-precalculee-4-sol",
+ "titre": "Sol de la pièce de jour avec lumière précalculée (court)",
+ "versions": {
+  "apres": "cd093dc8688f6f0a12ba6375e5e4230c370d6d77"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "medium-avec": {
+   "piece_fenetre : image (ms)": {
+    "mediane": 0.87,
+    "min": 0.87,
+    "max": 0.87,
+    "passages": 1
+   },
+   "piece_fenetre : écart immobile": {
+    "mediane": 0.14,
+    "min": 0.14,
+    "max": 0.14,
+    "passages": 1
+   },
+   "piece_fenetre : écart en mouvement": {
+    "mediane": 0.14,
+    "min": 0.14,
+    "max": 0.14,
+    "passages": 1
+   },
+   "piece_fermee : image (ms)": {
+    "mediane": 0.65,
+    "min": 0.65,
+    "max": 0.65,
+    "passages": 1
+   },
+   "piece_fermee : écart immobile": {
+    "mediane": 0.107,
+    "min": 0.107,
+    "max": 0.107,
+    "passages": 1
+   },
+   "piece_fermee : écart en mouvement": {
+    "mediane": 0.107,
+    "min": 0.107,
+    "max": 0.107,
+    "passages": 1
+   },
+   "salle_lampes : image (ms)": {
+    "mediane": 1.11,
+    "min": 1.11,
+    "max": 1.11,
+    "passages": 1
+   },
+   "salle_lampes : écart immobile": {
+    "mediane": 0.099,
+    "min": 0.099,
+    "max": 0.099,
+    "passages": 1
+   },
+   "salle_lampes : écart en mouvement": {
+    "mediane": 0.099,
+    "min": 0.099,
+    "max": 0.099,
+    "passages": 1
+   },
+   "exterieur_soleil : image (ms)": {
+    "mediane": 0.93,
+    "min": 0.93,
+    "max": 0.93,
+    "passages": 1
+   },
+   "exterieur_soleil : écart immobile": {
+    "mediane": 0.07,
+    "min": 0.07,
+    "max": 0.07,
+    "passages": 1
+   },
+   "exterieur_soleil : écart en mouvement": {
+    "mediane": 0.07,
+    "min": 0.07,
+    "max": 0.07,
+    "passages": 1
+   },
+   "piece_reference_jour : image (ms)": {
+    "mediane": 0.69,
+    "min": 0.69,
+    "max": 0.69,
+    "passages": 1
+   },
+   "piece_reference_jour : écart immobile": {
+    "mediane": 0.167,
+    "min": 0.167,
+    "max": 0.167,
+    "passages": 1
+   },
+   "piece_reference_jour : écart en mouvement": {
+    "mediane": 0.167,
+    "min": 0.167,
+    "max": 0.167,
+    "passages": 1
+   },
+   "calcul (s)": {
+    "mediane": 19.2,
+    "min": 19.2,
+    "max": 19.2,
+    "passages": 1
+   },
+   "mémoire (Mo)": {
+    "mediane": 0.49,
+    "min": 0.49,
+    "max": 0.49,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "medium-avec",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 0.87,
+    "piece_fenetre : écart immobile": 0.14,
+    "piece_fenetre : écart en mouvement": 0.14,
+    "piece_fermee : image (ms)": 0.64,
+    "piece_fermee : écart immobile": 0.107,
+    "piece_fermee : écart en mouvement": 0.107,
+    "salle_lampes : image (ms)": 1.12,
+    "salle_lampes : écart immobile": 0.099,
+    "salle_lampes : écart en mouvement": 0.099,
+    "exterieur_soleil : image (ms)": 0.93,
+    "exterieur_soleil : écart immobile": 0.07,
+    "exterieur_soleil : écart en mouvement": 0.07,
+    "piece_reference_jour : image (ms)": 0.68,
+    "piece_reference_jour : écart immobile": 0.167,
+    "piece_reference_jour : écart en mouvement": 0.167,
+    "calcul (s)": 19.7,
+    "mémoire (Mo)": 0.49
+   },
+   "secondes": 195.6
+  },
+  {
+   "mesure": "medium-avec",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "clavier ou souris utilisés",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2895 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 0.82,
+    "piece_fenetre : écart immobile": 0.14,
+    "piece_fenetre : écart en mouvement": 0.14,
+    "piece_fermee : image (ms)": 0.64,
+    "piece_fermee : écart immobile": 0.107,
+    "piece_fermee : écart en mouvement": 0.107,
+    "salle_lampes : image (ms)": 1.11,
+    "salle_lampes : écart immobile": 0.099,
+    "salle_lampes : écart en mouvement": 0.099,
+    "exterieur_soleil : image (ms)": 0.92,
+    "exterieur_soleil : écart immobile": 0.07,
+    "exterieur_soleil : écart en mouvement": 0.07,
+    "piece_reference_jour : image (ms)": 0.68,
+    "piece_reference_jour : écart immobile": 0.167,
+    "piece_reference_jour : écart en mouvement": 0.167,
+    "calcul (s)": 20.1,
+    "mémoire (Mo)": 0.49
+   },
+   "secondes": 195.9
+  },
+  {
+   "mesure": "medium-avec",
+   "passage": 1,
+   "essai": 1,
+   "fausse": "clavier ou souris utilisés",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2895 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 0.87,
+    "piece_fenetre : écart immobile": 0.14,
+    "piece_fenetre : écart en mouvement": 0.14,
+    "piece_fermee : image (ms)": 0.65,
+    "piece_fermee : écart immobile": 0.107,
+    "piece_fermee : écart en mouvement": 0.107,
+    "salle_lampes : image (ms)": 1.11,
+    "salle_lampes : écart immobile": 0.099,
+    "salle_lampes : écart en mouvement": 0.099,
+    "exterieur_soleil : image (ms)": 0.92,
+    "exterieur_soleil : écart immobile": 0.07,
+    "exterieur_soleil : écart en mouvement": 0.07,
+    "piece_reference_jour : image (ms)": 0.69,
+    "piece_reference_jour : écart immobile": 0.167,
+    "piece_reference_jour : écart en mouvement": 0.167,
+    "calcul (s)": 19.5,
+    "mémoire (Mo)": 0.49
+   },
+   "secondes": 195.2
+  },
+  {
+   "mesure": "medium-avec",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2895 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 0.87,
+    "piece_fenetre : écart immobile": 0.14,
+    "piece_fenetre : écart en mouvement": 0.14,
+    "piece_fermee : image (ms)": 0.65,
+    "piece_fermee : écart immobile": 0.107,
+    "piece_fermee : écart en mouvement": 0.107,
+    "salle_lampes : image (ms)": 1.11,
+    "salle_lampes : écart immobile": 0.099,
+    "salle_lampes : écart en mouvement": 0.099,
+    "exterieur_soleil : image (ms)": 0.93,
+    "exterieur_soleil : écart immobile": 0.07,
+    "exterieur_soleil : écart en mouvement": 0.07,
+    "piece_reference_jour : image (ms)": 0.69,
+    "piece_reference_jour : écart immobile": 0.167,
+    "piece_reference_jour : écart en mouvement": 0.167,
+    "calcul (s)": 19.2,
+    "mémoire (Mo)": 0.49
+   },
+   "secondes": 192.5
+  }
+ ]
+}
