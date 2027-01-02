@@ -2,7 +2,7 @@
  "titre": "Ombres et textures utiles",
  "versions": {
   "avant": "7f0630b1a8fba51e8a631ef762af3432becac751",
-  "apres": "403d88bfdd6a9fbac631ad543922a058982163e5"
+  "apres": "3ec0bdc0c1077050cec027059c53bcffae70df2e"
  },
  "cibles": [
   "client/banc_jeu"
