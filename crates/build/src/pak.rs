@@ -7,7 +7,7 @@
 //! change pas.
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use zip::write::SimpleFileOptions;
@@ -26,6 +26,10 @@ pub const PAK_ASSETS_DIR: &str = "assets";
 const MAX_EXTRACT_THREADS: usize = 8;
 /// Fichier témoin d'une extraction complète.
 const MOUNT_MARKER: &str = ".sepak-ok";
+/// Dernière archive montée, telle que [`glance`] la voit, et son empreinte.
+const SEEN_FILE: &str = "archive.txt";
+/// Fin d'archive relue à chaque lancement : plusieurs milliers de fichiers y tiennent.
+const GLANCE_BYTES: u64 = 1 << 20;
 
 /// Bilan de l'écriture d'une archive.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,7 +265,7 @@ fn list_or_none(items: &[&str]) -> String {
 /// Fichier illisible.
 pub fn hash_file(path: &Path) -> Result<String, BuildError> {
     let mut reader = BufReader::new(File::open(path).map_err(|e| BuildError::io(path, &e))?);
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut hash = FNV_START;
     let mut buf = [0_u8; 64 * 1024];
     loop {
         let n = reader
@@ -270,12 +274,17 @@ pub fn hash_file(path: &Path) -> Result<String, BuildError> {
         if n == 0 {
             break;
         }
-        for byte in &buf[..n] {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
+        hash = fnv(hash, &buf[..n]);
     }
     Ok(format!("{hash:016x}"))
+}
+
+const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+fn fnv(start: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(start, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Monte l'archive `pak` : l'extrait dans `cache_root/<empreinte>/` si besoin, puis lit son
@@ -291,12 +300,48 @@ pub fn mount_pak(pak: &Path, cache_root: &Path) -> Result<MountedPak, BuildError
             hint: "relancer le build (sebuild) ou réinstaller le jeu".to_owned(),
         });
     }
-    let hash = hash_file(pak)?;
-    if let Some(mounted) = mounted_pak(&hash, cache_root)? {
+    // L'archive d'un gros jeu prend plusieurs secondes à relire en entier : au lancement suivant,
+    // ses derniers octets suffisent à la reconnaître.
+    let note = cache_root.join(SEEN_FILE);
+    let seen = glance(pak);
+    if let Some(seen) = &seen
+        && let Ok(known) = std::fs::read_to_string(&note)
+        && let Some((known, hash)) = known.trim().rsplit_once(' ')
+        && known == seen
+        && let Some(mounted) = mounted_pak(hash, cache_root)?
+    {
         return Ok(mounted);
     }
-    extract(pak, cache_root, &cache_root.join(&hash))?;
-    open_mount(hash, cache_root, false)
+    let hash = hash_file(pak)?;
+    let mounted = if let Some(mounted) = mounted_pak(&hash, cache_root)? {
+        mounted
+    } else {
+        extract(pak, cache_root, &cache_root.join(&hash))?;
+        open_mount(hash, cache_root, false)?
+    };
+    if let Some(seen) = seen {
+        // Sans cette note, le prochain lancement relit l'archive.
+        let _ = std::fs::write(&note, format!("{seen} {}", mounted.hash));
+    }
+    Ok(mounted)
+}
+
+/// De quoi reconnaître une archive sans la relire : sa taille, sa date et l'empreinte de sa fin, où
+/// un zip range le nom, la taille et la somme de contrôle de chaque fichier.
+fn glance(pak: &Path) -> Option<String> {
+    let mut file = File::open(pak).ok()?;
+    let about = file.metadata().ok()?;
+    let date = about.modified().ok()?;
+    let date = date.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let from = about.len().saturating_sub(GLANCE_BYTES);
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut end = Vec::new();
+    file.read_to_end(&mut end).ok()?;
+    Some(format!(
+        "{} {date} {:016x}",
+        about.len(),
+        fnv(FNV_START, &end)
+    ))
 }
 
 /// Archive d'empreinte `hash` déjà extraite dans `cache_root` ; `None` sinon. Évite de recopier

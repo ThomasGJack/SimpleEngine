@@ -8,10 +8,12 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use glam::Quat;
 use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::Engine;
-use se_ecs::{RenderInfo, Transform3d};
+use se_ecs::query::With;
+use se_ecs::{Camera3d, RenderInfo, Transform3d};
 use se_liquid::{LiquidDetail, LiquidDrops};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_render::OffscreenRenderer;
@@ -70,6 +72,10 @@ pub struct PourTrial {
     pub dry: bool,
     /// Calcul complet : tout au plus fin, sans gros grains au cœur. Pour comparer.
     pub exact: bool,
+    /// Recalcule les liquides arrêtés à chaque image. Pour comparer.
+    pub afresh: bool,
+    /// La caméra tourne autour du décor (degrés par seconde).
+    pub turn: f32,
 }
 
 impl Default for PourTrial {
@@ -85,6 +91,8 @@ impl Default for PourTrial {
             scene: PourScene::Taps,
             dry: false,
             exact: false,
+            afresh: false,
+            turn: 0.0,
         }
     }
 }
@@ -420,6 +428,7 @@ pub fn run(
     renderer.gpu().wait_idle()?;
     let begin = Instant::now();
     renderer.renderer_3d()?.finish_pipelines();
+    renderer.renderer_3d()?.keep_still_liquids(!o.afresh);
     say(&format!(
         "shaders encore en préparation après {WARMUP} images : {:.0} ms",
         begin.elapsed().as_secs_f64() * 1e3
@@ -453,6 +462,14 @@ pub fn run(
             if let Some(cells) = chosen {
                 let live = o.png.is_none();
                 (engine.world).insert_resource(LiquidDetail::Full { cells, live });
+            }
+            if o.turn != 0.0 {
+                let mut eyes = (engine.world).query_filtered::<&mut Transform3d, With<Camera3d>>();
+                for mut eye in eyes.iter_mut(&mut engine.world) {
+                    let step = o.turn / RATE as f32;
+                    eye.translation = Quat::from_rotation_y(step.to_radians()) * eye.translation;
+                    eye.rotation.y += step;
+                }
             }
             let begin = Instant::now();
             engine.tick();

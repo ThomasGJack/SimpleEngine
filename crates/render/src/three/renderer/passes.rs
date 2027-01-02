@@ -39,6 +39,30 @@ pub(super) fn scene_attachment<'a>(
 /// Rebonds calculés d'un coup par les sondes de GI d'une capture isolée.
 const GI_BOUNCES: u32 = 3;
 
+/// Feuillage, grillage : la pré-passe de profondeur le découpe comme la scène.
+fn holes(g: &DrawGroup, mesh: &GpuMesh) -> bool {
+    mesh.cut
+        && !mesh.see_through
+        && !g.layers_and_style
+        && mesh.skin.is_none()
+        && mesh.morph.is_none()
+}
+
+/// Maillage plein et immobile de forme.
+fn hides(g: &DrawGroup, mesh: &GpuMesh) -> bool {
+    mesh.opaque
+        && (mesh.opaque_texture || (mesh.detail.is_some() && !g.layers_and_style))
+        && mesh.skin.is_none()
+        && mesh.morph.is_none()
+}
+
+/// `depth_prepass` a dessiné la profondeur de ce maillage, que la scène dessine avec ses cartes
+/// (`detailed`) ou sans : elle n'a plus à l'écrire.
+fn laid(g: &DrawGroup, mesh: &GpuMesh, detailed: bool) -> bool {
+    !(g.transparent || g.shader.is_some() || mesh.living)
+        && ((detailed && holes(g, mesh)) || (g.opaque && hides(g, mesh)))
+}
+
 impl Renderer3d {
     /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
     /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
@@ -562,7 +586,7 @@ impl Renderer3d {
     }
 
     /// Passe principale : ciel, géométrie massive, objets opaques et herbe vers le
-    /// tampon HDR + normales.
+    /// tampon HDR + normales. `depth_first` : `depth_prepass` est passée.
     pub(super) fn draw_scene(
         &self,
         (device, encoder): (&wgpu::Device, &mut wgpu::CommandEncoder),
@@ -572,9 +596,6 @@ impl Renderer3d {
         (msaa, keep, depth_first): (u32, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
     ) {
-        let depth_first = depth_first
-            && !empty
-            && self.depth_prepass(encoder, (groups, indirect), (msaa, strands));
         // Mèches rangées ici, éclairées après les autres objets.
         let strands = strands && depth_first;
         if strands {
@@ -628,7 +649,7 @@ impl Renderer3d {
                 (groups, indirect),
                 (false, strands, skin),
                 rt_group,
-                msaa,
+                (msaa, depth_first),
             );
         }
         if strands {
@@ -701,7 +722,7 @@ impl Renderer3d {
                     groups,
                     (true, false, false),
                     rt_group.as_ref(),
-                    msaa,
+                    (msaa, false),
                 );
             }
             if smoke {
@@ -741,33 +762,35 @@ impl Renderer3d {
         for (i, round) in rounds.iter().enumerate() {
             // Depuis la copie précédente, seuls les liquides du tour d'avant ont changé l'image.
             let changed = (i.checked_sub(1)).and_then(|before| rounds[before].areas.as_deref());
-            match changed {
-                Some(areas) => self.post.copy_depth_in(&gpu.device, encoder, areas),
-                None => self.post.copy_depth(&gpu.device, encoder),
-            }
-            self.timer
-                .mark(encoder, "liquides (copie de la profondeur)");
-            let image = (
-                &targets.hdr[0],
-                targets.post_depth(),
-                &targets.specular,
-                &targets.indirect,
-            );
-            liquid.copy_image(gpu, encoder, image, changed);
-            self.timer.mark(encoder, "liquides (copie de l'image)");
-            liquid.reduce_image(encoder, changed);
-            if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
+            if !liquid.reuses() {
                 match changed {
-                    Some(areas) => {
-                        for area in areas {
-                            area.clip(&mut pass);
-                            self.vitrail.composite(&mut pass, 1);
-                        }
-                    }
-                    None => self.vitrail.composite(&mut pass, 1),
+                    Some(areas) => self.post.copy_depth_in(&gpu.device, encoder, areas),
+                    None => self.post.copy_depth(&gpu.device, encoder),
                 }
+                self.timer
+                    .mark(encoder, "liquides (copie de la profondeur)");
+                let image = (
+                    &targets.hdr[0],
+                    targets.post_depth(),
+                    &targets.specular,
+                    &targets.indirect,
+                );
+                liquid.copy_image(gpu, encoder, image, changed);
+                self.timer.mark(encoder, "liquides (copie de l'image)");
+                liquid.reduce_image(encoder, changed);
+                if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
+                    match changed {
+                        Some(areas) => {
+                            for area in areas {
+                                area.clip(&mut pass);
+                                self.vitrail.composite(&mut pass, 1);
+                            }
+                        }
+                        None => self.vitrail.composite(&mut pass, 1),
+                    }
+                }
+                self.timer.mark(encoder, "liquides (copies réduites)");
             }
-            self.timer.mark(encoder, "liquides (copies réduites)");
             // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
             let Some(attachments) = self.scene_attachments(None, late || i < last) else {
                 return;
@@ -790,6 +813,11 @@ impl Renderer3d {
                 },
             );
             self.timer.mark(encoder, "liquides (dessin)");
+        }
+        if let (Some(liquid), Some(targets)) = (&mut self.liquid, self.post.targets.as_ref())
+            && !liquid.reuses()
+        {
+            liquid.keep(encoder, &targets.hdr[0], (view_proj, frame.origin));
         }
     }
 
@@ -889,12 +917,6 @@ impl Renderer3d {
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         (msaa, strands): (u32, bool),
     ) -> bool {
-        let hides = |g: &DrawGroup, mesh: &GpuMesh| {
-            mesh.opaque
-                && (mesh.opaque_texture || (mesh.detail.is_some() && !g.layers_and_style))
-                && mesh.skin.is_none()
-                && mesh.morph.is_none()
-        };
         let (Some(targets), Some(pipelines)) = (
             self.post.targets.as_ref(),
             for_samples(&self.depth_pipelines, msaa),
@@ -926,7 +948,7 @@ impl Renderer3d {
         let mut current = 0;
         for (index, g) in groups.iter().enumerate() {
             // Un shader de matériau peut jeter des pixels.
-            if g.transparent || !g.opaque || g.shader.is_some() {
+            if g.transparent || g.shader.is_some() {
                 continue;
             }
             let Some(model) = self.models.get(g.model.0 as usize) else {
@@ -937,11 +959,12 @@ impl Renderer3d {
                 if strands && strands_of(g, mesh) {
                     continue;
                 }
-                let holes = mesh.cut
-                    && !mesh.see_through
-                    && !g.layers_and_style
-                    && mesh.skin.is_none()
-                    && mesh.morph.is_none();
+                let holes = holes(g, mesh);
+                // Un feuillage qui s'efface se découpe aussi : la scène ne jette aucun pixel qu'elle
+                // n'ait pas déjà jeté ici (`fs_detail_noted`).
+                if !g.opaque && !holes {
+                    continue;
+                }
                 // Peau, mèches et vêtements d'un personnage : mêmes sommets que dans la scène.
                 let solid = mesh.living || (mesh.opaque && mesh.opaque_texture);
                 let bones =
@@ -989,14 +1012,14 @@ impl Renderer3d {
     /// `strands` : les mèches sont déjà rangées par `store_strands`. `skin` : la peau proche est
     /// laissée à `spread_skin`.
     /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
-    /// les pipelines à ombres ray tracées (phase 24).
+    /// les pipelines à ombres ray tracées (phase 24). `depth_first` : `depth_prepass` est passée.
     pub(super) fn draw_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         (transparent, strands, skin): (bool, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
-        msaa: u32,
+        (msaa, depth_first): (u32, bool),
     ) {
         let Some([outline, outline_skinned]) = for_samples(&self.outlines, msaa) else {
             return;
@@ -1099,7 +1122,17 @@ impl Renderer3d {
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.all());
                 pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
-                pass.set_pipeline(if g.veil {
+                // La mémoire des ombres teste la profondeur avant son shader : le pipeline ordinaire
+                // écrirait celle des pixels découpés, et cacherait ce qui est derrière.
+                let must =
+                    rt.is_some() && self.rt.as_ref().is_some_and(|rt| rt.noted) && holes(g, mesh);
+                let known = (set.laid())
+                    .filter(|laid| self.patient || must || laid.ready())
+                    .filter(|_| depth_first && !transparent)
+                    .filter(|_| laid(g, mesh, detail.is_some()));
+                pass.set_pipeline(if let Some(known) = known {
+                    known.get()
+                } else if g.veil {
                     set.veil(skinned)
                 } else {
                     set.get(transparent, skinned, morph.is_some())

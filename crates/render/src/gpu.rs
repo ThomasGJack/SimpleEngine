@@ -193,6 +193,17 @@ impl GpuContext {
         self.adapter.get_info().name
     }
 
+    /// `true` si la mémoire vidéo est prise sur la mémoire vive : puce intégrée au processeur, ou
+    /// processeur qui dessine.
+    #[must_use]
+    pub fn shares_memory(&self) -> bool {
+        let kind = self.adapter.get_info().device_type;
+        matches!(
+            kind,
+            wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu
+        )
+    }
+
     /// `true` si le processeur dessine à la place d'une carte graphique.
     #[must_use]
     pub fn is_software(&self) -> bool {
@@ -305,7 +316,9 @@ fn ray_tracing_request(
     {
         return None;
     }
-    Some((available, experimental_features()))
+    // Mémoire des ombres : le shader des surfaces écrit, après le test de profondeur.
+    let early = adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST;
+    Some((available | early, experimental_features()))
 }
 
 /// Seul bloc `unsafe` de `se_render` (accord de Thomas du 2026-12-20, phase 24).

@@ -34,6 +34,8 @@ pub mod lag;
 pub mod layer;
 pub mod monitor;
 pub mod movement;
+#[cfg(feature = "native")]
+pub mod outbox;
 pub mod packed;
 pub mod patch;
 pub mod priority;

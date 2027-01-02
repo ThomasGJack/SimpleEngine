@@ -603,3 +603,24 @@ fn a_game_display_leaves_the_keys_to_the_game() {
     flow.close_menus();
     assert_eq!(flow.stack(), ["score"]);
 }
+
+#[test]
+fn a_slider_written_backwards_does_not_crash() {
+    let dir = std::env::temp_dir().join(format!("se_ui_envers_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = std::fs::read_to_string(assets().join("ui/options.audio.seui")).unwrap();
+    assert!(text.contains("\"min\": 0"), "{text}");
+    let text = text.replace("\"min\": 0", "\"min\": 1000");
+    std::fs::write(dir.join("options.audio.seui"), text).unwrap();
+    let font = Font::from_file(assets().join("fonts/Manrope.ttf")).expect("police");
+    let mut flow = UiFlow::new(dir.clone(), font, Theme::forge_doux()).expect("écrans");
+    flow.reset("options.audio").unwrap();
+    for right in [false, true, true] {
+        let input = UiInput {
+            right,
+            ..UiInput::default()
+        };
+        flow.frame(&input, SIZE).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

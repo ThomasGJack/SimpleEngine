@@ -1,8 +1,49 @@
 //! Présence en mémoire vidéo : besoins des modèles, chargement et déchargement.
 
+use std::sync::OnceLock;
+
 use super::*;
 
+/// Mémoire d'un modèle chargé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelMemory {
+    /// Fichier, ou nom de la forme.
+    pub origin: String,
+    /// Octets en mémoire vive : maillages et images gardés pour les renvoyer à la carte.
+    pub ram: u64,
+    /// Octets en mémoire vidéo.
+    pub video: u64,
+}
+
 impl Renderer3d {
+    /// Mémoire de chaque modèle chargé. Une image commune compte pour le premier qui la porte.
+    #[must_use]
+    pub fn model_memory(&self) -> Vec<ModelMemory> {
+        let mut counted = std::collections::HashSet::new();
+        (self.models.iter().zip(&self.sources).enumerate())
+            .map(|(i, (model, source))| {
+                let mut ram = 0;
+                if let Some(source) = source {
+                    ram += mesh_bytes(&source.data);
+                    for (image, smaller) in source.data.images.iter().zip(&source.pyramids) {
+                        if counted.insert(image.key()) {
+                            ram += image.ram_bytes();
+                            // Compressées, elles partagent les données de l'image.
+                            if let Some(p) = smaller.get().filter(|_| !image.is_light()) {
+                                ram += p.iter().map(ImageData::ram_bytes).sum::<u64>();
+                            }
+                        }
+                    }
+                }
+                ModelMemory {
+                    origin: model.origin.clone(),
+                    ram,
+                    video: self.residency.bytes(i as u32),
+                }
+            })
+            .collect()
+    }
+
     /// Phase 94 : suit un modèle juste chargé (résident au niveau 0) et garde sa copie CPU
     /// si le streaming est actif.
     pub(super) fn track_model(
@@ -12,16 +53,18 @@ impl Renderer3d {
         resident: bool,
     ) {
         // Phase 172 : des images déjà comptées pour un autre modèle ne prennent rien de plus.
-        let mut all_shared = !model.images.is_empty();
-        let source = self.streaming_on.then(|| ModelSource {
-            pyramids: (model.images.iter())
-                .map(|image| {
-                    let (pyramid, known) = self.shared_images.pyramid(image);
-                    all_shared &= known;
-                    pyramid
-                })
-                .collect(),
-            data: model.clone(),
+        let source = self.streaming_on.then(|| {
+            let mut data = model.clone();
+            for image in &mut data.images {
+                *image = image.light();
+            }
+            ModelSource {
+                pyramids: data.images.iter().map(|_| OnceLock::new()).collect(),
+                owned: (data.images.iter())
+                    .map(|i| self.shared_images.count(i))
+                    .collect(),
+                data,
+            }
         });
         let side = model
             .images
@@ -30,7 +73,6 @@ impl Renderer3d {
             .max()
             .unwrap_or(0);
         let tex = match &source {
-            Some(src) if all_shared => vec![0; src.texture_bytes(features).len()],
             Some(src) => src.texture_bytes(features),
             None => vec![image_bytes(&model.images, &MapUses::new(model), features)],
         };
@@ -91,6 +133,46 @@ impl Renderer3d {
         }
     }
 
+    /// Remplace les images de quelques modèles par leur version compressée, arrivée pendant le jeu
+    /// ([`crate::images`]) : quatre fois moins de mémoire, sans attendre le prochain lancement.
+    fn lighten_models(&mut self, gpu: &GpuContext) {
+        /// Modèles échangés par image : un envoi de textures reste court.
+        const AT_ONCE: usize = 1;
+        let count = crate::images::lightened();
+        if count == self.lightened {
+            return;
+        }
+        let features = gpu.device.features();
+        let mut left = AT_ONCE;
+        for i in 0..self.sources.len() {
+            let Some(source) = self.sources.get_mut(i).and_then(Option::as_mut) else {
+                continue;
+            };
+            if !source.data.images.iter().any(ImageData::can_lighten) {
+                continue;
+            }
+            if left == 0 {
+                return;
+            }
+            left -= 1;
+            for (image, smaller) in source.data.images.iter_mut().zip(&mut source.pyramids) {
+                if image.can_lighten() {
+                    *image = image.light();
+                    *smaller = OnceLock::new();
+                }
+            }
+            let model = i as u32;
+            self.residency.resize(model, source.texture_bytes(features));
+            let Some(level) = self.residency.resident(model) else {
+                continue;
+            };
+            if let Err(e) = self.apply_residency(gpu, ResidencyAction::Load { model, level }) {
+                eprintln!("[rendu] image compressée non envoyée : {e}");
+            }
+        }
+        self.lightened = count;
+    }
+
     /// Phase 94 : planifie et applique les envois et déchargements sous le budget ;
     /// streaming coupé : tout revient. Un modèle renvoyé après le tri a plus de maillages
     /// que d'entrées indirectes (phase 93) : celles qui manquent sont sautées au dessin.
@@ -103,6 +185,7 @@ impl Renderer3d {
         settings: &PostSettings,
         continuous: bool,
     ) {
+        self.lighten_models(gpu);
         let st = &settings.streaming;
         let actions = if st.enabled {
             let budget = u64::from(st.budget_mb) * 1024 * 1024;
@@ -153,7 +236,7 @@ impl Renderer3d {
                     return Ok(());
                 };
                 let images: Vec<&ImageData> = (0..source.data.images.len())
-                    .filter_map(|i| source.image(i, level))
+                    .filter_map(|i| source.image(i, level, &self.shared_images))
                     .collect();
                 let (textures, materials) = self.upload_materials(
                     gpu,
@@ -161,9 +244,8 @@ impl Renderer3d {
                     &images,
                     // Images réduites déjà calculées sous ce niveau.
                     |i| {
-                        source
-                            .pyramids
-                            .get(i)
+                        // Sans niveau réduit, les images suivantes se calculent à l'envoi.
+                        (source.pyramids.get(i).and_then(OnceLock::get))
                             .and_then(|p| p.get(level as usize..))
                             .map_or_else(Vec::new, <[ImageData]>::to_vec)
                     },

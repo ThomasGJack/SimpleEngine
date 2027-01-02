@@ -63,7 +63,7 @@ pub fn two_bone_ik(
         return (c - t).length();
     }
     let dir = to_target / dist;
-    let d = dist.clamp((l1 - l2).abs() + 1e-4, l1 + l2 - 1e-4);
+    let d = dist.min(l1 + l2 - 1e-4).max((l1 - l2).abs() + 1e-4);
     // Direction de pliage : vers le pôle, sinon la direction actuelle du genou.
     let mut bend = (pole - a) - dir * (pole - a).dot(dir);
     if bend.length_squared() < 1e-10 {

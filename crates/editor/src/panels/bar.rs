@@ -9,6 +9,7 @@ use crate::fx::{self, Toast, ToastKind};
 use crate::game_mouse::FREE_KEY;
 use crate::icons::{self, Icon};
 use crate::palette::{GizmoTool, PaletteAction, TABS};
+use crate::play_place::PlayPlace;
 use crate::prefs::{Look, Prefs, ZOOM};
 use crate::quality;
 use crate::state::{EditorState, PlayMode, Severity};
@@ -73,9 +74,11 @@ impl EditorUi {
         theme::follow(ctx, &self.prefs);
         // Choisie ici, ou par l'IA.
         let quality = state.quality();
-        if self.prefs.quality != quality {
+        let play_place = state.play_place();
+        if self.prefs.quality != quality || self.prefs.play_place != play_place {
             let new = Prefs {
                 quality,
+                play_place,
                 ..self.prefs.clone()
             };
             self.change_prefs(ctx, state, new);
@@ -387,6 +390,12 @@ impl EditorUi {
                 self.run(PaletteAction::LightMeter, state);
                 ui.close();
             }
+            let hint = "Fige une caméra et se promène autour : ce qu'elle ne fait pas dessiner est coloré ou retiré";
+            let sort = ui.button("Montrer ce que le moteur dessine");
+            if sort.on_hover_text(hint).clicked() {
+                self.run(PaletteAction::SortView, state);
+                ui.close();
+            }
             if ui.button("Qualité de l'image").clicked() {
                 self.run(PaletteAction::Quality, state);
                 ui.close();
@@ -546,7 +555,8 @@ impl EditorUi {
         });
     }
 
-    /// `tight` : les boutons de la partie à plusieurs se réduisent à leur icône.
+    /// `tight` : les boutons de la partie à plusieurs se réduisent à leur icône, et seuls ceux qui
+    /// servent à cet instant s'affichent.
     fn play_buttons(&mut self, ui: &mut Ui, state: &mut EditorState, tight: bool) {
         let people = |ui: &mut Ui, label: &str| {
             if tight {
@@ -562,21 +572,32 @@ impl EditorUi {
             PlayMode::Playing => "En cours…",
             PlayMode::Paused => "Reprendre",
         };
-        let play = fx::primary_button(ui, Some(Icon::Play), label);
+        // Même largeur dans les trois cas : « Arrêter » ne fuit pas sous la souris au lancement.
+        let others: &[&str] = if tight {
+            &[]
+        } else {
+            &["Jouer", "En cours…", "Reprendre"]
+        };
+        let play = fx::steady_button(ui, Some(Icon::Play), label, others);
         tutorial::spotlight(ui.ctx(), state, Target::Play, &play);
-        if !playing && play.on_hover_text("Lancer le jeu ici même (F5)").clicked() {
+        let hint = match state.play_place() {
+            PlayPlace::Here => "Lancer le jeu ici même (F5)",
+            PlayPlace::Beside => "Lancer le jeu à côté de la scène (F5)",
+            PlayPlace::Window => "Lancer le jeu dans sa fenêtre (F5)",
+        };
+        if !playing && play.on_hover_text(hint).clicked() {
             self.play(state);
         }
-        ui.add_enabled_ui(playing, |ui| {
-            if fx::icon_button(ui, Icon::Pause, "Pause").clicked() {
-                state.pause();
-            }
-        });
-        if !self.prefs.simple || mode == PlayMode::Paused {
-            let step = fx::icon_button(ui, Icon::Step, "Un pas");
-            if step.on_hover_text("Avance d'un tick (50 ms)").clicked() {
-                self.step(state);
-            }
+        // Petite fenêtre : où jouer se choisit avant la partie, et la pause ne sert que pendant.
+        if !tight || mode == PlayMode::Edit {
+            self.play_place_menu(ui, state);
+        }
+        if !tight || mode != PlayMode::Edit {
+            ui.add_enabled_ui(playing, |ui| {
+                if fx::icon_button(ui, Icon::Pause, "Pause").clicked() {
+                    state.pause();
+                }
+            });
         }
         ui.add_enabled_ui(mode != PlayMode::Edit, |ui| {
             let stop = fx::icon_button(ui, Icon::Stop, "Arrêter")
@@ -586,6 +607,12 @@ impl EditorUi {
                 state.stop();
             }
         });
+        if !self.prefs.simple || mode == PlayMode::Paused {
+            let step = fx::icon_button(ui, Icon::Step, "Un pas");
+            if step.on_hover_text("Avance d'un tick (50 ms)").clicked() {
+                self.step(state);
+            }
+        }
         let online = state
             .project
             .as_ref()

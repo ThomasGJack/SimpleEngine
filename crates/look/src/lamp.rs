@@ -3,7 +3,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use se_ecs::{LampKind, Transform3d};
-use se_render::{LampShape, MaterialOverride, ModelId, ModelInstance, PointLight};
+use se_render::{InstanceList, LampShape, MaterialOverride, ModelId, ModelInstance, PointLight};
 
 /// Épaisseur du boîtier derrière un panneau (m).
 const HOUSING_DEPTH: f32 = 0.03;
@@ -66,7 +66,7 @@ pub fn flux_kept(light: &se_ecs::PointLight) -> f32 {
 /// # Errors
 /// Modèle intégré impossible à charger.
 pub fn push_surface<E>(
-    instances: &mut Vec<ModelInstance>,
+    instances: &mut InstanceList,
     lamp: &PointLight,
     transform: &Transform3d,
     load: &mut impl FnMut(&str) -> Result<ModelId, E>,

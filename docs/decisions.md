@@ -926,6 +926,8 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Mesh shaders | Pas employés pour l'instant | Expérimentaux dans wgpu 30, et leurs shaders ne passent que sous Vulkan. Le dessin de la scène est lent par ses lampes et ses ombres, pas par ses triangles ; Maille traite déjà les modèles très denses |
 | Précision d'affichage variable (VRS) | Pas employée | Absente de wgpu 30 et 31. Même en calculant un pixel sur quatre partout, elle retirerait au mieux 46 % du temps de la carte sur le parking de la démo, 23 % en course et 20 % en ville (calculé : trois quarts du dessin de la scène, 12,3 ms sur 20,1 au parking, RTX 5070 Ti, 1080p ; en pratique, éviter un pixel sur deux n'a rien rapporté, et 7 % par carreaux de 8 × 8) : une image plus grossière n'est admise que pour 50 % de gain |
 | Feuille découpée par sa texture (`AlphaMode::Cut`) | Chaque triangle est partagé en 16 au chargement ; les morceaux pleins font une structure à part, opaque, que seuls les rayons d'ombre voient (masque 8) | Un rayon traversait chaque feuille en perdant une part moyenne de sa lumière, après deux recherches. Il s'arrête maintenant au premier morceau, sur toute carte qui a le ray tracing |
+| Gain mesuré (RTX 5070 Ti, 1080p, « haute », trois passages) | Parking : carte graphique 28,0 → 26,3 ms, processeur 7,5 → 6,2 ; lac : 26,6 → 24,6 et 6,5 → 5,0 ; course : rien de changé | Mesuré seul, sans les feuillages cachés écartés avant l'éclairage |
+| Massifs de fleurs plus sombres au parking | Gardés ainsi | L'ombre exacte a les mêmes zones sombres : la part moyenne comptait tout le vide de la planche de textures, et une petite plante ne faisait presque pas d'ombre |
 | Surface gardée | Ce qu'un morceau arrondit passe au suivant | Des aiguilles plus fines qu'un morceau donnent la même densité d'ombre. Sur trois arbres de la démo, l'écart à l'ombre exacte (découpe 64 fois plus fine) passe de 2,0 à 0,9 niveau sur 255 |
 | Path tracing et ultra | Gardent les triangles du modèle | Ils lisent les sommets touchés, qui doivent être ceux du modèle |
 | Au-delà de 60 000 feuilles par modèle, objet à demi effacé ou d'une autre matière | Comme avant | La structure pèserait plus qu'elle ne rapporte ; une feuille effacée laisse passer une part de lumière |
@@ -1008,6 +1010,9 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Chute au ralenti | Quand le calcul prend du retard, la chute ne reçoit que la part d'eau qu'elle peut montrer ; le reste passe tout de suite à l'eau d'en bas, sous la chute, sans rien perdre | Tout s'y entassait : deux fois plus lente, elle portait deux fois plus d'eau, donc deux fois plus de cellules, et ralentissait encore |
 | Ciel reflété par un liquide versé | Une goutte ou une flaque renvoie le ciel de tous les côtés : ses nuages sont rangés par direction (512 × 512, `vault/dome.rs`), un trente-deuxième refait à chaque image ; l'air vient de la table de la Voûte. Tout est refait si le soleil, la couverture ou la caméra sautent, et pendant un éclair. Devant un lac ou une mer, la couche du reflet de l'eau sert aussi aux gouttes | Chaque pixel d'eau marchait dans les nuages et dans l'air. Sur le PC fixe, le dessin de vingt flaques passe de 1,08 à 0,58 ms. Un pixel rangé couvre un demi-degré environ : les nuages du ciel simple n'ont rien d'aussi fin. Une image isolée garde le calcul complet |
 | Pistes essayées pour les flaques posées, non gardées | La recherche dans l'image garde ses quarante pas un par un, et l'uniforme de chaque flaque est renvoyé à chaque image | Sauter huit pas d'un coup dans le vide raccourcissait le dessin de 16 % en rendu logiciel, sans changer l'image. Sur le PC fixe, en alternance avec l'ancien code, rien : 0,75 et 0,57 ms avant, 0,56 et 0,65 après. Ne pas renvoyer une flaque inchangée ne baisse pas non plus l'envoi au GPU. Un gain en rendu logiciel ne vaut pas mesure |
+| Flaque arrêtée d'une image à l'autre | Un liquide versé dont la forme n'a pas changé depuis 0,25 s garde sa couleur. Elle est recalculée une image sur deux si un objet, un personnage ou une fumée bouge, une sur cinq si c'est la caméra, une sur vingt-cinq si rien ne change ; et plus tôt dès que l'œil a tourné de 0,02 radian autour d'un liquide, que la lumière a changé de 1 %, ou après 0,1 s (0,5 s si rien ne change). Entre-temps, chaque point relit la couleur gardée là où il était à l'écran ; un point qui n'y était pas visible est calculé. Seulement avec la TAA, sans MSAA ni écran partagé ni casque. `Renderer3d::keep_still_liquids(false)` rend le calcul complet, pour comparer | Chercher les reflets était presque tout le prix du dessin, et le résultat est le même d'une image à l'autre. Cinq et vingt-cinq, pas quatre ni vingt-quatre : la TAA a huit décalages, et ces tours les parcourent tous. Avec vingt-cinq, l'écart moyen passe à 0,2 niveau sur 255, permis par la marge de qualité du mainteneur (5 % au plus pour 50 % de gain). Écart avec le calcul complet, vingt flaques en 640 × 360 : 0,05 niveau sur 255 en moyenne, 20 au plus, sur des pixels de contour, caméra fixe ou à 20°/s. Sur le PC fixe (RTX 5070 Ti, 1 janvier 2027, 1280 × 720 en haute, trois tours alternés), elles ajoutent 0,70 ms par image au lieu de 1,21, dont la carte graphique de 0,50 à 0,16 ; caméra qui tourne à 20°/s, 1,28 au lieu de 1,41 (deux tours). Un seul liquide qui coule suffit à tout recalculer. Avec le film mince corrigé (ligne suivante), plus d'eau se dessine : 1,04 ms au lieu de 1,72 caméra fixe, 1,62 au lieu de 1,80 en mouvement (un seul tour). Ces moyennes écartent les passages où la carte, peu chargée, a baissé d'elle-même la fréquence de sa mémoire (810 MHz au lieu de 7 001, image à 6,5 ms) : deux des trois tours demandés après le changement. Relever cette fréquence à chaque mesure |
+| Surveiller une flaque endormie | Chaque tick vérifie seulement que les solides autour n'ont pas bougé (`Physics3d::still_near`, sans rien allouer) ; le reste du calcul est sauté | Le tick de vingt flaques baisse d'environ un tiers dans le conteneur ; elles se réveillent au même tick qu'avant |
+| Film plus mince qu'une cellule | La surface dessinée perd sa vitesse vers la paroi à moins de deux cellules d'elle, et le lissage ne l'efface plus contre une paroi | Vue de loin, l'eau posée au fond d'un bac (0,6 mm pour des cellules de 2 à 3 mm) gardait sur la grille la vitesse de sa chute : sa surface était dessinée sous le fond, invisible, et réapparaissait quand la caméra s'approchait. Elle couvre maintenant 44 à 88 % du bac au lieu de 0 à 10 %. Elle paraît alors plus épaisse qu'elle n'est, d'une cellule au plus |
 | Calcul du jeu d'une flaque endormie | Une flaque endormie garde sa grille telle quelle, sans en créer une vide à chaque tick. Son composant est prêté au calcul puis remis, au lieu d'être retiré du monde. Les corps du décor ne sont relevés que si une étendue, une cuve ou une nappe peut les porter ou les mouiller | Vingt flaques endormies refaisaient vingt grilles vides par tick, et tous les corps étaient relevés alors qu'un liquide versé ne les lit pas. Sur le PC fixe, le tick ajouté passe de 0,18-0,20 à 0,14-0,15 ms (trois lancements alternés). Même résultat |
 | Flaque qui tremble sur place | Elle s'endort quand, pendant une seconde, ni son centre ni son étalement n'avancent de plus de 0,3 mm/s, même si ses particules bougent encore (2,5 cm/s de moyenne au plus) | Un film plus mince que ses cellules ne s'arrête jamais de trembler. Sur vingt flaques au budget moyen, neuf étaient recalculées sans fin. 0,3 mm/s est la vitesse d'un miel qui s'endormait déjà par l'ancienne règle, gardée à côté |
 | Verre autour d'un liquide | Éclairé une fois par image au lieu de deux : la composition finale écarte les fragments que les liquides cachent depuis. Refait comme avant quand il se mêle à de la fumée ou à des particules, et en mode de transparence approché | Même image, au pixel près, sur vingt flaques dans des bacs de verre ; 11 % de temps d'image en moins en rendu logiciel. Si la mémoire des fragments déborde, un verre derrière un liquide peut encore se voir par-dessus |
@@ -2648,8 +2653,10 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Quinzièmes mesures sur le PC fixe (phase 184) | 1er janvier 2027, a481edc7b (lot 39), « haute » 1080p. Objets mous face à 55c3e090c, un fil puis tous, moyenne de deux passages : balle 3,8 et 4,0 ; balle fine 5,6 et 5,6 ; bloc 7,9 et 8,1 ; tas 3,6 et 3,4 ; objets épars 3,3 et 2,4. Systèmes à détail variable ensemble, trois passages : 2,62 à 2,69 ms de processeur, 3,70 à 3,81 avec la carte graphique (but 4). Toute la scène doublée 18 fois, budget de 6,1 à 6,2 ms : retour en 0,25 s dans 9 cas, image la plus longue sous deux budgets dans 6 cas ; image moyenne sous le budget dans les 18. Caméra de 30 s en 640x360 : écart moyen de 0,161 sur 255 au calcul complet, 1,58 % des pixels au pire ; d'une image à la suivante, 1,23 % des pixels au plus changent de plus que dans le calcul complet | **La phase reste ouverte.** Tenu : les 4 ms. Manqué : objets épars sur tous les fils (3,3 sur un seul), retour en 0,25 s, image la plus longue. Dans 16 cas sur 18, une image dépassait déjà deux budgets avant le doublement : ces images isolées ne viennent donc pas toutes de la charge ajoutée. Les deux pires écarts de la caméra tombent sur les deux premières images ; le seuil de cet essai n'est pas encore fixé |
 | Durée d'une image : au processeur et à l'écran (phase 184) | `banc_scene --mode surge` donne les deux. Au processeur : temps entre deux remises d'image. À l'écran : temps entre deux images finies par la carte, sans synchronisation verticale | Le processeur remet parfois deux images coup sur coup puis attend la surface 7 à 12 ms, alors que la carte les finit à un rythme régulier : cette attente ne se voit pas comme une image longue. Elle compte quand même, car l'instant du jeu montré par l'image est pris au processeur. Le but reste jugé sur les deux |
 | Marge après une baisse de qualité (phase 184) | Une baisse vise 85 % du temps visé, au lieu de 95 % | Une charge doublée s'arrêtait souvent au palier 2, à 88 % du budget en moyenne, et les écarts ordinaires le dépassaient encore pendant 2 à 4 s. En échange, une hausse de 12 à 19 % descend au palier 3, qui n'a plus de reflets par rayons |
-| Seizièmes mesures sur le PC fixe (phase 184) | 1er janvier 2027, toute la scène doublée, « haute » 1080p, budget de 5,7 à 5,8 ms. Marge de 5 % (142518fb0, 18 essais) puis de 15 % (f618f21c3, 17 essais, le dernier interrompu), passages alternés. Retour en 0,25 s au plus : 11 sur 18 puis 16 sur 17 au processeur, 17 sur 18 puis 16 sur 17 à l'écran. Image la plus longue sous deux budgets : 12 sur 18 puis 8 sur 17 au processeur, 18 sur 18 puis 16 sur 17 à l'écran. Après le double, 4,61 puis 4,16 ms par image | **La phase reste ouverte.** Le retour est presque toujours tenu. Une image de 31,4 ms, vue une fois avec la nouvelle marge, dépasse aussi à l'écran et fait manquer le retour de cet essai ; cause inconnue. Une première mesure de 18 essais (82e71cc2e) ne vaut rien pour l'image la plus longue à l'écran : le banc y ajoutait à la première image les trois d'avant |
-| Seuil de l'essai de la caméra (phase 184) | L'écart moyen au calcul complet reste sous 0,5 sur 255, et les pires images ne s'écartent pas plus que deux calculs complets entre eux (`--mode sway` : objets mous, tissus et liquides décalés de 0,1 mm) | En dessous d'un demi-niveau, un écran 8 bits ne montre rien en moyenne. PC fixe, 640x360 : deux calculs complets diffèrent de 0,113 en moyenne sur 10 s, 1,58 % des pixels au pire et 1,23 % d'une image à la suivante, exactement les pires valeurs du détail variable sur 30 s. Elles tombent sur les deux premières images, où le rendu n'a pas encore de passé. Le banc donne donc aussi les valeurs après la première demi-seconde : à mesurer avant de déclarer l'essai tenu |
+| Seizièmes mesures sur le PC fixe (phase 184) | 1er janvier 2027, toute la scène doublée, « haute » 1080p, budget de 5,7 à 5,8 ms. Marge de 5 % (142518fb0, 18 essais) puis de 15 % (f618f21c3, 17 essais, le dernier interrompu), passages alternés. Retour en 0,25 s au plus : 11 sur 18 puis 16 sur 17 au processeur, 17 sur 18 puis 16 sur 17 à l'écran. Image la plus longue sous deux budgets : 12 sur 18 puis 8 sur 17 au processeur, 18 sur 18 puis 16 sur 17 à l'écran. Après le double, 4,61 puis 4,16 ms par image | **La phase reste ouverte.** Le retour est presque toujours tenu. Une image de 31,4 ms, vue une fois avec la nouvelle marge, dépasse aussi à l'écran et fait manquer le retour de cet essai : voir « Fil de rendu gardé d'un tick à l'autre ». Une première mesure de 18 essais (82e71cc2e) ne vaut rien pour l'image la plus longue à l'écran : le banc y ajoutait à la première image les trois d'avant |
+| Fil de rendu gardé d'un tick à l'autre (phase 184) | Le moteur de rendu est prêté à un fil permanent au lieu d'un fil créé puis attendu à chaque tick. À la fin du tick, le jeu le reprend aussitôt ; il n'attend que l'image en train de se dessiner | PC fixe, journaux des seizièmes mesures : cinq images de 21 à 31 ms dans le même essai, dont quatre passées pour 20 à 23 ms à attendre la fin de ce fil, tick fini et sans image en cours. La même attente ajoutait 1 à 6 ms à d'autres images longues ; elle y est maintenant nulle partout (dix-septièmes mesures) |
+| Dix-septièmes mesures sur le PC fixe (phase 184) | 1er janvier 2027, toute la scène doublée, « haute » 1080p, budget de 5,7 à 5,8 ms, passages alternés, 18 essais par version : fil créé à chaque tick (f618f21c3), puis fil gardé (54e31bb99). Retour en 0,25 s au plus : 15 puis 16 au processeur, 17 puis 17 à l'écran. Image la plus longue sous deux budgets : 11 puis 13 au processeur, 17 puis 18 à l'écran. Plus longue image de tous les essais : 15,6 puis 13,0 ms au processeur, 13,2 puis 10,4 à l'écran. Attente du fil après un tick, sur les images de plus de 11 ms : 1,5 ms en médiane puis 0 | **La phase reste ouverte.** L'attente a disparu, mais un ou deux essais d'écart sur 18 ne prouvent pas de gain sur les deux buts. À l'écran, tous les essais tiennent les deux budgets ; au processeur, il reste l'envoi à la carte (5,4 ms au pire) et l'attente de la surface (8,4). Les images de plus de 20 ms des seizièmes mesures ne sont pas revenues, avec l'ancien fil non plus. Un passage refait : la mémoire de la carte avait baissé sa fréquence au démarrage |
+| Seuil de l'essai de la caméra (phase 184) | L'écart moyen au calcul complet reste sous 0,5 sur 255, et les pires images ne s'écartent pas plus que deux calculs complets entre eux (`--mode sway` : objets mous, tissus et liquides décalés de 0,1 mm) | En dessous d'un demi-niveau, un écran 8 bits ne montre rien en moyenne. PC fixe, 640x360 : deux calculs complets diffèrent de 0,113 en moyenne sur 10 s, 1,58 % des pixels au pire et 1,23 % d'une image à la suivante, exactement les pires valeurs du détail variable sur 30 s. Elles tombent sur les deux premières images, où le rendu n'a pas encore de passé. Après la première demi-seconde, sur 10 s (54e31bb99) : écart moyen de 0,168, tenu ; d'une image à la suivante 0,20 % des pixels dans les deux cas, tenu ; au pire 0,62 % des pixels contre 0,32 entre deux calculs complets, **manqué**. L'essai n'est donc pas déclaré tenu |
 | Limite atteinte pour la balle, le semis et le tas (phase 184) | Mesure du 28 décembre 2026, dépassée par les quinzièmes mesures ci-dessus : 2,9 fois plus rapides pour la balle, 2,2 à 2,7 pour le semis et le tas ; le but de 3 n'y est pas tenu, et la tolérance n'est pas relâchée pour l'atteindre | Leur temps se répartit sur une vingtaine d'étapes sans qu'aucune domine. Une tolérance double coûterait moins (14 à 25 % selon la scène), mais un bloc posé sur un autre finissait 10 mm trop loin |
 | Limite impossible à tenir | La tolérance s'arrête là où plus rien ne s'allège, et la limite manquée est annoncée | Tolérer davantage ne ferait rien gagner et retarderait le retour au détail normal |
 
@@ -3817,6 +3824,8 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
 | Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
+| Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
 | Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
 | Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
 | Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
@@ -4477,3 +4486,182 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Mémoire des ombres (1er janvier 2027)
+
+Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombre (19 ms sur 33 à 35, RTX 5070 Ti, 1080p), presque tous vers un décor qui ne bouge pas. Or ce que le décor immobile laisse passer vers le soleil ou vers une lampe, depuis un point donné, ne change pas d'une image à l'autre.
+
+| Sujet | Décision |
+|---|---|
+| Principe | Chaque pixel écrit la réponse de ses rayons (tous libres, tous arrêtés, ou mêlée) pour le soleil et ses deux lampes les plus fortes, sur 8 octets. L'image suivante retrouve le même point (matrice d'avant, profondeur comparée) et se passe de rayons si lui et ses huit voisins, jusqu'à deux pixels, disent la même chose depuis cinq images |
+| Ce qui est toujours lancé | Bords et pénombres, surfaces qui viennent d'apparaître, et la recherche de ce qui bouge (`tlas_moving`). Un carré de 8 x 8 pixels sur huit est revérifié à chaque image : une ombre fine ne peut pas rester perdue |
+| Quand le décor change | Seuls les points que les objets ajoutés ou retirés séparaient du soleil, et les lampes dont la portée les touche, repartent de rien : huit boîtes au plus, les plus proches réunies. Une lampe qui bouge change de numéro : sa mémoire est vide. Le soleil peut avancer d'un millième de radian par image |
+| Décor lointain regroupé | Un carré fusionné qui remplace ses objets au même endroit (à 1 m près) ne compte pas comme un changement : il fait la même ombre. Sans cette règle, le parking de Dernier Virage repartait de rien à chaque image et n'épargnait aucun rayon ; avec elle, 31 % des pixels au soleil dès 160 x 90 |
+| Où l'écrire | Dans le shader des surfaces, sans passe de plus. Il lui faut le test de profondeur avant l'éclairage (`SHADER_EARLY_DEPTH_TEST`), que wgpu 30 ne donne qu'avec Vulkan : ailleurs, tous les rayons sont lancés, comme avant |
+| Feuillage découpé | Le test de profondeur forcé écrit la profondeur avant que le shader ne découpe : sans précaution, chaque feuille cachait ce qui est derrière sa carte entière (plaques blanches sur l'herbe du parking, corrigé). Un feuillage découpé passe donc toujours par le pipeline « laid », qui n'écrit pas la profondeur ; essai `cut_leaves_show_what_is_behind` |
+| Exclus | Personnages animés, blend shapes, matières vivantes, couches et styles sur une matière à cartes, verre, shaders du jeu, écran partagé, réalité virtuelle, captures isolées et éclairage « ultra » |
+| Coût | 16 octets par pixel de mémoire vidéo (33 Mo en 1080p) |
+| Image | Écart moyen de 0 à 0,016 niveau sur 255 avec l'image où tous les rayons sont lancés, contre 0,07 à 0,98 entre deux tirages des mêmes rayons : il se perd dans le grain déjà présent |
+| Rayons épargnés (essais, 240 x 135) | 52 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
+
+`Renderer3d::spared_shadow_rays` donne la part des pixels épargnés.
+
+Mesure sur PC-THOMAS (essai `affichage-leger`, 2 janvier 2027, haute qualité, 1080p, 3 passages, carte entière en ms) :
+
+| Scène | Avant les trois techniques | Feuillages et ciel cachés | Avec la mémoire des ombres en plus |
+|---|---|---|---|
+| Parking de Dernier Virage | 28,15 | 19,50 | 18,62 |
+| Lac de montagne | 26,65 | 20,59 | 20,72 |
+| Course | 9,27 | 8,66 | 8,76 |
+
+**Coupée par défaut.** Une fois les feuillages cachés écartés, elle ne gagne plus que 4,5 % au parking, où les lampes sont nombreuses, et perd 0,6 % au lac et 1,2 % dans la course, avec 0,1 à 0,2 ms de processeur et 33 Mo de plus. Un jeu plein de lampes l'allume par `{"ray_tracing":{"shadow_memory":true}}`. Images vérifiées au parking et au lac : 0,02 niveau d'écart moyen au plus.
+
+Cet essai montrait la ville 7 % plus lente : c'était un arrêt de 2 s pendant le banc hors écran, le temps de compiler une matière à couches vue pour la première fois. `start_spare` oubliait les pipelines « laid », et la mémoire des ombres vidait ceux à rayons après les avoir prévus. Corrigé, et vérifié par `no_pipeline_is_created_during_the_game` ; la carte elle-même passait de 14,6 à 11,6 ms.
+
+## Feuillages cachés écartés avant l'éclairage (2 janvier 2027)
+
+La profondeur des objets opaques est déjà dessinée en premier (`Culling::depth_first`) pour n'éclairer que ce qui se voit. Mais un shader qui découpe ses pixels (`discard` : feuillage, grillage) et écrit la profondeur oblige la carte à l'exécuter avant de savoir si le pixel est caché : la forêt derrière un mur était éclairée en entier.
+
+| Sujet | Décision |
+|---|---|
+| Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
+| Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
+| Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
+| Image | Identique au bit près sur PC-THOMAS (six images 1080p du parking, en « bas » et « moyen »), et dans `crates/render/tests/profondeur.rs` |
+
+Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des ombres coupée en « haut » :
+
+| Scène | Bas | Moyen | Haut |
+|---|---|---|---|
+| Parking de Dernier Virage | 6,74 puis 4,24 ms (-37 %, un seul passage valide) | 12,28 puis 8,33 ms (-32 %) | 30,18 puis 19,19 ms (-36 %) |
+| Course de Dernier Virage | 1,32 puis 1,16 ms (-13 %) | 4,03 puis 3,65 ms (-9 %) | non mesuré : mémoire de la carte ralentie |
+| Lac de montagne sans ses modèles (ciel et eau seuls) | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
+
+Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
+
+## Ciel caché par le décor (2 janvier 2027)
+
+Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du ciel, mais la Voûte en calculait tous les nuages.
+
+| Sujet | Décision |
+|---|---|
+| Principe | La Voûte passe après la profondeur des objets opaques (`Culling::depth_first`). Une petite passe (`hidden.wgsl`) note, pour chaque rayon de la couche, si un pixel du ciel se voit ; un rayon qui ne sert à aucun pixel visible n'est lancé qu'une image sur huit |
+| Pourquoi pas jamais | Essayé : image identique à l'arrêt et en tournant, mais flou de 0,8 niveau en moyenne sur les nuages qui se découvrent quand on passe à 30 m/s devant des immeubles. Avec une image sur huit, l'écart tombe à 0,18 niveau, perdu dans l'écart de 1 niveau que la reprise a déjà avec le calcul complet |
+| Marge | Trois rayons autour de ce qui se voit : tout ce qu'un pixel visible peut lire est exact |
+| Ciel reflété dans l'eau | Même règle : une image de 32 x 18 points dit où l'on voit peut-être de l'eau (décor plus bas que l'eau la plus haute), avec deux points de marge pour les vagues. Un reflet n'est jamais laissé vide : sans image d'avant, il commence par un ciel sans nuage. Mer agitée, rivières et liquides qui coulent : tout le reflet est calculé, comme avant |
+| Ce qui reste calculé en entier | La première image, et le ciel derrière ce que la pré-passe ne dessine pas (terrain volumique, foules, herbe) |
+| Mesure | PC-THOMAS, 1920 x 1080, carte entière, avant puis après (reflets compris) : lac bas 6,45 puis 6,22 ms, moyen 11,50 puis 11,19 ms, haut 21,92 puis 21,59 ms, soit 1,5 à 3,5 %. Parking, sans les reflets : 0,2 à 0,5 %, dans le bruit. Images du lac presque identiques (écart moyen sous 0,01 niveau). La passe « profondeur d'abord » (0,49 ms) n'est pas un coût nouveau : elle était comptée dans « scène » |
+| Pourquoi si peu | Un rayon sur huit était réparti en damier. Une carte graphique calcule des pixels voisins ensemble : un seul rayon lancé retenait tout son groupe. Le tour passe désormais par carrés de 16 x 16 rayons, pour le même écart d'image au banc ; gain à mesurer sur PC-THOMAS (essai `ciel-cache-carres`) |
+
+## Cordes en tas et câbles cassés (2 janvier 2027)
+
+Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le jeu dès qu'une corde tombait en tas ou qu'un câble de grue cassait.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Travail d'un sous-pas | Borné à un million de produits de blocs ; au-delà, trois passages par pas et plus aucun pas refait | Un tas n'a pas d'équilibre à trouver. La borne est comptée, pas chronométrée : même résultat sur toutes les machines. |
+| Contacts d'un tas | Au-delà de 800, un seul par couple de bouts de corde de quatre rayons, six au plus autour d'un brin | Il n'y a pas la place pour plus. Les nœuds restent sous ce nombre et ne changent pas. |
+| Tas posé | S'endort quand son milieu n'a pas bougé de 5 cm en 1,5 s, même si des brins s'agitent encore | L'agitation vient du calcul, pas du mouvement. Une vraie secousse le réveille. |
+| Corde trop étirée | Casse d'après la place de ses points, au double de l'allongement de rupture | Un pas loin de l'équilibre ne dit pas la vraie tension, et la rupture attendait un pas juste qui ne venait jamais. |
+| Corde incassable trop étirée | Tire trois fois le poids de son objet, pas plus | Sa raideur entière lançait l'objet à des centaines de mètres par seconde. |
+| Vitesse donnée par une corde | 150 m/s au plus | Au-dessus de ce que fouette un câble d'acier qui casse. |
+| Corde qui tombe de bout | Coupée juste au-dessus du sol ; le point neuf part de côté aussi vite qu'elle descend, en tournant | Un brin ne résiste pas à la compression : il se repliait sur lui-même. C'est ainsi qu'une vraie corde se love. |
+| Brin posé au sol plus court que sa longueur | Il pousse ses bouts de l'effort d'Euler, `π²·EI/L²` | C'est une tige qui a flambé entre deux points. Sans cet effort, la corde posée perdait la moitié de sa longueur. Limité aux brins posés sur un appui : partout, il faisait glisser une corde pendue sur une autre. |
+| Nombre impossible dans un composant | Il est borné là où il sert, sans changer la scène | Un système qui panique reste arrêté pour tout le jeu : un seul objet mal réglé touchait tous les autres. L'essai `reglages_absurdes` remplace chaque nombre de chaque composant et le surveille. |
+| Eau sur une case de liquide | La pluie et les sources s'arrêtent à 256 m d'épaisseur | La hauteur est un entier : au-delà, les cases voisines pouvaient le faire déborder. Un lac rempli à la main garde sa profondeur. |
+| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. Une cordelette de 12 mm écrasée en boule peut encore casser. |
+| Corde posée dans le sol | Remonte à 0,5 m/s | Elle en jaillissait à 30 m/s. |
+| Sol sec et plat au bord de la mer | Une vague s'y éteint en 4 m, contre 200 m sur une plage en pente, et le sol boit les trois derniers centimètres | Rien ne fait redescendre l'eau : elle s'étale. Sans cela, un film couvrait toute une île posée au niveau de la mer. |
+
+## Rémanence : ne recalculer que ce qui a changé (1er janvier 2027)
+
+Le rendu relisait, triait et comparait tous les objets à chaque image, même immobiles. Il garde maintenant ce qu'il en a déduit.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Liste des objets | `InstanceList` remplace `Vec<ModelInstance>` et note chaque place écrite. **Toute écriture passe par elle** ; un lecteur compare seulement les places notées depuis sa dernière lecture (`Unchanged`) | Comparer 200 000 objets coûte autant que les relire. Sans `Unchanged`, le rendu relit tout, comme avant. |
+| Preuve | En debug, chaque image est refaite en entier et comparée (`Steady::verify`) ; `tests/remanence.rs` compare deux rendus au pixel près sur une suite de changements | Un oubli de mise à jour se verrait par un objet figé, rare et difficile à reproduire. |
+| Objets remuants | Un objet qui a bougé depuis moins de 600 images reste hors du carré fusionné de son quartier | Avant, il défaisait le carré à chaque image : tout le quartier était redessiné objet par objet. Conséquence acceptée : au loin, le décor autour d'un objet mobile est la version fusionnée, celle qu'on voit quand rien ne bouge. |
+| Carré réparé | Un objet qui quitte un carré fusionné y est effacé (ses sommets ramenés en un point), un objet qui arrive est dessiné à part ; nouvelle fusion au calme, ou quand un quart du maillage est effacé | Défaire le carré coûtait une cinquantaine d'images lentes quand 500 objets démarraient ensemble. Le contenu est suivi par empreinte : un changement inconnu défait le carré comme avant. `tests/remanence.rs` compare un carré réparé à un carré neuf. |
+| Objet supprimé ou créé | Une suppression laisse une place vide (`ModelInstance::ABSENT`), une création reprend la sienne ; la liste est refaite quand il y a trop de places vides | Décaler la liste obligeait à tout relire. L'ordre de dessin ne change pas. |
+| Images intermédiaires | La copie rendue au tick suivant est rattrapée (`InstanceList::follow`) au lieu d'être recopiée ; seules les entités qui ont changé de place passent par une table (`Origins`) | La copie de 200 000 objets coûtait plus que leur lecture. |
+
+Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages valides, avant la réparation des carrés) :
+
+| Temps par image | Avant | Après |
+|---|---|---|
+| Ville de 200 000 objets, 500 en mouvement | 64,4 ms | 8,9 ms |
+| Même ville, rien ne bouge | 11,0 ms | 7,7 ms |
+| Ville RP, midi | 25,4 ms | 21,5 ms |
+| Course (temps de la carte graphique) | 9,3 ms | inchangé |
+
+Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
+
+## Boîte noire (phase 228) — 2027-01-01
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Quand enregistrer | Toujours, dans la fenêtre de l'éditeur ; dans un jeu lancé seul, seulement avec `--mcp` | On ne sait qu'après coup qu'une partie a ramé. Un joueur n'a rien demandé : son jeu n'écrit rien. |
+| Cadence | Une mesure toutes les 0,5 s, le contenu de la mémoire toutes les 5 s, et chaque image longue à part | Une moyenne cacherait les à-coups ; une ligne par image ferait de gros fichiers. |
+| Où va le travail | Lecture de la machine et écriture du fichier sur un fil à part | Lire la charge du système peut prendre plusieurs millisecondes. |
+| Format | `.seblackbox` : une ligne JSON par élément, écrite au fil de la partie | Lisible par une personne et par une IA. Après un plantage, seule la dernière ligne peut manquer. |
+| Fichiers gardés | Les 20 dernières parties, dans `.simpleengine/boite-noire` du projet. L'édition, jeu arrêté, reste en mémoire | Assez pour comparer sans remplir le disque. |
+| Dépendance | `sysinfo` 0.40, en Rust, licence MIT | Processeur, RAM et carte graphique sous Windows, Linux et macOS sans code `unsafe` chez nous. Elle amène `winapi` et ses deux paquets MinGW, inscrits dans `docs/briques-non-rust.toml` : notre compilation par MSVC ne les lie pas. |
+| Valeur absente | Dite « non mesuré » | Certains pilotes ne donnent ni charge ni mémoire vidéo. |
+| Mémoire non nommée | Séparée en deux : ce qu'occupait le moteur à l'ouverture, et « non détaillé », apparu depuis ; le nombre de shaders compilés est donné à côté, sans Mo | La seconde seule peut révéler une fuite. Le pilote ne dit pas ce qu'il garde : compter la montée pendant une compilation attribuait aux shaders ce qui venait des images de travail. |
+| Mémoire vidéo d'une puce intégrée | Comptée aussi dans la mémoire vive | Elle est prise sur la même mémoire, et le système la compte au programme. |
+
+## Le jeu sur un deuxième écran, changements pendant la partie (2 janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Où le jeu s'affiche | Dans la scène (par défaut), à côté, ou dans sa fenêtre | Rien ne change pour qui a un seul écran. Le choix est gardé sur l'ordinateur, pas dans le projet. |
+| Première ouverture de la fenêtre | Agrandie sur l'autre écran s'il existe, sinon décalée devant l'éditeur | C'est l'usage attendu avec deux écrans. Une place sur un écran débranché est oubliée. |
+| Fermer la fenêtre du jeu | Arrête la partie | Un jeu qui continue sans fenêtre perdrait un débutant. |
+| Changements faits pendant la partie | La scène revient à son état de départ, puis une liste propose de garder ou d'abandonner | Un essai ne doit jamais abîmer la scène, et un bon réglage ne doit pas être refait à la main. |
+| Ce qui est gardé | Seulement les champs touchés par la personne, à leur valeur finale, en un seul pas annulable | Ce que la physique ou un script a changé sur le même objet n'est pas un choix de la personne. |
+| Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
+| Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
+| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Course de Dernier Virage sur la RTX 5070 Ti : 73 images par seconde dans sa fenêtre (1920 × 1009, écran à 75 Hz) avec la scène à côté, carte à 90 % ; 60 dans la scène seule (1963 × 738, écran à 60 Hz), carte à 53 %. |
+| Bouton « Jouer » | Largeur fixe, « Un pas » après « Arrêter » | « Arrêter » glissait sous la souris au lancement, et un clic tombait sur « Pause ». |
+| Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
+| Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
+| Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |
+
+## Jeu caché, envois du serveur et rang des fils (1ᵉʳ janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Fenêtre réduite ou cachée | 50 tours par seconde, aucune image ; l'éditeur en garde une par seconde | La boucle n'attendait plus l'écran et tournait à vide. Logique à 20 Hz et réseau tiennent sans retard à ce rythme. |
+| Jamais au repos | Pendant un chargement, le réglage automatique, une capture, ou si un panneau détaché de l'éditeur se voit | Ils ont besoin d'images. |
+| Limites | Une fenêtre couverte par une autre se détecte sous macOS et X11, pas sous Windows ni Wayland : seule la fenêtre réduite compte sous Windows | winit ne le dit pas, et `unsafe` est interdit. |
+| Envois du serveur | Lots remis au fil `se-envoi` ; moins de 16 paquets partent tout de suite | Réveiller un fil coûterait plus que quelques envois. |
+| `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
+| Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
+
+## Ouverture et mémoire (2 janvier 2027)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lecture directe des gros fichiers (`mmap`) | Écartée | Elle demande du code `unsafe`, interdit ici, et le plus gros modèle des démos fait 24 Mo : la copie évitée ne se verrait pas. Le temps partait dans le calcul, maintenant gardé sur le disque, et dans la relecture de l'archive du jeu, supprimée. |
+| Reconnaître une archive | Taille, date et empreinte du dernier Mo | La fin d'un zip porte la somme de contrôle de chaque fichier : un contenu changé se voit même à taille et date égales. Au moindre écart, l'archive est relue en entier. |
+| Compression des images | D'office, en arrière-plan, gardée si elle est fidèle (38 dB au moins) | Aucun réglage pour un débutant. La première partie s'ouvre avec les images d'origine et s'allège pendant qu'on joue. |
+| Ordre des triangles | Essayé, puis retiré | 38 à 42 % de sommets calculés en moins, mais aucun gain net sur la RTX 5070 Ti : de 1,3 % plus lent à 0,4 % plus rapide selon la scène. |
+| Route refaite à l'ouverture d'une course | L'ancienne reste sur le disque tant qu'une scène ou un objet prêt à poser la demande | L'effacer avant l'enregistrement laissait le jeu sans route si la personne fermait sans enregistrer. |
+| Captures et tests | Attendent tout, sans compression | Une même scène donne la même image d'une machine à l'autre. |
+| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti), 0,27 s depuis. Un jeu le faisait déjà derrière son écran d'attente. |
+| Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
+| Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |
+
+## Montrer ce que le moteur dessine (1er janvier 2027)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Le tri montré | Refait à part pour la caméra observée, avec la même grille, les mêmes seuils et le même test d'occlusion | L'image du jeu ne change pas et ne coûte rien de plus quand la vue est fermée. Un test compare le bilan aux compteurs de l'image. |
+| Deux présentations | « En couleurs » (rouge hors du champ, jaune caché, violet trop petit) et « Retirés » | La première explique pourquoi, la seconde montre ce qui reste. |
+| Caméra observée | Figée, ou celle du jeu suivie en direct | Figée pour regarder en détail, suivie pour voir la ville apparaître et disparaître. |
+| Pendant une partie | La souris est à la vue, le clavier reste au jeu, sauf si le jeu tient la souris | On peut conduire et regarder le tri en même temps. |
+| Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
+| Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
+| Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |

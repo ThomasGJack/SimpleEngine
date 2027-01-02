@@ -8,7 +8,6 @@
 //! demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui
 //! manque seulement ses couches (neige, boue) ou son style, il se montre d'abord sans eux.
 
-use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use super::*;
@@ -50,6 +49,12 @@ fn set_index(kind: u32) -> usize {
     }
 }
 
+/// Un feuillage de la variante `kind` ne se dessine qu'avec [`PbrSet::laid`] : la mémoire des ombres
+/// teste la profondeur avant son shader, qui découpe trop tard.
+fn needs_laid(source: Source, kind: u32) -> bool {
+    source.rays && source.notes && kind & 15 == 1
+}
+
 /// Variantes que demandent `meshes`, pour un objet opaque et pour un objet transparent.
 pub(super) fn mesh_kinds<'a>(meshes: impl Iterator<Item = &'a GpuMesh>) -> [Kinds; 2] {
     let mut kinds = [0; 2];
@@ -83,6 +88,8 @@ pub(super) struct Source {
     rays: bool,
     /// Soleil renvoyé par les vitres ; ne compte qu'avec `rays`.
     panes: bool,
+    /// Ombres gardées d'une image à l'autre ; ne compte qu'avec `rays`.
+    notes: bool,
     /// Relief creusé montré.
     relief: bool,
     msaa: u32,
@@ -120,6 +127,7 @@ impl Renderer3d {
                 && self.drawn_rays
                 && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows()),
             panes: self.drawn_panes,
+            notes: self.notes_shadows(settings),
             relief: settings.relief.enabled,
             msaa: if lit_by_rays {
                 1
@@ -127,6 +135,23 @@ impl Renderer3d {
                 self.post.msaa_for(settings.msaa)
             },
         }
+    }
+
+    /// Les pipelines à rayons tiennent la mémoire des ombres. Une découpe doit être faite avant la
+    /// scène (`depth_first`), qui la dessine alors sans écrire sa profondeur (`PbrSet::laid`).
+    pub(super) fn notes_shadows(&self, settings: &PostSettings) -> bool {
+        self.rt.as_ref().is_some_and(|rt| rt.can_note)
+            && settings.ray_tracing.shadow_memory
+            && settings.culling.depth_first
+    }
+
+    /// Choisit les pipelines à rayons, avec ou sans la mémoire des ombres ; rend vrai avec.
+    pub(super) fn note_shadows(&mut self, settings: &PostSettings) -> bool {
+        let notes = self.notes_shadows(settings);
+        if let Some(rt) = self.rt.as_mut() {
+            rt.note_shadows(notes);
+        }
+        notes
     }
 
     /// Pipelines d'une famille : sans cartes, avec, avec un relief creusé, puis vivants.
@@ -166,6 +191,7 @@ impl Renderer3d {
                 sets[set_index(*kind)].is_some_and(|set| {
                     set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                         .ready()
+                        && (!needs_laid(source, *kind) || set.laid().is_none_or(Later::ready))
                 })
             })
             .fold(0, |ready, kind| ready | 1 << kind)
@@ -178,6 +204,21 @@ impl Renderer3d {
             if let Some(set) = sets[set_index(kind)] {
                 set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                     .plan(jobs);
+                if let Some(laid) = set.laid().filter(|_| needs_laid(source, kind)) {
+                    laid.plan(jobs);
+                }
+            }
+        }
+    }
+
+    /// Ajoute à `jobs` les pipelines des maillages dont la profondeur est déjà dessinée, pour ceux de
+    /// `kinds` : en attendant, leurs pipelines ordinaires donnent la même image.
+    fn plan_laid(&self, source: Source, kinds: Kinds, jobs: &mut Vec<Job>) {
+        let sets = self.family_sets(source, (None, false));
+        // Ni os, ni blend shapes, ni verre.
+        for kind in (0..KINDS).filter(|kind| kinds >> kind & 1 == 1 && kind & 14 == 0) {
+            if let Some(laid) = sets[set_index(kind)].and_then(PbrSet::laid) {
+                laid.plan(jobs);
             }
         }
     }
@@ -207,6 +248,9 @@ impl Renderer3d {
 
     /// Prévoit tous les pipelines des matières pour `source`, sans les compiler.
     fn ensure_source(&mut self, gpu: &GpuContext, source: Source) {
+        if let Some(rt) = self.rt.as_mut() {
+            rt.note_shadows(source.notes);
+        }
         for kind in 0..6 {
             let (layers_and_style, detail, living) = (kind >= 3, kind % 3 > 0, kind % 3 == 2);
             let variant = PbrVariant {
@@ -296,6 +340,7 @@ impl Renderer3d {
             self.spare_sources.retain(|(known, _)| *known != source);
             self.spare_sources.push((source, loaded));
             self.plan_kinds(source, (None, false), loaded, &mut jobs);
+            self.plan_laid(source, loaded, &mut jobs);
             for shader in self.custom.keys() {
                 self.plan_kinds(source, (Some(*shader), false), PLAIN, &mut jobs);
             }
@@ -381,6 +426,7 @@ impl Renderer3d {
         let source = Source {
             rays: false,
             panes: self.drawn_panes,
+            notes: self.notes_shadows(&frame.post),
             relief: frame.post.relief.enabled,
             msaa: 1,
         };
@@ -392,6 +438,7 @@ impl Renderer3d {
         let source = Source {
             rays: self.rt.is_some() && settings.ray_tracing.wants_shadows(),
             panes: self.drawn_panes,
+            notes: self.notes_shadows(settings),
             relief: settings.relief.enabled,
             msaa: self.post.msaa_for(settings.msaa),
         };
@@ -533,24 +580,28 @@ impl Renderer3d {
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
         settings: &PostSettings,
-        all: &[&'a ModelInstance],
+        // Un objet par clé de tri suffit à savoir si tout est prêt.
+        heads: &[&ModelInstance],
+        all: impl FnOnce() -> Vec<&'a ModelInstance>,
     ) -> Option<Shown<'a>> {
-        if self.patient || self.loading_frame {
+        self.objects_wait = false;
+        if self.patient || self.loading_frame && !self.show_when_ready {
             return None;
         }
         let source = self.source(frame, settings);
         self.ensure_source(gpu, source);
         self.plan_source(frame, source);
-        if self.all_ready(source, all) {
+        if self.all_ready(source, heads) {
             return None;
         }
         let mut ready: HashMap<Family, Kinds> = HashMap::new();
         let plain = self.ready_kinds(source, (None, false));
         // Sans le décor lui-même, cacher ce qui manque viderait l'image : elle attend.
-        if plain & PLAIN == 0 {
+        if plain & PLAIN == 0 && !self.show_when_ready {
             return None;
         }
         let mut missing: HashSet<(Family, Kinds)> = HashSet::new();
+        let all = all();
         let mut shown = Shown {
             instances: Vec::with_capacity(all.len()),
             without_layers: Vec::with_capacity(all.len()),
@@ -584,7 +635,19 @@ impl Renderer3d {
             self.plan_kinds(source, family, kinds, &mut jobs);
         }
         self.spare.first(jobs);
+        if self.show_when_ready && plain & PLAIN == 0 {
+            // Rien à l'écran ne se dispute encore les cœurs.
+            self.spare.run(Vec::new(), true);
+        }
+        self.objects_wait = true;
         Some(shown)
+    }
+
+    /// Des objets de la dernière image ne sont pas montrés ou le sont sans leurs couches, en
+    /// attendant leurs pipelines.
+    #[must_use]
+    pub fn waits_shaders(&self) -> bool {
+        self.objects_wait
     }
 }
 

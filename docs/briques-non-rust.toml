@@ -256,3 +256,13 @@ raison = "Déclarations des API du navigateur (client web)."
 nom = "wit-bindgen"
 categorie = "rust"
 raison = "Objets livrés pour la cible WASI, que le moteur ne vise pas."
+
+[[brique]]
+nom = "winapi-i686-pc-windows-gnu"
+categorie = "système"
+raison = "Adresses des DLL de Windows pour MinGW, par `sysinfo` ; jamais liées, le moteur se compile avec MSVC."
+
+[[brique]]
+nom = "winapi-x86_64-pc-windows-gnu"
+categorie = "système"
+raison = "Adresses des DLL de Windows pour MinGW, par `sysinfo` ; jamais liées, le moteur se compile avec MSVC."
