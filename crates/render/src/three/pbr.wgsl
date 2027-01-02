@@ -1452,7 +1452,26 @@ fn probe_seen(world_pos: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, mip: f32) -> v
     }
     // Jusqu'à deux fois plus flou que l'image d'ambiance : sa largeur est alors celle du reflet réel, et le bord
     // d'un objet ne se découpe pas sur un parquet satiné.
-    return vec4<f32>(probe_march(start, n, dir, mip * clamp(mip, 1.0, 2.0)) * lights.sky.w, sure);
+    let soft = mip * clamp(mip, 1.0, 2.0);
+    let rough = mip / max(lights.probe.w, 1.0);
+    let wide = 1.3 * rough * rough;
+    if wide < 0.03 {
+        return vec4<f32>(probe_march(start, n, dir, soft) * lights.sky.w, sure);
+    }
+    // Surface satinée : deux rayons opposés dans la largeur du reflet, tournés d'un pixel à l'autre. Le
+    // bord d'un objet reflété fond au lieu de se découper ; l'anticrénelage temporel lisse le grain.
+    let cell = fract(world_pos * vec3<f32>(91.31, 73.17, 83.71));
+    let shuffled = cell + dot(cell, cell.yzx + 33.33);
+    let spin = fract((shuffled.xy + shuffled.yz) * shuffled.zx);
+    let side = normalize(cross(dir, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(dir.y) > 0.9)));
+    let aim = (cos(2.0 * PI * spin.x) * side + sin(2.0 * PI * spin.x) * cross(side, dir)) * wide * sqrt(spin.y);
+    // Un rayon ne part jamais sous la surface.
+    let one = dir + aim;
+    let two = dir - aim;
+    let first = normalize(one + n * max(0.01 - dot(one, n), 0.0));
+    let second = normalize(two + n * max(0.01 - dot(two, n), 0.0));
+    let both = probe_march(start, n, first, soft) + probe_march(start, n, second, soft);
+    return vec4<f32>(0.5 * both * lights.sky.w, sure);
 }
 
 // Couleur, dans la sonde, du premier objet que touche un rayon net.
