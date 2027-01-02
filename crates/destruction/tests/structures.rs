@@ -16,14 +16,22 @@ use se_destruction::{
 };
 use se_ecs::entity::Entity;
 use se_ecs::{Heat, Transform3d};
-use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
+use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d, SolverKind};
 use serde_json::json;
 
 fn engine() -> Engine {
+    engine_with(SolverKind::default())
+}
+
+fn engine_with(solver: SolverKind) -> Engine {
     let mut e = Engine::new(20.0).unwrap();
     se_physics::register_physics3d_components(&mut e.registry).unwrap();
     se_destruction::register_destruction_components(&mut e.registry).unwrap();
-    install_physics_with_destruction(&mut e, Physics3dConfig::default());
+    let config = Physics3dConfig {
+        solver,
+        ..Physics3dConfig::default()
+    };
+    install_physics_with_destruction(&mut e, config);
     e.world.insert_resource(Signals::default());
     e.world.spawn((
         EntityId(900_000),
@@ -443,8 +451,8 @@ fn a_shelter_falls_the_same_far_from_the_centre() {
 }
 
 /// Morceaux encore en mouvement 40 s après la chute d'un angle d'immeuble.
-fn still_moving(shift: u64) -> (usize, usize) {
-    let mut e = engine();
+fn still_moving(shift: u64, solver: SolverKind) -> (usize, usize) {
+    let mut e = engine_with(solver);
     let mut h = CommandHistory::default();
     let made = make(
         &mut e,
@@ -466,7 +474,7 @@ fn still_moving(shift: u64) -> (usize, usize) {
     let loose: Vec<_> = q.iter(&e.world).flat_map(|s| &s.loose).collect();
     for s in loose.iter().filter(|s| !s.resting) {
         println!(
-            "départ {shift} : éclat {} à {:.2?}, {:.3?} m/s, {:.2?} rad/s",
+            "départ {shift}, {solver:?} : éclat {} à {:.2?}, {:.3?} m/s, {:.2?} rad/s",
             s.shard, s.position, s.velocity, s.spin
         );
     }
@@ -478,16 +486,21 @@ fn still_moving(shift: u64) -> (usize, usize) {
 /// au 32, un éclat basculait sans fin d'un coin à l'autre.
 #[test]
 fn every_heap_of_rubble_comes_to_rest() {
-    let seen: Vec<_> = std::thread::scope(|scope| {
-        let runs: Vec<_> = [1, 2, 5, 11, 19, 32]
-            .map(|shift| scope.spawn(move || still_moving(shift)))
-            .into_iter()
-            .collect();
-        runs.into_iter().map(|r| r.join().unwrap()).collect()
-    });
-    for (moving, total) in &seen {
-        assert!(*total > 20, "l'immeuble n'est pas tombé : {seen:?}");
-        assert_eq!(*moving, 0, "des gravats bougent encore : {seen:?}");
+    for solver in [SolverKind::Rapier, SolverKind::Simple] {
+        let seen: Vec<_> = std::thread::scope(|scope| {
+            let runs: Vec<_> = [1, 2, 5, 11, 19, 32]
+                .map(|shift| scope.spawn(move || still_moving(shift, solver)))
+                .into_iter()
+                .collect();
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        for (moving, all) in &seen {
+            assert!(*all > 20, "{seen:?}");
+            assert_eq!(
+                *moving, 0,
+                "{solver:?}, des gravats bougent encore : {seen:?}"
+            );
+        }
     }
 }
 
@@ -501,7 +514,9 @@ fn a_sweep_of_heaps_comes_to_rest() {
     for four in shifts.chunks(4) {
         let seen: Vec<_> = std::thread::scope(|scope| {
             let runs: Vec<_> = (four.iter())
-                .map(|shift| scope.spawn(move || (*shift, still_moving(*shift))))
+                .map(|shift| {
+                    scope.spawn(move || (*shift, still_moving(*shift, SolverKind::Simple)))
+                })
                 .collect();
             runs.into_iter().map(|r| r.join().unwrap()).collect()
         });
