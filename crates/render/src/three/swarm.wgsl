@@ -67,10 +67,6 @@ fn fs_swarm(in: SwarmOut, @builtin(front_facing) front: bool) -> FragmentOut {
     let v = normalize(scene.camera_pos.xyz - in.world_pos);
     let m = brdf_view(base, in.metallic, roughness, dot(n, v));
     let clustered = myriade_active();
-    var direct = vec3<f32>(0.0);
-    if clustered {
-        direct = myriade_shade(in.clip.xy, in.world_pos, n, v, m);
-    }
     let l = normalize(-scene.light_dir.xyz);
     let sun = brdf_eval(m, n, v, l);
     var shadow = vec3<f32>(0.0);
@@ -79,8 +75,11 @@ fn fs_swarm(in: SwarmOut, @builtin(front_facing) front: bool) -> FragmentOut {
             * cloud_shadow(in.world_pos);
     }
     let sunlight = (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
-    direct += sunlight;
+    var direct = sunlight;
     direct += mapped_point_lights(in.world_pos, n, v, m, clustered, direct);
+    if clustered {
+        direct += myriade_shade(in.clip.xy, in.world_pos, n, v, m, direct);
+    }
     let indirect = indirect_light(in.world_pos, n, v, m, base, in.metallic, roughness);
     return scene_out_lit(direct, sunlight, 1.0, n, m, indirect, 1.0);
 }

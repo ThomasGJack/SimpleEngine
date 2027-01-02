@@ -200,7 +200,7 @@ fn living_received(in: DetailOut, n: vec3<f32>, v: vec3<f32>, roughness: f32, sh
     var sum = brdf_eval(m, n, v, l).diffuse * shadow * scene.light_color.rgb;
     sum += mapped_point_lights(in.world_pos, n, v, m, myriade_on, sum);
     if myriade_on {
-        sum += myriade_shade(in.clip.xy, in.world_pos, n, v, m);
+        sum += myriade_shade(in.clip.xy, in.world_pos, n, v, m, sum);
     }
     living_parts = vec2<f32>(1.0);
     return sum;
@@ -247,7 +247,7 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
     let sun_shine = brdf_eval(bare, s.normal, v, l).specular * shadow * scene.light_color.rgb;
     var shine = sun_shine + mapped_point_lights(in.world_pos, s.normal, v, bare, myriade_on, diffuse);
     if myriade_on {
-        shine += myriade_shade(in.clip.xy, in.world_pos, s.normal, v, bare);
+        shine += myriade_shade(in.clip.xy, in.world_pos, s.normal, v, bare, diffuse + shine);
     }
     mirror_least = select(0.0, DULL, at.nature == LIVING_SKIN && s.film <= 0.0);
     mirror_shown = s.film > 0.0;

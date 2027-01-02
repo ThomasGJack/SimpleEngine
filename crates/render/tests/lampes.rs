@@ -177,6 +177,14 @@ fn panel_matches_the_reference() {
     check("panneau_metal", &lamp, (1.0, 0.5), 0.2);
 }
 
+/// Loin, un panneau compte comme un point : sa lumière et son reflet restent ceux de la référence.
+#[test]
+fn far_panel_matches_the_reference() {
+    let lamp = [above(LampShape::panel(0.2, 0.1), 6.0)];
+    check("panneau_loin", &lamp, (0.0, 0.9), 0.05);
+    check("panneau_loin_metal", &lamp, (1.0, 0.5), 0.2);
+}
+
 #[test]
 fn tube_matches_the_reference() {
     let lamp = [above(LampShape::tube(1.8, 0.02), 3.0)];
