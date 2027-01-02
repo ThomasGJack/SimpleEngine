@@ -1,6 +1,6 @@
 # Lumière précalculée et reflets, version finale, complet
 
-État : interrompu (essai en cours). Médiane des passages valides, passage 0 (shaders) exclu.
+État : terminé. Médiane des passages valides, passage 0 (shaders) exclu.
 
 | Mesure | Chiffre | Médiane | Min à max | Passages | Écart |
 |---|---|---|---|---|---|
@@ -34,3 +34,5 @@
 | medium-sans | piece_reference_jour : image (ms) | 1.49 | 1.48 à 1.5 | 2 | +10.4 % contre medium-avant |
 | medium-sans | piece_reference_jour : écart immobile | 0.307 | 0.307 à 0.307 | 2 | -6.4 % contre medium-avant |
 | medium-sans | piece_reference_jour : écart en mouvement | 0.3 | 0.3 à 0.3 | 2 | -6.5 % contre medium-avant |
+
+Essai complet après les autres, plus lent : medium-sans +6.4 % (piece_fenetre : image (ms)).
