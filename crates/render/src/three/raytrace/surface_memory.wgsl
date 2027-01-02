@@ -15,11 +15,15 @@ struct SurfaceNote {
     bounced: u32,
     // Normale (bits 0 à 21), reflet déjà déplacé (22 à 27), âge (28 à 30), écrite (31).
     tag: u32,
+    // Part des reflets dans la lumière des lampes.
+    shine: f32,
 };
 
 const SURFACE_ROWS: u32 = 167u;
 // Écart relatif de lumière accepté entre les pixels mélangés quand la caméra bouge.
-const UNEVEN: f32 = 0.3;
+const UNEVEN: f32 = 0.15;
+// Changement de lumière accepté quand un reflet de lampe se déplace sur la surface.
+const SLIDE: f32 = 0.03;
 const SURFACE_OLDEST: u32 = 7u;
 
 // Lumière reprise, et celle que ce pixel vient de calculer.
@@ -30,6 +34,7 @@ var<private> kept_bounced: vec3<f32> = vec3<f32>(0.0);
 var<private> fresh_bounced: vec4<f32> = vec4<f32>(0.0);
 var<private> moved_share: f32 = 1.0;
 var<private> surface_tag: u32 = 0u;
+var<private> surface_shine: f32 = 0.0;
 var<private> surface_lamps: u32 = 0u;
 var<private> surface_bounced: u32 = 0u;
 
@@ -57,7 +62,8 @@ fn surface_at(cell: vec2<i32>, now: bool) -> u32 {
 fn read_surface(cell: vec2<i32>) -> SurfaceNote {
     let at = surface_at(cell, false);
     let a = shadow_notes[at];
-    return SurfaceNote(bitcast<u32>(a.depth), a.word, shadow_notes[at + 1u].word);
+    let b = shadow_notes[at + 1u];
+    return SurfaceNote(bitcast<u32>(a.depth), a.word, b.word, b.depth);
 }
 
 fn decode_light(x: u32) -> vec3<f32> {
@@ -141,14 +147,14 @@ fn read_between(at: vec2<f32>, depth: f32, slack: f32, side: vec3<f32>) -> bool 
     return true;
 }
 
-// À appeler avant la lumière des lampes. `shine` : part du reflet dans ce que renvoie la matière.
-fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>, roughness: f32, shine: f32) {
+// À appeler avant la lumière des lampes.
+fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x3<f32>, roughness: f32) {
     if trial() > 0u {
         let grid = vec2<u32>(pixel) / select(1u, 8u, trial() == 7u);
         let free = trial() < 6u || (((grid.x * 1597334677u) ^ (grid.y * 3812015801u)) * 2654435769u) >> 31u == 0u;
         lamps_kept = free && trial() != 4u;
         bounced_kept = free && trial() != 5u;
-        kept = SurfaceNote(encode_rgb9e5(vec3<f32>(0.1)), encode_rgb9e5(vec3<f32>(0.1)), 0u);
+        kept = SurfaceNote(encode_rgb9e5(vec3<f32>(0.1)), encode_rgb9e5(vec3<f32>(0.1)), 0u, 0.0);
         kept_bounced = vec3<f32>(0.1);
         return;
     }
@@ -192,9 +198,9 @@ fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x
     // Angle dont le point de vue a tourné autour du point, en part de ce que le reflet supporte.
     let v0 = normalize(rt_shadow_rows[SURFACE_ROWS + 1u].xyz - p);
     let v1 = normalize(scene.camera_pos.xyz - p);
-    let alpha = roughness * roughness;
-    let most = clamp(0.03 * alpha / max(shine, 0.02), 0.002, 0.5 * alpha + 0.002);
-    let turned = length(v1 - v0) / most;
+    // Un reflet de lampe est large comme la rugosité, moins de côté quand la vue est rasante.
+    let width = max(roughness * roughness, 0.002) * clamp(dot(n, v1), 0.1, 1.0);
+    let turned = length(v1 - v0) * (note.shine + 0.02) / (width * SLIDE);
     let still = all(abs(at - pixel) < vec2<f32>(0.02)) && turned < 1e-3;
     let spent = ((note.tag >> 22u) & 63u) + select(u32(min(ceil(turned * 63.0), 63.0)), 0u, still);
     let age = (note.tag >> 28u) & 7u;
@@ -202,7 +208,9 @@ fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x
     let even = still || read_between(at, clip.w, gap, n);
     // Chaque nouveau calcul affine la moyenne, longue au repos, courte en mouvement.
     let known = min(age, select(1u, SURFACE_OLDEST, still));
-    moved_share = select(1.0, 1.0 / f32(known + 2u), even);
+    // Sans tirage au sort des lampes, il n'y a pas de grain à lisser en mouvement.
+    let drawn = (myriade.grid.w & 3u) == 3u;
+    moved_share = select(1.0, 1.0 / f32(known + 2u), even && (still || drawn));
     surface_tag |= select(0u, min(known + 1u, SURFACE_OLDEST) << 28u, even);
     let tile = vec2<u32>(pixel) / 8u;
     let turn = (tile.x * 5u + tile.y * 3u + u32(rt_shadow_rows[0].z)) % NOTE_REFRESH == 0u;
@@ -218,6 +226,7 @@ fn recall_surface(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, footprint: mat2x
 // Lumière des lampes, reprise. Leurs ombres notées sont reprises avec elle.
 fn kept_lamps(albedo: vec3<f32>) -> vec3<f32> {
     surface_lamps = kept.lamps;
+    surface_shine = kept.shine;
     note = (note & 31u) | (old_note & 0x01FFFFE0u) | (note & (1u << 28u)) | 0x68000000u;
     return decode_light(kept.lamps) * albedo;
 }
@@ -228,6 +237,7 @@ fn keep_lamps(light: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
         return light;
     }
     var bare = light / max(albedo, vec3<f32>(1e-3));
+    surface_shine = clamp(lamp_shine / max(dot(light, LUMA), 1e-5), 0.0, 1.0);
     if moved_share < 1.0 {
         let old = decode_light(kept.lamps);
         // Un vrai changement de lumière se montre tout de suite.
@@ -263,5 +273,5 @@ fn write_surface(cell: vec2<u32>) {
         }
     }
     shadow_notes[at] = ShadowNote(bitcast<f32>(surface_lamps), surface_bounced);
-    shadow_notes[at + 1u] = ShadowNote(0.0, surface_tag);
+    shadow_notes[at + 1u] = ShadowNote(surface_shine, surface_tag);
 }

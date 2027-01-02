@@ -602,6 +602,9 @@ fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u
 
 const PI: f32 = 3.14159265;
 
+// Éclat des reflets de lampes rencontrés par `point_contrib`, ombres non comptées.
+var<private> lamp_shine: f32 = 0.0;
+
 // Phase 24 : ombres ray tracées (variante RT) ou -1 = cascades.
 // Soleil renvoyé par une vitre : direction d'où il arrive, et part qui en reste.
 struct PaneLight {
@@ -973,6 +976,7 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
             if LIVING {
                 return (area.diffuse * living_parts.x + area.specular * (shown * living_parts.y)) * lamp_window(dist2, range);
             }
+            lamp_shine += dot(area.specular, LUMA) * shown * lamp_window(dist2, range);
             return (area.diffuse + area.specular * shown) * lamp_window(dist2, range);
         }
         beam = lamp_beam(lamp, -pl);
@@ -984,7 +988,9 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
     if LIVING {
         return (parts.diffuse * living_parts.x + parts.specular * living_parts.y) * color * (light_falloff(dist2, range) * beam);
     }
-    return (parts.diffuse + parts.specular) * color * (light_falloff(dist2, range) * beam);
+    let arriving = color * (light_falloff(dist2, range) * beam);
+    lamp_shine += dot(parts.specular * arriving, LUMA);
+    return (parts.diffuse + parts.specular) * arriving;
 }
 
 // Phase 71 : toutes les lumières de la grappe du pixel. Celles qui ont une ombre par rayon
@@ -2204,7 +2210,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let mv = normalize(scene.camera_pos.xyz - in.world_pos);
     let mm = brdf_view(base.rgb, metallic, roughness, dot(n, mv));
     // Mémoire des surfaces : lumière des lampes et du décor reprise de l'image d'avant.
-    recall_surface(in.world_pos, n, in.clip.xy, footprint, roughness, dot(mm.specular_albedo, LUMA) / max(dot(mm.diffuse_albedo + mm.specular_albedo, LUMA), 1e-3));
+    recall_surface(in.world_pos, n, in.clip.xy, footprint, roughness);
     if myriade_on {
         myriade_light = myriade_shade(in.clip.xy, in.world_pos, n, mv, mm, lamps_kept);
     }
