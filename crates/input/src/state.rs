@@ -485,15 +485,7 @@ impl InputState {
                         horizontal,
                         positive,
                     } => {
-                        let raw = if *horizontal {
-                            self.mouse[0]
-                        } else if settings.invert_mouse_y {
-                            -self.mouse[1]
-                        } else {
-                            self.mouse[1]
-                        };
-                        let aim = self.aim[usize::from(!*horizontal)];
-                        let turn = raw * settings.mouse_sensitivity + aim;
+                        let turn = self.mouse_turn(*horizontal);
                         moved += signed(turn, *positive).max(0.0);
                     }
                     Binding::Wheel(up) => notches += signed(self.wheel, *up).max(0.0),
@@ -532,6 +524,37 @@ impl InputState {
         self.wheel = 0.0;
         self.aim = [0.0; 2];
         self.gestures.clear();
+    }
+
+    /// Degrés tournés par la souris ([`Self::aim`] compris) depuis le dernier [`Self::advance`].
+    fn mouse_turn(&self, horizontal: bool) -> f32 {
+        let settings = self.map.settings();
+        let raw = if horizontal {
+            self.mouse[0]
+        } else if settings.invert_mouse_y {
+            -self.mouse[1]
+        } else {
+            self.mouse[1]
+        };
+        raw * settings.mouse_sensitivity + self.aim[usize::from(!horizontal)]
+    }
+
+    /// Mouvement de souris que le prochain [`Self::advance`] donnera à `action` (degrés) : pour
+    /// montrer un geste sans attendre la logique.
+    #[must_use]
+    pub fn waiting_motion(&self, action: &str) -> f32 {
+        self.active_map()
+            .active(self.context.as_deref())
+            .filter(|(name, _)| name.as_str() == action)
+            .flat_map(|(_, bindings)| bindings)
+            .map(|b| match b {
+                Binding::MouseAxis {
+                    horizontal,
+                    positive,
+                } => signed(self.mouse_turn(*horizontal), *positive).max(0.0),
+                _ => 0.0,
+            })
+            .sum()
     }
 
     fn is_down(&self, input: &PhysicalInput) -> bool {
@@ -748,7 +771,10 @@ leave = ["Key:KeyE"]
         s.press(PhysicalInput::MouseButton(MouseButton::Left));
         s.move_mouse(30.0, -10.0);
         s.move_mouse(20.0, 0.0);
+        assert!((s.waiting_motion("look_right") - 5.0).abs() < 1e-5);
+        assert_eq!(s.waiting_motion("look_left"), 0.0);
         s.advance(0.016);
+        assert_eq!(s.waiting_motion("look_right"), 0.0);
         assert!(s.just_pressed("fire"));
         assert!((s.motion("look_right") - 5.0).abs() < 1e-5, "50 × 0,1°");
         assert!((s.motion("look_up") - 1.0).abs() < 1e-5);

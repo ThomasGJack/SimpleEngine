@@ -11,6 +11,9 @@ use se_render::{VolumeParams, VolumeSystem};
 pub const FIRE_WIND_HEIGHT: f32 = 2.0;
 /// Rugosité du sol autour d'un feu (m) : herbe rase, celle du vent par défaut.
 const WIND_ROUGHNESS: f32 = 0.05;
+/// Plus grand feu calculé (kW, ou kg d'une explosion). Au-delà, la taille de sa flamme déborde et
+/// le rendu demanderait une grille vide à la carte graphique.
+const LARGEST: f32 = 1e9;
 
 /// Volume du rendu pour `fire` ; `None` s'il n'émet rien ou n'a jamais été allumé. `start` :
 /// instant du départ (s) ; `burned` : durée du feu s'il est éteint ; `wind` : vent du lieu (m/s) à
@@ -22,7 +25,13 @@ pub fn volume_system(
     (start, burned): (f32, Option<f32>),
     wind: Vec3,
 ) -> Option<VolumeSystem> {
-    let positive = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+    let positive = |v: f32| {
+        if v.is_finite() {
+            v.clamp(0.0, LARGEST)
+        } else {
+            0.0
+        }
+    };
     let (heat_kw, burst_kg) = (positive(fire.power), positive(fire.burst));
     let smoke_rate = positive(fire.smoke);
     if heat_kw + burst_kg + smoke_rate <= 0.0 || burned == Some(0.0) {

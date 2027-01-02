@@ -101,7 +101,7 @@ fn both_solvers_are_compared_in_one_call() {
     let error = ai
         .call("physics_trials", json!({"solver": "havok"}))
         .unwrap_err();
-    assert!(error.contains("rapier, simple, both"), "{error}");
+    assert!(error.contains("rapier, simple, auto, both"), "{error}");
 }
 
 #[test]

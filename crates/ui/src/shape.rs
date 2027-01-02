@@ -23,6 +23,10 @@ pub(crate) const LINE_SPACING: f32 = 1.3;
 /// Caractère qui réserve la place d'une icône.
 const OBJECT: char = '\u{fffc}';
 
+/// Plus grande taille de texte (unités) : des lettres bien plus hautes que l'écran, mais une mise en
+/// page qui se calcule encore.
+const LARGEST_TEXT: f32 = 10_000.0;
+
 /// Texte à mettre en forme.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct TextRequest {
@@ -42,7 +46,7 @@ impl TextRequest {
     pub(crate) fn line(text: RichText, size: f32) -> Self {
         Self {
             text,
-            size: size.to_bits(),
+            size: size.min(LARGEST_TEXT).to_bits(),
             max_width: None,
             paragraph: false,
             right: false,

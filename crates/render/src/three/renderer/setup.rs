@@ -687,6 +687,7 @@ impl Renderer3d {
             main_probes: [false; 2],
             view_histories: Vec::new(),
             velocity: None,
+            between: None,
             skin: None,
             strands: None,
             origin: DVec3::ZERO,
@@ -701,7 +702,7 @@ impl Renderer3d {
             shadow_pipeline_layout,
             occlusion_pause: 0,
             prepared_msaa: None,
-            prepared_kinds: (false, false, 0),
+            prepared_kinds: (false, false, 0, false),
             background: BackgroundWork::default(),
             background_planned: false,
             spare: BackgroundWork::default(),
@@ -714,6 +715,10 @@ impl Renderer3d {
             loading_frame: true,
             warming: false,
             warm_parts: Vec::new(),
+            first_half: None,
+            halving: false,
+            more_to_come: false,
+            first_half_ms: 0.0,
             pipeline_stutters: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),
@@ -818,7 +823,13 @@ impl Renderer3d {
         let msaa = self.post.msaa_for(settings.msaa);
         // Le premier modèle à cartes et chaque shader du jeu, même arrivés en cours de partie,
         // amènent leurs pipelines.
-        let kinds = (self.detail_used, self.relief_used, self.custom.len());
+        // La mémoire des ombres, allumée ou coupée, change ceux à rayons.
+        let kinds = (
+            self.detail_used,
+            self.relief_used,
+            self.custom.len(),
+            self.note_shadows(settings),
+        );
         if self.prepared_msaa == Some(msaa) && self.prepared_kinds == kinds {
             return;
         }
@@ -912,6 +923,10 @@ impl Renderer3d {
             // Un réglage abandonné ne reviendra sans doute pas.
             if variant.samples == 1 || Some(variant.samples) == self.prepared_msaa {
                 set.plan(&mut jobs);
+                // Hors écran, une image attend ces pipelines ; en jeu, elle s'en passe.
+                if let Some(laid) = set.laid().filter(|_| self.patient) {
+                    laid.plan(&mut jobs);
+                }
             }
         }
         // Coupés au départ, le joueur peut les demander dans les options.
