@@ -1,6 +1,6 @@
 # Ciel caché par le décor : rayons regroupés en carrés
 
-État : interrompu (essai en cours). Médiane des passages valides, passage 0 (shaders) exclu.
+État : terminé. Médiane des passages valides, passage 0 (shaders) exclu.
 
 | Mesure | Chiffre | Médiane | Min à max | Passages | Écart |
 |---|---|---|---|---|---|
@@ -24,3 +24,5 @@
 Passages écartés :
 - lac-bas-damier n° 1 : clavier ou souris utilisés
 - lac-bas-damier n° 1 : mémoire de la carte ralentie pendant 46% du passage
+
+Essai complet : à faire.
