@@ -4,7 +4,23 @@
 
 | Mesure | Chiffre | Médiane | Min à max | Passages | Écart |
 |---|---|---|---|---|---|
-| medium-avec | aucun passage valide lu | | | 0 | |
+| medium-avec | piece_fenetre : image (ms) | 0.855 | 0.85 à 0.86 | 2 |  |
+| medium-avec | piece_fenetre : écart immobile | 0.141 | 0.141 à 0.141 | 2 |  |
+| medium-avec | piece_fenetre : écart en mouvement | 0.141 | 0.141 à 0.141 | 2 |  |
+| medium-avec | piece_fermee : image (ms) | 0.69 | 0.69 à 0.69 | 2 |  |
+| medium-avec | piece_fermee : écart immobile | 0.107 | 0.107 à 0.107 | 2 |  |
+| medium-avec | piece_fermee : écart en mouvement | 0.107 | 0.107 à 0.107 | 2 |  |
+| medium-avec | salle_lampes : image (ms) | 1.245 | 1.24 à 1.25 | 2 |  |
+| medium-avec | salle_lampes : écart immobile | 0.099 | 0.099 à 0.099 | 2 |  |
+| medium-avec | salle_lampes : écart en mouvement | 0.099 | 0.099 à 0.099 | 2 |  |
+| medium-avec | exterieur_soleil : image (ms) | 0.965 | 0.96 à 0.97 | 2 |  |
+| medium-avec | exterieur_soleil : écart immobile | 0.071 | 0.071 à 0.071 | 2 |  |
+| medium-avec | exterieur_soleil : écart en mouvement | 0.071 | 0.071 à 0.071 | 2 |  |
+| medium-avec | piece_reference_jour : image (ms) | 0.725 | 0.72 à 0.73 | 2 |  |
+| medium-avec | piece_reference_jour : écart immobile | 0.173 | 0.173 à 0.173 | 2 |  |
+| medium-avec | piece_reference_jour : écart en mouvement | 0.173 | 0.173 à 0.173 | 2 |  |
+| medium-avec | calcul (s) | 19.75 | 19.2 à 20.3 | 2 |  |
+| medium-avec | mémoire (Mo) | 0.49 | 0.49 à 0.49 | 2 |  |
 | medium-sans | piece_fenetre : image (ms) | 1.34 | 1.34 à 1.34 | 1 |  |
 | medium-sans | piece_fenetre : écart immobile | 0.125 | 0.125 à 0.125 | 1 |  |
 | medium-sans | piece_fenetre : écart en mouvement | 0.124 | 0.124 à 0.124 | 1 |  |
