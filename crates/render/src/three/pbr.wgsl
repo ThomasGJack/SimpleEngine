@@ -920,7 +920,7 @@ fn varnished(in: VertexOut, cn: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f3
     mirror_shown = coat < 0.25;
     let env = indirect_light(in.world_pos, cn, v, varnish, vec3<f32>(0.0), 0.0, coat_roughness).env;
     let shine = (brdf_eval(varnish, cn, v, l).specular * shadow * scene.light_color.rgb
-        + mapped_point_lights(in.world_pos, cn, v, varnish, false, vec3<f32>(0.0))) * coat;
+        + mapped_point_lights(in.world_pos, cn, v, varnish, false, lit * under / max(coat, 1e-3))) * coat;
     let diffuse = light.diffuse * under;
     let below = (lit + light.env * m.specular_albedo) * under + diffuse + shine;
     if coat < 0.25 {
@@ -2321,10 +2321,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         g.f0 = vec3<f32>(r0);
         g.multi = vec3<f32>(0.0);
         g.diffuse = vec3<f32>(0.0);
-        let shine = brdf_eval(g, n, v, l).specular * shadow * scene.light_color.rgb
-            + mapped_point_lights(in.world_pos, n, v, g, false, vec3<f32>(0.0));
+        let mirrored = glass_mirror(in, env, roughness) * fr;
+        var shine = brdf_eval(g, n, v, l).specular * shadow * scene.light_color.rgb;
+        shine += mapped_point_lights(in.world_pos, n, v, g, false, shine + mirrored);
         let body = (direct + ambient_diffuse) * (1.0 - fr) * s.opacity;
-        let light = shine + glass_mirror(in, env, roughness) * fr + body + s.emissive;
+        let light = shine + mirrored + body + s.emissive;
         let filter_color = sqrt(clamp(base.rgb, vec3<f32>(1e-4), vec3<f32>(1.0)));
         let clearest = max(filter_color.r, max(filter_color.g, filter_color.b));
         let kept = (1.0 - fr) * (1.0 - s.opacity) * clearest;
