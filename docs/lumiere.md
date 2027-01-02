@@ -592,6 +592,8 @@ Dans une ville de nuit de mille lampes, un endroit n'en reçoit que quelques-une
 
 La lumière moyenne ne change pas : l'ancien calcul, avec huit échantillons, tombe à moins de 1 % de cette image.
 
+Le marché de nuit (144 lampes), comparé à l'image de référence à 240 × 135 avec 96 tirages, ne bouge pas : 0,221 au lieu de 0,224 immobile, 0,218 au lieu de 0,216 en mouvement. Le gain d'image vient avec le nombre de lampes.
+
 L'ultra choisissait déjà ses lampes avec un arbre ; seuls ses rayons d'ombre changent.
 
 ### Corps animés au soleil (27 décembre 2026)

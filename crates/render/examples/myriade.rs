@@ -18,7 +18,7 @@
 //! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 (phase 24) ;
 //! - `--still` (avec `--png`) : une image isolée, sans TAA (lumières visées = les plus fortes) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre) ;
-//! - `--frames N` (avec `--png`, défaut 24) : images calculées avant d'écrire la dernière ;
+//! - `--frames N` (avec `--png`, défaut 24) : images calculées avant d'écrire la dernière.
 //!   La seconde moitié donne aussi les temps de la carte graphique, passe par passe ;
 //! - `--moving` (avec `--png`) : la caméra avance pendant ces images, comme dans le jeu ;
 //! - `--set chemin=valeur` (répétable) : surcharge d'un réglage du préréglage, chemin JSON de
