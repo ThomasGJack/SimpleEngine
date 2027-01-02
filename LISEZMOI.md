@@ -84,3 +84,5 @@ Sans cette option, une version qui fait perdre la carte (« Device is lost ») n
 ## Essai qui n'est pas un banc
 
 `"scripts": ["nom"]` dans `essais/file.json` lance une fois `outils/nom.py` avant les pistes, avec le dossier de résultats pour seul argument (exemple : `editeur_dx12.py`). Il n'installe rien, ne règle rien dans Windows et ne ferme que ce qu'il a lancé.
+
+`"garder": true` : aucune image publiée, elles restent dans `E:/se-bancs/sorties/<lot>/<piste>/images` (films entiers). Une série déjà finie n'est pas refaite quand la file reprend.

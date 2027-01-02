@@ -409,6 +409,8 @@ def lancer(m, d, dossier, nom):
             t = t.replace(k, v)
         return t
 
+    if shutil.disk_usage(RACINE).free < 25e9:
+        return "échec : moins de 25 Go libres sur le disque", [], {}, 0
     exe = programmes(cle(d, m["version"])) / (m["banc"] + (".exe" if os.name == "nt" else ""))
     if not exe.exists():
         return "échec : programme absent (antivirus ?)", [], {}, 0
@@ -639,6 +641,9 @@ def mesurer(piste, dossier, d=None, acquis=(), suivre=lambda: None):
             if acquis and deja.exists():
                 shutil.copytree(deja, dossier / "images" / m["nom"], dirs_exist_ok=True)
                 continue
+            finie = dossier / "images" / f"{m['nom']}.finie"
+            if finie.exists():
+                continue  # faite avant que la file soit coupée
             # Une image ne mesure rien : elle se fait pendant que quelqu'un travaille, en priorité basse.
             attendre_le_calme(repos_voulu if prudent else 0)
             PRIORITE[0] = 0x4000
@@ -648,6 +653,8 @@ def mesurer(piste, dossier, d=None, acquis=(), suivre=lambda: None):
             print(f"  images {m['nom']} : {raison or 'bon'}")
             if raison and raison.startswith("échec"):
                 rates.append(f"images {m['nom']} : {raison}")
+            else:
+                finie.touch()
         if not d.get("complet"):
             a_part(d, passages)
         fini = "arrêté au premier échec" if stop else "terminé"
@@ -668,7 +675,11 @@ def envoyer(piste, dossier, lot):
     vers = ou / lot / piste
     shutil.rmtree(vers, ignore_errors=True)
     fichiers = sorted((f for f in dossier.iterdir() if f.is_file()), key=lambda f: f.suffix in (".png", ".jpg"))
-    for groupe in sorted((dossier / "images").glob("*")):
+    try:
+        garder = lire(piste.removesuffix("-eclair")).get("garder")  # films entiers : ils restent sur le PC
+    except (ValueError, OSError):
+        garder = False  # essai lancé par un script
+    for groupe in [] if garder else sorted((dossier / "images").glob("*")):
         toutes = sorted(f for f in groupe.rglob("*") if f.suffix in (".png", ".jpg", ".mp4"))
         # Un banc de lumière fait quelques images par scène : toutes servent. Un travelling en fait des dizaines.
         fichiers += toutes if len(toutes) <= 18 else [toutes[0], toutes[len(toutes) // 2], toutes[-1]]

@@ -257,5 +257,6 @@
    "delai": 5400
   }
  ],
- "passages": 1
+ "passages": 1,
+ "garder": true
 }
