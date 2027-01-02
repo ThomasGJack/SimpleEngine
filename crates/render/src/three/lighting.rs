@@ -91,6 +91,16 @@ pub fn cascade_side(resolution: u32) -> u32 {
     (resolution.max(1).div_ceil(PAGE) + 1) * PAGE
 }
 
+/// Direction de la lumière pour la cascade `index`, par petits pas : un soleil qui tourne avec
+/// l'heure ne fait pas refaire toutes les cartes à chaque image. L'ombre d'un objet de 20 m de haut
+/// avance d'un centimètre par pas dans la première cascade, et d'un texel au plus dans les
+/// suivantes. Leurs pas n'ont pas de multiple commun : elles ne se refont pas ensemble.
+fn light_step(dir: Vec3, index: usize) -> Vec3 {
+    let dir = dir.normalize_or(Vec3::NEG_Y);
+    let step = 5e-4 * 1.7f32.powi(index as i32);
+    ((dir / step).round() * step).normalize_or(dir)
+}
+
 /// Découpe `[near, distance]` en `count` cascades (répartition logarithmique / linéaire
 /// mélangée). Chaque carte contient la sphère du morceau de vue, calée sur une grille du monde :
 /// les ombres ne « scintillent » pas quand la caméra bouge, et ce qui est déjà dessiné sert
@@ -126,13 +136,15 @@ pub fn cascades(
         Some(end) => regular(i - 1, end, count - 1),
         None => regular(i, near, count),
     };
-    let dir = light_dir.normalize_or(Vec3::NEG_Y);
-    let up = if dir.cross(Vec3::Y).length_squared() < 1e-6 {
-        Vec3::Z
-    } else {
-        Vec3::Y
+    let sun = |i: usize| {
+        let dir = light_step(light_dir, i);
+        let up = if dir.cross(Vec3::Y).length_squared() < 1e-6 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up)
     };
-    let light = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up);
     let forward = (camera.target - camera.position).normalize_or(Vec3::NEG_Z);
     let tan_v = (camera.fov_y * 0.5).tan();
     // Écart à l'axe d'un coin de l'image, à un mètre, au carré.
@@ -147,7 +159,7 @@ pub fn cascades(
             let center = camera.position + forward * middle;
             let (window, view_proj) = PageWindow::around(
                 (center, radius),
-                light,
+                sun(i),
                 resolution,
                 scene_radius,
                 anchors.origin,
@@ -272,6 +284,44 @@ impl ProbeGrid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turning_sun_changes_few_maps_at_once() {
+        let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 5.0), Vec3::ZERO);
+        // Une journée de 20 minutes, à 60 images par seconde.
+        let sun = |image: usize| {
+            let turn = image as f32 / (20.0 * 60.0 * 60.0) * std::f32::consts::TAU + 0.9;
+            Vec3::new(turn.cos(), -turn.sin(), 0.3).normalize()
+        };
+        let maps = |image| {
+            let split = (150.0, 4, 2048);
+            cascades(
+                &camera,
+                1.6,
+                sun(image),
+                split,
+                50.0,
+                &CascadeAnchors::default(),
+            )
+        };
+        let (images, mut changed) = (600, 0);
+        let mut before = maps(0);
+        for image in 1..images {
+            let now = maps(image);
+            changed += (now.iter().zip(&before))
+                .filter(|(a, b)| a.view_proj != b.view_proj)
+                .count();
+            before = now;
+            for i in 0..4 {
+                let off = light_step(sun(image), i).angle_between(sun(image));
+                assert!(off < 5e-4 * 1.7f32.powi(i as i32), "{off}");
+            }
+        }
+        assert!(
+            changed > 0 && changed * 4 < images * 4,
+            "{changed} cartes refaites"
+        );
+    }
 
     #[test]
     fn cascades_cover_increasing_distances_and_contain_camera_slice() {

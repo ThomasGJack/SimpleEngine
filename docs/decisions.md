@@ -4490,3 +4490,16 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Captures et tests | Attendent tout, sans ordre ni compression | Une même scène donne la même image d'une machine à l'autre. |
 | Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
 | Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |
+
+## Ombres par carrés et textures utiles (2 janvier 2027)
+
+Les chiffres viennent d'un rendu sur processeur, sans carte graphique.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Ombres virtuelles | Cartes d'ombre actuelles, découpées en carrés de 64 texels gardés d'une image à l'autre | Une vraie carte virtuelle demande de relire le GPU et d'indexer chaque lecture d'ombre. Ici, le shader ne change presque pas, et la course de Dernier Virage redessine 1 carte par image au lieu de 3 ou 4. |
+| Modèles dans les ombres | Une forme à part, pièces soudées, à un texel près au plus | Les niveaux de détail de l'image gardent les coutures des textures : ceux des voitures étaient inutilisables, et chacune pesait 119 000 triangles dans chaque carte. |
+| Grands maillages | Triangles rangés par cases dans un second tampon d'indices | L'ordre d'origine sert à l'image et aux rayons. Le second coûte 12 octets par triangle, pour les seuls maillages de plus de 30 m et de 8 192 triangles. |
+| Soleil qui tourne | La direction des cartes avance par pas de 0,03° à 0,14° selon la cascade | Une ombre avance d'un centimètre par pas au plus près. Moins d'un quart des cartes est refait, sans à-coup commun. |
+| Textures virtuelles | Par image entière et non par morceaux | Mesurer les pixels d'image par mètre suffit : l'écran n'a besoin que de 186 des 785 Mo de la vallée. Découper chaque image ajouterait une lecture indirecte à chaque pixel, et ne servirait qu'aux très grandes textures uniques. |
+| Quand réduire une texture | Seulement si la mémoire manque | Sinon, tout garder évite un envoi quand on s'approche. |

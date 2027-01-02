@@ -231,7 +231,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
-- **Un projet 3D s'ouvre sans figer l'éditeur.** L'interface répond tout de suite ; le moteur 3D, les shaders et les modèles se préparent à côté, et la vue dit où elle en est. Avant, la fenêtre restait bloquée jusqu'au dernier modèle.
+-- **Ombres du soleil redessinées par petits carrés.** Quand la caméra avance ou qu'une voiture passe, seul le morceau d'ombre qui change est refait. Un soleil qui tourne avec l'heure ne fait plus refaire toutes les ombres à chaque image. Rien à régler.
+- **Modèles détaillés plus légers dans les ombres.** Une voiture de 119 000 triangles y est dessinée avec une forme faite pour l'ombre, de 11 000 à 36 000 triangles selon la distance, sans différence visible.
+- **Grands terrains : seul le morceau utile est dessiné** dans les ombres et les sondes de lumière.
+- **Textures : la finesse gardée en mémoire vidéo suit ce que l'écran peut montrer**, image par image. Quand la mémoire manque, la vallée de Dernier Virage tient dans 384 Mo au lieu de 1 533, pour la même image à moins de 0,3 % près.
+ **Un projet 3D s'ouvre sans figer l'éditeur.** L'interface répond tout de suite ; le moteur 3D, les shaders et les modèles se préparent à côté, et la vue dit où elle en est. Avant, la fenêtre restait bloquée jusqu'au dernier modèle.
 - **Le deuxième lancement ne refait plus le travail du premier.** Niveaux de détail et champs de distance des modèles sont gardés sur le disque, comme les textures, pour un jeu exporté, un projet lancé directement et l'éditeur. Sur Dernier Virage (487 modèles, conteneur de 4 cœurs), les modèles sont prêts en 0,8 s au lieu de 14,3 s.
 - **Trois fois moins de mémoire vidéo pour les modèles.** Les images se compressent toutes seules, sur un fil à part, sans rien régler : de 541 à 193 Mo sur la scène de départ de Dernier Virage, de 2 911 à 856 Mo sur la piste d'essais. Une image qui perdrait en qualité reste telle quelle, et deux modèles qui ont la même image ne la gardent qu'une fois.
 - **38 à 42 % de sommets calculés en moins**, image identique : les triangles de chaque modèle sont rangés pour que la carte graphique réutilise ce qu'elle vient de calculer.
@@ -278,7 +282,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
-- **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.
+-- **Mémoire vidéo des véhicules découpés :** leurs textures étaient comptées une fois par pièce, ce qui faisait croire la mémoire pleine et décharger d'autres objets.
+ **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.
 - **L'éditeur ne se fige plus sous Windows quand un panneau est détaché** dans sa propre fenêtre.
 - **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
