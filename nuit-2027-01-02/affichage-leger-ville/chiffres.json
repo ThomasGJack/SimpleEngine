@@ -1,0 +1,153 @@
+{
+ "piste": "affichage-leger-ville",
+ "titre": "Ville : l'arrêt de 2 s du banc corrigé, toutes les techniques ensemble",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "14a70a820c2ca728b72d8c12744cb3e9bd036f91"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "ville-apres": {
+   "image (ms)": {
+    "mediane": 26.03,
+    "min": 25.92,
+    "max": 26.12,
+    "passages": 3
+   },
+   "pire image (ms)": {
+    "mediane": 42.8,
+    "min": 41.9,
+    "max": 44.2,
+    "passages": 3
+   }
+  },
+  "ville-avant": {
+   "image (ms)": {
+    "mediane": 32.99,
+    "min": 32.91,
+    "max": 33.08,
+    "passages": 3
+   },
+   "pire image (ms)": {
+    "mediane": 50.6,
+    "min": 48.8,
+    "max": 52.8,
+    "passages": 3
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "ville-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.02,
+    "pire image (ms)": 49.9
+   },
+   "secondes": 24.1
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 26.05,
+    "pire image (ms)": 43.8
+   },
+   "secondes": 25.0
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 26.12,
+    "pire image (ms)": 44.2
+   },
+   "secondes": 24.7
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 60 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 32.99,
+    "pire image (ms)": 52.8
+   },
+   "secondes": 23.8
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.08,
+    "pire image (ms)": 50.6
+   },
+   "secondes": 23.9
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 25.92,
+    "pire image (ms)": 41.9
+   },
+   "secondes": 24.6
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 26.03,
+    "pire image (ms)": 42.8
+   },
+   "secondes": 24.6
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 32.91,
+    "pire image (ms)": 48.8
+   },
+   "secondes": 23.9
+  }
+ ]
+}
