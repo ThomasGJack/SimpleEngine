@@ -1,0 +1,25 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1920x1080, qualité high, 8 fils
+tout                       processeur   5.82 ms (99 % sous  16.68), dont tick  2.00 ; carte   5.53 ms (99 % sous   6.19)
+    feux et fumées : 0.000 ms de carte (au plus 0.000), erreur tolérée ×1.00
+    drapeaux et voiles : 0.562 ms de carte (au plus 0.581), erreur tolérée ×1.00
+    chair des personnages : 0.354 ms de processeur (au plus 1.167), erreur tolérée ×1.00
+    objets mous : part du jeu, non mesuré, erreur tolérée ×1.00
+    liquides versés : 20.022 ms de processeur (au plus 26.554), erreur tolérée ×1.00
+tout, à la fin             processeur   5.84 ms (99 % sous  16.14), dont tick  1.96 ; carte   5.42 ms (99 % sous   6.78)
+    personnages  coûtent  +1.76 ms de processeur (dont tick +1.00),  +1.10 ms de carte par image
+        hors tick : préparation de la scène +0.56, tri par vue, poses et envoi des instances +0.14, envoi au GPU (submit) +0.03, scène et post-traitement (enregistrement) +0.01, ombres et sondes (enregistrement) +0.01
+    voitures     coûtent  +0.47 ms de processeur (dont tick +0.12),  +0.48 ms de carte par image
+        hors tick : envoi au GPU (submit) +0.13, préparation de la scène +0.11, massif, nature, effets +0.04, scène et post-traitement (enregistrement) +0.03, Lueur et TLAS +0.02
+    liquides     coûtent  +0.60 ms de processeur (dont tick +0.22),  +0.89 ms de carte par image
+        hors tick : envoi au GPU (submit) +0.11, massif, nature, effets +0.11, préparation de la scène +0.07, scène et post-traitement (enregistrement) +0.04, tri par vue, poses et envoi des instances +0.02
+    tissus       coûtent  +0.28 ms de processeur (dont tick +0.04),  +0.12 ms de carte par image
+        hors tick : préparation de la scène +0.12, envoi au GPU (submit) +0.09, tri par vue, poses et envoi des instances +0.02, ombres et sondes (enregistrement) +0.00, scène et post-traitement (enregistrement) +0.00
+    feux         coûtent  +0.59 ms de processeur (dont tick +0.03),  +1.20 ms de carte par image
+        hors tick : préparation de la scène +0.33, envoi au GPU (submit) +0.14, tri par vue, poses et envoi des instances +0.03, envoi anticipé au GPU (submit) +0.02, scène et post-traitement (enregistrement) +0.02
+    objets mous  coûtent  +1.41 ms de processeur (dont tick +1.18),  +0.66 ms de carte par image
+        hors tick : préparation de la scène +0.19, envoi anticipé au GPU (submit) +0.04, tri par vue, poses et envoi des instances +0.03, Lueur et TLAS +0.01, scène et post-traitement (enregistrement) +0.01
+    chair        coûtent  +0.58 ms de processeur (dont tick +0.04),  +0.14 ms de carte par image
+        hors tick : préparation de la scène +0.45, tri par vue, poses et envoi des instances +0.13, envoi anticipé au GPU (submit) +0.00, cibles et réglages +0.00, ombres et sondes (enregistrement) +0.00
+    somme         +5.69 ms de processeur,  +4.59 ms de carte par image
+    À DÉTAIL VARIABLE (liquides, tissus, objets mous, chair), ensemble :  +2.75 ms de processeur,  +1.33 ms de carte par image (but : 4 ms)
+        hors tick : préparation de la scène +0.78, envoi au GPU (submit) +0.31, tri par vue, poses et envoi des instances +0.14, massif, nature, effets +0.11, envoi anticipé au GPU (submit) +0.05

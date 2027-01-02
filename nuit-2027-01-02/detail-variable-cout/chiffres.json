@@ -1,0 +1,493 @@
+{
+ "piste": "detail-variable-cout",
+ "titre": "Détail variable : coût avec la chair, paliers de qualité",
+ "versions": {
+  "avant": "901b5403eafe0e7996f12acb9baf1d3c723a0416",
+  "apres": "5b5a71893c2e09f7b19b34c60bb3ded15df3cf31"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "paliers-apres": {
+   "palier 0, carte (ms)": {
+    "mediane": 5.505,
+    "min": 5.415,
+    "max": 5.5600000000000005,
+    "passages": 3
+   },
+   "palier 1, carte (ms)": {
+    "mediane": 4.97,
+    "min": 4.67,
+    "max": 4.99,
+    "passages": 3
+   },
+   "palier 2, carte (ms)": {
+    "mediane": 4.23,
+    "min": 4.21,
+    "max": 4.23,
+    "passages": 3
+   },
+   "palier 3, carte (ms)": {
+    "mediane": 3.63,
+    "min": 3.61,
+    "max": 3.65,
+    "passages": 3
+   },
+   "palier 4, carte (ms)": {
+    "mediane": 3.28,
+    "min": 3.27,
+    "max": 3.3,
+    "passages": 3
+   },
+   "palier 5, carte (ms)": {
+    "mediane": 2.51,
+    "min": 2.38,
+    "max": 2.53,
+    "passages": 3
+   },
+   "palier 6, carte (ms)": {
+    "mediane": 2.97,
+    "min": 2.95,
+    "max": 3.03,
+    "passages": 3
+   },
+   "erreurs de la carte": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 3
+   }
+  },
+  "paliers-avant": {
+   "palier 0, carte (ms)": {
+    "mediane": 5.220000000000001,
+    "min": 5.17,
+    "max": 5.3149999999999995,
+    "passages": 3
+   },
+   "palier 1, carte (ms)": {
+    "mediane": 4.43,
+    "min": 4.43,
+    "max": 4.45,
+    "passages": 3
+   },
+   "palier 2, carte (ms)": {
+    "mediane": 4.01,
+    "min": 3.98,
+    "max": 4.02,
+    "passages": 3
+   },
+   "palier 3, carte (ms)": {
+    "mediane": 3.38,
+    "min": 3.37,
+    "max": 3.38,
+    "passages": 3
+   },
+   "palier 4, carte (ms)": {
+    "mediane": 2.86,
+    "min": 2.85,
+    "max": 2.99,
+    "passages": 3
+   },
+   "palier 5, carte (ms)": {
+    "mediane": 2.16,
+    "min": 2.15,
+    "max": 2.26,
+    "passages": 3
+   },
+   "palier 6, carte (ms)": {
+    "mediane": 2.55,
+    "min": 2.5,
+    "max": 2.85,
+    "passages": 3
+   },
+   "erreurs de la carte": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 3
+   }
+  },
+  "ensemble-apres": {
+   "ensemble, processeur (ms)": {
+    "mediane": 2.75,
+    "min": 2.73,
+    "max": 2.87,
+    "passages": 3
+   },
+   "ensemble, carte (ms)": {
+    "mediane": 1.23,
+    "min": 1.17,
+    "max": 1.33,
+    "passages": 3
+   },
+   "chair, processeur (ms)": {
+    "mediane": 0.43,
+    "min": 0.24,
+    "max": 0.58,
+    "passages": 3
+   },
+   "chair, carte (ms)": {
+    "mediane": -0.0,
+    "min": -0.05,
+    "max": 0.14,
+    "passages": 3
+   },
+   "tissus, processeur (ms)": {
+    "mediane": 0.22,
+    "min": 0.02,
+    "max": 0.28,
+    "passages": 3
+   },
+   "tissus, carte (ms)": {
+    "mediane": -0.12,
+    "min": -0.2,
+    "max": 0.12,
+    "passages": 3
+   }
+  },
+  "ensemble-avant": {
+   "ensemble, processeur (ms)": {
+    "mediane": 2.63,
+    "min": 2.54,
+    "max": 2.67,
+    "passages": 3
+   },
+   "ensemble, carte (ms)": {
+    "mediane": 0.96,
+    "min": 0.95,
+    "max": 1.03,
+    "passages": 3
+   },
+   "chair, processeur (ms)": {
+    "mediane": -0.03,
+    "min": -0.14,
+    "max": 0.05,
+    "passages": 3
+   },
+   "chair, carte (ms)": {
+    "mediane": -0.13,
+    "min": -0.16,
+    "max": -0.07,
+    "passages": 3
+   },
+   "tissus, processeur (ms)": {
+    "mediane": 0.58,
+    "min": 0.47,
+    "max": 0.67,
+    "passages": 3
+   },
+   "tissus, carte (ms)": {
+    "mediane": -0.21,
+    "min": -0.25,
+    "max": -0.16,
+    "passages": 3
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "ensemble-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.7,
+    "ensemble, carte (ms)": 0.98,
+    "chair, processeur (ms)": 0.01,
+    "chair, carte (ms)": -0.12,
+    "tissus, processeur (ms)": 0.66,
+    "tissus, carte (ms)": -0.24
+   },
+   "secondes": 49.3
+  },
+  {
+   "mesure": "ensemble-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.83,
+    "ensemble, carte (ms)": 1.19,
+    "chair, processeur (ms)": 0.62,
+    "chair, carte (ms)": 0.04,
+    "tissus, processeur (ms)": 0.17,
+    "tissus, carte (ms)": -0.14
+   },
+   "secondes": 49.1
+  },
+  {
+   "mesure": "paliers-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.234999999999999,
+    "palier 1, carte (ms)": 4.42,
+    "palier 2, carte (ms)": 3.99,
+    "palier 3, carte (ms)": 3.37,
+    "palier 4, carte (ms)": 2.91,
+    "palier 5, carte (ms)": 2.14,
+    "palier 6, carte (ms)": 2.38,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 28.2
+  },
+  {
+   "mesure": "paliers-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.640000000000001,
+    "palier 1, carte (ms)": 5.01,
+    "palier 2, carte (ms)": 4.21,
+    "palier 3, carte (ms)": 3.65,
+    "palier 4, carte (ms)": 3.34,
+    "palier 5, carte (ms)": 2.42,
+    "palier 6, carte (ms)": 2.98,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 29.1
+  },
+  {
+   "mesure": "paliers-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.5600000000000005,
+    "palier 1, carte (ms)": 4.67,
+    "palier 2, carte (ms)": 4.23,
+    "palier 3, carte (ms)": 3.63,
+    "palier 4, carte (ms)": 3.3,
+    "palier 5, carte (ms)": 2.38,
+    "palier 6, carte (ms)": 2.95,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 29.1
+  },
+  {
+   "mesure": "paliers-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.220000000000001,
+    "palier 1, carte (ms)": 4.43,
+    "palier 2, carte (ms)": 4.01,
+    "palier 3, carte (ms)": 3.38,
+    "palier 4, carte (ms)": 2.99,
+    "palier 5, carte (ms)": 2.16,
+    "palier 6, carte (ms)": 2.5,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 28.2
+  },
+  {
+   "mesure": "ensemble-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.87,
+    "ensemble, carte (ms)": 1.23,
+    "chair, processeur (ms)": 0.24,
+    "chair, carte (ms)": -0.05,
+    "tissus, processeur (ms)": 0.22,
+    "tissus, carte (ms)": -0.2
+   },
+   "secondes": 49.4
+  },
+  {
+   "mesure": "ensemble-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.63,
+    "ensemble, carte (ms)": 0.95,
+    "chair, processeur (ms)": -0.03,
+    "chair, carte (ms)": -0.16,
+    "tissus, processeur (ms)": 0.58,
+    "tissus, carte (ms)": -0.21
+   },
+   "secondes": 48.4
+  },
+  {
+   "mesure": "ensemble-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.67,
+    "ensemble, carte (ms)": 1.03,
+    "chair, processeur (ms)": 0.05,
+    "chair, carte (ms)": -0.07,
+    "tissus, processeur (ms)": 0.67,
+    "tissus, carte (ms)": -0.16
+   },
+   "secondes": 48.6
+  },
+  {
+   "mesure": "ensemble-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.75,
+    "ensemble, carte (ms)": 1.33,
+    "chair, processeur (ms)": 0.58,
+    "chair, carte (ms)": 0.14,
+    "tissus, processeur (ms)": 0.28,
+    "tissus, carte (ms)": 0.12
+   },
+   "secondes": 48.6
+  },
+  {
+   "mesure": "paliers-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.3149999999999995,
+    "palier 1, carte (ms)": 4.43,
+    "palier 2, carte (ms)": 3.98,
+    "palier 3, carte (ms)": 3.37,
+    "palier 4, carte (ms)": 2.86,
+    "palier 5, carte (ms)": 2.15,
+    "palier 6, carte (ms)": 2.55,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 28.1
+  },
+  {
+   "mesure": "paliers-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.505,
+    "palier 1, carte (ms)": 4.99,
+    "palier 2, carte (ms)": 4.23,
+    "palier 3, carte (ms)": 3.61,
+    "palier 4, carte (ms)": 3.28,
+    "palier 5, carte (ms)": 2.53,
+    "palier 6, carte (ms)": 2.97,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 29.1
+  },
+  {
+   "mesure": "paliers-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.415,
+    "palier 1, carte (ms)": 4.97,
+    "palier 2, carte (ms)": 4.21,
+    "palier 3, carte (ms)": 3.65,
+    "palier 4, carte (ms)": 3.27,
+    "palier 5, carte (ms)": 2.51,
+    "palier 6, carte (ms)": 3.03,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 29.2
+  },
+  {
+   "mesure": "paliers-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "palier 0, carte (ms)": 5.17,
+    "palier 1, carte (ms)": 4.45,
+    "palier 2, carte (ms)": 4.02,
+    "palier 3, carte (ms)": 3.38,
+    "palier 4, carte (ms)": 2.85,
+    "palier 5, carte (ms)": 2.26,
+    "palier 6, carte (ms)": 2.85,
+    "erreurs de la carte": 0.0
+   },
+   "secondes": 28.1
+  },
+  {
+   "mesure": "ensemble-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.73,
+    "ensemble, carte (ms)": 1.17,
+    "chair, processeur (ms)": 0.43,
+    "chair, carte (ms)": -0.0,
+    "tissus, processeur (ms)": 0.02,
+    "tissus, carte (ms)": -0.12
+   },
+   "secondes": 48.7
+  },
+  {
+   "mesure": "ensemble-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "ensemble, processeur (ms)": 2.54,
+    "ensemble, carte (ms)": 0.96,
+    "chair, processeur (ms)": -0.14,
+    "chair, carte (ms)": -0.13,
+    "tissus, processeur (ms)": 0.47,
+    "tissus, carte (ms)": -0.25
+   },
+   "secondes": 48.3
+  }
+ ]
+}

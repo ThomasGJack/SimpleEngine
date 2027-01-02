@@ -1,0 +1,17 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1920x1080, qualité high, 8 fils
+palier 0 : carte 5.50 ms (+0.0 %), 0 erreurs de la carte
+    scène (opaques, ciel, foules) 1.73, attente du CPU (Lueur soumis en avance) 1.46, feux et fumées (calcul) 0.63, Lueur (GI dynamique) 0.35, ombres 0.34, décals, verre et fumée (éclairage) 0.31, Lueur : assemblage 0.29, rayons : lissage 0.25, rayons : tracé 0.25, post : éclairage écran (AO, SSR, contact) 0.25, liquides (dessin) 0.17, lumière dans la fumée 0.14
+palier 1 : carte 4.84 ms (-11.9 %), 0 erreurs de la carte
+    attente du CPU (Lueur soumis en avance) 1.46, scène (opaques, ciel, foules) 1.35, feux et fumées (calcul) 0.71, Lueur (GI dynamique) 0.30, décals, verre et fumée (éclairage) 0.30, Lueur : assemblage 0.28, post : éclairage écran (AO, SSR, contact) 0.22, rayons : lissage 0.21, ombres 0.21, rayons : tracé 0.16, liquides (dessin) 0.16, lumière dans la fumée 0.14
+palier 2 : carte 4.20 ms (-23.5 %), 0 erreurs de la carte
+    attente du CPU (Lueur soumis en avance) 1.46, scène (opaques, ciel, foules) 1.09, feux et fumées (calcul) 0.61, Lueur (GI dynamique) 0.34, Lueur : assemblage 0.29, décals, verre et fumée (éclairage) 0.28, ombres 0.19, rayons : lissage 0.19, liquides (dessin) 0.16, rayons : tracé 0.14, lumière dans la fumée 0.12, post : TAAU (upscaling temporel) 0.11
+palier 3 : carte 3.75 ms (-31.7 %), 0 erreurs de la carte
+    attente du CPU (Lueur soumis en avance) 1.32, scène (opaques, ciel, foules) 0.76, feux et fumées (calcul) 0.63, ombres 0.34, Lueur (GI dynamique) 0.30, décals, verre et fumée (éclairage) 0.29, Lueur : assemblage 0.28, rayons : lissage 0.18, liquides (dessin) 0.16, rayons : tracé 0.13, lumière dans la fumée 0.13, post : TAAU (upscaling temporel) 0.13
+palier 4 : carte 3.20 ms (-41.7 %), 0 erreurs de la carte
+    attente du CPU (Lueur soumis en avance) 1.07, feux et fumées (calcul) 0.64, scène (opaques, ciel, foules) 0.58, Lueur (GI dynamique) 0.34, Lueur : assemblage 0.29, décals, verre et fumée (éclairage) 0.19, liquides (dessin) 0.17, ombres 0.15, rayons : lissage 0.14, post : TAAU (upscaling temporel) 0.12, lumière dans la fumée 0.12, préparation (massif, nature, effets) 0.11
+palier 5 : carte 2.54 ms (-53.8 %), 0 erreurs de la carte
+    attente du CPU (Lueur soumis en avance) 1.25, feux et fumées (calcul) 0.58, scène (opaques, ciel, foules) 0.42, Lueur (GI dynamique) 0.30, Lueur : assemblage 0.29, liquides (dessin) 0.16, ombres 0.15, décals, verre et fumée (éclairage) 0.14, préparation (massif, nature, effets) 0.11, lumière dans la fumée 0.09, rayons : lissage 0.06, vitesse des objets 0.04
+palier 6 : carte 3.15 ms (-42.7 %), 0 erreurs de la carte
+    feux et fumées (calcul) 1.90, Lueur (GI dynamique) 0.27, scène (opaques, ciel, foules) 0.26, liquides (dessin) 0.15, décals, verre et fumée (éclairage) 0.13, préparation (massif, nature, effets) 0.11, lumière dans la fumée 0.09, ombres 0.08, préparation (CPU → GPU) 0.04, post : composition, AA et sortie 0.04, post : exposition et bloom 0.03, liquides (copies réduites) 0.02
+palier 0 : carte 5.62 ms (+2.2 %), 0 erreurs de la carte
+    scène (opaques, ciel, foules) 1.73, attente du CPU (Lueur soumis en avance) 1.65, feux et fumées (calcul) 0.56, ombres 0.47, décals, verre et fumée (éclairage) 0.34, Lueur (GI dynamique) 0.31, Lueur : assemblage 0.28, rayons : lissage 0.26, post : éclairage écran (AO, SSR, contact) 0.25, rayons : tracé 0.25, reflets nets : lissage 0.20, liquides (dessin) 0.18
