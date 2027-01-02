@@ -4483,6 +4483,8 @@ Piste 14 de la chasse aux performances. En qualité basse, l'ombre recevait une 
 | Finesse | Points ajoutés seulement là où la lumière change vite | Un mur uniforme tient en quelques points ; une ombre de meuble garde son bord. |
 | Calcul | Le tracé de chemins de l'image de référence | Une seule vérité dans le moteur, déjà comparée aux lois physiques. |
 | Ce qui est rangé | Seulement la lumière indirecte | Le soleil et les lampes restent calculés en direct : ombres nettes, objets mobiles justes. |
+| Lampes à surface (panneau, tube) | Leur surface n'éclaire pas pendant la mesure ; elle compte dès le premier rebond | Le jeu calcule déjà leur lumière directe : elle était comptée deux fois, et une pièce à lampes sortait trop claire. |
+| Reflets en qualité moyenne | L'image de la sonde est ramenée à la clarté reçue à cet endroit | Une sonde qui voit dehors éclairait le sol d'une pièce en blanc bleuté. |
 | Quand la lumière change | Retour à l'éclairage direct, avec la raison dans `get_render_settings` | Une lumière fausse est pire qu'une lumière simple. Le cycle jour et nuit sort donc de cette technique. |
 | Qualités | Lue en basse et moyenne, pas en haute ni en ultra | Là, Lueur et les rayons suivent aussi les objets mobiles. |
 | Objet qui peut bouger | Laissé de côté d'office (script, corps libre, porte, véhicule…), et tout ce qui lui est attaché | Une ombre restée sur place après le départ d'un objet se verrait. Un objet avec un script immobile est donc éclairé, mais ne fait pas rebondir la lumière. |

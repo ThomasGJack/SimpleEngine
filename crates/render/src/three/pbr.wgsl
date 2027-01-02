@@ -1484,7 +1484,14 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
         if baked {
             // Une surface mate reflète presque tout ce qui l'entoure : la lumière reçue ici le dit
             // mieux qu'une sonde prise au milieu de la pièce.
-            env = mix(env, around * (0.85 + 0.3 * reflected.y), smoothstep(0.4, 0.8, roughness));
+            let near = around * (0.85 + 0.3 * reflected.y);
+            // La sonde voit un autre endroit, parfois dehors : ce qu'elle montre est ramené à la clarté
+            // d'ici. Là où elle ne voit presque rien, la lumière reçue répond seule.
+            let there = textureSampleLevel(env_cube, env_sampler, n, lights.probe.w).rgb * lights.sky.w;
+            let level = dot(there, LUMA);
+            let sure = smoothstep(0.1, 0.4, level / max(dot(around, LUMA), 1e-5));
+            env *= min(around / max(there, vec3<f32>(0.1 * level + 1e-6)), vec3<f32>(4.0));
+            env = mix(near, env, sure * (1.0 - smoothstep(0.4, 0.8, roughness)));
         }
     }
     if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 && mirror_searched(roughness) {

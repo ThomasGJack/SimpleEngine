@@ -9,9 +9,9 @@ use std::path::PathBuf;
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_render::{
-    BakeSettings, BakedLight, Baker, Camera3d, CompareSettings, Frame3d, ImageData, ModelData,
-    ModelId, ModelInstance, OffscreenRenderer, PathTraceSettings, PointLight, PostSettings,
-    Quality, Sky, Solids, compare_images,
+    BakeSettings, BakedLight, Baker, Camera3d, CompareSettings, Frame3d, ImageData, LampShape,
+    LightProbe, MeterSettings, ModelData, ModelId, ModelInstance, OffscreenRenderer,
+    PathTraceSettings, PointLight, PostSettings, Quality, Sky, Solids, compare_images,
 };
 
 const W: u32 = 320;
@@ -215,4 +215,64 @@ fn a_baked_room_is_closer_to_the_reference() {
     renderer.render_3d(&night).unwrap();
     let three = renderer.renderer_3d().unwrap();
     assert!(three.baked_status().active && three.lueur_stats().active);
+}
+
+/// Le jeu ajoute lui-même la lumière directe des lampes : celle d'un panneau, qui est aussi une
+/// surface lumineuse du décor, ne doit pas être comptée une seconde fois.
+#[test]
+fn the_direct_light_of_a_panel_is_not_measured_twice() {
+    let mut renderer = OffscreenRenderer::new(64, 64).expect("GPU (lavapipe en CI)");
+    if !renderer.gpu().ray_tracing().ray_query {
+        println!("pas de lancer de rayons : rien à mesurer ici");
+        return;
+    }
+    let cube = (renderer.load_model(&ModelData::cube(1.0, [1.0; 4]))).unwrap();
+    let instances = [
+        block(
+            cube,
+            Vec3::new(-4.0, -0.2, -4.0),
+            Vec3::new(4.0, 0.0, 4.0),
+            [0.7; 3],
+        ),
+        block(
+            cube,
+            Vec3::new(-2.2, 0.0, -2.0),
+            Vec3::new(-2.0, 3.0, 2.0),
+            [0.7; 3],
+        ),
+    ];
+    let lamps = [PointLight {
+        position: Vec3::new(0.0, 2.5, 0.0),
+        intensity: 20.0,
+        range: 20.0,
+        shape: LampShape::panel(1.2, 0.4)
+            .oriented(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+        ..PointLight::default()
+    }];
+    let mut frame = view(&instances, Quality::Low, false);
+    frame.sky = None;
+    frame.clear_color = [0.0, 0.0, 0.0, 1.0];
+    frame.light.intensity = 0.0;
+    frame.light.ambient = Vec3::ZERO;
+    frame.point_lights = &lamps;
+    let (position, normal) = (Vec3::new(-0.5, 0.0, 0.3), Vec3::Y);
+    let probes = [
+        LightProbe::Received { position, normal },
+        LightProbe::Bounced { position, normal },
+    ];
+    let settings = MeterSettings {
+        bounces: &[0, 4],
+        precision: 0.005,
+        max_samples: 1 << 16,
+    };
+    let rows = renderer.measure_light(&frame, &probes, &settings).unwrap();
+    let [direct, none, all, bounced] =
+        [rows[0][0], rows[0][1], rows[1][0], rows[1][1]].map(|l| l.value());
+    println!("direct {direct}, rien {none}, tout {all}, rebonds {bounced}");
+    assert!(direct > 0.1 && bounced > 0.0, "{direct} {bounced}");
+    assert!(none < 1e-4 * direct, "{none} {direct}");
+    assert!(
+        (direct + bounced - all).abs() < 0.03 * all,
+        "{direct} + {bounced} : {all}"
+    );
 }

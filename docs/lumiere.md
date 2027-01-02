@@ -433,7 +433,7 @@ Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) 
 | Qualité | Sans | Avec | Luminance sans | Luminance avec |
 |---|---|---|---|---|
 | Basse | 0,832 | 0,137 | × 2,23 | × 0,98 |
-| Moyenne | 0,407 | 0,229 | × 1,45 | × 1,12 |
+| Moyenne | 0,407 | 0,153 | × 1,45 | × 0,95 |
 
 Le fichier pèse 184 Ko. Le calcul suit 24 rebonds par défaut : avec 5, le mur du fond d'une pièce claire perdait la moitié de sa lumière ; avec 8, un quart.
 

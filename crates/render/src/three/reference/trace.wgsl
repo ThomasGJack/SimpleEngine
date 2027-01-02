@@ -636,7 +636,7 @@ fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec
             p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
         }
     }
-    if !p.front && (mesh.w & 8u) != 0u {
+    if (!p.front || (HAS_METER && lamps_hidden)) && (mesh.w & 8u) != 0u {
         p.emission = vec3<f32>(0.0);
     }
     p.metallic = clamp(s.metallic, 0.0, 1.0);
@@ -1620,6 +1620,11 @@ var<private> found: Found;
 var<private> start_bounce: u32;
 var<private> start_pdf: f32;
 var<private> start_normal: vec3<f32>;
+// Rugosité minimale des reflets de sources ponctuelles dès le départ (voir CAUSTIC_ROUGHNESS).
+var<private> start_floor: f32;
+// Les surfaces des lampes n'éclairent pas : ce que le jeu calcule en direct n'est pas mesuré. Cesse à
+// la première surface touchée, dont les rebonds comptent toutes les lampes.
+var<private> lamps_hidden: bool;
 
 fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var origin = origin_in;
@@ -1634,7 +1639,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var bounce = start_bounce;
     var crossings = 0u;
     // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
-    var floor_roughness = 0.0;
+    var floor_roughness = select(0.0, start_floor, HAS_METER);
     // Longueur d'onde du chemin (µm), tirée au premier verre qui sépare les couleurs.
     var wave = 0.0;
     let max_bounces = params.scene.x;
@@ -1746,6 +1751,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             let facing = dot(s.normal, v);
             if facing < 1e-3 {
                 s.normal = normalize(s.normal + v * (1e-3 - facing));
+            }
+            if HAS_METER && !is_glass(s) && s.alpha >= 1.0 {
+                lamps_hidden = false;
             }
             let veil = skip_alpha && !first.seen && !is_glass(s) && (instances[hit.instance].mesh.w & 17u) == 1u;
             if HAS_CLEAR && (veil || (s.alpha < 1.0 && rand() >= s.alpha)) {
@@ -2281,12 +2289,14 @@ fn light_bounced(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     s.normal = n;
     s.geometric = n;
     sensing = true;
+    lamps_hidden = true;
     var sum = direct_emitters(s, n, brdf_view(vec3<f32>(1.0), 0.0, 1.0, 1.0));
     sensing = false;
     let l = cosine_direction(n, vec2<f32>(rand(), rand()));
     start_bounce = 1u;
     start_pdf = max(dot(n, l), 1e-6) / PI;
     start_normal = n;
+    start_floor = CAUSTIC_ROUGHNESS;
     sum += path(leave(at, n), l) / water_dims(at);
     return sum;
 }
