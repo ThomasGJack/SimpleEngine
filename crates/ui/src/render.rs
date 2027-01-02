@@ -483,10 +483,12 @@ impl UiRenderer {
             }
             None => loader.load_texture(&drawn.image)?,
         };
+        // Un texte démesuré est dessiné plus petit, puis agrandi à sa place.
+        let grow = px_per_unit / drawn.scale;
         let cached = CachedText {
             texture,
-            origin: drawn.origin.into(),
-            size_px: Vec2::new(drawn.image.width() as f32, drawn.image.height() as f32),
+            origin: Vec2::from(drawn.origin) * grow,
+            size_px: Vec2::new(drawn.image.width() as f32, drawn.image.height() as f32) * grow,
             used: true,
         };
         self.texts.insert(key, cached);

@@ -160,6 +160,18 @@ fn frame_pacing_is_driven_by_mcp() {
         client::pacing::resolve(Some(&q), &client::pacing::PacingOptions::default(), false);
     assert_eq!(target.present, PresentChoice::Immediate);
 
+    // Images créées : coupées tant que le jeu ne les demande pas.
+    assert!(!target.created_frames);
+    let err = s
+        .call("set_frame_pacing", json!({"created_frames": "oui"}))
+        .unwrap_err();
+    assert!(err.contains("created_frames"), "{err}");
+    s.ok("set_frame_pacing", json!({"created_frames": true}));
+    let q = quality(&mut s).unwrap();
+    let options = client::pacing::PacingOptions::default();
+    assert!(client::pacing::resolve(Some(&q), &options, true).created_frames);
+    s.ok("undo", json!({}));
+
     // undo : retour au réglage précédent, puis plus de réglage du tout.
     s.ok("undo", json!({}));
     assert_eq!(
