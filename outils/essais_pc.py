@@ -574,7 +574,7 @@ def bilan(piste, d, passages, dossier, fini):
     return "\n".join(t)
 
 
-def mesurer(piste, dossier, d=None, acquis=()):
+def mesurer(piste, dossier, d=None, acquis=(), suivre=lambda: None):
     """Rend le verdict de ces passages. « acquis » : passages déjà faits par l'essai éclair."""
     d = d or lire(piste)
     dossier.mkdir(parents=True, exist_ok=True)
@@ -602,6 +602,9 @@ def mesurer(piste, dossier, d=None, acquis=()):
                                      "notes": notes, "chiffres": chiffres, "secondes": round(duree, 1)})
                     confirmer(d, m, passages)
                     raison = passages[-1]["fausse"]
+                    # Écrit à chaque passage : une file coupée net ne perd rien, et on voit l'essai avancer.
+                    bilan(piste, d, passages, dossier, "interrompu (essai en cours)")
+                    suivre()
                     print(f"  {nom} : {raison or 'bon'} ; {' ; '.join(notes)} ; {chiffres} ; {duree:.0f} s")
                     if raison and raison.startswith("échec"):
                         perdues.add(m["nom"])  # la rejouer donnerait la même erreur
@@ -810,9 +813,18 @@ def file():
             shutil.rmtree(dossier, ignore_errors=True)
             sorties.mkdir(parents=True, exist_ok=True)
             encours.write_text(vue, encoding="utf-8")
-        arret = False
+        arret, envoi = False, [time.time()]
+
+        def suivre():
+            if time.time() - envoi[0] > 300:
+                envoi[0] = time.time()
+                try:
+                    envoyer(sous, dossier, lot)
+                except Exception as e:
+                    print(f"  suivi non envoyé : {e}")
+
         try:
-            avis, pourquoi = mesurer(sous, dossier, court, deja)
+            avis, pourquoi = mesurer(sous, dossier, court, deja, suivre)
             if court:
                 suite = {"oui": f"Essai complet annulé, {pourquoi}. Pour le faire quand même : \"complet\": true.",
                          "tard": f"Essai complet après les autres, {pourquoi}.",
