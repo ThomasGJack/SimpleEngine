@@ -1,22 +1,33 @@
-# Images créées : ce qu'elles coûtent aux vraies images (ouvre une fenêtre, créneau à la main)
+# Images créées : ce qu'elles coûtent aux vraies images (ouvre une fenêtre)
 
 État : terminé. Médiane des passages valides, passage 0 (shaders) exclu.
 
 | Mesure | Chiffre | Médiane | Min à max | Passages | Écart |
 |---|---|---|---|---|---|
-| lac-60-sans | vraies images par seconde | 21.3 | 21.1 à 21.5 | 3 |  |
-| lac-60-sans | image (ms, médiane) | 28.4 | 28.3 à 29 | 3 |  |
-| lac-60-sans | carte graphique (ms) | 24.3 | 24.24 à 25.06 | 3 |  |
-| lac-60-images-creees | vraies images par seconde | 14.7 | 14.2 à 15 | 3 | -31.0 % contre lac-60-sans |
-| lac-60-images-creees | image (ms, médiane) | 44.3 | 41.9 à 44.5 | 3 | +56.0 % contre lac-60-sans |
-| lac-60-images-creees | carte graphique (ms) | 36.8 | 33.69 à 39.14 | 3 | +51.4 % contre lac-60-sans |
-| lac-60-images-creees | images montrées toutes les (ms) | 34.3 | 31.9 à 36 | 3 |  |
-| lac-60-images-creees | irrégularité (%) | 52 | 49 à 56 | 3 |  |
-| lac-40-sans | vraies images par seconde | 21.3 | 21.1 à 21.5 | 3 |  |
-| lac-40-sans | image (ms, médiane) | 28.8 | 28.5 à 28.9 | 3 |  |
-| lac-40-sans | carte graphique (ms) | 26.01 | 24.54 à 28.16 | 3 |  |
-| lac-40-images-creees | vraies images par seconde | 14.8 | 14.7 à 15.1 | 3 | -30.5 % contre lac-40-sans |
-| lac-40-images-creees | image (ms, médiane) | 44.4 | 41.6 à 44.4 | 3 | +54.2 % contre lac-40-sans |
-| lac-40-images-creees | carte graphique (ms) | 33.42 | 33.4 à 33.42 | 3 | +28.5 % contre lac-40-sans |
-| lac-40-images-creees | images montrées toutes les (ms) | 31.3 | 30.8 à 31.5 | 3 |  |
-| lac-40-images-creees | irrégularité (%) | 61 | 56 à 66 | 3 |  |
+| lac-60-sans | vraies images par seconde | 21 | 20.9 à 21.2 | 3 |  |
+| lac-60-sans | image (ms, médiane) | 29.1 | 29 à 29.2 | 3 |  |
+| lac-60-sans | carte graphique (ms) | 26.97 | 26.42 à 28.53 | 3 |  |
+| lac-60-images-creees | vraies images par seconde | 15.7 | 15.6 à 16 | 3 | -25.2 % contre lac-60-sans |
+| lac-60-images-creees | image (ms, médiane) | 29.9 | 29.4 à 30.2 | 3 | +2.7 % contre lac-60-sans |
+| lac-60-images-creees | carte graphique (ms) | 26.48 | 25.53 à 26.66 | 3 | -1.8 % contre lac-60-sans |
+| lac-60-images-creees | images montrées toutes les (ms) | 24.5 | 24.1 à 25.1 | 3 |  |
+| lac-60-images-creees | irrégularité (%) | 32 | 26 à 32 | 3 |  |
+| lac-60-images-creees | calcul de l'image créée (ms) | 0.24 | 0.21 à 0.25 | 3 |  |
+| lac-60-images-creees | attente entre les moitiés (ms) | 1.145 | 1.1 à 1.19 | 2 |  |
+| arene-30-sans | vraies images par seconde | 29.7 | 29.7 à 29.7 | 1 |  |
+| arene-30-sans | image (ms, médiane) | 33.6 | 33.6 à 33.6 | 1 |  |
+| arene-30-sans | carte graphique (ms) | 4.51 | 4.51 à 4.51 | 1 |  |
+| arene-30-images-creees | vraies images par seconde | 29.6 | 29.6 à 29.6 | 3 | -0.3 % contre arene-30-sans |
+| arene-30-images-creees | image (ms, médiane) | 33.5 | 33.5 à 33.6 | 3 | -0.3 % contre arene-30-sans |
+| arene-30-images-creees | carte graphique (ms) | 5.34 | 2.76 à 5.39 | 3 | +18.4 % contre arene-30-sans |
+| arene-30-images-creees | images montrées toutes les (ms) | 19.5 | 3.8 à 19.7 | 3 |  |
+| arene-30-images-creees | irrégularité (%) | 27 | 25 à 29 | 3 |  |
+| arene-30-images-creees | calcul de l'image créée (ms) | 0.71 | 0.22 à 0.78 | 3 |  |
+
+Passages écartés :
+- arene-30-sans n° 0 : mémoire de la carte ralentie pendant 100% du passage
+- arene-30-sans n° 1 : mémoire de la carte ralentie pendant 100% du passage
+- arene-30-sans n° 1 : mémoire de la carte ralentie pendant 100% du passage
+- arene-30-sans n° 2 : mémoire de la carte ralentie pendant 100% du passage
+- arene-30-sans n° 2 : mémoire de la carte ralentie pendant 100% du passage
+- arene-30-images-creees n° 3 : mémoire de la carte ralentie pendant 100% du passage

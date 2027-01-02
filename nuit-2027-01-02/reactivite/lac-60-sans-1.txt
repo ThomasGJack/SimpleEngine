@@ -4,28 +4,28 @@ appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1�
 réglages du joueur chargés (settings.toml)
 SimpleEngine 0.2.3 — scène « demos/lac-de-montagne\assets\scenes/lac.sescene » chargée : 13547 entités, logique à 20 Hz
 GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
-ouverture 3D (Vulkan) : 11.7 s, dont moteur 0.1 s, modèles 10.7 s, shaders 0.0 s, 2 images de préparation 0.9 s
-chargement « launch:lac.sescene » : 13.46 s (engine 1.80 s, models 10.76 s, shaders 10.76 s, prepare 0.90 s), image la plus longue 68 ms (dessin 0 ms), à 12.5 s
-première image 13.5 s après le lancement
+ouverture 3D (Vulkan) : 12.1 s, dont moteur 0.1 s, modèles 10.9 s, shaders 0.0 s, 2 images de préparation 1.0 s
+chargement « launch:lac.sescene » : 13.84 s (engine 1.81 s, models 11.04 s, shaders 11.02 s, prepare 1.01 s), image la plus longue 76 ms (dessin 0 ms), à 12.8 s
+première image 13.9 s après le lancement
 0.1 FPS — tick 0
-37.2 FPS — tick 20
-36.6 FPS — tick 41
-38.5 FPS — tick 62
-38.1 FPS — tick 83
-37.5 FPS — tick 103
-36.5 FPS — tick 124
-35.8 FPS — tick 144
+37.5 FPS — tick 20
+37.1 FPS — tick 40
+38.5 FPS — tick 61
+38.5 FPS — tick 82
+37.5 FPS — tick 102
+36.5 FPS — tick 123
+36.4 FPS — tick 144
 35.4 FPS — tick 164
-34.6 FPS — tick 185
-32.2 FPS — tick 206
-31.7 FPS — tick 226
+34.2 FPS — tick 185
+32.1 FPS — tick 206
+31.8 FPS — tick 226
 31.1 FPS — tick 247
-30.9 FPS — tick 267
-35.0 FPS — tick 288
-36.3 FPS — tick 309
-36.2 FPS — tick 330
-36.1 FPS — tick 351
+30.9 FPS — tick 268
+34.4 FPS — tick 289
+36.2 FPS — tick 310
+36.1 FPS — tick 331
+35.8 FPS — tick 351
 réglages du joueur sauvegardés (local)
-bilan : 647 images en 30.1 s, moyenne 21.5 FPS, 365 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
-cadence : médiane 28.3 ms, 99e centile 34.7 ms, pire 35.7 ms, 0 saccades ; 325 images montrées pendant la logique, retard d'affichage 0 ms ; 0 shaders compilés en cours de partie
-GPU, dernière image : 24.30 ms (Lueur (GI dynamique) 2.48, nuages (Voûte) 4.63, sonde de reflets 0.56, pré-passe et occlusion (Hi-Z) 0.41, scène (opaques, ciel, foules) 11.18, liquides (verre) 0.20, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.77, brouillard et pluie 0.10, rayons : tracé 2.70, rayons : lissage 0.35, reflets nets : tracé 0.20, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.18, post : TAA 0.13, post : exposition et bloom 0.06)
+bilan : 631 images en 30.0 s, moyenne 21.0 FPS, 356 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
+cadence : médiane 29.1 ms, 99e centile 35.4 ms, pire 36.4 ms, 0 saccades ; 317 images montrées pendant la logique, retard d'affichage 0 ms ; 0 shaders compilés en cours de partie
+GPU, dernière image : 28.53 ms (Lueur (GI dynamique) 3.20, nuages (Voûte) 4.87, ombres 1.62, sonde de reflets 0.19, pré-passe et occlusion (Hi-Z) 0.39, scène (opaques, ciel, foules) 12.90, liquides (verre) 0.41, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.85, brouillard et pluie 0.10, rayons : tracé 2.71, rayons : lissage 0.35, reflets nets : tracé 0.18, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.18, post : TAA 0.14, post : exposition et bloom 0.06)

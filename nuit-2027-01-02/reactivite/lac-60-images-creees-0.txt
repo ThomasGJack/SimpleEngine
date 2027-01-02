@@ -4,28 +4,28 @@ appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1�
 réglages du joueur chargés (settings.toml)
 SimpleEngine 0.2.3 — scène « demos/lac-de-montagne\assets\scenes/lac.sescene » chargée : 13547 entités, logique à 20 Hz
 GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
-ouverture 3D (Vulkan) : 12.0 s, dont moteur 0.1 s, modèles 10.9 s, shaders 0.0 s, 2 images de préparation 1.1 s
-chargement « launch:lac.sescene » : 13.89 s (engine 1.86 s, models 10.93 s, shaders 10.92 s, prepare 1.10 s), image la plus longue 65 ms (dessin 0 ms), à 12.7 s
+ouverture 3D (Vulkan) : 12.1 s, dont moteur 0.1 s, modèles 11.0 s, shaders 0.0 s, 2 images de préparation 1.1 s
+chargement « launch:lac.sescene » : 13.96 s (engine 1.83 s, models 11.04 s, shaders 11.04 s, prepare 1.09 s), image la plus longue 96 ms (dessin 0 ms), à 13.8 s
 première image 14.0 s après le lancement
 0.1 FPS — tick 0
-37.2 FPS — tick 20
-26.2 FPS (+ 25 images créées) — tick 41
-26.0 FPS (+ 26 images créées) — tick 62
-24.9 FPS (+ 25 images créées) — tick 83
-25.1 FPS (+ 25 images créées) — tick 104
-24.4 FPS (+ 24 images créées) — tick 125
-24.3 FPS (+ 24 images créées) — tick 146
-23.3 FPS (+ 23 images créées) — tick 167
-22.7 FPS (+ 23 images créées) — tick 188
-20.6 FPS (+ 21 images créées) — tick 209
-20.2 FPS (+ 20 images créées) — tick 231
-20.3 FPS (+ 20 images créées) — tick 253
-21.5 FPS (+ 21 images créées) — tick 273
-22.9 FPS (+ 23 images créées) — tick 294
-24.8 FPS (+ 25 images créées) — tick 315
-26.9 FPS (+ 27 images créées) — tick 336
-27.6 FPS (+ 28 images créées) — tick 357
+37.3 FPS — tick 20
+32.7 FPS (+ 32 images créées) — tick 40
+23.1 FPS (+ 23 images créées) — tick 60
+28.7 FPS — tick 82
+31.5 FPS (+ 27 images créées) — tick 103
+21.8 FPS (+ 21 images créées) — tick 123
+21.1 FPS (+ 21 images créées) — tick 144
+20.0 FPS (+ 20 images créées) — tick 164
+19.0 FPS (+ 19 images créées) — tick 185
+18.0 FPS (+ 18 images créées) — tick 207
+17.8 FPS (+ 18 images créées) — tick 227
+17.3 FPS (+ 17 images créées) — tick 248
+18.2 FPS (+ 18 images créées) — tick 270
+33.4 FPS (+ 33 images créées) — tick 291
+35.4 FPS (+ 35 images créées) — tick 311
+34.9 FPS (+ 35 images créées) — tick 332
+34.7 FPS (+ 35 images créées) — tick 353
 réglages du joueur sauvegardés (local)
-bilan : 441 images en 30.0 s, moyenne 14.7 FPS, 357 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
-cadence : médiane 43.5 ms, 99e centile 55.0 ms, pire 55.8 ms, 0 saccades ; 222 images montrées pendant la logique, retard d'affichage 0 ms ; 1 shaders compilés en cours de partie ; 398 images créées en plus, une image montrée toutes les 33.2 ms (irrégularité 52 %), vraie image retenue 15.8 ms
-GPU, dernière image : 34.38 ms (Lueur (GI dynamique) 2.63, nuages (Voûte) 5.07, sonde de reflets 0.54, pré-passe et occlusion (Hi-Z) 0.65, scène (opaques, ciel, foules) 20.17, liquides (verre) 0.41, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.82, brouillard et pluie 0.10, rayons : tracé 2.72, rayons : lissage 0.35, reflets nets : tracé 0.16, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.18, post : TAA 0.13, post : exposition et bloom 0.06)
+bilan : 465 images en 30.0 s, moyenne 15.5 FPS, 354 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
+cadence : médiane 30.5 ms, 99e centile 59.2 ms, pire 59.8 ms, 96 saccades ; 233 images montrées pendant la logique, retard d'affichage 0 ms ; 2 shaders compilés en cours de partie ; 310 images créées en plus, une image montrée toutes les 25.5 ms (irrégularité 29 %), vraie image retenue 7.7 ms
+GPU, dernière image : 27.65 ms (Lueur (GI dynamique) 3.36, nuages (Voûte) 4.72, sonde de reflets 0.56, pré-passe et occlusion (Hi-Z) 0.39, scène (opaques, ciel, foules) 12.83, liquides (verre) 0.40, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.78, brouillard et pluie 0.10, rayons : tracé 2.72, rayons : lissage 0.35, reflets nets : tracé 0.17, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.18, post : TAA 0.13, post : exposition et bloom 0.06, image créée 0.51)

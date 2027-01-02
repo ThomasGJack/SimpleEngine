@@ -4,27 +4,28 @@ appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1�
 réglages du joueur chargés (settings.toml)
 SimpleEngine 0.2.3 — scène « demos/lac-de-montagne\assets\scenes/lac.sescene » chargée : 13547 entités, logique à 20 Hz
 GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
-ouverture 3D (Vulkan) : 12.4 s, dont moteur 0.1 s, modèles 11.2 s, shaders 0.0 s, 2 images de préparation 1.1 s
-chargement « launch:lac.sescene » : 14.22 s (engine 1.81 s, models 11.30 s, shaders 11.28 s, prepare 1.12 s), image la plus longue 85 ms (dessin 0 ms), à 14.1 s
-première image 14.3 s après le lancement
+ouverture 3D (Vulkan) : 11.9 s, dont moteur 0.1 s, modèles 10.9 s, shaders 0.0 s, 2 images de préparation 1.0 s
+chargement « launch:lac.sescene » : 13.70 s (engine 1.79 s, models 10.94 s, shaders 10.93 s, prepare 0.98 s), image la plus longue 75 ms (dessin 0 ms), à 12.6 s
+première image 13.8 s après le lancement
 0.1 FPS — tick 0
-37.0 FPS — tick 20
-26.5 FPS (+ 25 images créées) — tick 41
-26.0 FPS (+ 25 images créées) — tick 60
-25.3 FPS (+ 25 images créées) — tick 81
-24.8 FPS (+ 25 images créées) — tick 102
-24.6 FPS (+ 24 images créées) — tick 123
-24.3 FPS (+ 24 images créées) — tick 144
-23.4 FPS (+ 23 images créées) — tick 165
-22.3 FPS (+ 22 images créées) — tick 186
-20.9 FPS (+ 21 images créées) — tick 207
-20.5 FPS (+ 20 images créées) — tick 229
-20.2 FPS (+ 20 images créées) — tick 250
-21.4 FPS (+ 21 images créées) — tick 271
-23.0 FPS (+ 23 images créées) — tick 292
-24.5 FPS (+ 24 images créées) — tick 313
-24.6 FPS (+ 25 images créées) — tick 335
+37.5 FPS — tick 20
+32.7 FPS (+ 32 images créées) — tick 40
+23.2 FPS (+ 23 images créées) — tick 60
+21.1 FPS (+ 21 images créées) — tick 81
+36.9 FPS — tick 102
+25.6 FPS (+ 24 images créées) — tick 122
+21.8 FPS (+ 21 images créées) — tick 142
+20.1 FPS (+ 20 images créées) — tick 164
+19.2 FPS (+ 19 images créées) — tick 185
+18.3 FPS (+ 18 images créées) — tick 207
+17.8 FPS (+ 18 images créées) — tick 227
+17.5 FPS (+ 17 images créées) — tick 247
+18.9 FPS (+ 19 images créées) — tick 270
+33.7 FPS (+ 34 images créées) — tick 290
+35.6 FPS (+ 35 images créées) — tick 310
+35.1 FPS (+ 35 images créées) — tick 331
+35.0 FPS (+ 35 images créées) — tick 351
 réglages du joueur sauvegardés (local)
-bilan : 425 images en 30.0 s, moyenne 14.2 FPS, 348 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
-cadence : médiane 44.3 ms, 99e centile 54.6 ms, pire 55.0 ms, 0 saccades ; 214 images montrées pendant la logique, retard d'affichage 0 ms ; 1 shaders compilés en cours de partie ; 382 images créées en plus, une image montrée toutes les 36.0 ms (irrégularité 49 %), vraie image retenue 18.0 ms
-GPU, dernière image : 39.14 ms (Lueur (GI dynamique) 2.48, nuages (Voûte) 4.67, sondes GI 12.72, sonde de reflets 0.21, pré-passe et occlusion (Hi-Z) 0.38, scène (opaques, ciel, foules) 13.44, liquides (verre) 0.35, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.81, brouillard et pluie 0.10, rayons : tracé 2.71, rayons : lissage 0.35, reflets nets : tracé 0.17, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.18, post : TAA 0.13, post : exposition et bloom 0.06)
+bilan : 479 images en 30.0 s, moyenne 16.0 FPS, 359 ticks, 13419 objets 3D, 0 textures, 27 modèles 3D
+cadence : médiane 29.4 ms, 99e centile 58.4 ms, pire 58.6 ms, 82 saccades ; 240 images montrées pendant la logique, retard d'affichage 0 ms ; 2 shaders compilés en cours de partie ; 311 images créées en plus, une image montrée toutes les 24.1 ms (irrégularité 26 %), vraie image retenue 6.8 ms
+GPU, dernière image : 25.53 ms (Lueur (GI dynamique) 2.66, nuages (Voûte) 4.77, sonde de reflets 0.18, pré-passe et occlusion (Hi-Z) 0.40, attente entre les deux moitiés 1.19, scène (opaques, ciel, foules) 11.50, liquides (verre) 0.41, liquides (copie de l'image) 0.05, liquides (copies réduites) 0.09, liquides (dessin) 0.77, brouillard et pluie 0.10, rayons : tracé 2.72, rayons : lissage 0.61, reflets nets : tracé 0.19, reflets nets : lissage 0.13, post : éclairage écran (AO, SSR, contact) 0.19, post : TAA 0.13, post : exposition et bloom 0.30, image créée 0.25)

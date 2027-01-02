@@ -1,0 +1,43 @@
+jeu « Arène » 0.1.0 : projet « examples/arene/arene.seproj »
+plateforme : mode local
+appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1×, rendu « haut »
+scripts : « examples/arene\assets\scripts » (rechargement à chaud actif)
+SimpleEngine 0.2.3 — scène « examples/arene\assets\scenes/arene.sescene » chargée : 32 entités, logique à 20 Hz
+entrées : 17 action(s) (add_player, change_fire, faster, fire, look_down, look_left, look_right, look_up, move_back, move_forward, move_left, move_right, pause, remove_player, slower, zoom_in, zoom_out), contextes : jeu, menu
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+ouverture 3D (Vulkan) : 0.2 s, dont moteur 0.1 s, modèles 0.1 s, shaders 0.0 s, 2 images de préparation 0.1 s
+chargement « launch:arene.sescene » : 1.92 s (engine 1.78 s, models 0.13 s, shaders 0.08 s, prepare 0.06 s), image la plus longue 17 ms (dessin 2 ms), à 1.9 s
+première image 2.0 s après le lancement
+23.9 FPS — tick 15
+29.9 FPS — tick 35
+29.9 FPS — tick 56
+29.9 FPS — tick 76
+29.9 FPS — tick 96
+29.9 FPS — tick 116
+29.9 FPS — tick 136
+29.9 FPS — tick 156
+29.9 FPS — tick 176
+29.9 FPS — tick 197
+29.9 FPS — tick 217
+29.9 FPS — tick 237
+29.9 FPS — tick 257
+29.9 FPS — tick 277
+29.9 FPS — tick 297
+29.9 FPS — tick 317
+29.9 FPS — tick 337
+29.9 FPS — tick 358
+30.0 FPS — tick 378
+29.9 FPS — tick 398
+29.9 FPS — tick 418
+30.0 FPS — tick 438
+29.9 FPS — tick 458
+29.9 FPS — tick 478
+29.9 FPS — tick 499
+29.9 FPS — tick 519
+29.9 FPS — tick 539
+30.0 FPS — tick 559
+30.0 FPS — tick 579
+réglages du joueur sauvegardés (local)
+bilan : 893 images en 30.0 s, moyenne 29.7 FPS, 595 ticks, 18 objets 3D, 0 textures, 1 modèles 3D
+cadence : médiane 33.5 ms, 99e centile 34.3 ms, pire 34.8 ms, 0 saccades ; 437 images montrées pendant la logique, retard d'affichage 0 ms ; 0 shaders compilés en cours de partie
+GPU, dernière image : 5.71 ms (Lueur : assemblage 0.10, Lueur (GI dynamique) 1.48, attente du CPU (Lueur soumis en avance) 0.09, ombres 0.09, sonde de reflets 0.20, scène (opaques, ciel, foules) 1.08, rayons : tracé 0.58, rayons : lissage 0.45, reflets nets : tracé 0.14, reflets nets : lissage 0.48, post : éclairage écran (AO, SSR, contact) 0.58, post : TAA 0.32, post : exposition et bloom 0.13, post : composition, AA et sortie 0.05)

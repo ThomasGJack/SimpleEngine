@@ -1,0 +1,44 @@
+jeu « Arène » 0.1.0 : projet « examples/arene/arene.seproj »
+plateforme : mode local
+appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1×, rendu « haut »
+réglages du joueur chargés (settings.toml)
+scripts : « examples/arene\assets\scripts » (rechargement à chaud actif)
+SimpleEngine 0.2.3 — scène « examples/arene\assets\scenes/arene.sescene » chargée : 32 entités, logique à 20 Hz
+entrées : 17 action(s) (add_player, change_fire, faster, fire, look_down, look_left, look_right, look_up, move_back, move_forward, move_left, move_right, pause, remove_player, slower, zoom_in, zoom_out), contextes : jeu, menu
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+ouverture 3D (Vulkan) : 0.2 s, dont moteur 0.1 s, modèles 0.1 s, shaders 0.0 s, 2 images de préparation 0.1 s
+chargement « launch:arene.sescene » : 1.97 s (engine 1.82 s, models 0.13 s, shaders 0.08 s, prepare 0.06 s), image la plus longue 18 ms (dessin 2 ms), à 1.9 s
+première image 2.0 s après le lancement
+24.2 FPS — tick 15
+27.4 FPS (+ 26 images créées) — tick 36
+29.9 FPS (+ 29 images créées) — tick 56
+29.9 FPS (+ 30 images créées) — tick 77
+29.9 FPS (+ 30 images créées) — tick 97
+29.9 FPS (+ 30 images créées) — tick 117
+29.9 FPS (+ 30 images créées) — tick 137
+29.9 FPS (+ 30 images créées) — tick 157
+29.9 FPS (+ 30 images créées) — tick 177
+30.0 FPS (+ 30 images créées) — tick 197
+29.9 FPS (+ 30 images créées) — tick 217
+29.9 FPS (+ 30 images créées) — tick 237
+29.9 FPS (+ 30 images créées) — tick 257
+30.0 FPS (+ 30 images créées) — tick 277
+29.9 FPS (+ 30 images créées) — tick 297
+29.9 FPS (+ 30 images créées) — tick 317
+30.0 FPS (+ 30 images créées) — tick 337
+30.0 FPS (+ 30 images créées) — tick 358
+29.9 FPS (+ 30 images créées) — tick 378
+29.9 FPS (+ 30 images créées) — tick 398
+29.9 FPS (+ 30 images créées) — tick 418
+29.9 FPS (+ 30 images créées) — tick 438
+29.9 FPS (+ 30 images créées) — tick 458
+29.9 FPS (+ 30 images créées) — tick 478
+29.9 FPS (+ 30 images créées) — tick 498
+29.9 FPS (+ 30 images créées) — tick 518
+29.8 FPS (+ 30 images créées) — tick 538
+29.9 FPS (+ 30 images créées) — tick 558
+29.9 FPS (+ 30 images créées) — tick 578
+réglages du joueur sauvegardés (local)
+bilan : 891 images en 30.0 s, moyenne 29.7 FPS, 596 ticks, 18 objets 3D, 0 textures, 1 modèles 3D
+cadence : médiane 33.6 ms, 99e centile 34.6 ms, pire 39.2 ms, 0 saccades ; 441 images montrées pendant la logique, retard d'affichage 0 ms ; 1 shaders compilés en cours de partie ; 856 images créées en plus, une image montrée toutes les 19.4 ms (irrégularité 58 %), vraie image retenue 15.1 ms
+GPU, dernière image : 5.27 ms (Lueur : assemblage 0.10, Lueur (GI dynamique) 0.88, attente du CPU (Lueur soumis en avance) 0.10, ombres 0.08, sonde de reflets 0.16, scène (opaques, ciel, foules) 0.67, rayons : tracé 0.58, rayons : lissage 0.44, reflets nets : tracé 0.14, reflets nets : lissage 0.43, post : éclairage écran (AO, SSR, contact) 0.54, post : TAA 0.30, post : exposition et bloom 0.13, image créée 0.70)
