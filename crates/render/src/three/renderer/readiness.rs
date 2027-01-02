@@ -8,7 +8,6 @@
 //! demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui
 //! manque seulement ses couches (neige, boue) ou son style, il se montre d'abord sans eux.
 
-use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use super::*;
@@ -572,24 +571,28 @@ impl Renderer3d {
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
         settings: &PostSettings,
-        all: &[&'a ModelInstance],
+        // Un objet par clé de tri suffit à savoir si tout est prêt.
+        heads: &[&ModelInstance],
+        all: impl FnOnce() -> Vec<&'a ModelInstance>,
     ) -> Option<Shown<'a>> {
-        if self.patient || self.loading_frame {
+        self.objects_wait = false;
+        if self.patient || self.loading_frame && !self.show_when_ready {
             return None;
         }
         let source = self.source(frame, settings);
         self.ensure_source(gpu, source);
         self.plan_source(frame, source);
-        if self.all_ready(source, all) {
+        if self.all_ready(source, heads) {
             return None;
         }
         let mut ready: HashMap<Family, Kinds> = HashMap::new();
         let plain = self.ready_kinds(source, (None, false));
         // Sans le décor lui-même, cacher ce qui manque viderait l'image : elle attend.
-        if plain & PLAIN == 0 {
+        if plain & PLAIN == 0 && !self.show_when_ready {
             return None;
         }
         let mut missing: HashSet<(Family, Kinds)> = HashSet::new();
+        let all = all();
         let mut shown = Shown {
             instances: Vec::with_capacity(all.len()),
             without_layers: Vec::with_capacity(all.len()),
@@ -623,7 +626,19 @@ impl Renderer3d {
             self.plan_kinds(source, family, kinds, &mut jobs);
         }
         self.spare.first(jobs);
+        if self.show_when_ready && plain & PLAIN == 0 {
+            // Rien à l'écran ne se dispute encore les cœurs.
+            self.spare.run(Vec::new(), true);
+        }
+        self.objects_wait = true;
         Some(shown)
+    }
+
+    /// Des objets de la dernière image ne sont pas montrés ou le sont sans leurs couches, en
+    /// attendant leurs pipelines.
+    #[must_use]
+    pub fn waits_shaders(&self) -> bool {
+        self.objects_wait
     }
 }
 

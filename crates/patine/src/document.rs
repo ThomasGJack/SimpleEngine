@@ -249,7 +249,7 @@ impl Document {
                 continue;
             };
             let span = control.max - control.min;
-            let clamped = value.clamp(control.min, control.max);
+            let clamped = value.max(control.min).min(control.max);
             if (clamped - control.value).abs() < span / STEPS / 2.0 {
                 continue;
             }

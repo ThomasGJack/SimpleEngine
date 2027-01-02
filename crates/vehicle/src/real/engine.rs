@@ -79,7 +79,9 @@ pub fn total_ratio(p: &RealCarParams, gear: i8) -> f32 {
 /// conduite normale. Pour le compte-tours d'une voiture dont on ne reçoit que la place.
 #[must_use]
 pub fn likely_rpm(p: &RealCarParams, speed: f32) -> f32 {
-    rpm_at(p, speed, likely_gear(p, speed)).clamp(p.idle_rpm, p.redline_rpm)
+    rpm_at(p, speed, likely_gear(p, speed))
+        .max(p.idle_rpm)
+        .min(p.redline_rpm)
 }
 
 /// Rapport probable d'une conduite normale à `speed` (m/s).

@@ -37,6 +37,22 @@ const RETRIES: u32 = 2;
 const STRAYS: u32 = 5;
 /// Enfoncement (m) d'un brin, en plus de son rayon, au-delà duquel un pas est refait.
 const DEEP: f64 = 0.002;
+/// Travail (produits de blocs) au plus pour un sous-pas de physique. Une corde en tas ne trouve
+/// jamais son équilibre : sans cette borne, elle refaisait chaque pas des dizaines de fois et figeait
+/// le jeu. Le travail dépensé, compté et non chronométré, reste le même sur toutes les machines.
+pub(crate) const BUDGET: f64 = 1e6;
+/// Passages par pas une fois le travail dépensé.
+const HURRIED: usize = 3;
+/// Vitesse (m/s) qu'aucun point ne dépasse par rapport à ce qui tient la corde : un câble d'acier qui
+/// casse fouette moins vite.
+pub(crate) const SWIFTEST: f64 = 150.0;
+/// Vitesse (m/s, rad/s) qu'une corde peut donner à un corps pendant un pas resté loin de l'équilibre.
+const THROWN: f64 = 30.0;
+/// Une matrice plus lourde que cela (produits de blocs) ne relie plus les brins éloignés le long de la
+/// corde : chacun se voit repoussé par l'autre sans le voir bouger pendant le passage.
+const HEAVY: f64 = 2e5;
+/// Éloignement (en points) au-delà duquel deux brins ne sont alors plus reliés.
+const BAND: usize = 24;
 /// Retours en arrière au plus à chaque passage.
 const HALVINGS: usize = 4;
 /// Part du travail de départ au-delà de laquelle un pas est jugé trop long.
@@ -47,6 +63,20 @@ pub const TOUCHES: usize = 3;
 const CALM: f64 = 0.05;
 /// Passages pendant lesquels les surfaces sont relevées à nouveau.
 const FOLLOWED: usize = 4;
+
+/// Vitesse (m/s) à laquelle remonte une corde posée dans un solide.
+const RISING: f64 = 0.5;
+
+/// Vitesse moyenne (m/s) sous laquelle l'élan d'une corde n'est pas vérifié.
+const BRISK: f64 = 3.0;
+/// Écart toléré sur son énergie.
+const SPARE_ENERGY: f64 = 1.05;
+
+/// Effort qui fait flamber une tige articulée aux deux bouts, en part de sa raideur sur sa longueur
+/// au carré (Euler).
+const BUCKLED: f64 = std::f64::consts::PI * std::f64::consts::PI;
+/// Raccourcissement à partir duquel un brin plié pousse de tout cet effort.
+const FOLDED: f64 = 0.05;
 
 /// Loi d'un brin, par mètre.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,6 +99,8 @@ pub struct Law {
     pub friction: f64,
     /// Effort de rupture (N).
     pub strength: f64,
+    /// Effort (N) que la corde ne dépasse pas, même quand le calcul s'égare : bien après sa rupture.
+    pub most: f64,
     /// Brins qui lâchent un à un.
     pub strands: f64,
     /// Matière enlevée par l'usure (m³ par N·m de frottement).
@@ -90,6 +122,18 @@ impl Law {
         self.loss * sway.sqrt().min(1.0)
     }
 
+    /// Allongement à partir duquel la corde tirerait deux fois plus que sa rupture.
+    pub(crate) fn longest_strain(&self) -> f64 {
+        let most = 2.0 * self.strength;
+        let plain = most / self.stretch.max(1.0);
+        match self.sheath {
+            Some((from, sheath)) if plain > from => {
+                (most + sheath * from) / (self.stretch + sheath)
+            }
+            _ => plain,
+        }
+    }
+
     /// Effort et raideur par unité d'allongement, pour un allongement `strain` qui change de `rate`
     /// par seconde pendant un pas de `h` secondes.
     pub(crate) fn pull(&self, strain: f64, rate: f64, delay: f64, h: f64) -> (f64, f64) {
@@ -108,6 +152,9 @@ impl Law {
         {
             pull += sheath * (strain - from);
             stiff += sheath;
+        }
+        if pull > self.most && !self.rigid {
+            return (self.most, self.most / strain.max(1e-3));
         }
         (pull, stiff)
     }
@@ -136,6 +183,9 @@ pub struct Touch {
     was: bool,
     /// Glissement pendant le pas (m).
     slid: f64,
+    /// Enfoncement (m) toléré : la corde était déjà dans le solide quand il l'a rencontrée. Il
+    /// s'efface peu à peu.
+    sunk: f64,
 }
 
 /// Point d'une corde.
@@ -434,6 +484,9 @@ pub struct Web {
     pub links: Vec<Link>,
     /// Croisements de cordes.
     pub crossings: Vec<Crossing>,
+    /// Longueur de corde jusqu'à chaque croisement, de chaque côté (m). Relevée une fois : en tas,
+    /// une corde en a des milliers, comparés entre eux.
+    pub(crate) arcs: Vec<[f64; 2]>,
     /// Cordes passées dans des poulies.
     pub reeves: Vec<Reeve>,
     /// Pesanteur (m/s²).
@@ -451,6 +504,10 @@ pub struct Web {
     pulls: Vec<(DVec3, f64, f64)>,
     /// Part du pas demandé que fait le pas en cours : moins de un quand il est refait en morceaux.
     part: f64,
+    /// Travail qui reste avant de se presser (produits de blocs) ; `None` : sans limite.
+    pub(crate) spare: Option<f64>,
+    /// Seuls les brins proches le long de la corde sont reliés dans la matrice.
+    loose: bool,
     /// Les croisements entre cordes sont relevés avant chaque pas.
     pub(crate) knotted: bool,
     forces: Vec<DVec3>,
@@ -557,6 +614,17 @@ pub(crate) fn couple(m: &mut Skyline, a: Site, b: Site, k: &DMat3, f: DVec3) {
 }
 
 impl Skyline {
+    /// Ces endroits se tirent les uns les autres.
+    fn reach_all(&mut self, sites: &[Site]) {
+        let rows = |s: &Site| {
+            let (rows, n) = s.rows();
+            rows.into_iter().take(n)
+        };
+        if let Some(low) = sites.iter().flat_map(rows).min() {
+            (sites.iter().flat_map(rows)).for_each(|row| self.reach(row, low));
+        }
+    }
+
     /// Raideur `k` d'un allongement `Σ along · place` commun à plusieurs endroits.
     pub(crate) fn tie(&mut self, sites: &[Site], along: &[DVec3], k: f64) {
         for (a, u) in sites.iter().zip(along) {
@@ -585,6 +653,7 @@ impl Web {
         self.pins.clear();
         self.links.clear();
         self.crossings.clear();
+        self.arcs.clear();
         self.knotted = false;
         self.reeves.clear();
     }
@@ -657,6 +726,27 @@ impl Web {
         })
     }
 
+    /// Le travail permis pour ce sous-pas est-il dépensé ?
+    pub(crate) fn is_late(&self) -> bool {
+        self.spare.is_some_and(|s| s <= 0.0)
+    }
+
+    /// Ce croisement relie-t-il ses deux brins dans la matrice ?
+    fn bound(&self, [a, b]: &[Site; 2]) -> bool {
+        !self.loose || a.rows().0[0].abs_diff(b.rows().0[0]) <= BAND
+    }
+
+    fn reach_crossings(&self, m: &mut Skyline) {
+        for c in &self.crossings {
+            let sites = self.crossing_sites(c);
+            if self.bound(&sites) {
+                m.reach_all(&sites);
+            } else {
+                sites.iter().for_each(|s| m.reach_all(&[*s]));
+            }
+        }
+    }
+
     /// Prépare les numéros et la forme de la matrice.
     fn lay_out(&mut self, solids: &[Solid]) {
         self.offsets.clear();
@@ -674,19 +764,7 @@ impl Web {
         for b in 0..self.bodies.len() {
             m.reach(total + 2 * b + 1, total + 2 * b);
         }
-        let mut reach = |sites: &[Site]| {
-            let rows = |s: &Site| {
-                let (rows, n) = s.rows();
-                rows.into_iter().take(n)
-            };
-            let Some(low) = sites.iter().flat_map(rows).min() else {
-                return;
-            };
-            sites
-                .iter()
-                .flat_map(rows)
-                .for_each(|row| m.reach(row, low));
-        };
+        let mut reach = |sites: &[Site]| m.reach_all(sites);
         for (chain, base) in self.chains.iter().zip(&self.offsets) {
             let node = |n: u32| Site::node(base + n as usize);
             for s in &chain.segments {
@@ -707,9 +785,6 @@ impl Web {
         for p in &self.pins {
             reach(&p.ends.map(|e| self.site(e)));
         }
-        for c in &self.crossings {
-            reach(&self.crossing_sites(c));
-        }
         for sites in self.reeved_sites() {
             reach(&sites);
         }
@@ -720,6 +795,16 @@ impl Web {
                 })
             };
             reach(&l.bodies.map(row));
+        }
+        self.loose = false;
+        if !self.crossings.is_empty() {
+            m.mark();
+            self.reach_crossings(&mut m);
+            if m.cost() > HEAVY {
+                self.loose = true;
+                m.retreat();
+                self.reach_crossings(&mut m);
+            }
         }
         m.shape();
         self.matrix = m;
@@ -796,7 +881,14 @@ impl Web {
         }
         self.lay_down();
         self.assemble(h, solids, passed + h, 0);
+        let cost = self.matrix.cost();
         for pass in 1..=PASSES {
+            if pass > HURRIED && self.is_late() {
+                break;
+            }
+            if let Some(spare) = &mut self.spare {
+                *spare -= cost;
+            }
             effort.passes += 1;
             effort.work += self.next.len() as u32;
             self.forces.clone_from(&self.matrix.right);
@@ -833,7 +925,8 @@ impl Web {
         }
         let rough = last > ROUGH;
         let again = rough && depth < RETRIES;
-        if again || (depth < STRAYS && self.strays(h, solids, passed + h, rough)) {
+        let spare = !self.is_late();
+        if spare && (again || (depth < STRAYS && self.strays(h, solids, passed + h, rough))) {
             for touch in self.touches() {
                 (touch.point, touch.normal) = touch.born;
                 touch.push = touch.load;
@@ -862,6 +955,8 @@ impl Web {
             self.rein_in(h);
             effort.rough += 1;
         }
+        self.keep_energy(h, solids, passed + h);
+        self.hold_bodies(h);
         self.finish(h);
     }
 
@@ -984,15 +1079,33 @@ impl Web {
     /// L'équilibre n'a pas été trouvé : aucun point ne sort du pas plus vite que ce qui l'entoure
     /// n'allait en y entrant, à la pesanteur près.
     fn rein_in(&mut self, h: f64) {
-        let bodies = self
-            .bodies
-            .iter()
-            .map(|b| b.velocity.length() + b.spin.length());
+        let bodies = (self.bodies.iter()).map(|b| b.velocity.length() + b.spin.length());
         let around = bodies.fold(0.0, f64::max);
+        // Un corps tiré par un calcul qui s'égare ne devient pas un boulet.
+        let most = around.max(THROWN) + 2.0 * self.gravity.length() * h;
+        for (b, body) in self.bodies.iter_mut().enumerate() {
+            let (s, k) = (body.step(h), if body.fresh { 0.0 } else { 1.0 / 3.0 });
+            let speeds = [0, 1].map(|i| (self.turned[b][i] - body.moved[i] * k) / s);
+            if !speeds.iter().all(|v| v.length() <= most) {
+                let calm = |v: DVec3| {
+                    if v.is_finite() {
+                        v.clamp_length_max(most) * h
+                    } else {
+                        DVec3::ZERO
+                    }
+                };
+                self.turned[b] = speeds.map(calm);
+                body.fresh = true;
+            }
+        }
+        self.spin();
         let mut i = 0;
         for chain in &self.chains {
             let own = chain.nodes.iter().map(|n| n.velocity.length());
-            let most = own.fold(around, f64::max) + 2.0 * self.gravity.length() * h;
+            let fall = 2.0 * self.gravity.length() * h;
+            let most = own.fold(around, f64::max) + fall;
+            let (mut had, mut has) = (0.0, 0.0);
+            let first = i;
             for node in &chain.nodes {
                 let (s, from, _) = self.starts[i];
                 let speed = (self.next[i] - from) / s;
@@ -1005,7 +1118,22 @@ impl Web {
                     self.next[i] = node.at + speed.clamp_length_max(most) * h;
                     self.starts[i] = (h, node.at, node.velocity);
                 }
+                let (s, from, _) = self.starts[i];
+                let before = node.velocity.length().max(around) + fall;
+                had += node.mass * before * before;
+                has += node.mass * ((self.next[i] - from) / s).length_squared();
                 i += 1;
+            }
+            // Ni, tous ensemble, avec plus d'élan qu'ils n'en avaient : un tas qui se débat sans
+            // trouver sa place s'emballerait de pas en pas.
+            if self.is_late() && has > had {
+                let share = (had / has).sqrt();
+                for (k, node) in chain.nodes.iter().enumerate() {
+                    let (s, from, _) = self.starts[first + k];
+                    let speed = (self.next[first + k] - from) / s;
+                    self.next[first + k] = node.at + speed * share * h;
+                    self.starts[first + k] = (h, node.at, node.velocity);
+                }
             }
         }
     }
@@ -1133,6 +1261,29 @@ impl Web {
                 let (mut tension, slope) = (tension * s.whole, slope * s.whole);
                 if tension <= 0.0 && !law.rigid {
                     s.tension = 0.0;
+                    // Plus court que sa longueur, un brin est plié en arc, plus fin que les points ne
+                    // le montrent : il pousse ses bouts comme une tige qui a flambé.
+                    // Ailleurs que sur un appui, son poids la détend déjà.
+                    let laid = s.ends.iter().any(|e| chain.nodes[*e as usize].touches());
+                    let most = if chain.line && laid {
+                        BUCKLED * law.bend / (s.rest * s.rest)
+                    } else {
+                        0.0
+                    };
+                    if most > 0.0 && strain < 0.0 {
+                        let push = most * (strain / FOLDED).max(-1.0);
+                        let along = most / FOLDED / s.rest;
+                        *pull = (unit, along, push);
+                        if full {
+                            let k = outer(unit, unit * along);
+                            m.add_block(a, a, &k);
+                            m.add_block(b, b, &k);
+                            m.add_block(a.max(b), a.min(b), &-k);
+                            m.right[a] += unit * push;
+                            m.right[b] -= unit * push;
+                        }
+                        continue;
+                    }
                     *pull = (unit, slope * s.arc / s.rest, tension);
                     continue;
                 }
@@ -1310,7 +1461,7 @@ impl Web {
                             (touch.point, touch.normal) = (found.point, found.normal);
                         }
                     }
-                    let depth = law.radius - touch.normal.dot(here - touch.point);
+                    let depth = law.radius - touch.sunk - touch.normal.dot(here - touch.point);
                     if depth <= 0.0 {
                         (touch.push, touch.slips) = (0.0, false);
                         if pass == LAST {
@@ -1432,13 +1583,180 @@ impl Web {
                 c.rub = rub;
                 c.load = c.push;
             }
-            couple(m, sites[0], sites[1], &stiff, n * c.push + rub);
+            let force = n * c.push + rub;
+            if self.bound(&sites) {
+                couple(m, sites[0], sites[1], &stiff, force);
+            } else {
+                // Deux fois la raideur : les deux brins avancent ensemble sans se dépasser.
+                let stiff = stiff * 2.0;
+                couple(m, sites[0], Site::Fixed, &stiff, force);
+                couple(m, Site::Fixed, sites[1], &stiff, force);
+            }
         }
         self.crossings = crossings;
     }
 
+    /// Énergie (J) gardée dans les brins étirés et pliés, points placés par `at`.
+    fn stored(&self, at: impl Fn(usize) -> DVec3) -> f64 {
+        let mut sum = 0.0;
+        for (chain, base) in self.chains.iter().zip(&self.offsets) {
+            for s in chain.segments.iter().filter(|s| !s.cut()) {
+                let law = &chain.laws[usize::from(s.law)];
+                let [a, b] = s.ends.map(|e| at(base + e as usize));
+                let strain = (a.distance(b) / (s.rest * s.arc) - 1.0).max(0.0);
+                let force = (law.stretch * strain).min(law.most);
+                sum += 0.5 * force * strain * s.rest;
+            }
+            for b in &chain.bends {
+                let [p, q, r] = b.nodes.map(|n| at(base + n as usize));
+                let turn = (q - p).angle_between(r - q);
+                let long = 0.5 * (b.lengths[0] + b.lengths[1]);
+                if turn.is_finite() {
+                    sum += 0.5 * b.stiffness * turn * turn / long.max(1e-6);
+                }
+            }
+        }
+        sum
+    }
+
+    /// Une corde ne gagne d'élan que de la pesanteur, du vent, de ce qui la tire et de ce qu'elle
+    /// gardait, étirée ou pliée. Le reste vient du calcul : serrée entre un objet et le sol, elle
+    /// fouetterait sans fin. Ce surplus est repris aux points qui ont accéléré.
+    fn keep_energy(&mut self, h: f64, solids: &[Solid], now: f64) {
+        let speeds = || {
+            let nodes = self.chains.iter().flat_map(|c| &c.nodes);
+            (nodes.zip(&self.starts).zip(&self.next))
+                .map(|((n, (s, from, _)), next)| (n, (*next - *from) / *s))
+        };
+        let has: f64 = speeds().map(|(n, v)| n.mass * v.length_squared()).sum();
+        let mass: f64 = speeds().map(|(n, _)| n.mass).sum();
+        if has < mass * BRISK * BRISK || self.chains.iter().any(|c| !c.line) {
+            return;
+        }
+        let had: f64 = speeds()
+            .map(|(n, _)| n.mass * n.velocity.length_squared())
+            .sum();
+        let mut given = 0.0;
+        for ((node, _), next) in speeds().zip(&self.next) {
+            let way = *next - node.at;
+            given += way.dot(self.gravity * node.mass + node.load).max(0.0);
+            for t in node.touch.iter().flatten().filter(|t| t.push > 0.0) {
+                let carry = match solids.get(t.solid as usize) {
+                    Some(solid) => match solid.body {
+                        Some(b) => {
+                            let [moved, w] = self.turned[b as usize];
+                            moved + w.cross(t.point - self.bodies[b as usize].at)
+                        }
+                        None => solid.velocity_at(t.point, now) * h,
+                    },
+                    None => DVec3::ZERO,
+                };
+                given += carry.dot(t.normal * t.push + t.rub).max(0.0);
+            }
+        }
+        for pin in &self.pins {
+            if matches!(pin.ends[1], Hold::Node(..)) {
+                continue;
+            }
+            // Le bout suit ce qui le tient : son chemin dit le travail reçu.
+            if let Hold::Node(c, n) = pin.ends[0] {
+                let way = self.next[self.offsets[c as usize] + n as usize]
+                    - self.chains[c as usize].nodes[n as usize].at;
+                given += way.dot(pin.force).max(0.0);
+            }
+        }
+        let places: Vec<DVec3> = (self.chains.iter().flat_map(|c| &c.nodes))
+            .map(|n| n.at)
+            .collect();
+        let kept = [self.stored(|i| places[i]), self.stored(|i| self.next[i])];
+        let allowed = 0.5 * had + given + kept[0];
+        if 0.5 * has + kept[1] <= SPARE_ENERGY * allowed {
+            return;
+        }
+        // Aucun point ne repart plus vite qu'il n'arrivait, ou que ce qui tire la corde.
+        let fall = 2.0 * self.gravity.length() * h;
+        let bodies = (self.bodies.iter()).map(|b| b.velocity.length() + b.spin.length());
+        let mut around = bodies.fold(0.0, f64::max);
+        for pin in &self.pins {
+            if let [Hold::Node(c, n), Hold::World(..)] = pin.ends {
+                let i = self.offsets[c as usize] + n as usize;
+                let (s, from, _) = self.starts[i];
+                around = around.max(((self.next[i] - from) / s).length());
+            }
+        }
+        let nodes = self.chains.iter().flat_map(|c| &c.nodes);
+        for ((node, start), next) in nodes.zip(&mut self.starts).zip(&mut self.next) {
+            let speed = (*next - start.1) / start.0;
+            let most = node.velocity.length().max(around) + fall;
+            if speed.length_squared() > most * most {
+                *next = node.at + speed.clamp_length_max(most) * h;
+                *start = (h, node.at, node.velocity);
+            }
+        }
+    }
+
+    /// De même, un corps ne gagne d'élan que de ce qui le pousse déjà et de ce que la corde lui
+    /// cède.
+    fn hold_bodies(&mut self, h: f64) {
+        if !self.reeves.is_empty() || self.chains.iter().any(|c| !c.line) {
+            return;
+        }
+        let (mut had, mut has, mut mass, mut given) = (0.0, 0.0, 0.0, 0.0);
+        let speeds: Vec<[DVec3; 2]> = (self.bodies.iter().zip(&self.turned))
+            .map(|(b, way)| {
+                let k = if b.fresh { 0.0 } else { 1.0 / 3.0 };
+                [0, 1].map(|i| (way[i] - b.moved[i] * k) / b.step(h))
+            })
+            .collect();
+        for ((b, v), way) in self.bodies.iter().zip(&speeds).zip(&self.turned) {
+            let axes = DMat3::from_quat(b.turn);
+            let inertia = axes * b.inertia * axes.transpose();
+            let energy =
+                |v: DVec3, w: DVec3| 0.5 * (b.mass * v.length_squared() + w.dot(inertia * w));
+            had += energy(b.velocity, b.spin);
+            has += energy(v[0], v[1]);
+            mass += b.mass;
+            given += (b.pull[0] * b.mass).dot(way[0]).max(0.0);
+            given += (inertia * b.pull[1]).dot(way[1]).max(0.0);
+        }
+        if has <= had + given || has < 0.5 * mass * BRISK * BRISK {
+            return;
+        }
+        let places: Vec<DVec3> = (self.chains.iter().flat_map(|c| &c.nodes))
+            .map(|n| n.at)
+            .collect();
+        let mut lost = self.stored(|i| places[i]) - self.stored(|i| self.next[i]);
+        let nodes = self.chains.iter().flat_map(|c| &c.nodes);
+        for ((node, (s, from, _)), next) in nodes.zip(&self.starts).zip(&self.next) {
+            let gone = node.velocity.length_squared() - ((*next - *from) / *s).length_squared();
+            lost += 0.5 * node.mass * gone;
+            lost += (*next - node.at).dot(self.gravity * node.mass + node.load);
+        }
+        for pin in &self.pins {
+            if let Hold::World(_, v) = pin.ends[1] {
+                lost += (v * h).dot(-pin.force);
+            }
+        }
+        let allowed = had + given + lost.max(0.0);
+        if has <= SPARE_ENERGY * allowed {
+            return;
+        }
+        let share = (allowed / has).sqrt();
+        for ((body, v), way) in self.bodies.iter_mut().zip(speeds).zip(&mut self.turned) {
+            *way = v.map(|v| v * share * h);
+            body.fresh = true;
+        }
+        self.spin();
+    }
+
     /// Frottement des croisements à la place trouvée, puis vitesses et places neuves.
     fn finish(&mut self, h: f64) {
+        let bodies = (self.bodies.iter()).map(|b| b.velocity.length() + b.spin.length());
+        let holds = self.pins.iter().flat_map(|p| p.ends).map(|e| match e {
+            Hold::World(_, v) => v.length(),
+            _ => 0.0,
+        });
+        let swiftest = bodies.chain(holds).fold(0.0, f64::max) + SWIFTEST;
         for p in 0..self.pins.len() {
             let pin = self.pins[p];
             for (hold, force) in pin.ends.into_iter().zip([pin.force, -pin.force]) {
@@ -1453,8 +1771,16 @@ impl Web {
         for (b, body) in self.bodies.iter_mut().enumerate() {
             let s = body.step(h);
             let k = if body.fresh { 0.0 } else { 1.0 / 3.0 };
-            let speeds = [0, 1].map(|i| (self.turned[b][i] - body.moved[i] * k) / s);
+            let mut speeds = [0, 1].map(|i| (self.turned[b][i] - body.moved[i] * k) / s);
             let old = [body.velocity, body.spin];
+            for i in 0..2 {
+                // Une corde ne lance rien plus vite qu'elle ne fouette.
+                let most = old[i].length().max(SWIFTEST);
+                if speeds[i].length_squared() > most * most {
+                    speeds[i] = speeds[i].clamp_length_max(most);
+                    self.turned[b][i] = speeds[i] * h;
+                }
+            }
             body.gained = [speeds[0] - old[0], speeds[1] - old[1]];
             body.moved = self.turned[b];
             [body.velocity, body.spin] = speeds;
@@ -1466,7 +1792,11 @@ impl Web {
         for chain in &mut self.chains {
             for node in &mut chain.nodes {
                 let (s, from, _) = self.starts[i];
-                let speed = (self.next[i] - from) / s;
+                let mut speed = (self.next[i] - from) / s;
+                if speed.length_squared() > swiftest * swiftest {
+                    speed = speed.clamp_length_max(swiftest);
+                    self.next[i] = node.at + speed * h;
+                }
                 node.gained = speed - node.velocity;
                 node.moved = self.next[i] - node.at;
                 (node.at, node.velocity) = (self.next[i], speed);
@@ -1510,6 +1840,7 @@ impl Touch {
             load: 0.0,
             was: false,
             slid: 0.0,
+            sunk: 0.0,
         }
     }
 
@@ -1517,6 +1848,16 @@ impl Touch {
     #[must_use]
     pub fn slide(&self) -> f64 {
         self.slid
+    }
+
+    /// Point enfoncé de `depth` (m) alors que son élan n'explique que `due` : posé dans le solide, il
+    /// en sort sans hâte au lieu d'en jaillir.
+    pub(crate) fn rise(&mut self, old: Option<&Self>, (depth, due): (f64, f64), h: f64) {
+        self.sunk = match old {
+            Some(old) => (old.sunk - RISING * h).min(depth),
+            None => depth - due,
+        }
+        .max(0.0);
     }
 
     /// Même contact, retrouvé au pas suivant.

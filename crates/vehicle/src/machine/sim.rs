@@ -1053,7 +1053,7 @@ pub fn step(
             let pull = (o.climb - body.velocity.y) * 3.0 + GRAVITY;
             let hold = mass * GRAVITY / upright / hover;
             let limit = m.rotor_limit(&flight, hold, lowest, -body.velocity.y, power > 0.05);
-            (mass * pull / upright / hover).clamp(0.0, limit)
+            (mass * pull / upright / hover).max(0.0).min(limit)
         };
         let direct = (s.throttle
             + 0.4
