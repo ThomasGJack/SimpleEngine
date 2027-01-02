@@ -7,6 +7,7 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import types
@@ -74,18 +75,22 @@ def passage(p, nom, moteur, ou, dossier, temoin, dire):
     finally:
         for q in p.lances:  # seulement ce que cet essai a lancé
             code = q.poll()
+            if code is None and os.name == "nt":
+                vus = subprocess.run(["tasklist", "/m", "/fi", f"PID eq {q.pid}"], capture_output=True, text=True, errors="replace").stdout
+                vus = sorted({x.lower() for x in re.findall(r"[\w.-]+\.dll", vus)})
+                dire("- DLL chargées : " + ", ".join(x for x in vus if re.search("dxc|dxil|d3dcompiler|d3d12|vulkan|nvoglv", x)))
             dire("- encore ouvert à la fin, fermé par l'essai" if code is None else f"- code de sortie : {hex(code & 0xFFFFFFFF)}")
             if code is None:
                 q.kill()
                 q.wait()
         p.lances.clear()
     journal = (sortie / "editeur.log").read_text(encoding="utf-8", errors="replace") if (sortie / "editeur.log").exists() else ""
-    lignes = [x for x in journal.splitlines() if "[gpu]" in x.lower() or PERDUE.search(x) or "panic" in x.lower()]
+    lignes = [x for x in journal.splitlines() if "[gpu]" in x.lower() or "GPU" in x or PERDUE.search(x) or "panic" in x.lower()]
     dire("\n```\n" + "\n".join(x[:300] for x in lignes[:60]) + "\n```")
     return not PERDUE.search(journal)
 
 
-def main():
+def main(suite=None):
     dossier = Path(sys.argv[1])
     dossier.mkdir(parents=True, exist_ok=True)
     ou = e.RACINE / "dx12"
@@ -123,6 +128,9 @@ def main():
         lignes.append(x)
         (dossier / "resultats.md").write_text("\n".join(lignes) + "\n", encoding="utf-8")
 
+    temoin = sources / "tests/temoins/0.2.3/examples/circuit"
+    if suite:
+        return suite(p, moteur, dll, ou, dossier, temoin, dire)
     for x in ou.glob("maison-*"):  # réglages et cache de shaders de cet essai : chaque première ouverture part de zéro
         shutil.rmtree(x, ignore_errors=True)
     pose = moteur / "bin" / "dxcompiler.dll"
@@ -131,7 +139,7 @@ def main():
             shutil.copy2(dll, pose)
         else:
             pose.unlink(missing_ok=True)
-        if not passage(p, nom, moteur, ou, dossier, sources / "tests/temoins/0.2.3/examples/circuit", dire):
+        if not passage(p, nom, moteur, ou, dossier, temoin, dire):
             dire("\nCarte graphique perdue : essai arrêté là.")
             break
 
