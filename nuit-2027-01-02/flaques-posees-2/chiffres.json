@@ -5,44 +5,44 @@
   "avant": "30d3b8535e5334afaafc6c4e7a49b6078451762d",
   "apres": "ead6c5f224e1f4b2071f7c87f727a15acbef83d0"
  },
- "etat": "interrompu (essai en cours)",
+ "etat": "terminé",
  "mesures": {
   "fixe-apres": {
    "image (ms)": {
-    "mediane": 4.005,
+    "mediane": 3.84,
     "min": 3.75,
     "max": 4.26,
-    "passages": 2
+    "passages": 3
    },
    "tick (ms)": {
-    "mediane": 0.10500000000000001,
+    "mediane": 0.11,
     "min": 0.1,
     "max": 0.11,
-    "passages": 2
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 2.01,
+    "mediane": 2.06,
     "min": 1.96,
-    "max": 2.06,
-    "passages": 2
+    "max": 2.11,
+    "passages": 3
    },
    "liquides, dessin (ms)": {
-    "mediane": 0.0405,
+    "mediane": 0.042,
     "min": 0.039,
     "max": 0.042,
-    "passages": 2
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 0.748,
-    "min": 0.74,
+    "mediane": 0.74,
+    "min": 0.717,
     "max": 0.756,
-    "passages": 2
+    "passages": 3
    },
    "préparation (ms)": {
-    "mediane": 0.036500000000000005,
+    "mediane": 0.031,
     "min": 0.031,
     "max": 0.042,
-    "passages": 2
+    "passages": 3
    }
   },
   "fixe-sans-liquide": {
@@ -187,224 +187,224 @@
   },
   "fixe-apres-1440p": {
    "image (ms)": {
-    "mediane": 8.02,
+    "mediane": 8.55,
     "min": 7.49,
-    "max": 8.55,
-    "passages": 2
+    "max": 12.37,
+    "passages": 3
    },
    "tick (ms)": {
     "mediane": 0.1,
     "min": 0.1,
-    "max": 0.1,
-    "passages": 2
+    "max": 0.41,
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 6.27,
-    "min": 5.86,
+    "mediane": 5.86,
+    "min": 5.57,
     "max": 6.68,
-    "passages": 2
+    "passages": 3
    },
    "liquides, dessin (ms)": {
-    "mediane": 0.0965,
+    "mediane": 0.097,
     "min": 0.096,
-    "max": 0.097,
-    "passages": 2
+    "max": 0.1,
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 0.726,
+    "mediane": 0.76,
     "min": 0.692,
-    "max": 0.76,
-    "passages": 2
+    "max": 4.879,
+    "passages": 3
    },
    "préparation (ms)": {
-    "mediane": 0.0335,
+    "mediane": 0.035,
     "min": 0.032,
-    "max": 0.035,
-    "passages": 2
+    "max": 0.043,
+    "passages": 3
    }
   },
   "fixe-avant-1440p": {
    "image (ms)": {
-    "mediane": 7.915,
+    "mediane": 7.8,
     "min": 7.68,
     "max": 8.15,
-    "passages": 2
+    "passages": 3
    },
    "tick (ms)": {
     "mediane": 0.1,
     "min": 0.1,
     "max": 0.1,
-    "passages": 2
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 6.09,
+    "mediane": 6.01,
     "min": 5.96,
     "max": 6.22,
-    "passages": 2
+    "passages": 3
    },
    "liquides, dessin (ms)": {
-    "mediane": 0.6005,
+    "mediane": 0.601,
     "min": 0.598,
     "max": 0.603,
-    "passages": 2
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 0.738,
-    "min": 0.73,
+    "mediane": 0.73,
+    "min": 0.687,
     "max": 0.746,
-    "passages": 2
+    "passages": 3
    },
    "préparation (ms)": {
-    "mediane": 0.054,
-    "min": 0.053,
+    "mediane": 0.053,
+    "min": 0.05,
     "max": 0.055,
-    "passages": 2
+    "passages": 3
    }
   },
   "fixe-sans-liquide-1440p": {
    "image (ms)": {
-    "mediane": 7.24,
-    "min": 7.14,
+    "mediane": 7.14,
+    "min": 6.78,
     "max": 7.34,
-    "passages": 2
+    "passages": 3
    },
    "tick (ms)": {
     "mediane": 0.02,
     "min": 0.02,
     "max": 0.02,
-    "passages": 2
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 5.835,
-    "min": 5.78,
+    "mediane": 5.78,
+    "min": 5.38,
     "max": 5.89,
-    "passages": 2
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 0.6285000000000001,
+    "mediane": 0.627,
     "min": 0.622,
     "max": 0.635,
-    "passages": 2
+    "passages": 3
    },
    "préparation (ms)": {
     "mediane": 0.014,
     "min": 0.014,
-    "max": 0.014,
-    "passages": 2
+    "max": 0.015,
+    "passages": 3
    }
   },
   "fixe-apres-complet": {
    "image (ms)": {
-    "mediane": 4.955,
-    "min": 4.87,
+    "mediane": 4.87,
+    "min": 4.77,
     "max": 5.04,
-    "passages": 2
+    "passages": 3
    },
    "tick (ms)": {
-    "mediane": 0.10500000000000001,
+    "mediane": 0.1,
     "min": 0.1,
     "max": 0.11,
-    "passages": 2
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 2.76,
-    "min": 2.7,
+    "mediane": 2.7,
+    "min": 2.65,
     "max": 2.82,
-    "passages": 2
+    "passages": 3
    },
    "liquides, dessin (ms)": {
-    "mediane": 0.5165,
+    "mediane": 0.513,
     "min": 0.513,
     "max": 0.52,
-    "passages": 2
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 1.0195,
+    "mediane": 0.934,
     "min": 0.93,
     "max": 1.109,
-    "passages": 2
+    "passages": 3
    },
    "préparation (ms)": {
-    "mediane": 0.0535,
+    "mediane": 0.052,
     "min": 0.051,
     "max": 0.056,
-    "passages": 2
+    "passages": 3
    }
   },
   "mouvement-apres": {
    "image (ms)": {
-    "mediane": 4.225,
-    "min": 4.09,
+    "mediane": 4.09,
+    "min": 4.05,
     "max": 4.36,
-    "passages": 2
+    "passages": 3
    },
    "tick (ms)": {
-    "mediane": 0.10500000000000001,
+    "mediane": 0.1,
     "min": 0.1,
     "max": 0.11,
-    "passages": 2
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 2.42,
-    "min": 2.3,
+    "mediane": 2.3,
+    "min": 2.28,
     "max": 2.54,
-    "passages": 2
+    "passages": 3
    },
    "liquides, dessin (ms)": {
-    "mediane": 0.2025,
+    "mediane": 0.204,
     "min": 0.197,
     "max": 0.208,
-    "passages": 2
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 0.7535000000000001,
-    "min": 0.752,
+    "mediane": 0.752,
+    "min": 0.751,
     "max": 0.755,
-    "passages": 2
+    "passages": 3
    },
    "préparation (ms)": {
     "mediane": 0.04,
     "min": 0.039,
     "max": 0.041,
-    "passages": 2
+    "passages": 3
    }
   },
   "mouvement-avant": {
    "image (ms)": {
-    "mediane": 4.195,
+    "mediane": 4.23,
     "min": 4.16,
-    "max": 4.23,
-    "passages": 2
+    "max": 4.51,
+    "passages": 3
    },
    "tick (ms)": {
     "mediane": 0.1,
     "min": 0.09,
     "max": 0.11,
-    "passages": 2
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 2.415,
+    "mediane": 2.46,
     "min": 2.37,
-    "max": 2.46,
-    "passages": 2
+    "max": 2.63,
+    "passages": 3
    },
    "liquides, dessin (ms)": {
-    "mediane": 0.383,
+    "mediane": 0.393,
     "min": 0.373,
-    "max": 0.393,
-    "passages": 2
+    "max": 0.395,
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 0.8035,
-    "min": 0.737,
+    "mediane": 0.737,
+    "min": 0.717,
     "max": 0.87,
-    "passages": 2
+    "passages": 3
    },
    "préparation (ms)": {
-    "mediane": 0.0535,
+    "mediane": 0.053,
     "min": 0.051,
     "max": 0.056,
-    "passages": 2
+    "passages": 3
    }
   },
   "mouvement-sans-liquide": {
@@ -441,40 +441,40 @@
   },
   "fixe-avant": {
    "image (ms)": {
-    "mediane": 4.26,
+    "mediane": 4.38,
     "min": 4.14,
-    "max": 4.38,
-    "passages": 2
+    "max": 4.69,
+    "passages": 3
    },
    "tick (ms)": {
     "mediane": 0.11,
     "min": 0.11,
     "max": 0.11,
-    "passages": 2
+    "passages": 3
    },
    "carte graphique (ms)": {
-    "mediane": 2.3499999999999996,
+    "mediane": 2.38,
     "min": 2.32,
-    "max": 2.38,
-    "passages": 2
+    "max": 2.41,
+    "passages": 3
    },
    "liquides, dessin (ms)": {
-    "mediane": 0.3305,
+    "mediane": 0.337,
     "min": 0.324,
-    "max": 0.337,
-    "passages": 2
+    "max": 0.339,
+    "passages": 3
    },
    "envoi à la carte (ms)": {
-    "mediane": 0.8025,
+    "mediane": 0.807,
     "min": 0.747,
     "max": 0.858,
-    "passages": 2
+    "passages": 3
    },
    "préparation (ms)": {
-    "mediane": 0.052000000000000005,
+    "mediane": 0.054,
     "min": 0.05,
-    "max": 0.054,
-    "passages": 2
+    "max": 0.056,
+    "passages": 3
    }
   }
  },
@@ -1187,6 +1187,167 @@
     "préparation (ms)": 0.056
    },
    "secondes": 24.0
+  },
+  {
+   "mesure": "fixe-apres-1440p",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2704 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 12.37,
+    "tick (ms)": 0.41,
+    "carte graphique (ms)": 5.57,
+    "liquides, dessin (ms)": 0.1,
+    "envoi à la carte (ms)": 4.879,
+    "préparation (ms)": 0.043
+   },
+   "secondes": 30.4
+  },
+  {
+   "mesure": "fixe-avant-1440p",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 7.8,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 6.01,
+    "liquides, dessin (ms)": 0.601,
+    "envoi à la carte (ms)": 0.687,
+    "préparation (ms)": 0.05
+   },
+   "secondes": 25.2
+  },
+  {
+   "mesure": "fixe-sans-liquide-1440p",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 6.78,
+    "tick (ms)": 0.02,
+    "carte graphique (ms)": 5.38,
+    "envoi à la carte (ms)": 0.627,
+    "préparation (ms)": 0.015
+   },
+   "secondes": 8.5
+  },
+  {
+   "mesure": "fixe-apres-complet",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 4.77,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.65,
+    "liquides, dessin (ms)": 0.513,
+    "envoi à la carte (ms)": 0.934,
+    "préparation (ms)": 0.052
+   },
+   "secondes": 17.4
+  },
+  {
+   "mesure": "mouvement-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 4.05,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.28,
+    "liquides, dessin (ms)": 0.204,
+    "envoi à la carte (ms)": 0.751,
+    "préparation (ms)": 0.04
+   },
+   "secondes": 15.5
+  },
+  {
+   "mesure": "mouvement-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 4.51,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.63,
+    "liquides, dessin (ms)": 0.395,
+    "envoi à la carte (ms)": 0.717,
+    "préparation (ms)": 0.053
+   },
+   "secondes": 12.4
+  },
+  {
+   "mesure": "fixe-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 7001 MHz, cœur 1755 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 3.83,
+    "tick (ms)": 0.1,
+    "carte graphique (ms)": 2.08,
+    "liquides, dessin (ms)": 0.042,
+    "envoi à la carte (ms)": 0.714,
+    "préparation (ms)": 0.031
+   },
+   "secondes": 23.2
+  },
+  {
+   "mesure": "fixe-apres",
+   "passage": 3,
+   "essai": 1,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 3.84,
+    "tick (ms)": 0.11,
+    "carte graphique (ms)": 2.11,
+    "liquides, dessin (ms)": 0.042,
+    "envoi à la carte (ms)": 0.717,
+    "préparation (ms)": 0.031
+   },
+   "secondes": 17.4
+  },
+  {
+   "mesure": "fixe-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image (ms)": 4.69,
+    "tick (ms)": 0.11,
+    "carte graphique (ms)": 2.41,
+    "liquides, dessin (ms)": 0.339,
+    "envoi à la carte (ms)": 0.807,
+    "préparation (ms)": 0.056
+   },
+   "secondes": 14.8
   }
  ]
 }
