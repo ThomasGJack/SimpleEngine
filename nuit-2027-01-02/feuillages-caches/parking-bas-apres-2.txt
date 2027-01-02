@@ -1,0 +1,26 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1920x1080, 240 images
+composants du serveur ignorés : Data, Script, Zone
+
+scenes/rassemblement.sescene, low : GPU 4.20 ms, CPU 3.68 ms
+  modèles : 768 Mo sur 768 Mo permis, 2218 Mo pour tout garder ; 251 envois et 69 retraits pendant la mesure
+  3.65 ms de processeur pour une image courante (médiane, scène et dessin)
+    3.151 ms  scène (opaques, ciel, foules)
+    0.397 ms  décals, verre et fumée (éclairage)
+    0.319 ms  nuages (Voûte)
+    0.089 ms  ombres
+    0.082 ms  brouillard et pluie
+    0.061 ms  post : exposition et bloom
+    0.048 ms  post : composition, AA et sortie
+    0.029 ms  passe tardive (verre, décals, fumée, particules)
+    0.019 ms  ombre des nuages
+    0.006 ms  pré-passe et occlusion (Hi-Z)
+    0.001 ms  Lueur (GI dynamique)
+    0.001 ms  préparation (CPU → GPU)
+    0.001 ms  Maille (parcours et rastérisation logicielle)
+    0.000 ms  préparation (massif, nature, effets)
+    0.000 ms  sondes GI
+    0.000 ms  Maille et nature (préparation)
+    0.000 ms  vitesse des objets
+    0.000 ms  sonde de reflets
+    0.000 ms  agrandissement FSR et style
+  {"gpu_timing":true,"gpu_ms":3.552256,"lueur_cascades_updated":0,"cpu_ms":3.3992,"submit_ms":1.8223001,"pipelines_created":0,"pipelines_ms":0.0,"pipeline_stutters":0,"cpu_stages":[{"name":"cibles et réglages","ms":0.0349},{"name":"HLOD","ms":0.1891},{"name":"tri des instances et bornes","ms":0.0999},{"name":"foules","ms":0.0035},{"name":"Lueur et TLAS","ms":0.419},{"name":"plan d'éclairage et vues","ms":0.0021000002},{"name":"tri par vue, poses et envoi des instances","ms":0.39569998},{"name":"ombres et sondes (enregistrement)","ms":0.14449999},{"name":"massif, nature, effets","ms":0.0046},{"name":"scène et post-traitement (enregistrement)","ms":0.2834},{"name":"envoi au GPU (submit)","ms":1.8223001}],"instances":2023,"main_drawn":750,"main_outside":1245,"main_small":28,"main_lod":123,"hlod_cells":293,"hlod_merged":3147,"occlusion":false,"occluders":0,"main_tested":0,"main_occluded":0,"triangles_occluded":0,"occlusion_paused":true,"shadow_drawn":810,"shadow_culled":3236,"capture_drawn":0,"capture_culled":0,"views":3,"shadow_maps_rendered":2,"shadow_maps_reused":0,"shadow_maps_deferred":0,"draw_calls":953,"triangles":2300453,"streaming":{"enabled":true,"budget_mb":768.0,"resident_mb":767.98865,"peak_mb":2015.7797,"full_mb":2218.0007,"models":651,"resident_models":479,"evicted_models":172,"degraded_models":66,"pending_models":41,"uploaded_mb":0.0,"loads_total":697,"evictions_total":212,"over_budget":true},"budget":{"enabled":false,"target_ms":16.7,"measured_ms":0.0,"level":0,"reductions":[],"changes":0},"far_poses_shared":0,"movers":0,"far_particles_skipped":0,"early_submit":false}
