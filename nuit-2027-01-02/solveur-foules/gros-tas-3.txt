@@ -1,0 +1,3 @@
+gros-tas rapier : moyenne 1.621 ms, médiane 0.007 ms, 95 % 4.451 ms, pire 21.655 ms, éveillés 0
+gros-tas maison : moyenne 3.932 ms, médiane 0.082 ms, 95 % 9.179 ms, pire 21.741 ms, éveillés 0
+gros-tas auto : moyenne 1.469 ms, médiane 0.007 ms, 95 % 4.470 ms, pire 20.292 ms, éveillés 0

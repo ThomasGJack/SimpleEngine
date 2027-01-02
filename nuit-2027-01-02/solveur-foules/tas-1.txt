@@ -1,0 +1,3 @@
+tas rapier : moyenne 0.830 ms, médiane 1.169 ms, 95 % 1.760 ms, pire 6.148 ms, éveillés 0
+tas maison : moyenne 1.234 ms, médiane 0.004 ms, 95 % 3.741 ms, pire 5.667 ms, éveillés 0
+tas auto : moyenne 0.807 ms, médiane 1.080 ms, 95 % 1.806 ms, pire 5.138 ms, éveillés 0

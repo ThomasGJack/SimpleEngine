@@ -1,0 +1,3 @@
+chaines rapier : moyenne 3.381 ms, médiane 3.246 ms, 95 % 4.136 ms, pire 10.867 ms, éveillés 600
+chaines maison : moyenne 4.474 ms, médiane 4.503 ms, 95 % 5.382 ms, pire 14.767 ms, éveillés 600
+chaines auto : moyenne 3.438 ms, médiane 3.324 ms, 95 % 4.193 ms, pire 10.160 ms, éveillés 600

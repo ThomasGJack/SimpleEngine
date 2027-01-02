@@ -1,0 +1,3 @@
+foule rapier : moyenne 10.435 ms, médiane 10.435 ms, 95 % 11.587 ms, pire 16.801 ms, éveillés 5043
+foule maison : moyenne 5.409 ms, médiane 5.409 ms, 95 % 6.533 ms, pire 7.934 ms, éveillés 5046
+foule auto : moyenne 5.532 ms, médiane 5.532 ms, 95 % 6.914 ms, pire 7.727 ms, éveillés 5055

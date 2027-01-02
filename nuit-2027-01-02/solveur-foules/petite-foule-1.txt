@@ -1,0 +1,3 @@
+petite-foule rapier : moyenne 2.572 ms, médiane 2.572 ms, 95 % 3.043 ms, pire 3.213 ms, éveillés 807
+petite-foule maison : moyenne 2.111 ms, médiane 2.111 ms, 95 % 2.524 ms, pire 2.627 ms, éveillés 806
+petite-foule auto : moyenne 2.638 ms, médiane 2.638 ms, 95 % 3.414 ms, pire 4.310 ms, éveillés 807

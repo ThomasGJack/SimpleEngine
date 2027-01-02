@@ -1,0 +1,612 @@
+{
+ "piste": "solveur-foules",
+ "titre": "Solveur maison dans les foules",
+ "versions": {
+  "apres": "19d530d4b1c49efc19ee3a3ecb854cb853599f10"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "immeuble": {
+   "Rapier moyenne (ms)": {
+    "mediane": 4.106,
+    "min": 4.063,
+    "max": 4.123,
+    "passages": 3
+   },
+   "solveur maison moyenne (ms)": {
+    "mediane": 3.686,
+    "min": 3.673,
+    "max": 3.704,
+    "passages": 3
+   },
+   "automatique moyenne (ms)": {
+    "mediane": 3.634,
+    "min": 3.626,
+    "max": 3.693,
+    "passages": 3
+   },
+   "Rapier 95 % (ms)": {
+    "mediane": 21.535,
+    "min": 19.244,
+    "max": 22.36,
+    "passages": 3
+   },
+   "automatique 95 % (ms)": {
+    "mediane": 17.68,
+    "min": 17.62,
+    "max": 17.703,
+    "passages": 3
+   }
+  },
+  "chaines": {
+   "Rapier moyenne (ms)": {
+    "mediane": 3.439,
+    "min": 3.381,
+    "max": 3.473,
+    "passages": 3
+   },
+   "solveur maison moyenne (ms)": {
+    "mediane": 4.474,
+    "min": 4.454,
+    "max": 4.544,
+    "passages": 3
+   },
+   "automatique moyenne (ms)": {
+    "mediane": 3.438,
+    "min": 3.068,
+    "max": 3.481,
+    "passages": 3
+   },
+   "Rapier 95 % (ms)": {
+    "mediane": 4.136,
+    "min": 4.11,
+    "max": 4.24,
+    "passages": 3
+   },
+   "automatique 95 % (ms)": {
+    "mediane": 4.159,
+    "min": 3.846,
+    "max": 4.193,
+    "passages": 3
+   }
+  },
+  "gros-tas": {
+   "Rapier moyenne (ms)": {
+    "mediane": 1.689,
+    "min": 1.621,
+    "max": 1.706,
+    "passages": 3
+   },
+   "solveur maison moyenne (ms)": {
+    "mediane": 3.927,
+    "min": 3.916,
+    "max": 3.932,
+    "passages": 3
+   },
+   "automatique moyenne (ms)": {
+    "mediane": 1.521,
+    "min": 1.469,
+    "max": 1.527,
+    "passages": 3
+   },
+   "Rapier 95 % (ms)": {
+    "mediane": 4.773,
+    "min": 4.451,
+    "max": 4.845,
+    "passages": 3
+   },
+   "automatique 95 % (ms)": {
+    "mediane": 4.829,
+    "min": 4.47,
+    "max": 4.851,
+    "passages": 3
+   }
+  },
+  "tas": {
+   "Rapier moyenne (ms)": {
+    "mediane": 0.83,
+    "min": 0.826,
+    "max": 0.833,
+    "passages": 3
+   },
+   "solveur maison moyenne (ms)": {
+    "mediane": 1.246,
+    "min": 1.234,
+    "max": 1.248,
+    "passages": 3
+   },
+   "automatique moyenne (ms)": {
+    "mediane": 0.807,
+    "min": 0.804,
+    "max": 0.835,
+    "passages": 3
+   },
+   "Rapier 95 % (ms)": {
+    "mediane": 1.83,
+    "min": 1.76,
+    "max": 1.852,
+    "passages": 3
+   },
+   "automatique 95 % (ms)": {
+    "mediane": 1.83,
+    "min": 1.806,
+    "max": 1.885,
+    "passages": 3
+   }
+  },
+  "petite-foule": {
+   "Rapier moyenne (ms)": {
+    "mediane": 2.486,
+    "min": 2.417,
+    "max": 2.572,
+    "passages": 3
+   },
+   "solveur maison moyenne (ms)": {
+    "mediane": 2.169,
+    "min": 2.111,
+    "max": 2.174,
+    "passages": 3
+   },
+   "automatique moyenne (ms)": {
+    "mediane": 2.524,
+    "min": 2.467,
+    "max": 2.638,
+    "passages": 3
+   },
+   "Rapier 95 % (ms)": {
+    "mediane": 3.017,
+    "min": 2.936,
+    "max": 3.043,
+    "passages": 3
+   },
+   "automatique 95 % (ms)": {
+    "mediane": 3.262,
+    "min": 2.795,
+    "max": 3.414,
+    "passages": 3
+   }
+  },
+  "foule": {
+   "Rapier moyenne (ms)": {
+    "mediane": 10.379,
+    "min": 10.271,
+    "max": 10.435,
+    "passages": 3
+   },
+   "solveur maison moyenne (ms)": {
+    "mediane": 5.409,
+    "min": 5.402,
+    "max": 5.484,
+    "passages": 3
+   },
+   "automatique moyenne (ms)": {
+    "mediane": 5.56,
+    "min": 5.532,
+    "max": 5.566,
+    "passages": 3
+   },
+   "Rapier 95 % (ms)": {
+    "mediane": 11.466,
+    "min": 11.142,
+    "max": 11.587,
+    "passages": 3
+   },
+   "automatique 95 % (ms)": {
+    "mediane": 6.914,
+    "min": 6.689,
+    "max": 7.559,
+    "passages": 3
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "foule",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 10.58,
+    "solveur maison moyenne (ms)": 5.521,
+    "automatique moyenne (ms)": 5.511,
+    "Rapier 95 % (ms)": 12.562,
+    "automatique 95 % (ms)": 6.141
+   },
+   "secondes": 3.3
+  },
+  {
+   "mesure": "petite-foule",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 2.467,
+    "solveur maison moyenne (ms)": 2.07,
+    "automatique moyenne (ms)": 2.499,
+    "Rapier 95 % (ms)": 2.839,
+    "automatique 95 % (ms)": 3.238
+   },
+   "secondes": 0.8
+  },
+  {
+   "mesure": "tas",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 0.911,
+    "solveur maison moyenne (ms)": 1.239,
+    "automatique moyenne (ms)": 0.791,
+    "Rapier 95 % (ms)": 2.111,
+    "automatique 95 % (ms)": 1.829
+   },
+   "secondes": 0.9
+  },
+  {
+   "mesure": "gros-tas",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 1.692,
+    "solveur maison moyenne (ms)": 3.921,
+    "automatique moyenne (ms)": 1.516,
+    "Rapier 95 % (ms)": 4.815,
+    "automatique 95 % (ms)": 4.591
+   },
+   "secondes": 2.2
+  },
+  {
+   "mesure": "chaines",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 3.487,
+    "solveur maison moyenne (ms)": 4.476,
+    "automatique moyenne (ms)": 3.441,
+    "Rapier 95 % (ms)": 4.203,
+    "automatique 95 % (ms)": 4.205
+   },
+   "secondes": 3.4
+  },
+  {
+   "mesure": "immeuble",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 4.068,
+    "solveur maison moyenne (ms)": 3.691,
+    "automatique moyenne (ms)": 3.659,
+    "Rapier 95 % (ms)": 20.93,
+    "automatique 95 % (ms)": 17.314
+   },
+   "secondes": 3.8
+  },
+  {
+   "mesure": "immeuble",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 4.063,
+    "solveur maison moyenne (ms)": 3.686,
+    "automatique moyenne (ms)": 3.626,
+    "Rapier 95 % (ms)": 19.244,
+    "automatique 95 % (ms)": 17.703
+   },
+   "secondes": 3.8
+  },
+  {
+   "mesure": "chaines",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 3.439,
+    "solveur maison moyenne (ms)": 4.544,
+    "automatique moyenne (ms)": 3.068,
+    "Rapier 95 % (ms)": 4.24,
+    "automatique 95 % (ms)": 3.846
+   },
+   "secondes": 3.3
+  },
+  {
+   "mesure": "gros-tas",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 1.689,
+    "solveur maison moyenne (ms)": 3.927,
+    "automatique moyenne (ms)": 1.521,
+    "Rapier 95 % (ms)": 4.845,
+    "automatique 95 % (ms)": 4.851
+   },
+   "secondes": 2.2
+  },
+  {
+   "mesure": "tas",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 0.83,
+    "solveur maison moyenne (ms)": 1.234,
+    "automatique moyenne (ms)": 0.807,
+    "Rapier 95 % (ms)": 1.76,
+    "automatique 95 % (ms)": 1.806
+   },
+   "secondes": 0.9
+  },
+  {
+   "mesure": "petite-foule",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 2.572,
+    "solveur maison moyenne (ms)": 2.111,
+    "automatique moyenne (ms)": 2.638,
+    "Rapier 95 % (ms)": 3.043,
+    "automatique 95 % (ms)": 3.414
+   },
+   "secondes": 0.8
+  },
+  {
+   "mesure": "foule",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 10.271,
+    "solveur maison moyenne (ms)": 5.402,
+    "automatique moyenne (ms)": 5.56,
+    "Rapier 95 % (ms)": 11.466,
+    "automatique 95 % (ms)": 6.689
+   },
+   "secondes": 3.1
+  },
+  {
+   "mesure": "foule",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 10.435,
+    "solveur maison moyenne (ms)": 5.409,
+    "automatique moyenne (ms)": 5.532,
+    "Rapier 95 % (ms)": 11.587,
+    "automatique 95 % (ms)": 6.914
+   },
+   "secondes": 3.1
+  },
+  {
+   "mesure": "petite-foule",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 2.486,
+    "solveur maison moyenne (ms)": 2.169,
+    "automatique moyenne (ms)": 2.524,
+    "Rapier 95 % (ms)": 3.017,
+    "automatique 95 % (ms)": 3.262
+   },
+   "secondes": 0.8
+  },
+  {
+   "mesure": "tas",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 0.833,
+    "solveur maison moyenne (ms)": 1.248,
+    "automatique moyenne (ms)": 0.835,
+    "Rapier 95 % (ms)": 1.852,
+    "automatique 95 % (ms)": 1.885
+   },
+   "secondes": 0.9
+  },
+  {
+   "mesure": "gros-tas",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 1.706,
+    "solveur maison moyenne (ms)": 3.916,
+    "automatique moyenne (ms)": 1.527,
+    "Rapier 95 % (ms)": 4.773,
+    "automatique 95 % (ms)": 4.829
+   },
+   "secondes": 2.2
+  },
+  {
+   "mesure": "chaines",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 3.473,
+    "solveur maison moyenne (ms)": 4.454,
+    "automatique moyenne (ms)": 3.481,
+    "Rapier 95 % (ms)": 4.11,
+    "automatique 95 % (ms)": 4.159
+   },
+   "secondes": 3.4
+  },
+  {
+   "mesure": "immeuble",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 4.106,
+    "solveur maison moyenne (ms)": 3.704,
+    "automatique moyenne (ms)": 3.693,
+    "Rapier 95 % (ms)": 22.36,
+    "automatique 95 % (ms)": 17.68
+   },
+   "secondes": 3.8
+  },
+  {
+   "mesure": "immeuble",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 4.123,
+    "solveur maison moyenne (ms)": 3.673,
+    "automatique moyenne (ms)": 3.634,
+    "Rapier 95 % (ms)": 21.535,
+    "automatique 95 % (ms)": 17.62
+   },
+   "secondes": 3.8
+  },
+  {
+   "mesure": "chaines",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 3.381,
+    "solveur maison moyenne (ms)": 4.474,
+    "automatique moyenne (ms)": 3.438,
+    "Rapier 95 % (ms)": 4.136,
+    "automatique 95 % (ms)": 4.193
+   },
+   "secondes": 3.4
+  },
+  {
+   "mesure": "gros-tas",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 1.621,
+    "solveur maison moyenne (ms)": 3.932,
+    "automatique moyenne (ms)": 1.469,
+    "Rapier 95 % (ms)": 4.451,
+    "automatique 95 % (ms)": 4.47
+   },
+   "secondes": 2.1
+  },
+  {
+   "mesure": "tas",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 0.826,
+    "solveur maison moyenne (ms)": 1.246,
+    "automatique moyenne (ms)": 0.804,
+    "Rapier 95 % (ms)": 1.83,
+    "automatique 95 % (ms)": 1.83
+   },
+   "secondes": 0.9
+  },
+  {
+   "mesure": "petite-foule",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 2.417,
+    "solveur maison moyenne (ms)": 2.174,
+    "automatique moyenne (ms)": 2.467,
+    "Rapier 95 % (ms)": 2.936,
+    "automatique 95 % (ms)": 2.795
+   },
+   "secondes": 0.8
+  },
+  {
+   "mesure": "foule",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "Rapier moyenne (ms)": 10.379,
+    "solveur maison moyenne (ms)": 5.484,
+    "automatique moyenne (ms)": 5.566,
+    "Rapier 95 % (ms)": 11.142,
+    "automatique 95 % (ms)": 7.559
+   },
+   "secondes": 3.1
+  }
+ ]
+}

@@ -1,0 +1,3 @@
+immeuble rapier : moyenne 4.123 ms, médiane 1.057 ms, 95 % 21.535 ms, pire 30.070 ms, éveillés 0
+immeuble maison : moyenne 3.673 ms, médiane 1.009 ms, 95 % 17.478 ms, pire 24.050 ms, éveillés 1
+immeuble auto : moyenne 3.634 ms, médiane 1.003 ms, 95 % 17.620 ms, pire 24.563 ms, éveillés 0
