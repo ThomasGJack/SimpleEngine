@@ -300,6 +300,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un objet rendu à moitié transparent par sa teinte montre ce qui est derrière lui.** Il perçait un trou couleur de ciel dans le décor. Son ombre s'éclaircit avec lui, et une feuille qui s'efface garde sa forme.
+- **Le métal ne retire plus un centième de la lumière de ce qu'il cache.**
+- **L'ombre par rayons des feuillages a la même forme que les feuilles à l'écran,** même quand le modèle déplace son image ou efface ses feuilles par la couleur des sommets.
+- **Une corde écrasée en tas ne garde plus une tension impossible.** Un brin coincé pouvait rester tendu à dix fois ce que la corde supporte, sans que rien ne tire dessus.
 - **Changements gardés à l'arrêt du jeu : ils donnent la même scène que sans jouer.** Des milliers de suites de gestes au hasard, faites pendant une partie puis gardées, sont comparées aux mêmes gestes faites au calme. Une douzaine de défauts sont corrigés : objets qui échangent leurs places dans un groupe, objet rangé dans un groupe créé pendant le jeu (tout était alors refusé), objet détaché, tourné ou déplacé juste après avoir changé de parent, objet qui restait après la suppression de son ancien groupe.
 - **Une cordelette écrasée en tas sous une caisse ne fouette plus.** Arrêté avant l'équilibre, le calcul étirait la corde tout seul et la relançait, jusqu'à projeter la caisse. Un calcul de secours la pose à sa place.
 - **Des piles chargées ne tombent plus quand le nombre d'objets oscille autour de mille.** La physique passait d'un solveur à l'autre à chaque tick ; elle garde maintenant celui qu'elle a pris.

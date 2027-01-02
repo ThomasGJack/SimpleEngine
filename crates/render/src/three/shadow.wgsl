@@ -159,8 +159,12 @@ struct TintOut {
     @location(0) @interpolate(flat) through: vec3<f32>,
 };
 
-// Part laissée par une face ; même calcul que `MaterialOverride::let_through`.
+// Part laissée par une face ; même calcul que `ModelInstance::let_through`.
 fn face_through(index: u32, tint: vec4<f32>) -> vec3<f32> {
+    if index == 0u {
+        // Aucun matériau posé : seule la teinte efface l'objet.
+        return vec3<f32>(1.0 - clamp(tint.a, 0.0, 1.0));
+    }
     let base = clamp(overrides[7u * index] * tint, vec4<f32>(0.0), vec4<f32>(1.0));
     if overrides[7u * index + 1u].w != 4.0 {
         return vec3<f32>(1.0 - base.a);

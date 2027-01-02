@@ -72,7 +72,7 @@ fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) ->
     }
     // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
     let clear = own.or(look.glass.as_deref()).or(over);
-    let through = clear.and_then(|m| m.let_through(t));
+    let through = clear.map_or_else(|| instance.let_through(), |m| m.let_through(t));
     let glass = (look.flat.zip(clear))
         .filter(|(_, m)| through.is_some() && m.shading == ShadingModel::Glass)
         .map(|(flat, m)| (flat, m.ior));
