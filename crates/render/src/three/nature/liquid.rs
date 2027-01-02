@@ -1654,6 +1654,14 @@ impl LiquidRenderer {
         rounds
     }
 
+    /// Hauteur de la plus haute étendue de `water`, vagues comprises ; `None` si un liquide qui
+    /// coule n'a pas de niveau.
+    pub(crate) fn highest(water: &[WaterSurface]) -> Option<f32> {
+        let still = water.iter().all(|w| w.flowing.is_none());
+        let top = water.iter().map(|w| w.center.y + w.crest());
+        top.reduce(f32::max).filter(|_| still)
+    }
+
     /// Ciel que reflètent les étendues de `water` à l'écran, vues du dessus ; à défaut, celui des
     /// liquides versés.
     pub(crate) fn mirrors_sky(view_proj: Mat4, eye: Vec3, water: &[WaterSurface]) -> Mirror {

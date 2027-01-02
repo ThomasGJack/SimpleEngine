@@ -5,7 +5,8 @@ use crate::three::caustics::CausticScreen;
 use crate::three::lamp::RayLamps;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
-    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, SunMaps,
+    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, ShadowMemory,
+    SunMaps,
 };
 use crate::three::reference::fitted::Fit;
 use crate::three::reference::hash_words;
@@ -22,11 +23,30 @@ pub(super) const MAILLE_RAY_DISTANCE: f32 = 150.0;
 /// Bit qui distingue un modèle Maille d'un [`ModelId`] dans les structures de ray tracing.
 pub(super) const MAILLE_RAY_KEY: u32 = 1 << 31;
 
+/// Bit des feuilles découpées d'un modèle ([`Cutout`]), à part de ses maillages.
+pub(super) const CUTOUT_RAY_KEY: u32 = 1 << 30;
+
 /// Phase 73 : géométrie d'un modèle Maille pour le ray tracing (sommets, indices ; absente
 /// sans RT) et sa couleur moyenne.
 pub(super) struct MailleRays {
     pub(super) buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
     pub(super) color: [f32; 3],
+}
+
+/// Lit les réponses (`ShadowNote`) d'une image : voir [`Renderer3d::spared_shadow_rays`].
+fn spared(notes: &[[u32; 2]]) -> [f32; 3] {
+    let mut counts = [[0_u32; 2]; 3];
+    for &[_, word] in notes.iter().filter(|[_, word]| *word != 0) {
+        for (k, count) in counts.iter_mut().enumerate() {
+            let searched = match k {
+                0 => word & 3 != 3,
+                _ => word >> (10 * k - 5) & 31 != 31,
+            };
+            count[0] += u32::from(searched);
+            count[1] += u32::from(searched && word >> (28 + k) & 1 == 1);
+        }
+    }
+    counts.map(|[searched, spared]| spared as f32 / searched.max(1) as f32)
 }
 
 /// Un maillage d'un objet, tel que les rayons le voient. `source` : rang de l'objet.
@@ -69,9 +89,30 @@ fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) ->
             flags: glass.map_or(0, |(flat, ior)| flat.flags(ior)),
         },
         through: through.is_some(),
+        cutout: false,
         lamp,
         source,
     }
+}
+
+/// Les feuilles découpées d'un objet. `None` si leur matière n'est pas celle du modèle, ou si l'objet
+/// s'efface : ses feuilles entières laissent alors la bonne part de lumière.
+fn traced_cutout(instance: &ModelInstance, model: &GpuModel) -> Option<TraceInstance> {
+    let first = *model.cutout.as_ref()?.meshes.first()?;
+    let over = instance.material.as_ref();
+    if instance.tint[3] < 1.0 || over.is_some_and(|m| !m.keep_model_color || m.is_transparent()) {
+        return None;
+    }
+    let mut whole = traced(instance, first, model.meshes.get(first)?, NO_SOURCE);
+    whole.model |= CUTOUT_RAY_KEY;
+    whole.mesh = 0;
+    whole.material.through = [0.0; 3];
+    whole.material.flags = 0;
+    Some(TraceInstance {
+        through: false,
+        cutout: !whole.lamp,
+        ..whole
+    })
 }
 
 /// Phase 73 : occurrence d'un modèle Maille (maillage grossier).
@@ -89,6 +130,7 @@ fn traced_maille(model: u32, transform: Mat4, color: [f32; 3]) -> TraceInstance 
             flags: 0,
         },
         through: false,
+        cutout: false,
         lamp: false,
         source: NO_SOURCE,
     }
@@ -122,6 +164,11 @@ pub(super) struct RtState {
     pub(super) caustics: Option<CausticScreen>,
     /// Phase 104 : uniforme des ombres RT douces.
     pub(super) shadow_params: wgpu::Buffer,
+    /// Réponses des rayons d'ombre gardées d'une image à l'autre, et leurs pipelines en place.
+    pub(super) memory: ShadowMemory,
+    pub(super) noted: bool,
+    /// La carte graphique sait tenir cette mémoire.
+    pub(super) can_note: bool,
     /// Phase 121 : reflets des vitres.
     pub(super) glass: GlassMirror,
     /// Dessin de la vitre la plus proche (statique, avec squelette).
@@ -129,6 +176,16 @@ pub(super) struct RtState {
 }
 
 impl RtState {
+    /// Choisit les pipelines qui tiennent la mémoire des ombres, ou les autres.
+    pub(super) fn note_shadows(&mut self, noted: bool) {
+        if self.noted != noted {
+            self.noted = noted;
+            self.pipelines.clear();
+            self.pane_pipelines.clear();
+            self.memory.forget();
+        }
+    }
+
     /// Pipelines des matières, avec ou sans le soleil renvoyé par les vitres.
     pub(super) fn sets(&self, panes: bool) -> &PbrSets {
         if panes {
@@ -231,6 +288,8 @@ impl Renderer3d {
             // la BLAS) ne sont cherchés qu'une fois par suite.
             let mut current = None;
             let mut merged = false;
+            // Version de la BLAS des feuilles découpées.
+            let mut cut = None;
             // Version et maillages de chaque BLAS.
             let mut groups: Vec<(u64, Vec<(usize, &GpuMesh)>)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
@@ -250,6 +309,10 @@ impl Renderer3d {
                     current = Some(instance.model);
                     groups.clear();
                     merged = false;
+                    // L'image exacte lit chaque triangle du modèle : elle garde les siens.
+                    cut = (tracer.group((instance.model.0 | CUTOUT_RAY_KEY, 0)))
+                        .filter(|_| !path_tracing)
+                        .map(|(_, version)| version);
                     if let Some(model) = models.get(instance.model.0 as usize) {
                         merged = model.merged;
                         groups.extend((0..model.meshes.len()).filter_map(|first| {
@@ -268,7 +331,18 @@ impl Renderer3d {
                 {
                     continue;
                 }
+                let model = models.get(instance.model.0 as usize);
+                let leaves =
+                    (cut.zip(model)).and_then(|(v, m)| Some((v, m, traced_cutout(instance, m)?)));
+                if let Some((version, _, leaves)) = &leaves {
+                    list.push(leaves.key(k as u32, merged, *version));
+                }
+                let replaced =
+                    (leaves.and_then(|(_, m, _)| m.cutout.as_ref())).map_or(&[][..], |c| &c.meshes);
                 for (version, parts) in &groups {
+                    if parts.iter().any(|(mesh, _)| replaced.contains(mesh)) {
+                        continue;
+                    }
                     // Une seule clé pour la BLAS, celle de son premier maillage : elle change avec
                     // le matériau de chacun.
                     let keys = parts.iter().map(|(mesh, look)| {
@@ -297,6 +371,7 @@ impl Renderer3d {
             list.push(whole.key(rank as u32, false, version));
         }
         let proxies = &self.maille_proxies;
+        let stride = std::mem::size_of::<Vertex3d>() as u64;
         rt.tracer.build(
             gpu,
             encoder,
@@ -308,8 +383,12 @@ impl Renderer3d {
                         let color = proxies.get(&near.model)?.color;
                         return Some(traced_maille(near.model, near.transform, color));
                     }
-                    let look = models.get(key.model as usize)?.meshes.get(mesh)?;
                     let instance = instances.get(key.rank as usize)?;
+                    if key.model & CUTOUT_RAY_KEY != 0 {
+                        let model = models.get((key.model & !CUTOUT_RAY_KEY) as usize)?;
+                        return traced_cutout(instance, model);
+                    }
+                    let look = models.get(key.model as usize)?.meshes.get(mesh)?;
                     Some(traced(instance, mesh, look, key.rank))
                 },
                 |key| {
@@ -317,7 +396,7 @@ impl Renderer3d {
                         return None;
                     }
                     // Une forme qui change peut sortir de sa boîte.
-                    let model = (models.get(key.model as usize))
+                    let model = (models.get((key.model & !CUTOUT_RAY_KEY) as usize))
                         .filter(|m| !m.reshaped && !m.is_animated())
                         .filter(|m| m.morph_names.is_empty())?;
                     let (lo, hi) = model.bounds;
@@ -328,20 +407,26 @@ impl Renderer3d {
                     if m & MAILLE_RAY_KEY != 0 {
                         let (vertices, indices) =
                             proxies.get(&(m & !MAILLE_RAY_KEY))?.buffers.as_ref()?;
-                        return Some((vertices.slice(..), indices.slice(..)));
+                        return Some((vertices.slice(..), indices.slice(..), stride));
+                    }
+                    if m & CUTOUT_RAY_KEY != 0 {
+                        let cut = (models.get((m & !CUTOUT_RAY_KEY) as usize))?;
+                        let cut = cut.cutout.as_ref()?;
+                        let size = std::mem::size_of::<Vec3>() as u64;
+                        return Some((cut.vertices.slice(..), cut.indices.slice(..), size));
                     }
                     let mesh = models.get(m as usize)?.meshes.get(i)?;
-                    Some((mesh.vertices.all(), mesh.indices.all()))
+                    Some((mesh.vertices.all(), mesh.indices.all(), stride))
                 },
             ),
-            std::mem::size_of::<Vertex3d>() as u64,
             path_tracing || keep_placed,
         );
         Some(())
     }
 
     /// Groupe 0 des pipelines à ombres RT (liaisons de la scène + TLAS).
-    pub(super) fn rt_scene_group(&self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
+    pub(super) fn rt_scene_group(&mut self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
+        let notes = (self.rt.as_mut()).map(|rt| rt.memory.binding(&gpu.device).clone())?;
         let rt = self.rt.as_ref()?;
         let (tlas, materials) = rt.tracer.scene()?;
         let inputs = self.group_inputs();
@@ -365,6 +450,10 @@ impl Renderer3d {
         entries.push(wgpu::BindGroupEntry {
             binding: RT_GLASS_BINDING,
             resource: wgpu::BindingResource::TextureView(rt.glass.seen()),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_SHADOW_NOTES_BINDING,
+            resource: notes.as_entire_binding(),
         });
         Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.scene3d_rt_group"),
@@ -764,6 +853,7 @@ impl Renderer3d {
             // Noté par `draw_frame`, qui sait si l'éclairage a été posé.
             path_lighting: false,
             path_fitted: false,
+            shadow_memory: false,
             caustics: false,
             path_tracing: path,
             denoise: (hybrid.is_some() || path) && rts.denoise,
@@ -793,6 +883,27 @@ impl Renderer3d {
     #[must_use]
     pub fn ray_tracing_stats(&self) -> &RayTracingStats {
         &self.rt_stats
+    }
+
+    /// Part des pixels à qui la mémoire des ombres a épargné leurs rayons à la dernière image, parmi
+    /// ceux qui en cherchaient : soleil, puis première et deuxième lampe. Attend la carte graphique :
+    /// pour les tests et les bancs.
+    #[must_use]
+    pub fn spared_shadow_rays(&self, gpu: &GpuContext) -> Option<[f32; 3]> {
+        let (notes, start, size) = self.rt.as_ref()?.memory.last()?;
+        let words = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.shadow_memory_read"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(notes, start, &words, 0, size);
+        gpu.queue.submit([encoder.finish()]);
+        words.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        let data = words.slice(..).get_mapped_range().ok()?;
+        Some(spared(bytemuck::cast_slice(&data)))
     }
 
     /// Phase 24 : vrai si la dernière image a utilisé les ombres ray tracées.
