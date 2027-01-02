@@ -351,6 +351,24 @@ pub fn online_args(
     Ok(args)
 }
 
+/// Adresse du serveur du jeu : celle de `multijoueur.toml` dans `dir`, que l'on change sans
+/// recompiler, sinon `default`, celle du projet.
+///
+/// # Errors
+/// Fichier illisible ou d'une autre version.
+pub fn server_address(dir: Option<&Path>, default: &str) -> Result<String> {
+    let args = match dir {
+        Some(dir) => read_launch_file(dir)?.map(|(args, _)| args),
+        None => None,
+    };
+    Ok(args
+        .and_then(|args| {
+            let at = args.iter().position(|a| a == "--connect")?;
+            args.into_iter().nth(at + 1)
+        })
+        .unwrap_or_else(|| default.to_owned()))
+}
+
 /// Options qui rouvrent la partie en ligne là où le joueur avait mis la fenêtre du jeu solo.
 pub(crate) fn window_args(window: &Window) -> Vec<String> {
     let size = window.inner_size();
@@ -2102,6 +2120,10 @@ impl NetApp {
             } else if self.session.city.decor().is_none() {
                 self.screens.show_hud(world);
             }
+            // Après l'affichage du jeu, qui reste dessous, et avant l'aide, qui attend son tour.
+            if std::mem::take(&mut self.session.options.open_invite) {
+                self.session.friends.act(world, "invite");
+            }
             self.screens.first_help(world);
         }
         if start && !self.map_open() && !play_screens::help_open(&self.session.engine.world) {
@@ -2297,9 +2319,6 @@ impl NetApp {
         }
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
-        if std::mem::take(&mut session.options.open_invite) {
-            session.friends.act(world, "invite");
-        }
         self.cursor_moved = false;
         self.click = false;
         for message in ui.messages.drain(..) {
@@ -3721,7 +3740,7 @@ pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
 
 #[cfg(test)]
 mod launch_tests {
-    use super::{LAUNCH_FILE, NetOptions, launch_args};
+    use super::{LAUNCH_FILE, NetOptions, launch_args, server_address};
 
     /// Carte graphique lente (13 ms par image) et logique de 3 ms sur un écran à 165 Hz : pas de
     /// retard d'affichage. Le même temps de logique avec des images de 5 ms en demande un.
@@ -3810,6 +3829,12 @@ mod launch_tests {
         write("version = 1\nconnect = \"127.0.0.1:5000\"\n");
         let options = NetOptions::parse(launch_args(&dir).unwrap().unwrap()).unwrap();
         assert_eq!(options.size, (1280, 720));
+        // Entre amis : le jeu s'ouvre seul, et l'adresse changée après la compilation compte.
+        write("version = 1\nconnect = \"192.168.1.20:5000\"\nmenu = true\n");
+        assert!(launch_args(&dir).unwrap().is_none());
+        let found = server_address(Some(&dir), "127.0.0.1:5000").unwrap();
+        assert_eq!(found, "192.168.1.20:5000");
+        assert_eq!(server_address(None, "a.fr:5000").unwrap(), "a.fr:5000");
         write("version = 2\nconnect = \"x\"\n");
         assert!(
             launch_args(&dir)

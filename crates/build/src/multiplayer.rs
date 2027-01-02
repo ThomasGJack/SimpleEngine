@@ -95,6 +95,20 @@ pub(crate) fn served_assets(
         .collect())
 }
 
+/// Ce que fait un joueur, une fois l'adresse écrite, quand le jeu ne rejoint pas seul le serveur.
+fn how_to_join(settings: &MultiplayerSettings) -> &'static str {
+    if settings.menu {
+        "4. Dans le jeu, chaque joueur choisit la partie en ligne dans le menu.\n"
+    } else if settings.friends {
+        "4. Dans le jeu, chaque joueur clique sur « Rejoindre le serveur du jeu ». Ce bouton\n   \
+            n'apparaît qu'avec l'adresse d'un autre ordinateur que 127.0.0.1.\n\n\
+         Pour une partie entre amis, ce serveur est inutile : « Inviter des amis », dans le jeu,\n\
+         donne un code à leur dicter.\n"
+    } else {
+        ""
+    }
+}
+
 /// Écrit `multijoueur.toml` dans `beside` et, si un binaire de serveur accompagne `runtime`,
 /// le dossier `serveur/` dans `out`.
 pub(crate) fn write_multiplayer(
@@ -117,16 +131,19 @@ pub(crate) fn write_multiplayer(
     write(
         &launch,
         &format!(
-            "# Serveur rejoint au lancement du jeu : remplacer l'adresse par celle du serveur.\n\
+            "# Serveur du jeu : remplacer l'adresse par celle de l'ordinateur qui l'héberge.\n\
              version = 1\n\
              connect = {}\n\
              title = {}\n{}",
             toml::Value::String(settings.address.clone()),
             toml::Value::String(title.to_owned()),
-            if settings.opens_alone() {
+            if settings.menu {
                 "# Le jeu s'ouvre en solo ; son menu propose la partie en ligne.\nmenu = true\n"
+            } else if settings.friends {
+                "# Le jeu s'ouvre sur « Jouer entre amis ». Avec l'adresse d'un autre ordinateur, cet\n\
+                 # écran propose aussi « Rejoindre le serveur du jeu ».\nmenu = true\n"
             } else {
-                ""
+                "# Le jeu le rejoint dès son lancement.\n"
             }
         ),
     )?;
@@ -175,8 +192,9 @@ pub(crate) fn write_multiplayer(
                 l'adresse du serveur, actuellement {address}.\n\
              3. Pour jouer sur un réseau local, y mettre l'adresse de cet ordinateur : le serveur\n   \
                 l'affiche au lancement. Pour jouer par Internet, louer un serveur ou ouvrir le\n   \
-                port UDP sur la box.\n",
-            address = settings.address
+                port UDP sur la box.\n{how}",
+            address = settings.address,
+            how = how_to_join(settings),
         ),
     )?;
     Ok((Some(launch), Some(dir)))
