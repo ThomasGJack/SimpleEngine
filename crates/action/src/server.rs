@@ -446,7 +446,8 @@ fn wall_between(world: &World, avatar: Entity, entity: Entity, from: glam::Vec3)
             glam::Vec3::new(
                 rest[0],
                 from.y
-                    .clamp(rest[1] - door.half_extents.y, rest[1] + door.half_extents.y),
+                    .max(rest[1] - door.half_extents.y)
+                    .min(rest[1] + door.half_extents.y),
                 rest[2],
             )
         }

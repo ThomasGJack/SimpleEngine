@@ -195,6 +195,17 @@ impl ResidencyPlanner {
         index
     }
 
+    /// Nouvelles tailles des textures d'un modèle, par niveau ; son niveau reste le même.
+    pub fn resize(&mut self, model: u32, tex_bytes: Vec<u64>) {
+        if let Some(s) = self.slots.get_mut(model as usize)
+            && !tex_bytes.is_empty()
+        {
+            s.tex_bytes = tex_bytes;
+            let most = s.max_level();
+            s.resident = s.resident.map(|level| level.min(most));
+        }
+    }
+
     /// Octets du modèle `model` à pleine résolution (maillages et textures).
     #[must_use]
     pub fn full_bytes(&self, model: u32) -> u64 {

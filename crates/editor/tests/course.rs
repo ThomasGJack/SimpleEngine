@@ -112,6 +112,22 @@ fn car_game_template_plays_and_its_road_follows_the_points() {
     s.redo();
     assert_eq!(road(&mut s), moved);
 
+    // Un fichier écrit par un ancien générateur : sa route se refait à l'ouverture, et le projet
+    // n'est pas « modifié » pour autant.
+    s.save_scene();
+    let project = s.project_file().unwrap();
+    let scene = s.scene_path.clone().unwrap();
+    let text = std::fs::read_to_string(&scene).unwrap();
+    assert!(text.contains(&moved));
+    std::fs::write(&scene, text.replace(&moved, "ancien")).unwrap();
+    s.open_project(&project).unwrap();
+    assert_eq!(road(&mut s), "ancien");
+    frames(&mut s, 1);
+    std::thread::sleep(Duration::from_millis(450));
+    frames(&mut s, 2);
+    assert_eq!(road(&mut s), moved);
+    assert!(!s.has_unsaved_changes(), "ouvert sans rien changer");
+
     let errors: Vec<_> = s
         .console
         .iter()

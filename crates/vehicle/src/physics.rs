@@ -68,7 +68,7 @@ pub fn step_hull(
 ) -> VehicleState {
     // Phase 113 : le calcul se fait dans le repère du sol, puis revient dans celui du monde.
     let origin = ground.origin();
-    let state = &state.seen_from(origin);
+    let state = &state.seen_from(origin).tamed();
     let ground: &dyn Ground = &AtLevel {
         ground,
         level: state.position.y,

@@ -18,8 +18,23 @@ const LOOSER: f64 = 0.02;
 const STRAIGHT: f64 = 0.2;
 /// Cosinus de l'angle (0,3 rad) entre deux brins qui pendent au-delà duquel ils sont coupés.
 const SHARP: f64 = 0.955;
+/// Écart (m) entre une corde et son attache qu'aucun mouvement ne fait en un pas.
+const JUMP: f64 = 0.5;
+/// Allongement (m) d'un seul brin qui ne peut pas être une erreur de calcul.
+const HAND: f64 = 0.1;
+/// Points au plus d'une corde coupée à chacun de ses contacts avec un solide.
+const MOST_TOUCHING: usize = 480;
 /// Points d'une corde au plus.
 pub const MOST_NODES: usize = 1200;
+
+/// Rayon des boucles d'une corde qui se love en tombant, en rayons de corde.
+const COIL: f64 = 12.0;
+/// Vitesse (m/s) à partir de laquelle une corde qui arrive de bout se love.
+const LANDING: f64 = 1.0;
+/// Part verticale à partir de laquelle un brin arrive « de bout ».
+const UPRIGHT: f64 = 0.7;
+/// Une corde de plus de points que cela ne se love plus : son tas est déjà assez détaillé.
+const COILED: usize = 240;
 
 /// Finesse demandée.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -233,6 +248,9 @@ impl Chain {
                 if let Some(b) = before {
                     touch.follow(b);
                 }
+                let closing = (speed - node.velocity).dot(near.normal).max(0.0);
+                let due = 0.5 * radius + 2.0 * closing * h;
+                touch.rise(before, (radius - near.distance, due), h);
                 // Les plus proches d'abord.
                 let mut entry = Some((near.distance, touch));
                 for slot in &mut found {
@@ -264,12 +282,13 @@ impl Chain {
         let least = 1.2 * radius;
         let mut cuts: Vec<(usize, f64, Option<DVec3>)> = Vec::new();
         for (i, s) in self.segments.iter().enumerate() {
-            if s.cut() || self.nodes.len() + cuts.len() >= MOST_NODES {
+            if s.cut() || self.nodes.len() + cuts.len() >= MOST_TOUCHING {
                 continue;
             }
             let (a, b) = (&self.nodes[i], &self.nodes[i + 1]);
             let length = a.at.distance(b.at);
-            if length < 2.0 * least {
+            // Un brin étiré par un choc n'a pas plus de corde à donner.
+            if length < 2.0 * least || (length > 1.5 * s.rest && s.rest < 5.0 * least) {
                 continue;
             }
             let (low, high) = (a.at.min(b.at), a.at.max(b.at));
@@ -313,7 +332,7 @@ impl Chain {
                         continue;
                     }
                 }
-                let edge = 2.0 * least / length;
+                let edge = 2.0 * least / length.min(1.5 * s.rest);
                 let faces = |end: &Touch, near: &Near| end.normal.angle_between(near.normal);
                 let mut consider = |t: f64, near: Near, limit: f64| {
                     // Brin trop court pour un point de plus.
@@ -439,6 +458,62 @@ impl Chain {
             }
             i += 1;
         }
+        // En dernier : ses points neufs, encore presque alignés, seraient repris aussitôt.
+        changed |= self.coil(grain);
+        if changed {
+            self.renew();
+        }
+        changed
+    }
+
+    /// Une corde qui tombe de bout sur le sol ne s'y empile pas sur elle-même : elle flambe et se
+    /// love. Le brin qui arrive est coupé juste au-dessus du sol, et son nouveau point part de côté
+    /// aussi vite que la corde descend, en tournant d'un tour de boucle à l'autre.
+    fn coil(&mut self, grain: Grain) -> bool {
+        let mut changed = false;
+        let mut arc = 0.0;
+        let mut i = 0;
+        while i < self.segments.len() && self.nodes.len() < COILED {
+            let s = &self.segments[i];
+            let (rest, radius) = (s.rest, self.laws[usize::from(s.law)].radius);
+            let loops = (COIL * radius).max(grain.shortest);
+            let [a, b] = [&self.nodes[i], &self.nodes[i + 1]];
+            let way = b.at - a.at;
+            let along = way.normalize_or_zero();
+            let closing = (a.velocity - b.velocity).dot(along);
+            let down = [a, b].map(|n| n.touches() || n.crossed);
+            // Dressé au-dessus de son appui : une corde qui retombe de part et d'autre d'une barre
+            // ne se love pas.
+            let (steep, under) = if down[0] { (along.y, a) } else { (-along.y, b) };
+            // Sur son tas : des points proches y touchent déjà le sol.
+            let piled = || {
+                let near = |n: &Node| n.touches() && n.at.distance(under.at) < loops;
+                under.touches() || self.nodes.iter().any(near)
+            };
+            if !s.cut()
+                && rest > 1.5 * loops
+                && closing > LANDING
+                && (0.5..1.0).contains(&(way.length() / rest))
+                && down[0] != down[1]
+                && steep > UPRIGHT
+                && piled()
+            {
+                let t = if down[0] { loops } else { rest - loops } / rest;
+                let side = along.any_orthonormal_vector();
+                let turn = (arc + t * rest) / loops;
+                let aside = side * turn.cos() + along.cross(side) * turn.sin();
+                self.split(i, t, None);
+                let node = &mut self.nodes[i + 1];
+                node.at += aside * (0.5 * radius);
+                node.velocity += aside * closing;
+                node.fresh = true;
+                changed = true;
+                arc += t * rest;
+                i += 1;
+            }
+            arc += self.segments[i].rest;
+            i += 1;
+        }
         if changed {
             self.renew();
         }
@@ -544,6 +619,73 @@ impl Chain {
             self.merge(1);
         }
         self.renew();
+    }
+
+    /// Une attache déplacée d'un coup (objet posé ailleurs à la main) emporte son bout de corde :
+    /// tiré jusqu'à elle en un seul pas, il la repousserait comme un boulet.
+    pub(crate) fn follow_jump(&mut self, end: usize, hold: DVec3) {
+        let n = if end == 0 { 0 } else { self.nodes.len() - 1 };
+        let node = &mut self.nodes[n];
+        if node.at.distance(hold) > JUMP {
+            (node.at, node.velocity, node.fresh) = (hold, DVec3::ZERO, true);
+        }
+    }
+
+    /// Ses deux attaches sont-elles si loin l'une de l'autre qu'elle a forcément cassé (objet déplacé
+    /// à la main, choc énorme) ?
+    pub(crate) fn is_torn(&self, [a, b]: [DVec3; 2]) -> bool {
+        a.distance(b) > self.rest() * (1.0 + self.laws[0].longest_strain())
+            && !self.segments.iter().any(Segment::cut)
+    }
+
+    /// Fait lâcher le bout le plus étiré, sans attendre d'équilibre.
+    pub(crate) fn tear(&mut self, [a, b]: [DVec3; 2]) {
+        let last = self.segments.len() - 1;
+        let gaps = [
+            a.distance(self.nodes[0].at),
+            b.distance(self.nodes[last + 1].at),
+        ];
+        let torn = if gaps[0] > gaps[1] { 0 } else { last };
+        self.segments[torn].whole = 0.0;
+        for s in &mut self.segments {
+            s.tension = 0.0;
+        }
+        self.renew();
+    }
+
+    /// Ce brin est-il étiré bien au-delà de sa rupture, et de plus d'une largeur de main ? Sa place
+    /// le dit, même quand l'équilibre n'a pas été trouvé.
+    fn overdrawn(&self, s: &Segment) -> bool {
+        let [a, b] = s.ends.map(|e| self.nodes[e as usize].at);
+        let most = 1.0 + 2.0 * self.laws[usize::from(s.law)].longest_strain();
+        let length = a.distance(b);
+        !s.cut() && length > s.rest * most && length - s.rest > HAND
+    }
+
+    /// Un brin au moins est-il étiré bien au-delà de sa rupture ?
+    pub(crate) fn is_stretched(&self) -> bool {
+        self.segments.iter().any(|s| self.overdrawn(s))
+    }
+
+    /// Fait lâcher ces brins. Rend `true` s'il y en a.
+    pub(crate) fn tear_stretched(&mut self) -> bool {
+        let torn: Vec<usize> = (0..self.segments.len())
+            .filter(|i| self.overdrawn(&self.segments[*i]))
+            .collect();
+        for i in &torn {
+            (self.segments[*i].whole, self.segments[*i].tension) = (0.0, 0.0);
+        }
+        if !torn.is_empty() {
+            self.renew();
+        }
+        !torn.is_empty()
+    }
+
+    /// Tire `share` fois moins fort, ou de nouveau comme avant avec l'inverse.
+    pub(crate) fn soften(&mut self, share: f64) {
+        for s in &mut self.segments {
+            s.whole *= share;
+        }
     }
 
     /// Fait lâcher les brins trop tendus, un à un, et use ceux qui frottent. Rend la place (rang

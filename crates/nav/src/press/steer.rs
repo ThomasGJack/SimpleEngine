@@ -59,7 +59,7 @@ impl Mood {
         let headway = HEADWAY_S * (1.0 - 0.6 * self.hurry);
         // En panique, il avance même sans place : il pousse (Helbing et al., 2000).
         let push = self.speed * (self.hurry - 0.5).max(0.0);
-        ((space - self.still()) / headway).clamp(push, self.speed)
+        ((space - self.still()) / headway).max(push).min(self.speed)
     }
 
     /// Distance au-delà de laquelle personne ne le ralentit.
