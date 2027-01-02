@@ -1,0 +1,173 @@
+{
+ "piste": "solveur-immeuble",
+ "titre": "Immeuble qui s'effondre, avant et après le solveur maison",
+ "versions": {
+  "avant": "c555628e568b3b094ecde39574c4df438385f18c",
+  "apres": "19d530d4b1c49efc19ee3a3ecb854cb853599f10"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "immeuble-image-apres": {
+   "tick moyen (ms)": {
+    "mediane": 4.65,
+    "min": 4.63,
+    "max": 4.72,
+    "passages": 3
+   },
+   "tick le plus long (ms)": {
+    "mediane": 26.53,
+    "min": 25.84,
+    "max": 27.28,
+    "passages": 3
+   },
+   "image (ms)": {
+    "mediane": 5.6,
+    "min": 5.59,
+    "max": 5.61,
+    "passages": 3
+   }
+  },
+  "immeuble-image-avant": {
+   "tick moyen (ms)": {
+    "mediane": 4.33,
+    "min": 4.33,
+    "max": 4.34,
+    "passages": 3
+   },
+   "tick le plus long (ms)": {
+    "mediane": 25.34,
+    "min": 25.02,
+    "max": 25.37,
+    "passages": 3
+   },
+   "image (ms)": {
+    "mediane": 5.72,
+    "min": 5.71,
+    "max": 5.77,
+    "passages": 3
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "immeuble-image-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.36,
+    "tick le plus long (ms)": 25.19,
+    "image (ms)": 5.89
+   },
+   "secondes": 17.4
+  },
+  {
+   "mesure": "immeuble-image-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 51 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.74,
+    "tick le plus long (ms)": 26.42,
+    "image (ms)": 5.64
+   },
+   "secondes": 9.0
+  },
+  {
+   "mesure": "immeuble-image-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.72,
+    "tick le plus long (ms)": 27.28,
+    "image (ms)": 5.6
+   },
+   "secondes": 8.6
+  },
+  {
+   "mesure": "immeuble-image-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.34,
+    "tick le plus long (ms)": 25.02,
+    "image (ms)": 5.77
+   },
+   "secondes": 8.6
+  },
+  {
+   "mesure": "immeuble-image-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.33,
+    "tick le plus long (ms)": 25.37,
+    "image (ms)": 5.72
+   },
+   "secondes": 8.7
+  },
+  {
+   "mesure": "immeuble-image-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.65,
+    "tick le plus long (ms)": 26.53,
+    "image (ms)": 5.59
+   },
+   "secondes": 8.6
+  },
+  {
+   "mesure": "immeuble-image-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.63,
+    "tick le plus long (ms)": 25.84,
+    "image (ms)": 5.61
+   },
+   "secondes": 8.6
+  },
+  {
+   "mesure": "immeuble-image-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "tick moyen (ms)": 4.33,
+    "tick le plus long (ms)": 25.34,
+    "image (ms)": 5.71
+   },
+   "secondes": 8.6
+  }
+ ]
+}

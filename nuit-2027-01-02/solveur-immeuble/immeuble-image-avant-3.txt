@@ -1,0 +1,2 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1920x1080
+high : tick 4.33 ms (pire 25.34), image 5.71 ms (pire 56.02), 58 éléments tombés, {"buildings":1,"parts":114,"links":665,"busy":0,"fallen":58}
