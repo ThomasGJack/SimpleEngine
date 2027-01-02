@@ -4539,9 +4539,19 @@ Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun
 | `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
 | Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
 
-## Budget de mémoire vidéo dépassé (2 janvier 2027)
+## Ouverture et mémoire (2 janvier 2027)
 
-Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande : un objet absent est pire qu'un dépassement, que le pilote absorbe.
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lecture directe des gros fichiers (`mmap`) | Écartée | Elle demande du code `unsafe`, interdit ici, et le plus gros modèle des démos fait 24 Mo : la copie évitée ne se verrait pas. Le temps partait dans le calcul, maintenant gardé sur le disque, et dans la relecture de l'archive du jeu, supprimée. |
+| Reconnaître une archive | Taille, date et empreinte du dernier Mo | La fin d'un zip porte la somme de contrôle de chaque fichier : un contenu changé se voit même à taille et date égales. Au moindre écart, l'archive est relue en entier. |
+| Compression des images | D'office, en arrière-plan, gardée si elle est fidèle (38 dB au moins) | Aucun réglage pour un débutant. La première partie s'ouvre avec les images d'origine et s'allège pendant qu'on joue. |
+| Ordre des triangles | Essayé, puis retiré | 38 à 42 % de sommets calculés en moins, mais aucun gain net sur la RTX 5070 Ti : de 1,3 % plus lent à 0,4 % plus rapide selon la scène. |
+| Route refaite à l'ouverture d'une course | L'ancienne reste sur le disque tant qu'une scène ou un objet prêt à poser la demande | L'effacer avant l'enregistrement laissait le jeu sans route si la personne fermait sans enregistrer. |
+| Captures et tests | Attendent tout, sans compression | Une même scène donne la même image d'une machine à l'autre. |
+| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti). Un jeu le faisait déjà derrière son écran d'attente. |
+| Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
+| Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |
 
 ## Montrer ce que le moteur dessine (1er janvier 2027)
 

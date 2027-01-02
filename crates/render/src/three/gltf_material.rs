@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::maps::{AlphaMode, MaterialMaps, TextureMap, UvPlace};
 use super::model::MaterialData;
+use crate::images::Pack;
 use crate::{ImageData, RenderError};
 
 /// Extensions de matière dont l'effet n'est pas rendu, et ce qu'elles font.
@@ -76,6 +77,43 @@ fn info(i: &gltf::texture::Info<'_>) -> TextureMap {
         image: i.texture().source().index(),
         place,
     }
+}
+
+/// Façon de compresser chaque image du fichier, d'après les matières qui s'en servent ; `None` :
+/// plusieurs rôles, aucun, ou des pixels à relire pour ranger l'occlusion.
+pub(crate) fn image_packs(gltf: &gltf::Document) -> Vec<Option<Pack>> {
+    let mut roles: Vec<Vec<Option<Pack>>> = vec![Vec::new(); gltf.images().len()];
+    for m in gltf.materials() {
+        let pbr = m.pbr_metallic_roughness();
+        let color = pbr.base_color_texture().map(|i| i.texture());
+        let surface = (pbr.metallic_roughness_texture()).map(|i| i.texture().source().index());
+        let hidden = (m.occlusion_texture()).map(|o| o.texture().source().index());
+        let merged = surface.is_some() && hidden.is_some() && surface != hidden;
+        let data = if merged { None } else { Some(Pack::Color) };
+        let uses = [
+            (color.map(|t| t.source().index()), Some(Pack::Color)),
+            (
+                m.emissive_texture().map(|i| i.texture().source().index()),
+                Some(Pack::Color),
+            ),
+            (
+                m.normal_texture().map(|n| n.texture().source().index()),
+                Some(Pack::Normal),
+            ),
+            (surface, data),
+            (hidden, data),
+        ];
+        for (image, pack) in uses {
+            if let Some(roles) = image.and_then(|i| roles.get_mut(i)) {
+                roles.push(pack);
+            }
+        }
+    }
+    let same = |roles: Vec<Option<Pack>>| match roles.as_slice() {
+        [first, rest @ ..] if rest.iter().all(|r| r == first) => *first,
+        _ => None,
+    };
+    roles.into_iter().map(same).collect()
 }
 
 /// Lit la matière `index`. `images` reçoit une image de plus quand l'occlusion n'est pas
