@@ -223,6 +223,11 @@ struct Detached {
 /// Temps entre deux dessins quand personne ne voit l'éditeur.
 const HIDDEN_IMAGE: Duration = Duration::from_secs(1);
 
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+/// Images de l'éditeur depuis son ouverture.
+static FRAMES: AtomicU32 = AtomicU32::new(0);
+
 struct App {
     options: Options,
     state: EditorState,
@@ -702,6 +707,51 @@ impl App {
         }
     }
 
+    /// Essai : fenêtre du jeu ouverte, réduite, rouverte ; images de l'éditeur par seconde à chaque étape.
+    fn try_minimizing(&mut self, event_loop: &ActiveEventLoop) {
+        static TRIAL: std::sync::Mutex<Option<(usize, bool, Instant, u32)>> =
+            std::sync::Mutex::new(None);
+        const STEPS: [(&str, bool); 3] =
+            [("ouverte", false), ("reduite", true), ("rouverte", false)];
+        let Some(game) = self.detached.iter().find(|d| d.tab == Tab::Game) else {
+            // Une partie s'ouvre d'elle-même dans sa fenêtre.
+            if FRAMES.load(Relaxed) > 5 && self.state.mode() == PlayMode::Edit {
+                self.state
+                    .set_play_place(editor::play_place::PlayPlace::Window);
+                self.state.play();
+            }
+            return;
+        };
+        let (window, now) = (&game.gfx.window, Instant::now());
+        let Ok(mut trial) = TRIAL.lock() else { return };
+        let (step, counting, since, frames) =
+            trial.get_or_insert((0, false, now, FRAMES.load(Relaxed)));
+        let spent = (now - *since).as_secs_f64();
+        let wait = if *step == 0 { 15.0 } else { 3.0 };
+        if !*counting && spent > wait {
+            (*counting, *since, *frames) = (true, now, FRAMES.load(Relaxed));
+        } else if *counting && spent > 5.0 {
+            let rate = f64::from(FRAMES.load(Relaxed) - *frames) / spent;
+            println!(
+                "fenetre {} : {rate:.1} images/s (réduite : {:?}, visible : {:?}, écran : {:?})",
+                STEPS[*step].0,
+                window.is_minimized(),
+                window.is_visible(),
+                window
+                    .current_monitor()
+                    .and_then(|m| m.refresh_rate_millihertz())
+            );
+            *step += 1;
+            let Some((_, minimized)) = STEPS.get(*step) else {
+                event_loop.exit();
+                *step = 0;
+                return;
+            };
+            window.set_minimized(*minimized);
+            (*counting, *since) = (false, now);
+        }
+    }
+
     /// Personne ne voit l'éditeur ni ses panneaux détachés : fenêtres réduites ou cachées.
     fn at_rest(&self) -> bool {
         let hidden = |d: &Detached| d.gfx.window.is_minimized() == Some(true);
@@ -734,6 +784,7 @@ impl App {
     }
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        FRAMES.fetch_add(1, Relaxed);
         let resting = self.at_rest();
         let (Some(gfx), Some(viewport)) = (&mut self.gfx, &mut self.viewport) else {
             return;
@@ -1116,6 +1167,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.try_minimizing(event_loop);
         let now = Instant::now();
         if let Some(gfx) = &self.gfx {
             self.rest.update(&gfx.main.window, now);
