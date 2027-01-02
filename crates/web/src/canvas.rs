@@ -1064,7 +1064,7 @@ impl Renderer {
             .environment
             .map_or(Vec3::ZERO, |e| Vec3::new(e.wind[0], 0.0, e.wind[1]));
         let wind_at = |at: Vec3| scene.wind.as_ref().map_or(mean_wind, |w| w.mean_at(at));
-        let mut instances = Vec::with_capacity(scene.entities.len());
+        let mut instances = InstanceList::default();
         let (mut lights, mut volumes, mut particles) = (Vec::new(), Vec::new(), Vec::new());
         let (mut decals, mut grass, mut hearths) = (Vec::new(), Vec::new(), Vec::new());
         let mut style = se_render::StyleSettings::default();
