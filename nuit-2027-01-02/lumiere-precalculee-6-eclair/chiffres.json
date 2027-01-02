@@ -1,0 +1,333 @@
+{
+ "piste": "lumiere-precalculee-6-eclair",
+ "titre": "Lumière précalculée et reflets, version finale, complet",
+ "versions": {
+  "avant": "791fb7c7c54a630a1f84b86d08912b9d640e9f22",
+  "apres": "8c6a40957119b13a15beda0830ac3d84e9f403d2"
+ },
+ "etat": "interrompu (essai en cours)",
+ "mesures": {
+  "medium-sans": {
+   "piece_fenetre : image (ms)": {
+    "mediane": 1.335,
+    "min": 1.33,
+    "max": 1.34,
+    "passages": 2
+   },
+   "piece_fenetre : écart immobile": {
+    "mediane": 0.125,
+    "min": 0.125,
+    "max": 0.125,
+    "passages": 2
+   },
+   "piece_fenetre : écart en mouvement": {
+    "mediane": 0.124,
+    "min": 0.124,
+    "max": 0.124,
+    "passages": 2
+   },
+   "piece_fermee : image (ms)": {
+    "mediane": 1.23,
+    "min": 1.23,
+    "max": 1.23,
+    "passages": 2
+   },
+   "piece_fermee : écart immobile": {
+    "mediane": 0.182,
+    "min": 0.182,
+    "max": 0.182,
+    "passages": 2
+   },
+   "piece_fermee : écart en mouvement": {
+    "mediane": 0.179,
+    "min": 0.179,
+    "max": 0.179,
+    "passages": 2
+   },
+   "salle_lampes : image (ms)": {
+    "mediane": 1.915,
+    "min": 1.91,
+    "max": 1.92,
+    "passages": 2
+   },
+   "salle_lampes : écart immobile": {
+    "mediane": 0.173,
+    "min": 0.173,
+    "max": 0.173,
+    "passages": 2
+   },
+   "salle_lampes : écart en mouvement": {
+    "mediane": 0.176,
+    "min": 0.176,
+    "max": 0.176,
+    "passages": 2
+   },
+   "exterieur_soleil : image (ms)": {
+    "mediane": 1.46,
+    "min": 1.46,
+    "max": 1.46,
+    "passages": 2
+   },
+   "exterieur_soleil : écart immobile": {
+    "mediane": 0.112,
+    "min": 0.112,
+    "max": 0.112,
+    "passages": 2
+   },
+   "exterieur_soleil : écart en mouvement": {
+    "mediane": 0.113,
+    "min": 0.113,
+    "max": 0.113,
+    "passages": 2
+   },
+   "piece_reference_jour : image (ms)": {
+    "mediane": 1.49,
+    "min": 1.48,
+    "max": 1.5,
+    "passages": 2
+   },
+   "piece_reference_jour : écart immobile": {
+    "mediane": 0.307,
+    "min": 0.307,
+    "max": 0.307,
+    "passages": 2
+   },
+   "piece_reference_jour : écart en mouvement": {
+    "mediane": 0.3,
+    "min": 0.3,
+    "max": 0.3,
+    "passages": 2
+   }
+  },
+  "medium-avant": {
+   "piece_fenetre : image (ms)": {
+    "mediane": 1.25,
+    "min": 1.25,
+    "max": 1.25,
+    "passages": 1
+   },
+   "piece_fenetre : écart immobile": {
+    "mediane": 0.164,
+    "min": 0.164,
+    "max": 0.164,
+    "passages": 1
+   },
+   "piece_fenetre : écart en mouvement": {
+    "mediane": 0.164,
+    "min": 0.164,
+    "max": 0.164,
+    "passages": 1
+   },
+   "piece_fermee : image (ms)": {
+    "mediane": 1.15,
+    "min": 1.15,
+    "max": 1.15,
+    "passages": 1
+   },
+   "piece_fermee : écart immobile": {
+    "mediane": 0.178,
+    "min": 0.178,
+    "max": 0.178,
+    "passages": 1
+   },
+   "piece_fermee : écart en mouvement": {
+    "mediane": 0.176,
+    "min": 0.176,
+    "max": 0.176,
+    "passages": 1
+   },
+   "salle_lampes : image (ms)": {
+    "mediane": 1.73,
+    "min": 1.73,
+    "max": 1.73,
+    "passages": 1
+   },
+   "salle_lampes : écart immobile": {
+    "mediane": 0.183,
+    "min": 0.183,
+    "max": 0.183,
+    "passages": 1
+   },
+   "salle_lampes : écart en mouvement": {
+    "mediane": 0.185,
+    "min": 0.185,
+    "max": 0.185,
+    "passages": 1
+   },
+   "exterieur_soleil : image (ms)": {
+    "mediane": 1.4,
+    "min": 1.4,
+    "max": 1.4,
+    "passages": 1
+   },
+   "exterieur_soleil : écart immobile": {
+    "mediane": 0.117,
+    "min": 0.117,
+    "max": 0.117,
+    "passages": 1
+   },
+   "exterieur_soleil : écart en mouvement": {
+    "mediane": 0.118,
+    "min": 0.118,
+    "max": 0.118,
+    "passages": 1
+   },
+   "piece_reference_jour : image (ms)": {
+    "mediane": 1.35,
+    "min": 1.35,
+    "max": 1.35,
+    "passages": 1
+   },
+   "piece_reference_jour : écart immobile": {
+    "mediane": 0.328,
+    "min": 0.328,
+    "max": 0.328,
+    "passages": 1
+   },
+   "piece_reference_jour : écart en mouvement": {
+    "mediane": 0.321,
+    "min": 0.321,
+    "max": 0.321,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "medium-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 60 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 1.26,
+    "piece_fenetre : écart immobile": 0.164,
+    "piece_fenetre : écart en mouvement": 0.164,
+    "piece_fermee : image (ms)": 1.16,
+    "piece_fermee : écart immobile": 0.178,
+    "piece_fermee : écart en mouvement": 0.176,
+    "salle_lampes : image (ms)": 1.73,
+    "salle_lampes : écart immobile": 0.183,
+    "salle_lampes : écart en mouvement": 0.185,
+    "exterieur_soleil : image (ms)": 1.41,
+    "exterieur_soleil : écart immobile": 0.117,
+    "exterieur_soleil : écart en mouvement": 0.118,
+    "piece_reference_jour : image (ms)": 1.35,
+    "piece_reference_jour : écart immobile": 0.328,
+    "piece_reference_jour : écart en mouvement": 0.321
+   },
+   "secondes": 62.6
+  },
+  {
+   "mesure": "medium-sans",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C",
+    "PC utilisé pendant ce passage, chiffre confirmé par un autre"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 1.32,
+    "piece_fenetre : écart immobile": 0.125,
+    "piece_fenetre : écart en mouvement": 0.124,
+    "piece_fermee : image (ms)": 1.24,
+    "piece_fermee : écart immobile": 0.182,
+    "piece_fermee : écart en mouvement": 0.179,
+    "salle_lampes : image (ms)": 1.92,
+    "salle_lampes : écart immobile": 0.173,
+    "salle_lampes : écart en mouvement": 0.176,
+    "exterieur_soleil : image (ms)": 1.48,
+    "exterieur_soleil : écart immobile": 0.112,
+    "exterieur_soleil : écart en mouvement": 0.113,
+    "piece_reference_jour : image (ms)": 1.48,
+    "piece_reference_jour : écart immobile": 0.307,
+    "piece_reference_jour : écart en mouvement": 0.3
+   },
+   "secondes": 64.5
+  },
+  {
+   "mesure": "medium-sans",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 1.34,
+    "piece_fenetre : écart immobile": 0.125,
+    "piece_fenetre : écart en mouvement": 0.124,
+    "piece_fermee : image (ms)": 1.23,
+    "piece_fermee : écart immobile": 0.182,
+    "piece_fermee : écart en mouvement": 0.179,
+    "salle_lampes : image (ms)": 1.92,
+    "salle_lampes : écart immobile": 0.173,
+    "salle_lampes : écart en mouvement": 0.176,
+    "exterieur_soleil : image (ms)": 1.46,
+    "exterieur_soleil : écart immobile": 0.112,
+    "exterieur_soleil : écart en mouvement": 0.113,
+    "piece_reference_jour : image (ms)": 1.5,
+    "piece_reference_jour : écart immobile": 0.307,
+    "piece_reference_jour : écart en mouvement": 0.3
+   },
+   "secondes": 62.1
+  },
+  {
+   "mesure": "medium-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 1.25,
+    "piece_fenetre : écart immobile": 0.164,
+    "piece_fenetre : écart en mouvement": 0.164,
+    "piece_fermee : image (ms)": 1.15,
+    "piece_fermee : écart immobile": 0.178,
+    "piece_fermee : écart en mouvement": 0.176,
+    "salle_lampes : image (ms)": 1.73,
+    "salle_lampes : écart immobile": 0.183,
+    "salle_lampes : écart en mouvement": 0.185,
+    "exterieur_soleil : image (ms)": 1.4,
+    "exterieur_soleil : écart immobile": 0.117,
+    "exterieur_soleil : écart en mouvement": 0.118,
+    "piece_reference_jour : image (ms)": 1.35,
+    "piece_reference_jour : écart immobile": 0.328,
+    "piece_reference_jour : écart en mouvement": 0.321
+   },
+   "secondes": 58.1
+  },
+  {
+   "mesure": "medium-sans",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2868 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "piece_fenetre : image (ms)": 1.33,
+    "piece_fenetre : écart immobile": 0.125,
+    "piece_fenetre : écart en mouvement": 0.124,
+    "piece_fermee : image (ms)": 1.23,
+    "piece_fermee : écart immobile": 0.182,
+    "piece_fermee : écart en mouvement": 0.179,
+    "salle_lampes : image (ms)": 1.91,
+    "salle_lampes : écart immobile": 0.173,
+    "salle_lampes : écart en mouvement": 0.176,
+    "exterieur_soleil : image (ms)": 1.46,
+    "exterieur_soleil : écart immobile": 0.112,
+    "exterieur_soleil : écart en mouvement": 0.113,
+    "piece_reference_jour : image (ms)": 1.48,
+    "piece_reference_jour : écart immobile": 0.307,
+    "piece_reference_jour : écart en mouvement": 0.3
+   },
+   "secondes": 69.0
+  }
+ ]
+}
