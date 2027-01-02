@@ -926,6 +926,8 @@ impl Renderer3d {
             let reuse = alone.then(|| Reuse {
                 most,
                 longest,
+                still: !objects && !turns,
+                objects: frame.instances.len(),
                 light: sun.extend(frame.light.ambient.length()) + lamps.sum::<Vec4>(),
             });
             if frame.sky.is_none() {
