@@ -73,7 +73,7 @@ impl Renderer3d {
         let density = source.as_ref().map_or(0.0, |s| s.fineness.density);
         let tex = match &source {
             Some(src) => src.texture_bytes(features),
-            None => vec![image_bytes(&model.images, &MapUses::new(model), features)],
+            None => vec![self.own_image_bytes(features, model)],
         };
         let pinned = source.is_none();
         self.residency
@@ -81,9 +81,25 @@ impl Renderer3d {
         self.sources.push(source);
     }
 
-    /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU.
-    pub(super) fn track_pinned(&mut self, features: wgpu::Features, model: &ModelData) {
-        let tex = vec![image_bytes(&model.images, &MapUses::new(model), features)];
+    /// Octets des images que `model` est le premier à porter.
+    fn own_image_bytes(&self, features: wgpu::Features, model: &ModelData) -> u64 {
+        let images = (model.images.iter().enumerate()).filter(|(_, i)| self.shared_images.count(i));
+        image_bytes(images, &MapUses::new(model), features)
+    }
+
+    /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU. `dressed` : ses matières
+    /// sont celles d'un autre modèle, déjà comptées.
+    pub(super) fn track_pinned(
+        &mut self,
+        features: wgpu::Features,
+        model: &ModelData,
+        dressed: bool,
+    ) {
+        let tex = if dressed {
+            vec![0]
+        } else {
+            vec![self.own_image_bytes(features, model)]
+        };
         self.residency
             .add((mesh_bytes(model), tex, 0.0), true, true);
         self.sources.push(None);

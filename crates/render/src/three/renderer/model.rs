@@ -891,14 +891,15 @@ impl MapUses {
     }
 }
 
-/// Octets des textures `images` en mémoire vidéo, sur un GPU qui a ces `features`.
+/// Octets des textures `images` (rang dans le modèle, image) en mémoire vidéo, sur un GPU qui a ces
+/// `features`.
 pub(super) fn image_bytes<'a>(
-    images: impl IntoIterator<Item = &'a ImageData>,
+    images: impl IntoIterator<Item = (usize, &'a ImageData)>,
     uses: &MapUses,
     features: wgpu::Features,
 ) -> u64 {
     let mut total = 0;
-    for (i, image) in images.into_iter().enumerate() {
+    for (i, image) in images {
         let bytes = |role| image.upload(features, role == MapRole::Normal).data.len() as u64;
         let Some(&role) = uses.first.get(i) else {
             total += bytes(MapRole::Color);
@@ -1569,8 +1570,12 @@ impl Renderer3d {
         }
         // Phase 94 : avec le streaming, un modèle qui ferait dépasser le budget n'est pas
         // envoyé tout de suite : il le sera quand une vue le demandera.
-        let full =
-            mesh_bytes(model) + image_bytes(&model.images, &MapUses::new(model), device.features());
+        let full = mesh_bytes(model)
+            + image_bytes(
+                model.images.iter().enumerate(),
+                &MapUses::new(model),
+                device.features(),
+            );
         let deferred = normal
             && self.streaming_on
             && self.residency.resident_bytes() + full > self.stream_budget;
@@ -1745,7 +1750,7 @@ impl Renderer3d {
                     self.ranks_dirty = true;
                     self.track_model(device.features(), model, !deferred);
                 } else {
-                    self.track_pinned(device.features(), model);
+                    self.track_pinned(device.features(), model, like.is_some());
                 }
             }
         }
