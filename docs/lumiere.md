@@ -606,6 +606,8 @@ Trouver une lampe utile, c'est aussi lancer un rayon d'ombre de plus : avec deux
 
 Au marché, l'écart à l'image de référence reste de 0,145 immobile, et passe de 0,145 à 0,146 en mouvement.
 
+Un second essai, le même jour, confirme le sens : ville de mille lampes 6,16 → 6,06 ms, marché 3,74 → 3,71 ms, parking 28,99 → 27,30 ms, avec une image du parking qui s'écarte de 0,10 à 0,17 niveau sur 255. La ville RP (33,4 et 35,2 ms) varie trop d'un passage à l'autre pour conclure.
+
 ### Corps animés au soleil (27 décembre 2026)
 
 Les rayons de l'éclairage « ultra » ne contiennent ni les squelettes, ni les formes, ni les foules. Au moment de poser la lumière sur l'image (`fs_compose` de `raytrace/light.wgsl`), la part du soleil est retirée là où la carte d'ombre des seuls objets animés le cache. Ce retrait se fait après le débruitage : l'ombre n'a ni grain, ni retard.
