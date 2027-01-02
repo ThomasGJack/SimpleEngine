@@ -428,8 +428,10 @@ pub(super) fn add_pbr_set(
         );
     let set = PbrSet {
         opaque: make("se_render.pbr", "vs_main", false, false),
-        // Dans une page, chaque pipeline de plus se compile au chargement.
-        laid: (!(living || cfg!(target_arch = "wasm32")))
+        // Dans une page, chaque pipeline de plus se compile au chargement. Sur un téléphone, il se
+        // compile pendant les premières images : Arène en restait à une image par seconde, et
+        // Android la déclarait bloquée.
+        laid: (!(living || cfg!(any(target_arch = "wasm32", target_os = "android"))))
             .then(|| make(LAID, "vs_main", false, false)),
         skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
         glass,

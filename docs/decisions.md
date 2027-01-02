@@ -4556,6 +4556,7 @@ La profondeur des objets opaques est déjà dessinée en premier (`Culling::dept
 | Sujet | Décision |
 |---|---|
 | Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Téléphones | Pas de pipeline « laid » sous Android, comme dans une page : il se compilait pendant les premières images, Arène passait 14 s à une image par seconde sur l'émulateur et Android la déclarait bloquée (trois essais sur trois ; aucun sans lui, même avec la recherche du ciel caché). La mémoire des ombres, qui en a besoin, y est donc impossible |
 | Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
 | Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
 | Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
