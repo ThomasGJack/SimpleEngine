@@ -49,9 +49,19 @@ fn game(dir: &Path) -> EditorState {
     state
 }
 
+fn with_images() -> bool {
+    std::env::var_os("SE_ABSURDE_IMAGE").is_some()
+}
+
+/// Durée de trois ticks qui trahit un calcul sans fin. La première image d'un jeu compile ses
+/// shaders : sans carte graphique, cela seul dépasse dix secondes.
+fn slow() -> Duration {
+    Duration::from_secs(if with_images() { 90 } else { 10 })
+}
+
 /// Dessine l'image, si c'est demandé.
 fn draw(state: &mut EditorState) {
-    if std::env::var_os("SE_ABSURDE_IMAGE").is_some() {
+    if with_images() {
         let args = json!({ "width": 64, "height": 36 });
         if let Err(e) = state.run_tool("screenshot", args) {
             eprintln!("image : {e}");
@@ -145,7 +155,7 @@ fn no_setting_breaks_a_system() {
                 if done.is_err() {
                     wrong.push("plantage".to_owned());
                 }
-                if begun.elapsed() > Duration::from_secs(10) {
+                if begun.elapsed() > slow() {
                     wrong.push(format!("{:?} pour trois ticks", begun.elapsed()));
                 }
                 if !wrong.is_empty() {
@@ -326,7 +336,7 @@ fn no_setting_breaks_a_finished_object() {
                 if done.is_err() {
                     wrong.push("plantage".to_owned());
                 }
-                if begun.elapsed() > Duration::from_secs(20) {
+                if begun.elapsed() > 2 * slow() {
                     wrong.push(format!("{:?} pour trois ticks", begun.elapsed()));
                 }
                 if !wrong.is_empty() {
