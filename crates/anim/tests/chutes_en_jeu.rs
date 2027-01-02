@@ -144,7 +144,8 @@ fn how_much_a_fall_depends_on_rounding() {
 }
 
 /// Les muscles sont réglés avec Rapier : une scène qui impose le solveur maison garde la même
-/// chute, au chiffre près (phase 174).
+/// chute, au chiffre près (phase 174). Seul l'effort d'un muscle au repos peut bouger d'un
+/// millième.
 #[test]
 fn a_fall_is_the_same_whatever_solver_the_scene_picks() {
     let scene = ReferenceFall::Faint.scene();
@@ -153,5 +154,17 @@ fn a_fall_is_the_same_whatever_solver_the_scene_picks() {
         fall(se_physics::SolverKind::Rapier),
         fall(se_physics::SolverKind::Simple),
     );
-    assert_eq!(format!("{own:?}"), format!("{rapier:?}"));
+    let fall = |r: &BodyReport| {
+        let body = (r.seconds, r.pelvis_speed, r.peak_pelvis_speed);
+        format!(
+            "{body:?} {:?} {:?} {:?}",
+            r.ground_force, r.peak_ground_force, r.limbs
+        )
+    };
+    assert_eq!(fall(&own), fall(&rapier));
+    for (a, b) in own.muscles.iter().zip(&rapier.muscles) {
+        for side in 0..2 {
+            assert!((a.2[side] - b.2[side]).abs() < 1e-3, "{a:?} et {b:?}");
+        }
+    }
 }

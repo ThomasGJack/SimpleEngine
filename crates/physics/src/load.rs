@@ -61,6 +61,8 @@ pub struct LoadReport {
     pub threads: usize,
     /// Fils utilisés au dernier tick.
     pub threads_used: usize,
+    /// Le dernier tick est passé par le solveur de SimpleEngine.
+    pub own_solver: bool,
     /// Corps rigides.
     pub bodies: usize,
     /// Corps éveillés au dernier tick.
@@ -140,6 +142,7 @@ pub fn run(scene: &LoadScene, config: &Physics3dConfig) -> LoadReport {
     LoadReport {
         threads: config.threads,
         threads_used: stats.threads,
+        own_solver: stats.own_solver,
         bodies: stats.bodies,
         active_bodies: stats.active_bodies,
         synced: stats.synced,

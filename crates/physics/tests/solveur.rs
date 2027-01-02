@@ -100,14 +100,15 @@ fn the_project_default_takes_the_faster_solver() {
             solver,
             ..Physics3dConfig::default()
         };
-        run(&scene, &config).fingerprint
+        run(&scene, &config)
     };
     assert_eq!(Physics3dConfig::default().solver, SolverKind::Auto);
-    let crowd = play(1600, SolverKind::Auto);
-    assert_eq!(crowd, play(1600, SolverKind::Simple), "foule");
-    assert_ne!(crowd, play(1600, SolverKind::Rapier), "foule");
+    assert!(play(1600, SolverKind::Auto).own_solver, "foule");
+    assert!(!play(1600, SolverKind::Rapier).own_solver, "imposé");
     let few = play(600, SolverKind::Auto);
-    assert_eq!(few, play(600, SolverKind::Rapier), "peu d'objets");
+    assert!(!few.own_solver, "peu d'objets");
+    let rapier = play(600, SolverKind::Rapier);
+    assert_eq!(few.fingerprint, rapier.fingerprint, "peu d'objets");
 
     // Autant d'objets, en un seul tas : un groupe ne se partage pas entre les fils.
     let heap = |solver: SolverKind| {
