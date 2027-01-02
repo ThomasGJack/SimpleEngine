@@ -37,7 +37,7 @@ et une mesure par réglage. Les bancs partent de la racine de leur version : `de
 
 ## Essai éclair, puis essai complet
 
-Chaque piste passe d'abord un essai éclair d'environ trois minutes, publié sous `<piste>-eclair` : un passage compté,
+Chaque piste passe d'abord un essai éclair d'environ trois minutes, publié sous `<piste>-eclair` : un ou deux passages comptés,
 une scène par version nouvelle (la première mesure qui a un `contre`, ou celles de `eclair`) et les deux premières séries
 d'images. Les essais éclair de toute la file passent avant les essais complets.
 

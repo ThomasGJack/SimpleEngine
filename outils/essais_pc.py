@@ -500,7 +500,7 @@ def eclair(d):
     images = (d.get("images") or [])[:2]
     if not choisies or lancements(d) < 2.5 * (2 * len(choisies) + len(images)):
         return None
-    return {**d, "passages": 1, "mesures": [mesures[n] for n in choisies], "images": images}
+    return {**d, "passages": 2, "mesures": [mesures[n] for n in choisies], "images": images}
 
 
 def verdict(d, passages, rates):
@@ -513,6 +513,8 @@ def verdict(d, passages, rates):
         quoi, contre = principal(d, m), m.get("contre")
         if not contre:
             continue
+        if not all(assez(d, x, passages) for x in d["mesures"] if x["nom"] in (contre, m["nom"])):
+            return "non", ""  # lancements en désaccord : rien à en conclure
         avant, apres = lu.get(contre, {}).get(quoi), lu.get(m["nom"], {}).get(quoi)
         if "(ms" not in quoi or not avant or apres is None:
             return "non", ""  # pas de quoi juger : l'essai complet le dira
@@ -543,6 +545,19 @@ def confirmer(d, m, passages):
                 <= 0.01 * abs(p["chiffres"][quoi]) for q in siens):
             p["fausse"] = None
             p["notes"].append("PC utilisé pendant ce passage, chiffre confirmé par un autre")
+
+
+def a_part(d, passages):
+    """Un lancement à plus de 10 % de deux autres qui concordent : un autre programme tournait sur la carte."""
+    for m in d["mesures"]:
+        quoi = principal(d, m)
+        bons = [p for p in passages if p["mesure"] == m["nom"] and not p["fausse"] and quoi in p["chiffres"]]
+        for p in bons:
+            x = p["chiffres"][quoi]
+            surs = [q["chiffres"][quoi] for q in bons if any(
+                r is not q and abs(r["chiffres"][quoi] - q["chiffres"][quoi]) <= 0.01 * abs(q["chiffres"][quoi]) for r in bons)]
+            if surs and abs(x - statistics.median(surs)) > 0.1 * abs(statistics.median(surs)):
+                p["fausse"] = f"chiffre à part ({x:g}), sans doute un autre programme sur la carte"
 
 
 def bilan(piste, d, passages, dossier, fini):
@@ -633,6 +648,8 @@ def mesurer(piste, dossier, d=None, acquis=(), suivre=lambda: None):
             print(f"  images {m['nom']} : {raison or 'bon'}")
             if raison and raison.startswith("échec"):
                 rates.append(f"images {m['nom']} : {raison}")
+        if not d.get("complet"):
+            a_part(d, passages)
         fini = "arrêté au premier échec" if stop else "terminé"
     finally:
         print(bilan(piste, d, passages, dossier, fini))
