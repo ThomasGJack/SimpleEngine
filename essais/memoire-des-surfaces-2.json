@@ -1,7 +1,7 @@
 {
  "titre": "Mémoire des surfaces : toutes les lampes gardées, d'où vient le gain",
  "versions": {
-  "essai": "9257a7c66ca769a818226eb8e68cff01c5cd2428"
+  "essai": "042af5a4ad9e9a845467b79cb660820e62465d5c"
  },
  "cibles": [
   "client/banc_jeu",
