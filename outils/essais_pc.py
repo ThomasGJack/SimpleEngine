@@ -771,7 +771,7 @@ def file():
                     if vu[0] != empreinte(p) and (court := eclair(d)):
                         prete = p
                         break
-                    if not eclair(d) and not d.get("complet") and not d.get("prudent") and lancements(d) <= 6:
+                    if not eclair(d) and not d.get("complet") and not d.get("prudent") and lancements(d) <= 7:
                         prete = p  # aussi court qu'un essai éclair : à sa place parmi eux
                         break
                     avis = vu[1] if vu[0] == empreinte(p) else "non"
