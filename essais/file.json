@@ -1,1 +1,18 @@
-{"lot": "nuit-2027-01-02", "ordre": ["memoire-des-surfaces", "chargements-memoire", "reseau-fils", "feuillages-caches", "cartes-sans-rayons", "feuilles-decoupees", "detail-variable-cout", "ultra-relais", "cartes-sans-rayons-effets", "lampes-utiles", "affichage-leger", "detail-variable-camera"]}
+{
+ "lot": "nuit-2027-01-02",
+ "ordre": [
+  "memoire-des-surfaces",
+  "chargements-memoire",
+  "reseau-fils",
+  "lumiere-precalculee",
+  "feuillages-caches",
+  "cartes-sans-rayons",
+  "feuilles-decoupees",
+  "detail-variable-cout",
+  "ultra-relais",
+  "cartes-sans-rayons-effets",
+  "lampes-utiles",
+  "affichage-leger",
+  "detail-variable-camera"
+ ]
+}
