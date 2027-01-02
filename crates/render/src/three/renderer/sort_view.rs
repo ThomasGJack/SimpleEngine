@@ -141,7 +141,7 @@ impl Renderer3d {
         let models = &self.models;
         let costs: Vec<u64> = par_map(order.len(), |k| {
             models.get(order[k].model.0 as usize).map_or(0, |m| {
-                let level = lod.pick(m, &order[k].transform, &spheres[k]);
+                let level = lod.pick(m, (&order[k].transform, &spheres[k]), false);
                 let meshes = m.level(level).iter();
                 meshes.map(|mesh| u64::from(mesh.index_count / 3)).sum()
             })

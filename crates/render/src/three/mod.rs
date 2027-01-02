@@ -66,7 +66,6 @@ mod model;
 mod myriade;
 mod nature;
 mod occlusion;
-mod order;
 mod panels;
 mod panes;
 mod pipelines;
@@ -164,7 +163,6 @@ pub use nature::{
     PlanetBelow, PlanetPoint, SeaView, Sky, TankLayer, TankSurface, WakeField, WakeTable,
     WakeTrail, WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
-pub use order::order_triangles;
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use pipelines::{ShaderCount, pipelines_compiled};

@@ -241,10 +241,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Modèles détaillés plus légers dans les ombres.** Une voiture de 119 000 triangles y est dessinée avec une forme faite pour l'ombre, de 11 000 à 36 000 triangles selon la distance, sans différence visible.
 - **Grands terrains : seul le morceau utile est dessiné** dans les ombres et les sondes de lumière.
 - **Textures : la finesse gardée en mémoire vidéo suit ce que l'écran peut montrer**, image par image. Quand la mémoire manque, la vallée de Dernier Virage tient dans 384 Mo au lieu de 1 533, pour la même image à moins de 0,3 % près.
-- **Un projet 3D s'ouvre sans figer l'éditeur.** L'interface répond tout de suite ; le moteur 3D, les shaders et les modèles se préparent à côté, et la vue dit où elle en est. Avant, la fenêtre restait bloquée jusqu'au dernier modèle.
-- **Le deuxième lancement ne refait plus le travail du premier.** Niveaux de détail et champs de distance des modèles sont gardés sur le disque, comme les textures, pour un jeu exporté, un projet lancé directement et l'éditeur. Sur Dernier Virage (487 modèles, conteneur de 4 cœurs), les modèles sont prêts en 0,8 s au lieu de 14,3 s.
-- **Trois fois moins de mémoire vidéo pour les modèles.** Les images se compressent toutes seules, sur un fil à part, sans rien régler : de 541 à 193 Mo sur la scène de départ de Dernier Virage, de 2 911 à 856 Mo sur la piste d'essais. Une image qui perdrait en qualité reste telle quelle, et deux modèles qui ont la même image ne la gardent qu'une fois.
-- **38 à 42 % de sommets calculés en moins**, image identique : les triangles de chaque modèle sont rangés pour que la carte graphique réutilise ce qu'elle vient de calculer.
+- **Un projet 3D s'ouvre sans figer l'éditeur.** L'interface répond tout de suite ; le moteur 3D, les shaders et les modèles se préparent à côté, et la vue dit où elle en est. Sur le PC fixe, le lac de montagne montre l'interface en 0,04 s au lieu de 34 s, et toute la scène en 18 s au lieu de 34.
+- **Le deuxième lancement ne refait plus le travail du premier.** Niveaux de détail et champs de distance des modèles sont gardés sur le disque, comme les textures, pour un jeu exporté, un projet lancé directement et l'éditeur. Les 487 modèles de Dernier Virage sont prêts en 0,4 s au lieu de 3,9 s sur le PC fixe, en 0,8 s au lieu de 14,3 s dans un conteneur de 4 cœurs.
+- **Jusqu'à trois fois moins de mémoire vidéo pour les modèles.** Les images se compressent toutes seules, sur un fil à part, sans rien régler : de 2 926 à 851 Mo sur la piste d'essais, de 1 205 à 777 Mo au bord du lac, sans changer la vitesse du jeu (RTX 5070 Ti). Une image qui perdrait en qualité reste telle quelle, et deux modèles qui ont la même image ne la gardent qu'une fois.
 - **Un jeu exporté ne relit plus toute son archive à chaque lancement** : il la reconnaît à sa taille, sa date et sa fin.
 - **Un jeu 3D fermé disparaît aussitôt**, au lieu de rester figé à l'écran pendant que le dernier shader se compile.
 - **Le solveur de SimpleEngine va 3 à 10 fois plus vite dans les scènes de casse** quand on le choisit (`PhysicsBudget`, `"solver": "simple"`).
@@ -291,6 +290,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Mémoire vidéo des véhicules découpés :** leurs textures étaient comptées une fois par pièce, ce qui faisait croire la mémoire pleine et décharger d'autres objets.
+- **Ouvrir une course puis fermer l'éditeur sans enregistrer ne lui retire plus sa route.** Quand la route était refaite, l'ancienne était effacée tout de suite, alors que la scène enregistrée la demandait encore.
 - **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
 - **Un tas de gravats finit toujours par se poser.** Un morceau dont une face a plus de quatre coins n'était porté que d'un côté et basculait sans fin ; sur 72 immeubles effondrés, plus aucun morceau ne bouge.
 - **Une pièce arrivée en haut de sa course est bien reconnue en butée** par l'explication d'une machine, même à l'instant où elle n'appuie pas.

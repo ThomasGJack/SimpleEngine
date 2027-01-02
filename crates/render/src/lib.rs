@@ -115,8 +115,8 @@ pub use three::{
     StereoEye, StyleMode, StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind,
     SurfaceLayerMask, SurfacePattern, SurfacePlacement, SwarmBody, SwarmKind, TankLayer,
     TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable,
-    WakeTrail, WaterSurface, WindMap, fold_normal, has_fixed_side, heat_glow, machine_model,
-    order_triangles, skull, sky_radiance_cpu, sun_transmittance,
+    WakeTrail, WaterSurface, WindMap, fold_normal, has_fixed_side, heat_glow, machine_model, skull,
+    sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent,
