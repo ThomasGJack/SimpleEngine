@@ -1872,6 +1872,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sujet | Choix | Raison |
 |---|---|---|
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
+| Lot parti avec le véhicule qu'on conduit | Complété par ce qui est tout près, même si le lot précédent n'est pas remboursé (2 janvier 2027) | Seul, il laissait 5 000 octets de dette : la voiture d'un autre joueur, à 4 m, restait invisible plus de 4 s |
+| Octets libres que personne n'utilise | Ils remboursent le lot précédent | Loin de toute foule, le lot suivant part trois fois plus tôt, sans dépasser le budget |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
 | Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
@@ -4501,6 +4503,20 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Corps posé | S'endort après 0,5 s au sol si son centre de masse est arrêté et si rien de ce qu'il touche ne bouge | Il était remis dans sa pose à chaque tick, ce qui réveillait ses quinze membres et ses voisins. |
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
+
+## Lampes utiles (1er janvier 2027)
+
+Détails et mesures : `docs/lumiere.md`, « Lampes utiles ».
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Lampes vues au bout d'un rayon | Une grille du monde (`lamp_grid`) donne la liste des lampes qui atteignent chaque endroit ; huit y sont tirées, réparties dans la liste | Tirées parmi toutes, neuf points sur dix n'en trouvaient aucune d'utile |
+| Arbre de lampes pour l'image directe | Écarté | Les grappes de Myriade ne laissent déjà que 8 à 9 lampes par pixel, dont 3 ou 4 éclairent vraiment : un arbre coûterait plus que ce qu'il évite. L'ultra en a déjà un pour ses rayons |
+| Case trop chargée | Au-delà de 126 lampes, elle renvoie à toutes | Aucune lampe n'est jamais oubliée, donc la lumière moyenne reste juste |
+| Rayons d'ombre tirés au sort | Le premier vise toujours la lampe la plus forte du pixel, le dernier tire parmi les autres | Deux tirages libres visaient 1,3 lampe différente en moyenne. Le grain des ombres est divisé par six pour le même nombre de rayons |
+| Lampes très faibles | Sans rayon si, ensemble, elles donnent moins de 2 % de la lumière du pixel (`MYRIADE_FAINT`) ; elles gardent alors la part d'ombre de la plus forte | Leur ombre ne se voit pas |
+| Rayons de rebond en haute | Moitié moins au-delà de huit lampes | Chaque rayon trouve sa lampe et lance son ombre : deux coûtaient 5 à 6 % de plus la nuit, un seul coûte 1 à 3 % de moins qu'avant, avec beaucoup moins de taches |
+| Rayons d'ombre en ultra | 2 au lieu de 4 | Avec la règle ci-dessus, deux suffisent |
 
 ## Mémoire des ombres (1er janvier 2027)
 

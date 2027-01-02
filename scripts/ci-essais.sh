@@ -4,7 +4,9 @@
 #   scripts/ci-essais.sh calme    les tests chronométrés : la machine doit être au calme
 #   scripts/ci-essais.sh rejouer  les tests ratés des deux passages, un par un, machine libre
 #   scripts/ci-essais.sh          tout, l'un après l'autre
-# SE_PART=2/4 : seulement la deuxième de quatre parts des tests, pour plusieurs machines à la fois.
+#   scripts/ci-essais.sh compiler seulement compiler ce que les passages lanceront
+# SE_PART=3/10 : seulement la troisième de dix parts, pour plusieurs machines à la fois. Chacune ne
+# compile que ses programmes d'essai (scripts/ci-parts.py).
 # Les arguments suivants vont à cargo-nextest (`--locked`, `-p server`…).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -37,29 +39,49 @@ fi
 # nextest écrit ses rapports dans le `target` du dépôt, même quand CARGO_TARGET_DIR est ailleurs.
 rapports="target/nextest"
 
-# Les parts réunies font exactement la suite entière : nextest donne chaque test à une seule part.
+# Les parts réunies font exactement la suite entière : chaque programme d'essai n'est que dans une.
 SE_PART="${SE_PART:-1/1}"
 if [[ ! "$SE_PART" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
   echo "ERREUR : SE_PART vaut « $SE_PART », il faut une part et leur nombre, comme 2/4." >&2
   exit 2
 fi
 parts="${BASH_REMATCH[2]}"
-# Sans part, l'option n'est pas donnée : une version de nextest plus ancienne convient aussi.
+choix=()
 partage=()
-[ "$parts" -eq 1 ] || partage=(--partition "slice:$SE_PART")
+if [ "$parts" -gt 1 ]; then
+  # Une part sans test chronométré n'est pas une erreur.
+  partage=(--no-tests pass)
+  lignes="$(scripts/ci-parts.py "$SE_PART")"
+  while IFS= read -r ligne; do
+    case "$ligne" in
+      --partition | slice:*) partage+=("$ligne") ;;
+      *) choix+=("$ligne") ;;
+    esac
+  done <<<"$lignes"
+fi
 # Au-delà de 10 tests ratés sur toute la suite, ce n'est plus la charge de la machine.
 rates_max=$(((10 + parts - 1) / parts))
 
+compiler() {
+  echo "==> Compilation des tests"
+  cargo nextest run --workspace --no-run ${choix[@]+"${choix[@]}"} "$@"
+}
+# nextest n'écrit aucun rapport quand il n'a rien à lancer.
+rapport_vide() {
+  [ -s "$1" ] || { mkdir -p "$(dirname "$1")" && echo '<testsuites></testsuites>' >"$1"; }
+}
 charge() {
   # Le dossier target du PC fixe reste d'une CI à l'autre : ne jamais relire un ancien rapport.
   rm -f "$rapports/ci/junit.xml"
   echo "==> Tests, sauf les chronométrés"
-  cargo nextest run --workspace --profile ci -E "not ($filtre)" ${partage[@]+"${partage[@]}"} "$@"
+  cargo nextest run --workspace --profile ci -E "not ($filtre)" ${choix[@]+"${choix[@]}"} ${partage[@]+"${partage[@]}"} "$@"
+  rapport_vide "$rapports/ci/junit.xml"
 }
 calme() {
   rm -f "$rapports/ci-calme/junit.xml"
   echo "==> Tests chronométrés (machine au calme)"
-  cargo nextest run --workspace --profile ci-calme ${partage[@]+"${partage[@]}"} "$@"
+  cargo nextest run --workspace --profile ci-calme ${choix[@]+"${choix[@]}"} ${partage[@]+"${partage[@]}"} "$@"
+  rapport_vide "$rapports/ci-calme/junit.xml"
 }
 
 # Un test raté parce que la machine était chargée ne doit pas coûter une CI entière. Chaque raté est
@@ -98,10 +120,11 @@ rejouer() {
     return 1
   fi
   echo "==> $nombre test(s) raté(s), rejoué(s) un par un"
-  cargo nextest run --workspace --profile default --no-fail-fast --retries 0 -j 1 -E "$liste" "$@"
+  cargo nextest run --workspace --profile default --no-fail-fast --retries 0 -j 1 -E "$liste" ${choix[@]+"${choix[@]}"} "$@"
 }
 
 case "$passage" in
+  compiler) compiler "$@" ;;
   charge) charge "$@" ;;
   calme) calme "$@" ;;
   rejouer) rejouer "$@" ;;
@@ -113,7 +136,7 @@ case "$passage" in
     rejouer "$@"
     ;;
   *)
-    echo "Passage « $passage » inconnu : charge, calme, rejouer ou tout." >&2
+    echo "Passage « $passage » inconnu : compiler, charge, calme, rejouer ou tout." >&2
     exit 2
     ;;
 esac

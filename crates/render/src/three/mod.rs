@@ -51,6 +51,7 @@ mod hlod;
 mod ies;
 mod keyed;
 mod lamp;
+mod lamp_grid;
 mod lamp_lobe;
 mod lamp_lobe_table;
 mod light;
