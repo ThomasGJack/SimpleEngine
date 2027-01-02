@@ -4488,6 +4488,30 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Rémanence : ne recalculer que ce qui a changé (1er janvier 2027)
+
+Le rendu relisait, triait et comparait tous les objets à chaque image, même immobiles. Il garde maintenant ce qu'il en a déduit.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Liste des objets | `InstanceList` remplace `Vec<ModelInstance>` et note chaque place écrite. **Toute écriture passe par elle** ; un lecteur compare seulement les places notées depuis sa dernière lecture (`Unchanged`) | Comparer 200 000 objets coûte autant que les relire. Sans `Unchanged`, le rendu relit tout, comme avant. |
+| Preuve | En debug, chaque image est refaite en entier et comparée (`Steady::verify`) ; `tests/remanence.rs` compare deux rendus au pixel près sur une suite de changements | Un oubli de mise à jour se verrait par un objet figé, rare et difficile à reproduire. |
+| Objets remuants | Un objet qui a bougé depuis moins de 600 images reste hors du carré fusionné de son quartier | Avant, il défaisait le carré à chaque image : tout le quartier était redessiné objet par objet. Conséquence acceptée : au loin, le décor autour d'un objet mobile est la version fusionnée, celle qu'on voit quand rien ne bouge. |
+| Carré réparé | Un objet qui quitte un carré fusionné y est effacé (ses sommets ramenés en un point), un objet qui arrive est dessiné à part ; nouvelle fusion au calme, ou quand un quart du maillage est effacé | Défaire le carré coûtait une cinquantaine d'images lentes quand 500 objets démarraient ensemble. Le contenu est suivi par empreinte : un changement inconnu défait le carré comme avant. `tests/remanence.rs` compare un carré réparé à un carré neuf. |
+| Objet supprimé ou créé | Une suppression laisse une place vide (`ModelInstance::ABSENT`), une création reprend la sienne ; la liste est refaite quand il y a trop de places vides | Décaler la liste obligeait à tout relire. L'ordre de dessin ne change pas. |
+| Images intermédiaires | La copie rendue au tick suivant est rattrapée (`InstanceList::follow`) au lieu d'être recopiée ; seules les entités qui ont changé de place passent par une table (`Origins`) | La copie de 200 000 objets coûtait plus que leur lecture. |
+
+Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages valides, avant la réparation des carrés) :
+
+| Temps par image | Avant | Après |
+|---|---|---|
+| Ville de 200 000 objets, 500 en mouvement | 64,4 ms | 8,9 ms |
+| Même ville, rien ne bouge | 11,0 ms | 7,7 ms |
+| Ville RP, midi | 25,4 ms | 21,5 ms |
+| Course (temps de la carte graphique) | 9,3 ms | inchangé |
+
+Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
+
 ## Boîte noire (phase 228) — 2027-01-01
 
 | Sujet | Décision | Raison |
@@ -4530,9 +4554,19 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
 | Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
 
-## Budget de mémoire vidéo dépassé (2 janvier 2027)
+## Ouverture et mémoire (2 janvier 2027)
 
-Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande : un objet absent est pire qu'un dépassement, que le pilote absorbe.
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lecture directe des gros fichiers (`mmap`) | Écartée | Elle demande du code `unsafe`, interdit ici, et le plus gros modèle des démos fait 24 Mo : la copie évitée ne se verrait pas. Le temps partait dans le calcul, maintenant gardé sur le disque, et dans la relecture de l'archive du jeu, supprimée. |
+| Reconnaître une archive | Taille, date et empreinte du dernier Mo | La fin d'un zip porte la somme de contrôle de chaque fichier : un contenu changé se voit même à taille et date égales. Au moindre écart, l'archive est relue en entier. |
+| Compression des images | D'office, en arrière-plan, gardée si elle est fidèle (38 dB au moins) | Aucun réglage pour un débutant. La première partie s'ouvre avec les images d'origine et s'allège pendant qu'on joue. |
+| Ordre des triangles | Essayé, puis retiré | 38 à 42 % de sommets calculés en moins, mais aucun gain net sur la RTX 5070 Ti : de 1,3 % plus lent à 0,4 % plus rapide selon la scène. |
+| Route refaite à l'ouverture d'une course | L'ancienne reste sur le disque tant qu'une scène ou un objet prêt à poser la demande | L'effacer avant l'enregistrement laissait le jeu sans route si la personne fermait sans enregistrer. |
+| Captures et tests | Attendent tout, sans compression | Une même scène donne la même image d'une machine à l'autre. |
+| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti). Un jeu le faisait déjà derrière son écran d'attente. |
+| Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
+| Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |
 
 ## Montrer ce que le moteur dessine (1er janvier 2027)
 

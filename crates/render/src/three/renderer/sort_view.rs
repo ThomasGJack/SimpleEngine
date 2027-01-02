@@ -25,7 +25,7 @@ pub enum Fate {
 /// Bilan du tri pour une caméra.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SortReport {
-    /// Un sort par instance, dans l'ordre donné.
+    /// Un sort par instance, dans l'ordre donné ; une place vide est dite dessinée, sans compter.
     pub fates: Vec<Fate>,
     /// Objets dessinés.
     pub drawn: u32,
@@ -98,6 +98,8 @@ impl Renderer3d {
         grid.build(&spheres);
         let mut list = Vec::new();
         grid.query(&spheres, &frustum, test, culling.enabled, &mut list);
+        // Une place vide (objet disparu) n'est pas un objet.
+        list.retain(|&k| !order[k as usize].is_absent());
         // Ce que la grille écarte est hors du champ, sinon trop petit.
         let mut fates: Vec<Fate> = par_map(order.len(), |k| {
             let s = spheres[k];
@@ -152,6 +154,9 @@ impl Renderer3d {
             ..SortReport::default()
         };
         for (k, &fate) in fates.iter().enumerate() {
+            if order[k].is_absent() {
+                continue;
+            }
             report.fates[sorted[k] as usize] = fate;
             report.triangles += costs[k];
             match fate {

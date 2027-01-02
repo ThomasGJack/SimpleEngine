@@ -120,6 +120,42 @@ fn new_pak_version_replaces_old_cache() {
 }
 
 #[test]
+fn a_known_pak_is_not_read_again() {
+    let root = temp("reconnue");
+    let project = make_project(&root, false);
+    let runtime = root.join("client");
+    std::fs::write(&runtime, b"x").unwrap();
+    let out = root.join("dist");
+    let cache = root.join("cache");
+    build(&options(project.clone(), out.clone(), runtime.clone())).unwrap();
+    let pak = out.join("game/data.sepak");
+    let first = mount_pak(&pak, &cache).unwrap();
+    let note = cache.join("archive.txt");
+    let known = std::fs::read_to_string(&note).unwrap();
+    assert!(known.ends_with(&first.hash));
+    let again = mount_pak(&pak, &cache).unwrap();
+    assert!(again.reused && again.hash == first.hash);
+    // Une note qui ment sur le nom du dossier ne mène nulle part : l'archive est relue.
+    for bad in ["../..", "0123456789abcdef", ""] {
+        std::fs::write(&note, known.replace(&first.hash, bad)).unwrap();
+        assert_eq!(mount_pak(&pak, &cache).unwrap().hash, first.hash);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), known);
+    }
+    // Même date et même taille, un fichier changé : la fin du zip porte sa somme de contrôle.
+    let date = std::fs::metadata(&pak).unwrap().modified().unwrap();
+    let text = std::fs::read_to_string(root.join("assets/scripts/a.luau")).unwrap();
+    let other: String = text.chars().rev().collect();
+    assert_ne!(text, other);
+    std::fs::write(root.join("assets/scripts/a.luau"), other).unwrap();
+    build(&options(project, out.clone(), runtime)).unwrap();
+    let file = std::fs::File::options().write(true).open(&pak).unwrap();
+    file.set_modified(date).unwrap();
+    drop(file);
+    assert_ne!(mount_pak(&pak, &cache).unwrap().hash, first.hash);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn errors_explain_what_exists() {
     let root = temp("errors");
     let project = make_project(&root, false);

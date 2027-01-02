@@ -52,6 +52,35 @@ pub(crate) struct Floors {
 }
 
 impl Floors {
+    /// Contenu à garder sur le disque (voir [`Self::from_parts`]).
+    pub(crate) fn parts(&self) -> ([f32; 6], &[u32], Vec<[f32; 2]>) {
+        let [ox, oz] = self.origin;
+        let [sx, sz] = self.step;
+        // Moins de 2^24 nœuds par côté : exacts en flottants.
+        let [cx, cz] = self.cells.map(|c| c as f32);
+        let faces = self
+            .faces
+            .iter()
+            .map(|(y, up)| [*y, f32::from(u8::from(*up))]);
+        ([ox, oz, sx, sz, cx, cz], &self.starts, faces.collect())
+    }
+
+    /// Relevé relu ; `None` si ses listes ne vont pas ensemble.
+    pub(crate) fn from_parts(
+        [ox, oz, sx, sz, cx, cz]: [f32; 6],
+        starts: Vec<u32>,
+        faces: Vec<[f32; 2]>,
+    ) -> Option<Self> {
+        let fits = starts.is_sorted() && starts.last().map_or(0, |s| *s as usize) == faces.len();
+        fits.then(|| Self {
+            origin: [ox, oz],
+            step: [sx, sz],
+            cells: [cx as usize, cz as usize],
+            starts,
+            faces: faces.into_iter().map(|[y, up]| (y, up > 0.5)).collect(),
+        })
+    }
+
     /// Relève les surfaces de `model` ; `None` s'il est animé ou sans étendue.
     pub(crate) fn new(model: &ModelData) -> Option<Self> {
         if model.is_skinned() {

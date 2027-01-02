@@ -8,6 +8,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use glam::{DVec3, Vec3};
 use se_core::interpolated_transform3d;
+use se_ecs::archetype::ArchetypeId;
 use se_ecs::change_detection::DetectChangesMut;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
@@ -17,8 +18,8 @@ use se_ecs::{
 };
 use se_render::{
     AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, GpuContext,
-    GrassPatch, ImageData, ModelData, ModelId, ModelInstance, OffscreenRenderer, PointLight,
-    PostSettings, Quality, ReflectionProbe, RenderError, Renderer3d, ScatterInstance,
+    GrassPatch, ImageData, InstanceList, ModelData, ModelId, ModelInstance, OffscreenRenderer,
+    PointLight, PostSettings, Quality, ReflectionProbe, RenderError, Renderer3d, ScatterInstance,
     ScatterSettings, Sky, WaterSurface, WindowRenderer,
 };
 use se_render2d::{Facing, billboard_matrix};
@@ -765,6 +766,19 @@ impl SceneModels {
         models
     }
 
+    /// (arrivés, demandés) tant que des modèles ou des foules de la scène sont lus à côté ;
+    /// `None` : tout ce qui est demandé est montré.
+    #[must_use]
+    pub fn coming(&self) -> Option<(usize, usize)> {
+        let waiting = self.arrivals.as_ref().map_or(0, |a| a.waiting());
+        (waiting > 0 || self.crowd.loading()).then(|| self.models_count())
+    }
+
+    /// Modèles lus à côté du jeu ([`Self::beside_game`]).
+    pub(crate) fn is_beside(&self) -> bool {
+        self.arrivals.is_some()
+    }
+
     /// `true` si le modèle `path` est en route : son objet n'est pas encore montré.
     fn arriving(&mut self, path: &str) -> bool {
         if self.by_path.contains_key(path) || self.missing.contains(path) {
@@ -811,10 +825,10 @@ impl SceneModels {
 
     /// Envoie au GPU des modèles préparés à côté du jeu, pendant `time` environ ; `hurry` : voir
     /// [`Self::look_ahead`].
-    fn receive(
+    pub(crate) fn receive(
         &mut self,
         world: &mut World,
-        renderer: &mut WindowRenderer,
+        mut send: impl FnMut(&ModelData, se_render::ModelPrep) -> Result<ModelId>,
         time: std::time::Duration,
         hurry: bool,
     ) -> Result<()> {
@@ -827,13 +841,19 @@ impl SceneModels {
         while let Some(arrival) = arrivals.next() {
             received = true;
             if let Some((model, prep)) = arrival.model {
-                let (gpu, three) = renderer.gpu_and_renderer_3d()?;
                 // En échec, le chargement ordinaire réessaiera et dira pourquoi.
-                if let Ok(id) = three.load_prepared_model(gpu, &model, prep) {
-                    self.dates.loaded(&arrival.name, &arrival.file);
+                if let Ok(id) = send(&model, prep) {
                     self.trees.loaded(&arrival.name, &arrival.file, id);
-                    self.by_path.insert(arrival.name, id);
+                    if self.by_path.insert(arrival.name.clone(), id).is_some() {
+                        // Fichier refait : sa date est celle du moment où on l'a remarqué.
+                        self.ground.forget(&arrival.name);
+                    } else {
+                        self.dates.loaded(&arrival.name, &arrival.file);
+                    }
                 }
+            } else {
+                // Un fichier refait mais illisible : l'ancien modèle laisse voir l'erreur.
+                self.by_path.remove(&arrival.name);
             }
             if start.elapsed() >= time {
                 break;
@@ -1142,6 +1162,11 @@ impl SceneModels {
             .give_back(scene.revision, scene.instances, scene.entities);
     }
 
+    /// La liste de modèles n'aura plus de places vides.
+    pub(crate) fn refuse_holes(&mut self) {
+        self.kept.whole = true;
+    }
+
     /// Change chaque fois qu'un `Model3d` de la scène change ou bouge.
     #[must_use]
     pub fn model_revision(&self) -> u64 {
@@ -1168,6 +1193,13 @@ impl SceneModels {
     /// prochain dessin. `every` : tous les fichiers (capture) ; sinon quelques-uns par image.
     pub(crate) fn notice_new_files(&mut self, every: bool) {
         for path in self.dates.changed(&self.asset_root, every) {
+            if let Some(arrivals) = &mut self.arrivals {
+                // L'ancien modèle reste montré jusqu'à l'arrivée du nouveau.
+                arrivals.forget_failed();
+                let file = || se_core::asset_path(&self.asset_root, &path);
+                arrivals.expect(&path, file);
+                continue;
+            }
             self.by_path.remove(&path);
             self.ground.forget(&path);
             self.kept.forget();
@@ -1260,7 +1292,7 @@ pub struct Scene3d {
     /// Soleil (celui par défaut si la scène n'a pas de `DirectionalLight`).
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
-    pub instances: Vec<ModelInstance>,
+    pub instances: InstanceList,
     /// Réglages de rendu de la scène (premier composant `RenderSettings` trouvé).
     pub settings: Option<RenderSettings>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
@@ -1345,6 +1377,8 @@ pub struct Scene3d {
     pub alpha: f32,
     /// Révision de la liste des modèles (voir [`crate::model_cache`]).
     pub(crate) revision: u64,
+    /// Des modèles de la liste gardée viennent d'apparaître ou de changer.
+    pub(crate) edited: bool,
 }
 
 /// Phase 124 : ensemble d'entités, un bit par indice : tester 200 000 objets par image doit
@@ -1880,9 +1914,9 @@ impl Scene3d {
     /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`. Sans sprite 2.5D, la
     /// liste n'est pas recopiée.
     #[must_use]
-    pub fn all_instances(&self, eye: Vec3) -> std::borrow::Cow<'_, [ModelInstance]> {
+    pub fn all_instances(&self, eye: Vec3) -> std::borrow::Cow<'_, InstanceList> {
         if self.billboards.is_empty() {
-            return self.instances.as_slice().into();
+            return std::borrow::Cow::Borrowed(&self.instances);
         }
         let mut out = self.instances.clone();
         out.extend(self.billboards.iter().map(|b| ModelInstance {
@@ -1896,7 +1930,7 @@ impl Scene3d {
             flesh: None,
             living: None,
         }));
-        out.into()
+        std::borrow::Cow::Owned(out)
     }
 }
 
@@ -1993,7 +2027,7 @@ impl Scene3d {
     pub(crate) fn view_instances(
         &self,
         views: &[(se_render::ViewRect, Camera3d)],
-    ) -> Vec<std::borrow::Cow<'_, [ModelInstance]>> {
+    ) -> Vec<std::borrow::Cow<'_, InstanceList>> {
         let shared = self.billboards.is_empty();
         views
             .iter()
@@ -2014,7 +2048,7 @@ impl Scene3d {
     pub(crate) fn frames<'a>(
         &'a self,
         views: &[(se_render::ViewRect, Camera3d)],
-        instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
+        instances: &'a [std::borrow::Cow<'a, InstanceList>],
         (agents, movers): (&'a [se_render::CrowdAgent], &'a [se_render::Mover]),
         panels: &'a [Vec<se_render::Panel3d>],
         settings: &FrameSettings,
@@ -2055,6 +2089,7 @@ impl Scene3d {
                         style: self.style,
                         upscaling: settings.upscaling,
                         origin: self.origin,
+                        unchanged: Some((&**instances).into()),
                         panels: panels.get(i).map_or(&[], Vec::as_slice),
                         ..se_render::Frame3d::new(*camera, instances)
                     }
@@ -2177,7 +2212,7 @@ where
         photo: None,
         views: Vec::new(),
         light: DirectionalLight::default(),
-        instances: Vec::new(),
+        instances: InstanceList::default(),
         settings: None,
         billboards: Vec::new(),
         animations: Vec::new(),
@@ -2220,6 +2255,7 @@ where
         instant: 0.0,
         alpha,
         revision: 0,
+        edited: false,
     };
     let step = world
         .get_resource::<se_core::FixedStep>()
@@ -2282,9 +2318,18 @@ where
         }
     }
     let mut moving = Vec::new();
-    (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
+    // Modèles relus seuls, le reste de la liste resservant.
+    let mut again = Vec::new();
+    (scene.instances, scene.entities) = match lent {
+        Some(lent) => {
+            again = lent.again;
+            (lent.instances, lent.entities)
+        }
+        None => models.kept.buffers(),
+    };
+    scene.edited = !again.is_empty();
     let mut order: Vec<((bool, u64, u32), u32)> = Vec::new();
-    let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
+    let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32, ArchetypeId)> = Vec::new();
     let mut extras: Vec<ModelExtras> = Vec::new();
     {
         type Row = (
@@ -2302,15 +2347,18 @@ where
             )>,
             Option<&'static se_ecs::CrowdLook>,
             Option<&'static crate::wear_view::WornLook>,
+            &'static se_ecs::archetype::Archetype,
         );
         let mut still = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
+        let mut single = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
         let mut animated = world.query_filtered::<Row, se_ecs::query::With<Animator>>();
         // Les modèles animés sont relus à chaque image, après la liste gardée des autres.
         let listed = collected.then(|| still.iter(world));
         let count = listed.as_ref().map_or(0, ExactSizeIterator::len);
         order.reserve(count);
         rows.reserve(count);
-        let listed = listed.into_iter().flatten();
+        let single = single.iter_many(world, &again).flatten();
+        let listed = listed.into_iter().flatten().chain(single);
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
@@ -2326,6 +2374,7 @@ where
             heat,
             look,
             worn,
+            archetype,
         ) in listed.chain(animated.iter(world))
         {
             if hidden == Some(entity) {
@@ -2400,7 +2449,7 @@ where
                 ),
                 rows.len() as u32,
             ));
-            rows.push((entity, id, transform, model.tint, extra));
+            rows.push((entity, id, transform, model.tint, extra, archetype.id()));
         }
     }
     let repaired: Vec<String> = (models.missing.names())
@@ -2418,6 +2467,14 @@ where
     order.sort_unstable_by_key(|o| o.0);
     let extra_time = alpha.clamp(0.0, 1.0) * step;
     let still = order.partition_point(|o| !o.0.0);
+    let ranks = order[..still]
+        .iter()
+        .map(|((_, order, index), _)| (*order, *index));
+    let ranks: Vec<crate::model_cache::Rank> = ranks.collect();
+    let archetypes: Vec<ArchetypeId> = (order[..still].iter())
+        .map(|(_, row)| rows[*row as usize].5)
+        .collect();
+    let mut lasting = !posed_alone;
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
     // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
@@ -2436,8 +2493,8 @@ where
         (models.watched_from.map(|p| p.as_dvec3() + origin)).or_else(|| scene_eye(world, alpha));
     se_anim::beast::step_beasts(world, &posed, watcher, scene.instant);
     let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
-    for (_, row) in order {
-        let (entity, id, transform, tint, extra) = rows[row as usize];
+    for (k, (_, row)) in order.into_iter().enumerate() {
+        let (entity, id, transform, tint, extra, archetype) = rows[row as usize];
         let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
         let mut matrix = transform.matrix();
         if extra.as_ref().is_some_and(|e| e.animator.is_some())
@@ -2464,36 +2521,45 @@ where
             Some((m, shader)) => (Some(m), shader),
             None => (None, None),
         };
-        if let Some(path) = shader {
-            scene.shader_requests.push((scene.instances.len(), path));
-        }
-        scene.instances.push(ModelInstance {
-            model: id,
-            transform: matrix,
+        let instance = ModelInstance {
             tint,
-            pose: None,
             joints,
             material,
-            morph_weights: None,
-            flesh: None,
-            living: None,
-        });
-        scene.entities.push(entity);
+            ..ModelInstance::new(id, matrix)
+        };
+        let place = if !collected && k < still {
+            let list = (&mut scene.instances, &mut scene.entities);
+            (models.kept).put(list, (ranks[k], entity, archetype), instance)
+        } else {
+            scene.instances.push(instance);
+            scene.entities.push(entity);
+            scene.instances.len() - 1
+        };
+        if let Some(path) = shader {
+            // Un shader change l'image sans changer de composant.
+            lasting &= k >= still;
+            scene.shader_requests.push((place, path));
+        }
         // Sans palette CPU, le GPU échantillonne l'`Animator`.
         if joints.is_none()
             && let Some((clip, time, speed, looping)) = extra.and_then(|e| e.animator)
         {
             // Temps interpolé entre deux ticks, comme les positions.
             let time = time + extra_time * speed;
-            scene
-                .animations
-                .push((scene.instances.len() - 1, clip, time, looping));
+            scene.animations.push((place, clip, time, looping));
         }
     }
     if collected {
-        // Un shader change l'image sans changer de composant.
-        let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
-        models.kept.remember(still, moving, reusable);
+        scene.instances.settle(still);
+        models
+            .kept
+            .remember((still, ranks, archetypes), moving, lasting);
+        models.trees.refresh();
+    } else if scene.edited {
+        models.kept.follow_moving(moving);
+        if !lasting {
+            models.kept.expire();
+        }
         models.trees.refresh();
     }
     scene.revision = models.kept.revision();
@@ -3286,7 +3352,7 @@ pub struct WindowFrame {
     views: Vec<(se_render::ViewRect, Camera3d)>,
     /// Une liste par vue, que les images intermédiaires déplacent ; une seule, prise à la
     /// scène, quand les vues partagent leurs objets.
-    instances: Vec<Vec<ModelInstance>>,
+    instances: Vec<InstanceList>,
     /// Écrans posés dans la scène, une liste par vue (phase 144).
     panels: Vec<Vec<se_render::Panel3d>>,
     settings: FrameSettings,
@@ -3299,17 +3365,42 @@ pub struct WindowFrame {
 type PanelMove = ((usize, usize), [se_render::Panel3d; 2]);
 
 impl WindowFrame {
+    /// Image d'une seule vue.
+    pub(crate) fn of(
+        scene: Scene3d,
+        (agents, movers): (Vec<se_render::CrowdAgent>, Vec<se_render::Mover>),
+        camera: Camera3d,
+        panels: Vec<Vec<se_render::Panel3d>>,
+        settings: FrameSettings,
+    ) -> Self {
+        let views = vec![(se_render::ViewRect::FULL, camera)];
+        let instances = (scene.view_instances(&views).into_iter())
+            .map(std::borrow::Cow::into_owned)
+            .collect();
+        Self {
+            scene,
+            agents,
+            movers,
+            views,
+            instances,
+            panels,
+            settings,
+            blend: None,
+            panel_moves: Vec::new(),
+        }
+    }
+
     /// Nombre d'objets et de personnages.
     #[must_use]
     pub fn object_count(&self) -> usize {
-        self.instances.first().map_or(0, Vec::len) + self.agents.len()
+        self.instances.first().map_or(0, |list| list.len()) + self.agents.len()
     }
 
     /// Objets de la scène, sans les sprites tournés vers la caméra.
-    fn objects(&self) -> &[ModelInstance] {
+    fn objects(&self) -> (&InstanceList, usize) {
         match self.instances.first() {
-            Some(list) if self.scene.billboards.is_empty() => self.scene.flesh.own(list),
-            _ => &self.scene.instances,
+            Some(list) if self.scene.billboards.is_empty() => (list, self.scene.flesh.own(list)),
+            _ => (&self.scene.instances, self.scene.instances.len()),
         }
     }
 
@@ -3334,12 +3425,17 @@ impl WindowFrame {
         if !models.kept.wants(self.scene.revision) {
             return;
         }
-        let mut list = self.objects().to_vec();
-        if self.scene.billboards.is_empty()
-            && let Some(blend) = &self.blend
-        {
-            blend.put_back(&mut list);
-        }
+        let list = match self.instances.first() {
+            Some(list) if self.scene.billboards.is_empty() => {
+                let mut list = models.kept.copy_of(list);
+                list.truncate(self.scene.flesh.own(&list));
+                if let Some(blend) = &self.blend {
+                    blend.put_back(&mut list);
+                }
+                list
+            }
+            _ => models.kept.copy_of(&self.scene.instances),
+        };
         models
             .kept
             .give_back(self.scene.revision, list, self.scene.entities.clone());
@@ -3350,7 +3446,7 @@ impl WindowFrame {
         let instances: Vec<_> = self
             .instances
             .iter()
-            .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
+            .map(std::borrow::Cow::Borrowed)
             .collect();
         draw(&self.scene.frames(
             &self.views,
@@ -3497,7 +3593,7 @@ impl WindowFrame {
 
     /// Avance la chair jusqu'à l'image qui va être dessinée.
     fn move_flesh(&mut self, dt: f32) {
-        let mut lists: Vec<&mut Vec<ModelInstance>> = self.instances.iter_mut().collect();
+        let mut lists: Vec<&mut InstanceList> = self.instances.iter_mut().collect();
         let scene = &mut self.scene;
         let places = crate::flesh_view::Places::Between;
         scene
@@ -3567,7 +3663,11 @@ pub fn extract_window(
     sync_fields(world, models, renderer)?;
     sync_plants(world, models, renderer, Some(dt))?;
     if models.arrivals.is_some() {
-        models.receive(world, renderer, ARRIVAL_TIME, false)?;
+        let send = |model: &ModelData, prep| {
+            let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+            Ok(three.load_prepared_model(gpu, model, prep)?)
+        };
+        models.receive(world, send, ARRIVAL_TIME, false)?;
     } else {
         models.preload(world, |model| renderer.load_model(model));
     }
@@ -4067,7 +4167,15 @@ fn offscreen_frame<T>(
     sync_fields(&mut engine.world, models, renderer)?;
     sync_plants(&mut engine.world, models, renderer, None)?;
     models.notice_new_files(true);
-    models.preload(&mut engine.world, |model| renderer.load_model(model));
+    if models.is_beside() {
+        let send = |model: &ModelData, prep| {
+            let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+            Ok(three.load_prepared_model(gpu, model, prep)?)
+        };
+        models.receive(&mut engine.world, send, ARRIVAL_TIME, true)?;
+    } else {
+        models.preload(&mut engine.world, |model| renderer.load_model(model));
+    }
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         sync_maille(&mut engine.world, models, gpu, three)?;

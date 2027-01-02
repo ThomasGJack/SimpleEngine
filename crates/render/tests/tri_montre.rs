@@ -43,6 +43,9 @@ fn the_report_says_what_the_image_draws() {
         put(0.5, Vec3::new(x, 1.0, 4.0), Fate::Drawn);
         put(0.002, Vec3::new(x, 2.0, 4.0), Fate::Small);
     }
+    // Un objet disparu laisse une place vide, qui ne compte pas.
+    instances.push(ModelInstance::ABSENT);
+    expected.push(Fate::Drawn);
     let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 12.0), Vec3::new(0.0, 2.0, 0.0));
     let mut post = PostSettings::preset(Quality::Low);
     post.culling.min_screen_px = 1.0;
