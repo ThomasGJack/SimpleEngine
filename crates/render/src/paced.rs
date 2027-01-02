@@ -39,10 +39,26 @@ struct State {
     copied: u64,
     shown: u64,
     stop: bool,
+    /// Fin au plus tôt de la première moitié de l'image suivante, sur la carte graphique.
+    half: Option<Half>,
     /// La surface n'accepte plus d'images : à régler de nouveau.
     broken: bool,
     counts: CreatedFrames,
     at: VecDeque<Instant>,
+}
+
+/// Première moitié de l'image suivante, envoyée à la carte graphique.
+#[derive(Debug, Clone, Copy)]
+struct Half {
+    sent: Instant,
+    work: Duration,
+}
+
+/// Moment de montrer la vraie image : `due`, ou avant si la carte graphique allait manquer de
+/// travail, car la seconde moitié n'est envoyée qu'ensuite. Une carte déjà au maximum ne perd ainsi
+/// aucune vraie image. `done` : fin de l'image précédente.
+fn moment(due: Instant, done: Instant, half: Option<Half>) -> Instant {
+    half.map_or(due, |h| due.min(h.sent.max(done) + h.work.mul_f32(0.85)))
 }
 
 struct Shared {
@@ -108,6 +124,15 @@ impl Presenter {
         while state.copied < state.asked {
             state = self.shared.wait(state);
         }
+    }
+
+    /// La première moitié de l'image suivante est partie : la carte y passera `ms` millisecondes.
+    pub fn half_sent(&self, ms: f32) {
+        let half = Half {
+            sent: Instant::now(),
+            work: Duration::try_from_secs_f32(ms / 1000.0).unwrap_or_default(),
+        };
+        self.shared.update(|s| s.half = Some(half));
     }
 
     /// Attend que la dernière paire soit montrée.
@@ -197,15 +222,27 @@ impl Period {
     }
 }
 
-fn wait_until(due: Instant) {
+/// Attend le [`moment`], qui peut avancer quand l'image suivante part.
+fn wait_moment(shared: &Shared, due: Instant, done: Instant) {
     const SPIN: Duration = Duration::from_micros(1500);
-    let now = Instant::now();
-    if due > now + SPIN {
-        std::thread::sleep(due - now - SPIN);
-    }
-    while Instant::now() < due {
-        std::hint::spin_loop();
-        std::thread::yield_now();
+    let mut state = shared.lock();
+    loop {
+        let (at, now) = (moment(due, done, state.half), Instant::now());
+        if now >= at {
+            return;
+        }
+        if at > now + SPIN {
+            state = shared
+                .moved
+                .wait_timeout(state, at - now - SPIN)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        } else {
+            drop(state);
+            std::hint::spin_loop();
+            std::thread::yield_now();
+            state = shared.lock();
+        }
     }
 }
 
@@ -229,6 +266,7 @@ fn run(shared: &Shared, device: &wgpu::Device, queue: &wgpu::Queue) {
         shared.update(|s| {
             s.copied = s.copied.max(s.shown + 1);
             s.shown += 1;
+            s.half = None;
             s.broken |= shown.is_none();
         });
     }
@@ -298,10 +336,8 @@ fn show(
     let done = Instant::now();
     let half = period.half(done);
     if waited.is_ok() && first.is_some() {
-        // Un peu avant la moitié : si la carte travaille déjà à l'image suivante, c'est elle qui
-        // donne le moment, et la seconde moitié doit arriver avant qu'elle manque de travail.
-        held = half * 9 / 10;
-        wait_until(done + held);
+        wait_moment(shared, done + half * 9 / 10, done);
+        held = done.elapsed();
     }
     present(frame, false, held);
     Some(())
@@ -310,6 +346,23 @@ fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_card_never_waits_for_its_second_half() {
+        let ms = Duration::from_millis;
+        let done = Instant::now() + ms(100);
+        let due = done + ms(20);
+        // Rien d'envoyé : on montre à l'heure.
+        assert_eq!(moment(due, done, None), due);
+        // Carte au maximum : la première moitié (10 ms) a commencé dès la fin de l'image.
+        let half = |sent, work| Some(Half { sent, work });
+        let at = moment(due, done, half(done - ms(5), ms(10)));
+        assert!(at < done + ms(10) && at > done + ms(8));
+        // Temps inconnu : tout de suite.
+        assert_eq!(moment(due, done, half(done - ms(5), ms(0))), done);
+        // Carte au repos : l'heure prévue passe avant.
+        assert_eq!(moment(due, done, half(done + ms(18), ms(10))), due);
+    }
 
     #[test]
     fn the_real_image_waits_half_a_period_and_forgets_stalls() {

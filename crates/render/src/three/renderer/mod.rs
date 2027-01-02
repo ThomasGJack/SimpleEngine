@@ -150,7 +150,7 @@ pub const SHADOW_MAP_SIZE: u32 = 2048;
 fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
     let idle: f32 = passes
         .iter()
-        .filter(|p| p.name == EARLY_WAIT_PASS)
+        .filter(|p| p.name == EARLY_WAIT_PASS || p.name == HALF_WAIT_PASS)
         .map(|p| p.ms)
         .sum();
     (total - idle).max(0.0)
@@ -158,6 +158,7 @@ fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
 
 /// Nom de la marque qui suit le lot soumis en avance (attente du CPU).
 const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
+use super::profile::HALF_WAIT_PASS;
 
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
 /// et post-traitement (phase 19).
@@ -399,6 +400,8 @@ pub struct Renderer3d {
     first_half: Option<wgpu::CommandBuffer>,
     /// Couper en deux l'image qui s'enregistre.
     halving: bool,
+    /// Travail de cette première moitié (ms), d'après la dernière image mesurée ; 0 : inconnu.
+    first_half_ms: f32,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -475,9 +478,10 @@ impl Renderer3d {
     /// Première moitié de l'image que [`Self::draw`] vient d'enregistrer, demandée par
     /// [`Self::cut_in_half`] : à envoyer à la carte graphique avant le reste ([`Self::submit`]). Une image
     /// présentée entre les deux s'affiche au milieu du travail, même si la carte ne s'arrête jamais.
-    pub fn take_first_half(&mut self) -> Option<wgpu::CommandBuffer> {
+    /// Rend aussi le temps que la carte devrait y passer (ms, 0 si inconnu).
+    pub fn take_first_half(&mut self) -> Option<(wgpu::CommandBuffer, f32)> {
         self.halving = false;
-        self.first_half.take()
+        self.first_half.take().map(|h| (h, self.first_half_ms))
     }
 
     /// Dessine dans `target` l'image du milieu entre les deux dernières vraies. `false` si elles ne
@@ -907,7 +911,7 @@ impl Renderer3d {
     /// qui peut coûter plus que l'enregistrement lui-même.
     pub fn submit(&mut self, gpu: &GpuContext, encoder: wgpu::CommandEncoder) {
         let start = crate::clock::Instant::now();
-        let first = self.take_first_half();
+        let first = self.take_first_half().map(|(half, _)| half);
         gpu.queue
             .submit(first.into_iter().chain(std::iter::once(encoder.finish())));
         let ms = start.elapsed().as_secs_f32() * 1000.0;
@@ -945,6 +949,9 @@ impl Renderer3d {
                     label: Some("se_render.second_half"),
                 });
             self.first_half = Some(std::mem::replace(encoder, next).finish());
+            self.first_half_ms = self.timer.until(label);
+            // Ce que la carte attend entre les deux n'est pas du travail.
+            self.timer.mark(encoder, HALF_WAIT_PASS);
         }
     }
 

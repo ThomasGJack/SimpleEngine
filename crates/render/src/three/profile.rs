@@ -241,12 +241,15 @@ impl CpuTimer {
     }
 }
 
+/// Temps entre les deux moitiés d'une image coupée pour montrer la précédente.
+pub(crate) const HALF_WAIT_PASS: &str = "attente entre les deux moitiés";
+
 /// Passe dont la fin coupe l'image au plus près de la moitié.
 fn half_pass(passes: &[PassTime]) -> Option<&str> {
-    let half = passes.iter().map(|p| p.ms).sum::<f32>() / 2.0;
+    let work = || passes.iter().filter(|p| !p.name.starts_with("attente"));
+    let half = work().map(|p| p.ms).sum::<f32>() / 2.0;
     let mut done = 0.0;
-    passes
-        .iter()
+    work()
         .map(|p| {
             done += p.ms;
             ((done - half).abs(), p.name.as_str())
@@ -483,6 +486,14 @@ impl GpuTimer {
             return label.starts_with("scène");
         }
         half_pass(&self.last) == Some(label)
+    }
+
+    /// Travail jusqu'à la fin de la passe `label`, à la dernière image mesurée (ms).
+    pub fn until(&self, label: &str) -> f32 {
+        let end = self.last.iter().position(|p| p.name == label);
+        let passes = &self.last[..end.map_or(0, |i| i + 1)];
+        let work = passes.iter().filter(|p| !p.name.starts_with("attente"));
+        work.map(|p| p.ms).sum()
     }
 
     /// Fin d'une image : copie les horodatages vers le tampon de relecture.

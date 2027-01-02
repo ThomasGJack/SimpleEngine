@@ -872,8 +872,9 @@ impl WindowRenderer {
         creation.presenter.wait_copied();
         // Les cartes graphiques affichent dans l'ordre du travail reçu : la vraie image d'avant part
         // entre les deux moitiés de celle-ci, sans que la carte attende.
-        if let Some(half) = three.take_first_half() {
+        if let Some((half, ms)) = three.take_first_half() {
             self.gpu.queue.submit([half]);
+            creation.presenter.half_sent(ms);
         }
         let asked = crate::clock::Instant::now();
         creation.presenter.wait_shown();
