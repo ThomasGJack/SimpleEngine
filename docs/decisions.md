@@ -4483,3 +4483,25 @@ Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombr
 | Rayons épargnés (essais, 240 x 135) | 52 à 71 % des pixels au soleil, 68 à 76 % pour les lampes ; davantage en grand, où les bords pèsent moins. Le gain en millisecondes reste à mesurer sur PC-THOMAS |
 
 `Renderer3d::spared_shadow_rays` donne la part des pixels épargnés ; `{"ray_tracing":{"shadow_memory":false}}` relance tous les rayons pour comparer.
+
+## Feuillages cachés écartés avant l'éclairage (2 janvier 2027)
+
+La profondeur des objets opaques est déjà dessinée en premier (`Culling::depth_first`) pour n'éclairer que ce qui se voit. Mais un shader qui découpe ses pixels (`discard` : feuillage, grillage) et écrit la profondeur oblige la carte à l'exécuter avant de savoir si le pixel est caché : la forêt derrière un mur était éclairée en entier.
+
+| Sujet | Décision |
+|---|---|
+| Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
+| Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
+| Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
+| Image | Identique au bit près sur PC-THOMAS (six images 1080p du parking, en « bas » et « moyen »), et dans `crates/render/tests/profondeur.rs` |
+
+Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des ombres coupée en « haut » :
+
+| Scène | Bas | Moyen | Haut |
+|---|---|---|---|
+| Parking de Dernier Virage | 6,74 puis 4,24 ms (-37 %, un seul passage valide) | 12,28 puis 8,33 ms (-32 %) | 30,18 puis 19,19 ms (-36 %) |
+| Course de Dernier Virage | 1,32 puis 1,16 ms (-13 %) | 4,03 puis 3,65 ms (-9 %) | non mesuré : mémoire de la carte ralentie |
+| Lac de montagne | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
+
+Le lac y gagne peu : plus de la moitié de son image est prise par les nuages. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).

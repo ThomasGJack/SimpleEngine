@@ -229,6 +229,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Des ombres par rayons bien moins chères, à l'œil identiques.** En haute qualité, chaque pixel garde d'une image à l'autre les ombres de ce qui ne bouge pas ; les rayons ne repartent qu'au bord des ombres, sur ce qui vient d'apparaître et vers ce qui bouge. Actif d'office avec Vulkan (`shadow_memory` dans `ray_tracing`).
+- **Une forêt cachée derrière un mur ne coûte plus rien à éclairer.** La carte graphique écarte maintenant les feuilles et les grillages cachés avant de calculer leur lumière, dans toutes les qualités et sur toutes les cartes. Au parking de Dernier Virage, sur une RTX 5070 Ti en 1080p, une image demande 32 à 37 % de temps en moins ; l'image est la même au pixel près. Rien à régler.
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
 - **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
