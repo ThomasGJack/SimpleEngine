@@ -87,6 +87,40 @@ fn depth_first_gives_the_same_image() {
     }
 }
 
+/// Un objet effacé par l'alpha de sa teinte montre ce qui est derrière lui, pas le fond de l'image.
+#[test]
+fn a_faded_object_shows_what_is_behind() {
+    let mut renderer = OffscreenRenderer::new(160, 100).unwrap();
+    let cube = (renderer.load_model(&ModelData::builtin("@cube").unwrap())).unwrap();
+    let camera = Camera3d::look_at(Vec3::Z * 6.0, Vec3::ZERO);
+    let red = ModelInstance {
+        tint: [1.0, 0.02, 0.02, 1.0],
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::NEG_Z) * Mat4::from_scale(Vec3::new(20.0, 20.0, 0.1)),
+        )
+    };
+    let mut middle = |alpha: f32| {
+        let faded = ModelInstance {
+            tint: [0.02, 0.02, 1.0, alpha],
+            ..ModelInstance::new(cube, Mat4::from_scale(Vec3::splat(2.0)))
+        };
+        let instances = [red, faded];
+        let mut frame = Frame3d {
+            post: PostSettings::preset(Quality::Low),
+            clear_color: [0.0, 1.0, 0.0, 1.0],
+            ..Frame3d::new(camera, &instances)
+        };
+        frame.post.exposure.auto = false;
+        renderer.render_3d(&frame).unwrap().pixel(80, 50).unwrap()
+    };
+    let [gone, half, solid] = [0.0, 0.5, 1.0].map(&mut middle);
+    println!("effacé {gone:?}, à moitié {half:?}, plein {solid:?}");
+    assert!(gone[0] > 100 && gone[1] < 60 && gone[2] < 60);
+    assert!(half[0] > 60 && half[1] < 90 && half[2] > 60);
+    assert!(solid[0] < 90 && solid[2] > 100);
+}
+
 /// Cheveux éclairés une fois par pixel ou directement : même image, derrière un cube compris.
 #[test]
 fn strands_lit_once_look_the_same() {

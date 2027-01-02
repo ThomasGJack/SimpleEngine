@@ -382,8 +382,10 @@ pub(super) fn add_pbr_set(
                     cull,
                 )
             } else {
-                let targets =
-                    scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
+                // Un métal écrit un alpha juste au-dessus de 1 (`pbr.wgsl`) : mélangé, il retirerait
+                // un centième de ce qui est derrière lui, soleil compris. Un objet `laid` est plein.
+                let blend = writes_depth.then_some(wgpu::BlendState::ALPHA_BLENDING);
+                let targets = scene_targets(blend, SceneWrite::Surface);
                 let fragment = Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point,

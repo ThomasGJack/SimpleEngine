@@ -607,6 +607,12 @@ fn a_crate_falling_on_its_own_rope_throws_nothing_away() {
         }
         // Posée, elle a gardé sa longueur au lieu de se tasser sur elle-même.
         let report = e.world.resource::<Ropes>().report(tail).unwrap();
+        // Un brin coincé sous la caisse ne garde pas une tension que rien n'équilibre.
+        assert!(
+            report.most_newtons < report.breaks_at_newtons,
+            "{half} {diameter} : {} N dans un tas au repos",
+            report.most_newtons
+        );
         let steps = report.along.windows(2);
         let long: f32 = steps
             .map(|w| Vec3::from(w[0].0).distance(Vec3::from(w[1].0)))

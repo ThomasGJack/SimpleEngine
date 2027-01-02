@@ -1762,7 +1762,7 @@ fn fs_cut(in: DetailOut) {
     if material.params.z > 0.5 {
         alpha = alpha * read;
     }
-    if alpha * in.color.a < material.finish.w {
+    if alpha * in.color.a < material.finish.w * in.tint.a {
         discard;
     }
 }
@@ -2009,21 +2009,21 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     if DETAIL {
         base = base * d.color;
         if material.finish.w > 0.0 {
-            // Découpe : le pixel existe ou non, sans demi-teinte.
-            if base.a < material.finish.w {
+            // Découpe : le pixel existe ou non, sans demi-teinte. Un objet qui s'efface garde sa forme.
+            if base.a < material.finish.w * in.tint.a {
                 discard;
             }
-            base.a = 1.0;
+            base.a = in.tint.a;
         } else if material.finish.w == 0.0 {
             base.a = material.base_color.a * in.tint.a;
         }
     } else if scene.camera_pos.w > 0.5 && material.finish.w > 0.0 {
         // Sonde : un feuillage se découpe aussi, sinon le ciel se voit à travers l'arbre reflété.
         // Son image est petite et l'opacité y est moyennée : le seuil baisse.
-        if base.a < 0.6 * material.finish.w {
+        if base.a < 0.6 * material.finish.w * in.tint.a {
             discard;
         }
-        base.a = 1.0;
+        base.a = in.tint.a;
     }
     var n = normalize(in.normal);
     if !front {

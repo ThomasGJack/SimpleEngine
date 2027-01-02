@@ -7,7 +7,7 @@
 
 use glam::Vec3;
 
-use super::super::maps::AlphaMode;
+use super::super::maps::{AlphaMode, UvPlace};
 use super::super::model::{MeshData, ModelData};
 use crate::ImageData;
 
@@ -40,8 +40,11 @@ impl Cutout {
             };
             let still = mesh.skin.is_empty() && mesh.morph_targets.is_empty();
             let image = model.images.get(m.base_color_texture?)?;
-            (still && !mesh.indices.is_empty() && !m.maps.see_through())
-                .then_some((image, at / m.base_color[3].max(1e-6) * 255.0))
+            (still && !mesh.indices.is_empty() && !m.maps.see_through()).then_some((
+                image,
+                m.maps.color_place,
+                at / m.base_color[3].max(1e-6),
+            ))
         };
         let found: Vec<_> = (model.meshes.iter().enumerate())
             .filter_map(|(i, mesh)| Some((i, mesh, cut(mesh)?)))
@@ -51,18 +54,29 @@ impl Cutout {
             return None;
         }
         let mut out = Self::default();
-        for (index, mesh, (image, at)) in found {
+        for (index, mesh, (image, place, at)) in found {
             out.meshes.push(index);
-            out.add(mesh, image, at);
+            out.add(mesh, (image, place), at);
         }
         (!out.indices.is_empty()).then_some(out)
     }
 
-    fn add(&mut self, mesh: &MeshData, image: &ImageData, at: f32) {
+    /// `place` : pose de l'image sur le maillage, `at` : alpha de l'image à partir duquel un point
+    /// reste, pour un sommet sans couleur.
+    fn add(&mut self, mesh: &MeshData, (image, place): (&ImageData, UvPlace), at: f32) {
         let pixels = image.rgba().as_chunks::<4>().0;
         let (w, h) = (image.width() as usize, image.height() as usize);
-        let solid = |p: &[u8; 4]| f32::from(p[3]) >= at;
-        let full = pixels.iter().all(solid);
+        // Coordonnées dans l'image et alpha d'un sommet, comme les lit `fs_cut`.
+        let look = |i: u32| {
+            let detail = mesh.detail.get(i as usize);
+            let uv = match detail {
+                Some(d) if place.set == 1 => d.uv,
+                _ => mesh.vertices.get(i as usize)?.uv,
+            };
+            let [u, v] = place.apply(uv);
+            Some([u, v, detail.map_or(1.0, |d| d.color()[3])])
+        };
+        let least = pixels.iter().map(|p| p[3]).min().unwrap_or(255);
         let wrap = |v: f32, n: usize| ((v - v.floor()) * n as f32) as usize % n.max(1);
         // Ce qui manque ou dépasse après chaque morceau passe au suivant : la surface totale reste
         // celle de la texture, et l'ombre garde sa densité.
@@ -71,6 +85,11 @@ impl Cutout {
             let [Some(a), Some(b), Some(c)] = corners.map(|i| mesh.vertices.get(i as usize)) else {
                 continue;
             };
+            let [Some(la), Some(lb), Some(lc)] = corners.map(look) else {
+                continue;
+            };
+            let solid = |p: &[u8; 4], alpha: f32| f32::from(p[3]) * alpha >= at * 255.0;
+            let full = f32::from(least) * la[2].min(lb[2]).min(lc[2]) >= at * 255.0;
             let mut kept = [[false; 2]; SIDE * SIDE];
             for (k, cell) in kept.iter_mut().enumerate() {
                 for (half, keep) in cell.iter_mut().enumerate() {
@@ -82,11 +101,9 @@ impl Cutout {
                         1.0
                     } else {
                         let uv = |s: f32, t: f32| {
-                            let at = |x: usize| {
-                                a.uv[x] + (b.uv[x] - a.uv[x]) * s + (c.uv[x] - a.uv[x]) * t
-                            };
+                            let at = |x: usize| la[x] + (lb[x] - la[x]) * s + (lc[x] - la[x]) * t;
                             let p = wrap(at(1), h) * w + wrap(at(0), w);
-                            pixels.get(p).is_some_and(solid)
+                            pixels.get(p).is_some_and(|p| solid(p, at(2)))
                         };
                         share([i, j], half == 1, uv)
                     };
@@ -167,6 +184,7 @@ fn gather([a, b, c]: [Step; 3], kept: &[[bool; 2]; SIDE * SIDE], out: &mut Vec<[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::three::maps::DetailVertex;
     use crate::three::model::Vertex3d;
 
     /// Carré de 1 m, dont la texture garde les pixels que `solid` choisit.
@@ -210,6 +228,31 @@ mod tests {
         let cut = Cutout::new(&leaf(|_, _| true)).unwrap();
         assert_eq!((cut.indices.len(), cut.meshes), (6, vec![0]));
         assert!(Cutout::new(&leaf(|_, _| false)).is_none());
+    }
+
+    /// L'image posée autrement (échelle, second jeu de coordonnées) et l'alpha des sommets comptent,
+    /// comme à l'écran.
+    #[test]
+    fn the_cut_shape_follows_what_the_screen_shows() {
+        // L'image tient deux feuilles : le modèle montre la moitié pleine, puis la moitié vide.
+        for (offset, kept) in [(0.0, 1.0), (0.5, 0.0)] {
+            let mut model = leaf(|x, _| x < 32);
+            model.materials[0].maps.color_place = UvPlace::new(0, [offset, 0.0], 0.0, [0.5, 1.0]);
+            let cut = Cutout::new(&model);
+            assert_eq!(cut.as_ref().map_or(0.0, area), kept, "{offset}");
+        }
+        let detail =
+            |color: f32, u: f32| DetailVertex::new(Vec3::X, 1.0, [1.0, 1.0, 1.0, color], [u, 0.5]);
+        let mut second = leaf(|x, _| x < 32);
+        second.materials[0].maps.color_place.set = 1;
+        second.meshes[0].detail = vec![detail(1.0, 0.25); 4];
+        assert_eq!(area(&Cutout::new(&second).unwrap()), 1.0);
+        // Transparente à gauche (alpha 0), pleine à droite : la moitié de la surface.
+        let mut faded = leaf(|_, _| true);
+        faded.meshes[0].detail = [0.0, 1.0, 1.0, 0.0].map(|a| detail(a, 0.0)).to_vec();
+        let cut = Cutout::new(&faded).unwrap();
+        assert!((area(&cut) - 0.5).abs() < 0.1, "{}", area(&cut));
+        assert!(cut.positions.iter().all(|p| p.x >= 0.24));
     }
 
     #[test]
