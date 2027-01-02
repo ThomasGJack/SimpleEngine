@@ -600,13 +600,19 @@ fn a_crate_falling_on_its_own_rope_throws_nothing_away() {
             let far = report.along.iter().map(|p| Vec3::from(p.0).length());
             let far = far.fold(at(&e, load).length(), f32::max);
             assert!(
-                far < 15.0 && (report.whole > 0.0 || !holds),
+                far < 12.0 && (report.whole > 0.0 || !holds),
                 "{half} {diameter}, tick {tick} : à {far} m, cassée : {}",
                 report.whole <= 0.0
             );
         }
         // Posée, elle a gardé sa longueur au lieu de se tasser sur elle-même.
         let report = e.world.resource::<Ropes>().report(tail).unwrap();
+        // Un brin coincé sous la caisse ne garde pas une tension que rien n'équilibre.
+        assert!(
+            report.most_newtons < report.breaks_at_newtons,
+            "{half} {diameter} : {} N dans un tas au repos",
+            report.most_newtons
+        );
         let steps = report.along.windows(2);
         let long: f32 = steps
             .map(|w| Vec3::from(w[0].0).distance(Vec3::from(w[1].0)))

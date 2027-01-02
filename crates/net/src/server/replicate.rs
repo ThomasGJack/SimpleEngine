@@ -436,7 +436,13 @@ impl Replicator<'_> {
         let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
         // Le joueur lui-même et le véhicule qu'il conduit n'attendent jamais.
         let urgent = by_distance.iter().filter(|(d, _)| *d < 0.0).count();
-        let count = viewer.spawns.allowed().max(urgent);
+        // Ce qui est tout près part avec eux, comme dans un lot ordinaire : sinon leur dette
+        // cachait pendant des secondes la voiture d'à côté.
+        let count = if urgent > 0 {
+            viewer.spawns.batch().max(urgent + 1)
+        } else {
+            viewer.spawns.allowed()
+        };
         if by_distance.len() > count {
             by_distance.select_nth_unstable_by(count, order);
             by_distance.truncate(count);

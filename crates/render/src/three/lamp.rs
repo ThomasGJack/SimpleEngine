@@ -8,8 +8,10 @@ use std::f32::consts::PI;
 use glam::{Quat, Vec3};
 
 use super::ies::{LightProfile, PROFILE_ROWS, PROFILE_STEPS};
+use super::lamp_grid::{Lamp, LampGrid};
 use super::lamp_lobe::LOBE_WORDS;
 use super::lighting::PointLight;
+use super::myriade::Beam;
 
 pub(crate) const LAMP_WGSL: &str = include_str!("lamp.wgsl");
 pub(crate) const LAMP_AREA_WGSL: &str = include_str!("lamp_area.wgsl");
@@ -283,6 +285,8 @@ pub(crate) struct RayLamps {
     pub count: u32,
     /// Première ligne des formes.
     pub shapes_at: u32,
+    /// Première ligne de la grille ([`super::lamp_grid`]) ; 0 : sans grille.
+    pub grid_at: u32,
 }
 
 impl RayLamps {
@@ -325,7 +329,27 @@ impl RayLamps {
             rows,
             count: lights.len() as u32,
             shapes_at,
+            grid_at: 0,
         }
+    }
+
+    /// Ajoute la grille des lampes utiles à chaque endroit ; `lights` : les mêmes, dans le même
+    /// ordre.
+    pub(crate) fn with_grid(mut self, lights: &[&PointLight], grid: &mut LampGrid) -> Self {
+        let lamps = lights
+            .iter()
+            .map(|l| Lamp {
+                position: l.position,
+                range: l.range,
+                beam: Beam::of(&l.shape),
+            })
+            .collect();
+        let grid = grid.rows(lamps);
+        if !grid.is_empty() {
+            self.grid_at = self.rows.len() as u32;
+            self.rows.extend(grid);
+        }
+        self
     }
 }
 

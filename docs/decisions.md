@@ -918,6 +918,20 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Ombres fines par rayons | Deux rayons par pixel (un avant), répartis dans la surface que le pixel voit et décalés à chaque image | D'un seul point par pixel, l'ombre d'un poteau plus fine qu'un pixel passait entre deux rayons. Les bords d'ombre sont plus lisses : images de référence `soleil`, `metal` et `verre` refaites après contrôle à l'œil |
 | Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. Avec les autres changements du lot 6, l'image passe de 14,3 à 8,0 ms après la fusion sur le PC fixe ; la part de chacun n'est pas mesurée. `rayon` était déjà dans le moteur |
 
+## Ombres ray tracées des feuillages — 2027-01-02
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Opacity micromaps | Pas employées | Absentes de wgpu 30 et 31, et réservées à quelques cartes |
+| Mesh shaders | Pas employés pour l'instant | Expérimentaux dans wgpu 30, et leurs shaders ne passent que sous Vulkan. Le dessin de la scène est lent par ses lampes et ses ombres, pas par ses triangles ; Maille traite déjà les modèles très denses |
+| Précision d'affichage variable (VRS) | Pas employée | Absente de wgpu 30 et 31. Même en calculant un pixel sur quatre partout, elle retirerait au mieux 46 % du temps de la carte sur le parking de la démo, 23 % en course et 20 % en ville (calculé : trois quarts du dessin de la scène, 12,3 ms sur 20,1 au parking, RTX 5070 Ti, 1080p ; en pratique, éviter un pixel sur deux n'a rien rapporté, et 7 % par carreaux de 8 × 8) : une image plus grossière n'est admise que pour 50 % de gain |
+| Feuille découpée par sa texture (`AlphaMode::Cut`) | Chaque triangle est partagé en 16 au chargement ; les morceaux pleins font une structure à part, opaque, que seuls les rayons d'ombre voient (masque 8) | Un rayon traversait chaque feuille en perdant une part moyenne de sa lumière, après deux recherches. Il s'arrête maintenant au premier morceau, sur toute carte qui a le ray tracing |
+| Gain mesuré (RTX 5070 Ti, 1080p, « haute », trois passages) | Parking : carte graphique 28,0 → 26,3 ms, processeur 7,5 → 6,2 ; lac : 26,6 → 24,6 et 6,5 → 5,0 ; course : rien de changé | Mesuré seul. En plus des feuillages cachés écartés avant l'éclairage, il reste 4 % au parking et 6 % au lac sur la carte, 19 et 23 % sur le processeur |
+| Massifs de fleurs plus sombres au parking | Gardés ainsi | L'ombre exacte a les mêmes zones sombres : la part moyenne comptait tout le vide de la planche de textures, et une petite plante ne faisait presque pas d'ombre |
+| Surface gardée | Ce qu'un morceau arrondit passe au suivant | Des aiguilles plus fines qu'un morceau donnent la même densité d'ombre. Sur trois arbres de la démo, l'écart à l'ombre exacte (découpe 64 fois plus fine) passe de 2,0 à 0,9 niveau sur 255 |
+| Path tracing et ultra | Gardent les triangles du modèle | Ils lisent les sommets touchés, qui doivent être ceux du modèle |
+| Au-delà de 60 000 feuilles par modèle, objet à demi effacé ou d'une autre matière | Comme avant | La structure pèserait plus qu'elle ne rapporte ; une feuille effacée laisse passer une part de lumière |
+
 ## Liquides et gaz réels (phase 153) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -1858,6 +1872,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sujet | Choix | Raison |
 |---|---|---|
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
+| Lot parti avec le véhicule qu'on conduit | Complété par ce qui est tout près, même si le lot précédent n'est pas remboursé (2 janvier 2027) | Seul, il laissait 5 000 octets de dette : la voiture d'un autre joueur, à 4 m, restait invisible plus de 4 s |
+| Octets libres que personne n'utilise | Ils remboursent le lot précédent | Loin de toute foule, le lot suivant part trois fois plus tôt, sans dépasser le budget |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
 | Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
@@ -3809,7 +3825,7 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
 | Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
-| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte presque deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
+| Choix | `auto` par défaut depuis le 2 janvier 2027 : le solveur maison au-dessus de 1 000 corps éveillés, si aucun groupe n'en tient plus du quart et si aucun personnage à muscles ne demande plus de recherches ; Rapier sinon. Une fois pris, il est gardé jusqu'à 600 corps et tant qu'aucun groupe n'en tient plus de la moitié : changer de solveur à chaque tick faisait tomber des piles chargées. `PhysicsBudget.solver` l'impose par scène | Mesuré scène par scène (tableau ci-dessous) : il coûte presque deux fois moins dans une foule, mais un grand tas d'un seul tenant n'occupe qu'un fil et reste plus rapide avec Rapier. Le choix ne dépend que de l'état du monde, pas du temps mesuré : une partie se rejoue à l'identique |
 | Muscles des personnages et des créatures | Leurs articulations sont marquées `staged` : leur groupe reste au solveur de Rapier, même si la scène impose le solveur maison | Ils sont réglés avec lui. Vitesses, forces et déformations des chutes de référence sont alors identiques au chiffre près, et cinq fois moins chères qu'avec le système direct |
 | Recherche des charges et des butées | Le premier essai suppose que portent encore les appuis qui portaient au sous-pas d'avant, puis une longueur de pas par la méthode de Newton au lieu de quarante dichotomies | 1,2 factorisation par recherche au lieu de 11,6 : les scènes de casse vont 3 à 10 fois plus vite, même solution |
 | Faces de plus de quatre coins | Les contacts voient huit coins par face au lieu des quatre premiers (`vendor/parry3d-f64`), pour les deux solveurs | Un éclat posé sur une face plus grande n'était porté que d'un côté : il basculait sans fin d'un coin à l'autre. Sur 72 immeubles effondrés, un éclat bougeait encore dans 13 tas avec le solveur maison et dans 1 avec Rapier ; plus aucun avec les deux |
@@ -4488,6 +4504,20 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Lampes utiles (1er janvier 2027)
+
+Détails et mesures : `docs/lumiere.md`, « Lampes utiles ».
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Lampes vues au bout d'un rayon | Une grille du monde (`lamp_grid`) donne la liste des lampes qui atteignent chaque endroit ; huit y sont tirées, réparties dans la liste | Tirées parmi toutes, neuf points sur dix n'en trouvaient aucune d'utile |
+| Arbre de lampes pour l'image directe | Écarté | Les grappes de Myriade ne laissent déjà que 8 à 9 lampes par pixel, dont 3 ou 4 éclairent vraiment : un arbre coûterait plus que ce qu'il évite. L'ultra en a déjà un pour ses rayons |
+| Case trop chargée | Au-delà de 126 lampes, elle renvoie à toutes | Aucune lampe n'est jamais oubliée, donc la lumière moyenne reste juste |
+| Rayons d'ombre tirés au sort | Le premier vise toujours la lampe la plus forte du pixel, le dernier tire parmi les autres | Deux tirages libres visaient 1,3 lampe différente en moyenne. Le grain des ombres est divisé par six pour le même nombre de rayons |
+| Lampes très faibles | Sans rayon si, ensemble, elles donnent moins de 2 % de la lumière du pixel (`MYRIADE_FAINT`) ; elles gardent alors la part d'ombre de la plus forte | Leur ombre ne se voit pas |
+| Rayons de rebond en haute | Moitié moins au-delà de huit lampes | Chaque rayon trouve sa lampe et lance son ombre : deux coûtaient 5 à 6 % de plus la nuit, un seul coûte 1 à 3 % de moins qu'avant, avec beaucoup moins de taches |
+| Rayons d'ombre en ultra | 2 au lieu de 4 | Avec la règle ci-dessus, deux suffisent |
+
 ## Mémoire des ombres (1er janvier 2027)
 
 Au lac en haute qualité, plus de la moitié de l'image partait en rayons d'ombre (19 ms sur 33 à 35, RTX 5070 Ti, 1080p), presque tous vers un décor qui ne bouge pas. Or ce que le décor immobile laisse passer vers le soleil ou vers une lampe, depuis un point donné, ne change pas d'une image à l'autre.
@@ -4526,6 +4556,7 @@ La profondeur des objets opaques est déjà dessinée en premier (`Culling::dept
 | Sujet | Décision |
 |---|---|
 | Principe | Un maillage dont la profondeur est déjà dessinée passe par un pipeline « laid », qui la lit sans l'écrire. La carte compare avant d'éclairer, sans option particulière : toutes les cartes y gagnent, même sans rayons |
+| Téléphones | Pas de pipeline « laid » sous Android, comme dans une page : il se compilait pendant les premières images, Arène passait 14 s à une image par seconde sur l'émulateur et Android la déclarait bloquée (trois essais sur trois ; aucun sans lui, même avec la recherche du ciel caché). La mémoire des ombres, qui en a besoin, y est donc impossible |
 | Qui en profite | Les maillages que `depth_prepass` a dessinés : pleins, et feuillages découpés. Exclus comme avant : personnages animés, blend shapes, matières vivantes, shaders du jeu, verre |
 | Préparation | Compilé en arrière-plan ; tant qu'il n'est pas prêt, l'ancien pipeline dessine la même image, sans à-coup |
 | Règle à garder | Un shader qui contient `discard` ne doit pas écrire la profondeur dans la scène quand la pré-passe l'a déjà fait |
@@ -4601,7 +4632,13 @@ Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le je
 | Brin posé au sol plus court que sa longueur | Il pousse ses bouts de l'effort d'Euler, `π²·EI/L²` | C'est une tige qui a flambé entre deux points. Sans cet effort, la corde posée perdait la moitié de sa longueur. Limité aux brins posés sur un appui : partout, il faisait glisser une corde pendue sur une autre. |
 | Nombre impossible dans un composant | Il est borné là où il sert, sans changer la scène | Un système qui panique reste arrêté pour tout le jeu : un seul objet mal réglé touchait tous les autres. L'essai `reglages_absurdes` remplace chaque nombre de chaque composant et le surveille. |
 | Eau sur une case de liquide | La pluie et les sources s'arrêtent à 256 m d'épaisseur | La hauteur est un entier : au-delà, les cases voisines pouvaient le faire déborder. Un lac rempli à la main garde sa profondeur. |
-| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. Une cordelette de 12 mm écrasée en boule peut encore casser. |
+| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. |
+| Corde arrêtée avant l'équilibre | Si le temps manque, si un objet appuie ou appuyait dessus moins d'une seconde avant, ou si ses brins gardent plus du double de l'énergie disponible, le pas est refait point par point (`Web::fall_back`). Hors d'un tas écrasé, il n'est gardé que s'il détend la corde sans la passer au travers d'une autre | Le calcul interrompu laissait des brins étirés, de 4 J à 2 300 J en quelques millisecondes. Refaire tous les pas incertains faussait les nœuds et le frottement sur un poteau. Sur douze caisses tombées sur leur corde, onze tas se posent en 2 à 5 s, contre six ; le dernier bouge encore à 9 s |
+| Changements gardés à l'arrêt du jeu | Les détachements passent d'abord, puis les objets, parents avant enfants, objets créés pendant le jeu compris. Attaché, un objet ne garde que sa place dans son parent | L'essai `essai_hasard` (`SE_SUITES`, `SE_GRAINE`) compare la scène gardée à celle obtenue sans jouer |
+| Brin coincé trop long | Dans le calcul de secours, il rend la moitié de ce qui le tend à chaque pas ; un brin replié ne se tasse pas plus que 10 % | Il gardait sa tension pour toujours : 96 000 N sur une corde qui casse à 25 000. Sur 20 chutes de caisse, 14 finissaient avec une tension impossible, aucune maintenant. Un tas met parfois un peu plus longtemps à s'arrêter. |
+| Objet fondu par sa teinte | Il est trié, ombré et traversé par les rayons comme un objet transparent | Dessiné avec les opaques, il écrivait sa profondeur avant que le décor derrière lui soit là. |
+| Dessin sur une profondeur déjà faite | Sans mélange de couleurs | L'alpha d'un métal porte une marque au-dessus de 1 : mélangé, il retirait de la lumière. |
+| Écran demandé par un script | Sans nouvelle du script pendant 60 s, une fois le reste prêt, il propose de continuer | Un script arrêté sur une erreur laissait le joueur devant l'écran |
 | Corde posée dans le sol | Remonte à 0,5 m/s | Elle en jaillissait à 30 m/s. |
 | Sol sec et plat au bord de la mer | Une vague s'y éteint en 4 m, contre 200 m sur une plage en pente, et le sol boit les trois derniers centimètres | Rien ne fait redescendre l'eau : elle s'étale. Sans cela, un film couvrait toute une île posée au niveau de la mer. |
 

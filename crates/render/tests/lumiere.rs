@@ -532,12 +532,31 @@ fn direct_light_is_identical_in_both_renderers() {
         "écart moyen {:.4}, p95 {:.4}, luminance {:.4}, zones {:?}",
         c.mean, c.p95, c.luminance_ratio, c.regions
     );
-    assert!(
-        (c.luminance_ratio - 1.0).abs() < 0.01,
-        "{}",
-        c.luminance_ratio
-    );
-    // La silhouette est lissée dans la référence et crénelée ici : les bords restent faux.
+    // La silhouette est lissée dans la référence et crénelée ici : la lumière se compare à
+    // l'intérieur des boules, rangée par rangée, pour qu'un métal faux ne se cache pas.
+    let light = |image: &ImageData, x: u32, y: u32| {
+        let at = (y * image.width() + x) as usize * 4;
+        let color = &image.rgba()[at..at + 3];
+        color
+            .iter()
+            .map(|c| (f32::from(*c) / 255.0).powf(2.2))
+            .sum::<f32>()
+    };
+    for (row, name) in ["mat", "métal"].into_iter().enumerate() {
+        let (mut seen, mut real) = (0.0_f32, 0.0_f32);
+        for y in (row as u32 * SIZE / 2 + 2)..((row as u32 + 1) * SIZE / 2 - 2) {
+            for x in 2..SIZE * 2 - 2 {
+                let mut around = (y - 2..=y + 2).flat_map(|v| (x - 2..=x + 2).map(move |u| (u, v)));
+                if around.all(|(u, v)| light(&r.image, u, v) > 0.012) {
+                    seen += light(&raster, x, y);
+                    real += light(&r.image, x, y);
+                }
+            }
+        }
+        let ratio = seen / real;
+        println!("{name} : {ratio:.4}");
+        assert!((ratio - 1.0).abs() < 0.01, "{name} : {ratio}");
+    }
     assert!(c.mean < 0.03, "{}", c.mean);
 }
 

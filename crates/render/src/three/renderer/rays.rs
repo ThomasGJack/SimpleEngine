@@ -3,10 +3,11 @@
 use super::*;
 use crate::three::caustics::CausticScreen;
 use crate::three::lamp::RayLamps;
+use crate::three::lamp_grid::LampGrid;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
-    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, ShadowMemory,
-    SunMaps,
+    DRAWN_LAMPS, GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
+    ShadowMemory, SunMaps,
 };
 use crate::three::reference::fitted::Fit;
 use crate::three::reference::hash_words;
@@ -22,6 +23,9 @@ const STILL_LIGHT_SAMPLES: u32 = 16;
 pub(super) const MAILLE_RAY_DISTANCE: f32 = 150.0;
 /// Bit qui distingue un modèle Maille d'un [`ModelId`] dans les structures de ray tracing.
 pub(super) const MAILLE_RAY_KEY: u32 = 1 << 31;
+
+/// Bit des feuilles découpées d'un modèle ([`Cutout`]), à part de ses maillages.
+pub(super) const CUTOUT_RAY_KEY: u32 = 1 << 30;
 
 /// Phase 73 : géométrie d'un modèle Maille pour le ray tracing (sommets, indices ; absente
 /// sans RT) et sa couleur moyenne.
@@ -69,7 +73,7 @@ fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) ->
     }
     // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
     let clear = own.or(look.glass.as_deref()).or(over);
-    let through = clear.and_then(|m| m.let_through(t));
+    let through = clear.map_or_else(|| instance.let_through(), |m| m.let_through(t));
     let glass = (look.flat.zip(clear))
         .filter(|(_, m)| through.is_some() && m.shading == ShadingModel::Glass)
         .map(|(flat, m)| (flat, m.ior));
@@ -86,9 +90,30 @@ fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) ->
             flags: glass.map_or(0, |(flat, ior)| flat.flags(ior)),
         },
         through: through.is_some(),
+        cutout: false,
         lamp,
         source,
     }
+}
+
+/// Les feuilles découpées d'un objet. `None` si leur matière n'est pas celle du modèle, ou si l'objet
+/// s'efface : ses feuilles entières laissent alors la bonne part de lumière.
+fn traced_cutout(instance: &ModelInstance, model: &GpuModel) -> Option<TraceInstance> {
+    let first = *model.cutout.as_ref()?.meshes.first()?;
+    let over = instance.material.as_ref();
+    if instance.tint[3] < 1.0 || over.is_some_and(|m| !m.keep_model_color || m.is_transparent()) {
+        return None;
+    }
+    let mut whole = traced(instance, first, model.meshes.get(first)?, NO_SOURCE);
+    whole.model |= CUTOUT_RAY_KEY;
+    whole.mesh = 0;
+    whole.material.through = [0.0; 3];
+    whole.material.flags = 0;
+    Some(TraceInstance {
+        through: false,
+        cutout: !whole.lamp,
+        ..whole
+    })
 }
 
 /// Phase 73 : occurrence d'un modèle Maille (maillage grossier).
@@ -106,6 +131,7 @@ fn traced_maille(model: u32, transform: Mat4, color: [f32; 3]) -> TraceInstance 
             flags: 0,
         },
         through: false,
+        cutout: false,
         lamp: false,
         source: NO_SOURCE,
     }
@@ -133,6 +159,8 @@ pub(super) struct RtState {
     pub(super) sky: SkyTable,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
     pub(super) hybrid: HybridTracer,
+    /// Lampes utiles à chaque endroit de la scène, pour les rayons.
+    pub(super) lamp_grid: LampGrid,
     /// Phase 121 : éclairage du préréglage ultra, créé à la première demande.
     pub(super) light: Option<PathLight>,
     /// Phase 212 : caustiques du temps réel, créées à la première qui se voit.
@@ -263,6 +291,8 @@ impl Renderer3d {
             // la BLAS) ne sont cherchés qu'une fois par suite.
             let mut current = None;
             let mut merged = false;
+            // Version de la BLAS des feuilles découpées.
+            let mut cut = None;
             // Version et maillages de chaque BLAS.
             let mut groups: Vec<(u64, Vec<(usize, &GpuMesh)>)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
@@ -282,6 +312,10 @@ impl Renderer3d {
                     current = Some(instance.model);
                     groups.clear();
                     merged = false;
+                    // L'image exacte lit chaque triangle du modèle : elle garde les siens.
+                    cut = (tracer.group((instance.model.0 | CUTOUT_RAY_KEY, 0)))
+                        .filter(|_| !path_tracing)
+                        .map(|(_, version)| version);
                     if let Some(model) = models.get(instance.model.0 as usize) {
                         merged = model.merged;
                         groups.extend((0..model.meshes.len()).filter_map(|first| {
@@ -300,7 +334,18 @@ impl Renderer3d {
                 {
                     continue;
                 }
+                let model = models.get(instance.model.0 as usize);
+                let leaves =
+                    (cut.zip(model)).and_then(|(v, m)| Some((v, m, traced_cutout(instance, m)?)));
+                if let Some((version, _, leaves)) = &leaves {
+                    list.push(leaves.key(k as u32, merged, *version));
+                }
+                let replaced =
+                    (leaves.and_then(|(_, m, _)| m.cutout.as_ref())).map_or(&[][..], |c| &c.meshes);
                 for (version, parts) in &groups {
+                    if parts.iter().any(|(mesh, _)| replaced.contains(mesh)) {
+                        continue;
+                    }
                     // Une seule clé pour la BLAS, celle de son premier maillage : elle change avec
                     // le matériau de chacun.
                     let keys = parts.iter().map(|(mesh, look)| {
@@ -329,6 +374,7 @@ impl Renderer3d {
             list.push(whole.key(rank as u32, false, version));
         }
         let proxies = &self.maille_proxies;
+        let stride = std::mem::size_of::<Vertex3d>() as u64;
         rt.tracer.build(
             gpu,
             encoder,
@@ -340,8 +386,12 @@ impl Renderer3d {
                         let color = proxies.get(&near.model)?.color;
                         return Some(traced_maille(near.model, near.transform, color));
                     }
-                    let look = models.get(key.model as usize)?.meshes.get(mesh)?;
                     let instance = instances.get(key.rank as usize)?;
+                    if key.model & CUTOUT_RAY_KEY != 0 {
+                        let model = models.get((key.model & !CUTOUT_RAY_KEY) as usize)?;
+                        return traced_cutout(instance, model);
+                    }
+                    let look = models.get(key.model as usize)?.meshes.get(mesh)?;
                     Some(traced(instance, mesh, look, key.rank))
                 },
                 |key| {
@@ -349,7 +399,7 @@ impl Renderer3d {
                         return None;
                     }
                     // Une forme qui change peut sortir de sa boîte.
-                    let model = (models.get(key.model as usize))
+                    let model = (models.get((key.model & !CUTOUT_RAY_KEY) as usize))
                         .filter(|m| !m.reshaped && !m.is_animated())
                         .filter(|m| m.morph_names.is_empty())?;
                     let (lo, hi) = model.bounds;
@@ -360,13 +410,18 @@ impl Renderer3d {
                     if m & MAILLE_RAY_KEY != 0 {
                         let (vertices, indices) =
                             proxies.get(&(m & !MAILLE_RAY_KEY))?.buffers.as_ref()?;
-                        return Some((vertices.slice(..), indices.slice(..)));
+                        return Some((vertices.slice(..), indices.slice(..), stride));
+                    }
+                    if m & CUTOUT_RAY_KEY != 0 {
+                        let cut = (models.get((m & !CUTOUT_RAY_KEY) as usize))?;
+                        let cut = cut.cutout.as_ref()?;
+                        let size = std::mem::size_of::<Vec3>() as u64;
+                        return Some((cut.vertices.slice(..), cut.indices.slice(..), size));
                     }
                     let mesh = models.get(m as usize)?.meshes.get(i)?;
-                    Some((mesh.vertices.all(), mesh.indices.all()))
+                    Some((mesh.vertices.all(), mesh.indices.all(), stride))
                 },
             ),
-            std::mem::size_of::<Vertex3d>() as u64,
             path_tracing || keep_placed,
         );
         Some(())
@@ -433,7 +488,7 @@ impl Renderer3d {
         let Some((tlas, materials)) = rt.tracer.scene() else {
             return;
         };
-        let lamps = near_lamps(frame, f.camera, &self.light_profiles);
+        let lamps = near_lamps(frame, f.camera, &self.light_profiles, &mut rt.lamp_grid);
         let scene = RayScene {
             tlas,
             materials,
@@ -545,7 +600,7 @@ impl Renderer3d {
         if !hybrid {
             return (None, false);
         }
-        let req = HybridRequest {
+        let mut req = HybridRequest {
             reflections: rts.reflections,
             ao: rts.ao,
             bounce: rts.bounce_light,
@@ -565,7 +620,12 @@ impl Renderer3d {
                 .update(gpu, encoder, sky, (self.post.frame_index(), every));
             self.timer.mark(encoder, "rayons : ciel");
         }
-        let lamps = near_lamps(frame, f.camera, &self.light_profiles);
+        let lamps = near_lamps(frame, f.camera, &self.light_profiles, &mut rt.lamp_grid);
+        if lamps.count > DRAWN_LAMPS {
+            // Chaque rayon trouve maintenant une lampe utile : la moitié donne moins de grain que
+            // tous n'en donnaient avant la grille, et paie les rayons d'ombre en plus.
+            req.ao_samples = req.ao_samples.div_ceil(2);
+        }
         let scene = RayScene {
             tlas: scene.0,
             materials: scene.1,
@@ -861,19 +921,30 @@ impl Renderer3d {
     }
 }
 
-/// Lampes vues par les rayons : les plus proches de la caméra.
-fn near_lamps(frame: &Frame3d<'_>, camera: Vec3, profiles: &[LightProfile]) -> RayLamps {
-    let mut near: Vec<_> = frame
+/// Lampes vues par les rayons : les plus proches de la caméra, toujours dans l'ordre de la scène
+/// (la grille reste bonne tant qu'elles ne changent pas).
+fn near_lamps(
+    frame: &Frame3d<'_>,
+    camera: Vec3,
+    profiles: &[LightProfile],
+    grid: &mut LampGrid,
+) -> RayLamps {
+    let mut near: Vec<(usize, &PointLight)> = frame
         .point_lights
         .iter()
-        .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+        .enumerate()
+        .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
         .collect();
-    near.sort_by(|a, b| {
-        let d = |p: &PointLight| p.position.distance(camera) - p.range;
-        d(a).total_cmp(&d(b))
-    });
-    near.truncate(MAX_LAMPS);
-    RayLamps::new(near.into_iter(), profiles)
+    if near.len() > MAX_LAMPS {
+        let away = |p: &PointLight| p.position.distance(camera) - p.range;
+        near.select_nth_unstable_by(MAX_LAMPS, |a, b| {
+            away(a.1).total_cmp(&away(b.1)).then(a.0.cmp(&b.0))
+        });
+        near.truncate(MAX_LAMPS);
+        near.sort_unstable_by_key(|(i, _)| *i);
+    }
+    let near: Vec<&PointLight> = near.into_iter().map(|(_, p)| p).collect();
+    RayLamps::new(near.iter().copied(), profiles).with_grid(&near, grid)
 }
 
 /// Pipelines qui dessinent la vitre la plus proche (statique, avec squelette).

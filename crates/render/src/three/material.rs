@@ -272,11 +272,14 @@ impl Default for MaterialOverride {
 }
 
 impl MaterialOverride {
+    /// Alpha sous lequel un objet laisse voir à travers.
+    pub(crate) const SOLID: f32 = 0.999;
+
     /// Dessiné dans la passe transparente.
     #[must_use]
     pub fn is_transparent(&self) -> bool {
         matches!(self.shading, ShadingModel::Glass | ShadingModel::Veil)
-            || self.base_color[3] < 0.999
+            || self.base_color[3] < Self::SOLID
     }
 
     /// Verre qui ne laisse pas passer toutes les couleurs également.
@@ -288,7 +291,7 @@ impl MaterialOverride {
     /// Part de chaque couleur laissée par une face de ce matériau, vue droit devant ; `None` :
     /// opaque. Un objet fermé en a deux : le verre y teinte de √couleur à chaque fois.
     pub(crate) fn let_through(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
-        if !self.is_transparent() {
+        if !self.is_transparent() && tint[3] >= Self::SOLID {
             return None;
         }
         let [r, g, b, a] = std::array::from_fn(|k| (self.base_color[k] * tint[k]).clamp(0.0, 1.0));

@@ -276,6 +276,39 @@ impl LocalTransform {
         })
     }
 
+    /// Placement du parent, sachant que l'enfant est en `self` dans le monde et en `local` dans ce
+    /// parent : `parent.compose(local)` redonne `self`.
+    #[must_use]
+    pub fn parent_of(&self, local: &Self) -> Option<Self> {
+        Some(match (self, local) {
+            (Self::D3(w), Self::D3(l)) => {
+                let turn = w.quat() * l.quat().inverse();
+                let scale = safe_div3(w.scale, l.scale);
+                let mut parent = Transform3d {
+                    rotation: euler(turn),
+                    scale,
+                    ..*w
+                };
+                parent.translate(-(turn * (scale * l.translation)));
+                Self::D3(parent)
+            }
+            (Self::D2(w), Self::D2(l)) => {
+                let rotation = w.rotation - l.rotation;
+                let scale = Vec2::new(
+                    safe_div(w.scale.x, l.scale.x),
+                    safe_div(w.scale.y, l.scale.y),
+                );
+                Self::D2(Transform {
+                    translation: w.translation
+                        - Vec2::from_angle(rotation).rotate(scale * l.translation),
+                    rotation,
+                    scale,
+                })
+            }
+            _ => return None,
+        })
+    }
+
     /// Placement neutre de la même dimension.
     #[must_use]
     pub fn identity_like(&self) -> Self {

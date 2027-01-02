@@ -87,11 +87,13 @@ pub(crate) struct ShadowMemory {
 }
 
 impl ShadowMemory {
-    /// La carte graphique sait tenir cette mémoire.
+    /// La carte graphique sait tenir cette mémoire. Pas sur un téléphone : un feuillage y demande
+    /// un pipeline de plus (`PbrSet::laid`), qui n'y est pas créé.
     pub(crate) fn possible(device: &wgpu::Device) -> bool {
-        device
-            .features()
-            .contains(wgpu::Features::SHADER_EARLY_DEPTH_TEST)
+        !cfg!(target_os = "android")
+            && device
+                .features()
+                .contains(wgpu::Features::SHADER_EARLY_DEPTH_TEST)
     }
 
     /// Prochaine image : rien à relire.

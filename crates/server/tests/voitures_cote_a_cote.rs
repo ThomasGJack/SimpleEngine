@@ -48,11 +48,11 @@ const FRAME: Duration = Duration::from_millis(16);
 
 /// Un gel de la machine en pleine mesure retarde les commandes d'un joueur le temps que le serveur
 /// les rattrape (deux à trois secondes) : l'écart est alors normal. Un gel de 80 ms suffit pour
-/// 0,9 m, un gel de 60 ms ne se voit pas. La scène est rejouée, et la dernière fois rien n'est
-/// excusé.
+/// 0,9 m ; avec des images irrégulières, 47 ms toutes les demi-secondes donnent 0,45 m de
+/// médiane. La scène est rejouée, et la dernière fois rien n'est excusé.
 fn side_by_side(uneven: bool, freeze: bool) {
     for _ in 0..2 {
-        match race(uneven, freeze, Duration::from_millis(70)) {
+        match race(uneven, freeze, Duration::from_millis(35)) {
             None => return,
             Some(gap) => eprintln!("machine figée {gap:?} pendant la route : on recommence"),
         }
@@ -91,6 +91,9 @@ fn race(uneven: bool, mut freeze: bool, frozen: Duration) -> Option<Duration> {
     // (tick du choc, voiture vue, telle que reçue, telle que montrée)
     let mut seen: Vec<(f64, usize, DVec3, DVec3)> = Vec::new();
     let mut inside = 0.0f64;
+    // Arrivée de la voiture d'en face chez chaque joueur, en ticks après sa création.
+    let mut created = 0;
+    let mut arrived = [None::<u32>; 2];
     let mut started = Instant::now();
     let mut last = Instant::now();
     let mut longest = Duration::ZERO;
@@ -128,6 +131,7 @@ fn race(uneven: bool, mut freeze: bool, frozen: Duration) -> Option<Duration> {
                     cars.push(car);
                 }
                 started = now;
+                created = game.net.tick();
             }
         } else {
             truth.insert(game.net.tick(), [at(world, cars[0]), at(world, cars[1])]);
@@ -165,6 +169,9 @@ fn race(uneven: bool, mut freeze: bool, frozen: Duration) -> Option<Duration> {
                 .and_then(|car| game.engine.world.get::<NetId>(*car))
                 .and_then(|id| players[i].mirror_entity(id.0));
             let raw = other.map(|e| at(&mirrors[i], e));
+            if raw.is_some() {
+                arrived[i].get_or_insert(game.net.tick() - created);
+            }
             wheels[i].sync_world(&players[i], &mut mirrors[i], shown_for.as_secs_f32());
             // Une fois lancés ; la dernière seconde n'a pas encore sa vérité.
             if let (Some(raw), Some(other), Some(control)) = (raw, other, players[i].control())
@@ -208,7 +215,13 @@ fn race(uneven: bool, mut freeze: bool, frozen: Duration) -> Option<Duration> {
         (g.len(), g[g.len() / 2], g[g.len() * 95 / 100])
     });
     println!("écart au serveur (images, médiane, 95 %) : reçu {raw:?}, montré {shown:?}");
+    println!("plus long arrêt de la machine pendant la route : {longest:?}");
     println!("conducteur à {inside:.2} m du centre de sa voiture");
+    println!("voiture d'en face arrivée après (ticks) : {arrived:?}");
+    assert!(
+        arrived.iter().all(|t| t.is_some_and(|t| t <= 30)),
+        "la voiture d'à côté est restée invisible : {arrived:?} ticks"
+    );
     assert!(raw.0 > 100 && raw.1 > 2.0, "{raw:?}");
     assert!(shown.1 < 0.35 && shown.2 < 0.8, "{shown:?}");
     assert!(inside > 0.0 && inside < 3.0, "{inside}");
