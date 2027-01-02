@@ -1872,6 +1872,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sujet | Choix | Raison |
 |---|---|---|
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
+| Lot parti avec le véhicule qu'on conduit | Complété par ce qui est tout près, même si le lot précédent n'est pas remboursé (2 janvier 2027) | Seul, il laissait 5 000 octets de dette : la voiture d'un autre joueur, à 4 m, restait invisible plus de 4 s |
+| Octets libres que personne n'utilise | Ils remboursent le lot précédent | Loin de toute foule, le lot suivant part trois fois plus tôt, sans dépasser le budget |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
 | Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |

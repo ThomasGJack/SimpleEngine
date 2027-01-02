@@ -42,6 +42,8 @@ pub struct BandwidthBudget {
     /// Budget (octets/s).
     pub bytes_per_sec: u32,
     tokens: f64,
+    /// Octets du tick que le seau, déjà plein, n'a pas pu garder.
+    unused: f64,
 }
 
 impl BandwidthBudget {
@@ -51,6 +53,7 @@ impl BandwidthBudget {
         Self {
             bytes_per_sec,
             tokens: 0.0,
+            unused: 0.0,
         }
     }
 
@@ -64,7 +67,9 @@ impl BandwidthBudget {
     pub fn refill_scaled(&mut self, tick_rate: f64, factor: f32) -> usize {
         let per_tick =
             f64::from(self.bytes_per_sec) * f64::from(factor.clamp(0.0, 1.0)) / tick_rate.max(1.0);
-        self.tokens = (self.tokens + per_tick).min(per_tick * BURST_TICKS);
+        let (tokens, full) = (self.tokens + per_tick, per_tick * BURST_TICKS);
+        self.tokens = tokens.min(full);
+        self.unused = (tokens - full).clamp(0.0, per_tick);
         self.available()
     }
 
@@ -119,7 +124,8 @@ impl Default for SpawnBudget {
 impl SpawnBudget {
     /// Prélève sur `budget` la part `share` (0 à 1) des octets libres du tick (`free`, hors
     /// en-têtes) s'il reste un lot à rembourser ou des apparitions en attente. Jamais moins que
-    /// [`BandwidthBudget::spawns_floor`].
+    /// [`BandwidthBudget::spawns_floor`]. Les octets que personne n'utilise remboursent en plus :
+    /// avec peu d'objets autour de lui, un joueur reçoit le lot suivant sans attendre.
     pub fn refill(
         &mut self,
         budget: &mut BandwidthBudget,
@@ -132,7 +138,7 @@ impl SpawnBudget {
             return;
         }
         let part = (free * share).max(budget.spawns_floor(tick_rate));
-        self.credit = (self.credit + part).min(0.0);
+        self.credit = (self.credit + part + budget.unused).min(0.0);
         budget.tokens = (budget.tokens - part).max(-budget.max_debt());
     }
 
@@ -142,6 +148,12 @@ impl SpawnBudget {
         if self.credit < 0.0 {
             return 0;
         }
+        self.batch()
+    }
+
+    /// Nombre d'apparitions d'un lot, dette comprise ou non.
+    #[must_use]
+    pub fn batch(&self) -> usize {
         ((SPAWN_BATCH_BYTES / self.cost.max(1.0)) as usize).clamp(1, MAX_SPAWNS_PER_BATCH)
     }
 
@@ -436,6 +448,26 @@ mod tests {
             })
             .count();
         assert!(ticks <= 20, "{ticks} ticks avant le lot suivant");
+    }
+
+    /// Deux joueurs seuls sur une route : presque tout le budget reste libre, et la dette d'une
+    /// voiture de 5 000 octets ne doit pas cacher quatre secondes celle d'en face.
+    #[test]
+    fn a_quiet_place_repays_a_big_arrival_quickly() {
+        let (mut budget, mut spawns) = (BandwidthBudget::new(8000), SpawnBudget::default());
+        let (mut ticks, mut total) = (0, 5000);
+        spawns.spend(1, 5000);
+        while spawns.allowed() == 0 {
+            budget.refill(20.0);
+            spawns.refill(&mut budget, 20.0, 400.0 - 169.0, 0.25, true);
+            budget.spend(180);
+            (ticks, total) = (ticks + 1, total + 180);
+        }
+        assert!(ticks <= 30, "{ticks} ticks avant le lot suivant");
+        assert!(
+            total <= ticks * 400 + 800,
+            "{total} octets en {ticks} ticks"
+        );
     }
 
     #[test]
