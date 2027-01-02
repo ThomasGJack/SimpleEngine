@@ -29,7 +29,3 @@ reste = "Mesurer une scène entière sur la carte graphique."
 [185]
 etat = "mesure"
 reste = "Mesurer le miel, l'eau et la cascade en 1080p."
-
-[228]
-etat = "mesure"
-reste = "Lire la charge et la mémoire de la carte graphique sur un vrai PC, et comparer les FPS avec et sans enregistrement."

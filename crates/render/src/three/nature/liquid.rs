@@ -4,7 +4,7 @@ use crate::three::pipelines::RenderPipeline;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{DVec2, Mat4, Vec2, Vec3};
+use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use super::sea::{SPOT_FORMAT, SeaEye, SeaRenderer};
@@ -318,6 +318,78 @@ struct Background {
     glass: Option<[wgpu::TextureView; 4]>,
 }
 
+/// Liquides arrêtés, tels qu'ils viennent d'être dessinés : les images suivantes y relisent leur
+/// couleur au lieu de suivre de nouveau chaque rayon.
+struct Kept {
+    size: (u32, u32),
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    /// Caméra de cette image, gigue comprise ; `None` : rien à reprendre.
+    from: Option<(Mat4, DVec3)>,
+    /// Heure de cette image (s).
+    at: f32,
+    /// Œil et lumière de cette image.
+    eye: Vec3,
+    light: Vec4,
+    /// Images qui l'ont déjà reprise.
+    reused: u32,
+}
+
+impl Kept {
+    fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.liquid_kept"),
+            size: wgpu::Extent3d {
+                width: size.0.max(1),
+                height: size.1.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        Self {
+            size,
+            view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            texture,
+            from: None,
+            at: 0.0,
+            eye: Vec3::ZERO,
+            light: Vec4::ZERO,
+            reused: 0,
+        }
+    }
+}
+
+/// Depuis quand les mêmes maillages sont dessinés.
+#[derive(Default)]
+struct Still {
+    keys: Vec<usize>,
+    since: f32,
+    images: u32,
+}
+
+/// Un liquide qui coule change de maillage à chaque tick : plus longtemps (s), il est arrêté.
+const AT_REST: f32 = 0.25;
+/// La même attente en images, quand l'horloge du jeu est en pause.
+const AT_REST_IMAGES: u32 = 60;
+/// Angle dont l'œil tourne autour d'un liquide (radians) avant que ses reflets soient refaits.
+const MOST_TURN: f32 = 0.02;
+/// Part de la lumière qui peut changer avant que sa couleur soit refaite.
+const MOST_LIGHT: f32 = 0.01;
+
+/// Combien de temps l'image accepte de garder la couleur des liquides arrêtés.
+pub(crate) struct Reuse {
+    /// Images de suite, et secondes.
+    pub most: u32,
+    pub longest: f32,
+    /// Résumé des lumières : une lampe qui s'allume ou se déplace le change.
+    pub light: Vec4,
+}
+
 /// Maillage envoyé au GPU ; garder l'`Arc` garde aussi son adresse, qui sert de clé.
 struct FlowBuffers {
     mesh: Arc<FlowMesh>,
@@ -605,6 +677,12 @@ pub(crate) struct LiquidRenderer {
     /// Ce qu'il faut dessiner pour chaque étendue.
     waters: Vec<Shape>,
     flows: HashMap<usize, FlowBuffers>,
+    still: Still,
+    kept: Option<Kept>,
+    /// Les images suivantes pourront reprendre celle en cours.
+    keeps: bool,
+    /// L'image en cours reprend `kept`.
+    reuses: bool,
 }
 
 /// Géométrie d'une étendue.
@@ -843,6 +921,10 @@ impl LiquidRenderer {
             items: Vec::new(),
             waters: Vec::new(),
             flows: HashMap::new(),
+            still: Still::default(),
+            kept: None,
+            keeps: false,
+            reuses: false,
         }
     }
 
@@ -854,6 +936,7 @@ impl LiquidRenderer {
         eye: &SeaEye,
         (water, tanks): (&[WaterSurface], &[TankSurface]),
         (glass, dances): (bool, bool),
+        reuse: Option<Reuse>,
     ) {
         self.ensure_pipelines(&gpu.device, msaa);
         self.ensure_background(&gpu.device, size, glass);
@@ -914,6 +997,19 @@ impl LiquidRenderer {
             });
         }
         self.flows.retain(|_, buffers| buffers.used);
+        self.reuses = tanks.is_empty() && self.may_reuse(&gpu.device, eye, size, reuse.as_ref());
+        if self.reuses
+            && let Some((from, _)) = self.kept.as_ref().and_then(|k| k.from)
+        {
+            // Un liquide qui coule n'a pas de sillage : sa place porte la caméra de l'image reprise.
+            for uniform in &mut uniforms {
+                let rows = uniform.wakes.as_flattened_mut();
+                for (row, column) in rows.iter_mut().zip(from.to_cols_array_2d()) {
+                    *row = column;
+                }
+                rows[4][0] = 1.0;
+            }
+        }
         for t in tanks {
             let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
             for (slot, layer) in layers.iter_mut().zip(&t.layers) {
@@ -979,6 +1075,98 @@ impl LiquidRenderer {
             }
         }
         self.sea.items.truncate(seas);
+    }
+
+    /// `true` si l'image peut reprendre les liquides d'avant : rien que des liquides versés, arrêtés,
+    /// vus sous le même angle et la même lumière, aussi longtemps que `reuse` le permet.
+    fn may_reuse(
+        &mut self,
+        device: &wgpu::Device,
+        eye: &SeaEye,
+        size: (u32, u32),
+        reuse: Option<&Reuse>,
+    ) -> bool {
+        let mut keys = Vec::new();
+        let poured = self.waters.iter().all(|shape| match shape {
+            Shape::Flow(own) => {
+                keys.extend_from_slice(own);
+                true
+            }
+            _ => false,
+        });
+        if !poured || keys != self.still.keys {
+            self.still = Still {
+                keys,
+                since: eye.time,
+                images: 0,
+            };
+        }
+        self.still.images = self.still.images.saturating_add(1);
+        let rests =
+            poured && (eye.time - self.still.since > AT_REST || self.still.images > AT_REST_IMAGES);
+        if !rests {
+            self.kept = None;
+        }
+        let Some(reuse) = reuse.filter(|_| rests) else {
+            self.keeps = false;
+            // Une autre vue (panneau, capture) est passée : sa copie de l'image a remplacé la nôtre.
+            if let Some(kept) = &mut self.kept {
+                kept.from = None;
+            }
+            return false;
+        };
+        self.keeps = true;
+        if self.kept.as_ref().is_none_or(|k| k.size != size) {
+            self.kept = Some(Kept::new(device, size));
+        }
+        let Some(kept) = &mut self.kept else {
+            return false;
+        };
+        // Un reflet glisse de l'angle dont l'œil a tourné autour du liquide le plus proche.
+        let shift = kept.eye.distance(eye.at);
+        let same_angle = || {
+            let nearest = (self.still.keys.iter())
+                .filter_map(|k| self.flows.get(k))
+                .flat_map(|f| f.pieces.iter())
+                .map(|(low, high)| eye.at.clamp(*low, *high).distance(eye.at))
+                .fold(f32::MAX, f32::min);
+            shift <= MOST_TURN * nearest
+        };
+        let good = kept.from.is_some_and(|(_, origin)| origin == eye.origin)
+            && (eye.time - kept.at).abs() < reuse.longest
+            && kept.reused < reuse.most
+            && kept.light.distance(reuse.light) <= MOST_LIGHT * kept.light.length()
+            && (shift == 0.0 || same_angle());
+        if good {
+            kept.reused += 1;
+        } else {
+            (kept.reused, kept.at) = (0, eye.time);
+            (kept.eye, kept.light) = (eye.at, reuse.light);
+        }
+        good
+    }
+
+    /// L'image en cours reprend les liquides d'une image précédente : ni copie de l'image, ni verre
+    /// vu à travers eux.
+    pub(crate) fn reuses(&self) -> bool {
+        self.reuses
+    }
+
+    /// Garde les liquides qui viennent d'être dessinés dans `image`, pour les images suivantes.
+    pub(crate) fn keep(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        image: &wgpu::TextureView,
+        from: (Mat4, DVec3),
+    ) {
+        if let Some(kept) = self.kept.as_mut().filter(|_| self.keeps) {
+            encoder.copy_texture_to_texture(
+                image.texture().as_image_copy(),
+                kept.texture.as_image_copy(),
+                kept.texture.size(),
+            );
+            kept.from = Some(from);
+        }
     }
 
     /// Calcule les vagues des mers de l'image ; `wait` : quitte à attendre leur pipeline.
@@ -1094,6 +1282,8 @@ impl LiquidRenderer {
         if self.background.as_ref().is_some_and(ready) {
             return;
         }
+        // Les points qu'une image reprise doit calculer liraient une copie vide.
+        self.kept = None;
         let texture = |label, format, levels| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -1425,6 +1615,13 @@ impl LiquidRenderer {
             _ => None,
         };
         order.retain(|item| flow(item).is_none_or(|keys| !keys.is_empty()));
+        if self.reuses {
+            // Rien n'est relu sous eux : un seul tour.
+            return vec![Round {
+                items: order,
+                areas: None,
+            }];
+        }
         let places: Vec<_> = (order.iter())
             .map(|item| {
                 let meshes = flow(item)?.iter().filter_map(|k| self.flows.get(k));
@@ -1612,7 +1809,13 @@ impl LiquidRenderer {
                     resource: wgpu::BindingResource::Sampler(sky.sampler),
                 },
                 texture(10, around.unwrap_or(&self.nothing_around)),
-                texture(11, targets.before.unwrap_or(&self.nothing_before)),
+                texture(
+                    11,
+                    match &self.kept {
+                        Some(kept) if self.reuses => &kept.view,
+                        _ => targets.before.unwrap_or(&self.nothing_before),
+                    },
+                ),
             ],
         });
         for item in round {

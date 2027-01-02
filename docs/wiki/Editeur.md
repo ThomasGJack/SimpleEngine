@@ -155,6 +155,22 @@ Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'
 
 **Jouer** (F5) lance le jeu dans la vue. Quand la souris est dessus, le clavier commande le jeu ; F5 l'arrête. **Pause** fige la partie et **Avancer d'un pas** avance d'un seul pas de 50 ms. **Arrêter** remet la scène exactement comme avant : rien de ce qui se passe pendant la partie n'abîme ton travail.
 
+### Le jeu sur un écran, l'éditeur sur l'autre
+
+Le bouton avec deux écrans, à côté de « Jouer », choisit où le jeu s'affiche :
+
+- **Dans la scène** : la vue devient le jeu, comme d'habitude ;
+- **À côté de la scène** : le jeu a son panneau **Jeu**, la scène reste visible et modifiable ;
+- **Dans sa fenêtre** : le jeu s'ouvre sur ton deuxième écran si tu en as un. **F11** le met en plein écran, et fermer la fenêtre arrête la partie. Sa place est retenue pour la fois suivante.
+
+Ce choix est gardé sur ton ordinateur. Le clavier va à la fenêtre ou au panneau où tu as cliqué. Un jeu qui vise à la souris la prend quand tu cliques dans sa fenêtre.
+
+### Changer le jeu pendant qu'il tourne
+
+Pendant la partie, déplace un objet, change un réglage dans l'inspecteur, ajoute ou supprime quelque chose : le jeu suit aussitôt. Un objet que tu tiens à la souris n'est plus soumis à la gravité ; il repart de là où tu le lâches.
+
+À l'arrêt, la scène redevient celle d'avant, puis l'éditeur te montre la liste de **tes** changements. Coche ceux qui te plaisent et clique sur **Garder**, ou sur **Tout abandonner**. Ce que le jeu a bougé tout seul n'est jamais gardé. Un Ctrl+Z annule d'un coup ce que tu as gardé. Les changements faits par une IA sont dans la liste, mais pas cochés.
+
 Un jeu qui tourne sa caméra à la souris (`capture_mouse`, voir [Commandes et manettes](Commandes-et-manettes)) la prend dès le lancement : elle est cachée et reste dans la vue. **Maj+²**, la touche à gauche du 1, te la rend sans arrêter la partie ; un clic dans le jeu la lui redonne. Un menu ouvert, une pause ou une autre fenêtre la rendent aussi. Un jeu qui se joue au curseur garde son curseur.
 
 ### Prendre une capture d'écran

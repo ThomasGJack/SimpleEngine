@@ -362,7 +362,10 @@ impl AssetStreamer {
         };
         let thread = std::thread::Builder::new()
             .name("se_assets.streamer".into())
-            .spawn(move || worker.run())
+            .spawn(move || {
+                se_threads::background();
+                worker.run();
+            })
             .map_err(|e| AssetError::Io {
                 path: "<fil de streaming>".into(),
                 message: e.to_string(),

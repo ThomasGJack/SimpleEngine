@@ -64,6 +64,7 @@ fn a_game_is_measured_written_and_read_back() {
     b.start(Some(dir.clone()));
     b.set_gpu(
         "Carte d'essai",
+        true,
         Arc::new(|| {
             vec![Holder {
                 name: "textures".into(),
@@ -147,6 +148,25 @@ fn a_game_is_measured_written_and_read_back() {
     let missing = load(&dir, "absent").unwrap_err().to_string();
     assert!(missing.contains(&names[0]), "{missing}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Le temps passé fenêtre réduite n'est pas une image interminable.
+#[test]
+fn a_hidden_window_is_not_a_slow_image() {
+    let b = BlackBox::default();
+    b.start(None);
+    b.begin(Activity::Playing, None);
+    let start = Instant::now();
+    let frame = |ms: u64| {
+        let now = start + Duration::from_millis(ms);
+        b.lock().frame(now, &image(1.0, 1.0, None), 0.0, None);
+    };
+    frame(0);
+    frame(10);
+    b.hidden();
+    frame(5_000);
+    frame(5_010);
+    assert!(b.lock().current.worst_ms < 11.0);
 }
 
 #[test]

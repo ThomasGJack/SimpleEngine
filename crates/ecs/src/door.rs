@@ -100,6 +100,17 @@ pub mod schedule {
         })
         .thread_num()
     }
+
+    /// Lance les fils des systèmes, un par cœur comme par défaut, en exécutant `first` au début
+    /// de chacun. Sans effet s'ils tournent déjà.
+    #[cfg(feature = "multi_threaded")]
+    pub fn start_system_threads(first: fn()) {
+        bevy_tasks::ComputeTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new()
+                .on_thread_spawn(first)
+                .build()
+        });
+    }
 }
 
 /// Rangement des composants en mémoire.

@@ -78,6 +78,12 @@ pub const UNKNOWN_HOLDER: &str = "non détaillé";
 
 /// Nom donné à celle qu'il occupait déjà au premier relevé, avant de jouer.
 pub const BASE_HOLDER: &str = "moteur et pilote graphique, à l'ouverture";
+/// Nom donné, dans [`MemoryContent::ram`], à la mémoire vidéo d'une puce qui n'a pas la sienne.
+pub const SHARED_HOLDER: &str = "mémoire vidéo, prise sur la mémoire vive";
+/// Nom donné à la mémoire vidéo que le moteur n'a pas demandée lui-même.
+pub const DRIVER_HOLDER: &str = "pilote graphique et affichage";
+/// Nom donné à la mémoire vidéo demandée au pilote par gros blocs et pas encore remplie.
+pub const SPARE_HOLDER: &str = "réservé d'avance, libre";
 
 /// Images de la demi-seconde en cours.
 #[derive(Default)]
@@ -116,6 +122,8 @@ struct Inner {
     last_memory: Option<f64>,
     /// Mémoire non nommée au premier relevé (Mo) : le moteur ouvert, avant de jouer.
     base_mb: Option<f64>,
+    /// La carte graphique n'a pas de mémoire à elle : la sienne compte dans la mémoire vive.
+    shared_gpu: bool,
 }
 
 /// Boîte noire partagée (ressource du monde, lue par les outils MCP). Éteinte à la création.
@@ -315,6 +323,7 @@ impl Inner {
             self.write(Line::Hitch(hitch));
         }
         let program = values.get(Metric::RamProgramMb);
+        let vram = values.get(Metric::VramMb);
         self.write(Line::Moment(Moment {
             t: round2(t),
             seconds: round2(t - start),
@@ -327,10 +336,23 @@ impl Inner {
         }));
         if let Some(mut ram) = facts.ram {
             self.last_memory = Some(t);
+            let listed: f64 = video.iter().map(|h| h.mb).sum();
+            if self.shared_gpu && listed >= 1.0 {
+                // La place réservée d'avance n'occupe rien tant que rien n'y est écrit.
+                let free = (video.iter().filter(|h| h.name == SPARE_HOLDER)).map(|h| h.mb);
+                ram.push(Holder {
+                    name: SHARED_HOLDER.to_owned(),
+                    mb: round2(listed - free.sum::<f64>()),
+                    largest: Vec::new(),
+                });
+            }
             let known: f64 = ram.iter().map(|h| h.mb).sum();
-            let rest = program.map_or(0.0, |p| p - known);
-            let rest = rest.max(0.0);
-            let base = self.base_mb.get_or_insert(rest).min(rest);
+            let rest = program.map_or(0.0, |p| p - known).max(0.0);
+            // Sans la mémoire du programme, le point de départ attend le relevé suivant.
+            let base = match program {
+                Some(_) => self.base_mb.get_or_insert(rest).min(rest),
+                None => 0.0,
+            };
             for (name, mb) in [(BASE_HOLDER, base), (UNKNOWN_HOLDER, rest - base)] {
                 if mb >= 1.0 {
                     ram.push(Holder {
@@ -341,6 +363,16 @@ impl Inner {
                 }
             }
             ram.sort_by(|a, b| b.mb.total_cmp(&a.mb));
+            // Ce que le programme occupe sur la carte sans passer par le moteur.
+            let hidden = vram.map_or(0.0, |v| v - listed);
+            if listed > 0.0 && hidden >= 1.0 {
+                video.push(Holder {
+                    name: DRIVER_HOLDER.to_owned(),
+                    mb: round2(hidden),
+                    largest: Vec::new(),
+                });
+                video.sort_by(|a, b| b.mb.total_cmp(&a.mb));
+            }
             if let Some(worker) = &self.worker {
                 // Le prochain relevé aura la mémoire vidéo de maintenant.
                 worker.ask_video();
@@ -395,8 +427,9 @@ impl BlackBox {
     }
 
     /// Carte graphique du moteur, et de quoi lire ce qui occupe sa mémoire.
-    pub fn set_gpu(&self, name: &str, probe: VideoProbe) {
+    pub fn set_gpu(&self, name: &str, shared: bool, probe: VideoProbe) {
         let mut inner = self.lock();
+        inner.shared_gpu = shared;
         name.clone_into(&mut inner.gpu_name);
         inner.probe = Some(probe.clone());
         if let Some(worker) = &inner.worker {
@@ -449,6 +482,14 @@ impl BlackBox {
     /// en dessine aussi ; `None` : une seule, qui a duré tout le tour.
     pub fn frame(&self, frame: &FrameProfile, waited_ms: f64, images: Option<&[f64]>) -> Need {
         self.lock().frame(Instant::now(), frame, waited_ms, images)
+    }
+
+    /// La fenêtre ne se voit plus : plus d'image à mesurer. L'attente ne comptera pas comme une
+    /// image interminable au retour.
+    pub fn hidden(&self) {
+        if self.lock().last_frame.take().is_some() {
+            self.event("fenêtre réduite ou cachée : mesure des images en pause");
+        }
     }
 
     /// Détail de la dernière image longue, à la suite de ce que disent les portées.

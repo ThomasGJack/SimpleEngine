@@ -205,6 +205,8 @@ fn run(inbox: &Receiver<Job>, latest: &Mutex<Latest>) {
     let mut probe: Option<VideoProbe> = None;
     let mut output: Option<Output> = None;
     let mut next = Instant::now() + READ_EVERY;
+    // Windows donne une première charge presque nulle : elle est lue, pas montrée.
+    let mut settled = false;
     let failed = |e: &std::io::Error| eprintln!("boîte noire : écriture impossible ({e})");
     let ask = |probe: &Option<VideoProbe>| {
         if let Some(probe) = probe {
@@ -248,7 +250,10 @@ fn run(inbox: &Receiver<Job>, latest: &Mutex<Latest>) {
         if Instant::now() >= next {
             if let Some(reader) = &mut reader {
                 let sample = reader.read();
-                lock(latest).sample = Some(sample);
+                if settled {
+                    lock(latest).sample = Some(sample);
+                }
+                settled = true;
             }
             next = Instant::now() + READ_EVERY;
         }
