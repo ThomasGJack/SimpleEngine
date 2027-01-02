@@ -282,6 +282,8 @@ pub(crate) struct LiquidTargets<'a> {
 struct Pipelines {
     water: Later<RenderPipeline>,
     flow: Later<RenderPipeline>,
+    /// Liquide arrêté, sa couleur reprise d'une image précédente ; `flow` complète après lui.
+    kept: Later<RenderPipeline>,
     tank: Later<RenderPipeline>,
     inside: Later<RenderPipeline>,
     /// Mers : tout d'un coup en MSAA ; sinon l'éventail, puis la lumière.
@@ -1007,7 +1009,6 @@ impl LiquidRenderer {
                 for (row, column) in rows.iter_mut().zip(from.to_cols_array_2d()) {
                     *row = column;
                 }
-                rows[4][0] = 1.0;
             }
         }
         for t in tanks {
@@ -1478,6 +1479,14 @@ impl LiquidRenderer {
                 None,
                 &[Some(FLOW_LAYOUT)],
             ),
+            kept: make(
+                "se_render.liquid_kept",
+                ("vs_flow", "fs_kept"),
+                SceneWrite::Surface,
+                less,
+                None,
+                &[Some(FLOW_LAYOUT)],
+            ),
             // Faces arrière : une seule fois par pixel, caméra dedans ou dehors.
             tank: make(
                 "se_render.liquid_tank",
@@ -1513,6 +1522,7 @@ impl LiquidRenderer {
         for (_, p) in self.pipelines.iter().filter(|(n, _)| *n == samples) {
             p.water.plan(jobs);
             p.flow.plan(jobs);
+            p.kept.plan(jobs);
             p.tank.plan(jobs);
             p.inside.plan(jobs);
         }
@@ -1525,6 +1535,7 @@ impl LiquidRenderer {
                 (kinds.tanks, &p.tank),
                 (kinds.still, &p.water),
                 (kinds.flowing, &p.flow),
+                (kinds.flowing, &p.kept),
             ] {
                 if wanted {
                     slot.plan(jobs);
@@ -1551,7 +1562,7 @@ impl LiquidRenderer {
             return vec![&p.tank];
         };
         let mut slots = match water.get(i) {
-            Some(w) if w.flowing.is_some() => vec![&p.flow],
+            Some(w) if w.flowing.is_some() => vec![&p.flow, &p.kept],
             Some(w) if w.living_sea().is_some() => {
                 let mut slots = p.sea.slots();
                 slots.extend(self.sea.slots());
@@ -1844,8 +1855,30 @@ impl LiquidRenderer {
         pass.set_bind_group(0, shared, &[]);
         pass.set_bind_group(2, &image_group, &[]);
         pass.set_bind_group(3, clouds, &[]);
+        if self.reuses {
+            // Deux passages : la reprise écrit la profondeur, le calcul complet ne voit plus que ses
+            // trous.
+            for item in round {
+                if let Item::Water(index, _) = item
+                    && let (Some(Shape::Flow(keys)), Some((_, group))) =
+                        (self.waters.get(*index), self.items.get(*index))
+                {
+                    pass.set_bind_group(1, group, &[]);
+                    pass.set_pipeline(pipelines.kept.get());
+                    self.draw_flows(&mut pass, keys);
+                }
+            }
+        }
         for item in round {
             self.draw_item(&mut pass, pipelines, *item);
+        }
+    }
+
+    fn draw_flows(&self, pass: &mut wgpu::RenderPass<'_>, keys: &[usize]) {
+        for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
+            pass.set_vertex_buffer(0, flow.vertices.slice(..));
+            pass.set_index_buffer(flow.indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..flow.mesh.indices.len() as u32, 0, 0..1);
         }
     }
 
@@ -1881,14 +1914,7 @@ impl LiquidRenderer {
                     },
                     Some(Shape::Flow(keys)) => {
                         pass.set_pipeline(pipelines.flow.get());
-                        for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
-                            pass.set_vertex_buffer(0, flow.vertices.slice(..));
-                            pass.set_index_buffer(
-                                flow.indices.slice(..),
-                                wgpu::IndexFormat::Uint16,
-                            );
-                            pass.draw_indexed(0..flow.mesh.indices.len() as u32, 0, 0..1);
-                        }
+                        self.draw_flows(pass, keys);
                     }
                     None => {}
                 }
