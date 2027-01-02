@@ -2761,7 +2761,7 @@ Tests : unitaires (labyrinthes connexes et solubles, donjons solubles avec porte
 | `catalog` | `crates/building/src/catalog.rs` | `piece_cost`, `furniture`, `FURNITURE`, `plant`, `PLANTS`, `tree`, `TREES`, `WOOD`, `STONE` | Coûts, meubles (bed, table, chair, chest, lamp, shelf, sofa), plantes (radis, carotte, ble), arbres (chene, pin, bouleau) |
 Tests : `crates/building/tests/world.rs` (soutien, rotation, démolition, meubles, creuser + rejeu, croissance, abattage → souche → repousse, permissions, undo, rechargement identique), `crates/mcp/tests/building_tools.rs` (tout par MCP, refus lisibles, confirmation, undo). Validation : `crates/server/tests/building_restart.rs`.
 ### installer (`installer`, binaire `simpleengine-setup`) — installeur du moteur
-Doc : `docs/installeur.md`. Construit par `scripts/package-installer.ps1` / `.sh`, publié par `.github/workflows/release.yml`.
+Doc : `docs/installeur.md`. Construit par `scripts/package-installer.ps1` / `.sh`, publié par `.github/workflows/release.yml`. Serveur livré compilé d'après de vraies parties : `scripts/serveur-guide.sh DOSSIER`, repris par l'installeur depuis `target/serveur-guide`.
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/installer/src/lib.rs` | `PRODUCT`, `PUBLISHER`, `GITHUB_REPO`, `SETUP_VERSION`, `ICON_PNG`, `ICON_ICO`, `current_target`, `setup_exe_name`, `Result`, `SetupError` | Constantes du produit, icône officielle (kit `assets/branding/`) |

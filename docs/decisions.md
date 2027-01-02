@@ -4554,3 +4554,14 @@ Un modèle vu est envoyé quand même, à la taille de texture que l'écran dema
 | Ce qui n'est pas compté | Foules, essaims, herbe, géométrie Maille et fusions lointaines | Ils ont leur propre tri sur la carte graphique. La végétation massive suit la caméra observée en mode « Retirés ». |
 | Ombres | En mode « Retirés », l'ombre d'un objet retiré disparaît aussi | Le jeu, lui, garde l'ombre d'un objet hors du champ quand elle se voit. |
 | Occlusion en pause | Le bilan la montre toujours | Le moteur la suspend quand elle cache moins de 10 % des objets : le jeu peut alors en dessiner un peu plus que le bilan. |
+
+## Serveur compilé d'après de vraies parties (2 janvier 2027)
+
+Mesuré sur le PC fixe, même code : tick de la ville de la démo de 1,66 à 1,50 ms, foule et caisses de 1,51 à 1,42 ms. L'empreinte de l'état est la même à chaque tick, sur 200 ticks (sous Linux).
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Ce qui est compilé ainsi | Le serveur livré, Windows et Linux | Le profil vient de parties sans fenêtre. Dans le jeu et l'éditeur, le code jamais vu passerait pour rare et serait ralenti. |
+| Le profil | Refait à chaque version par `scripts/serveur-guide.sh`, jamais dans le dépôt | Il vieillit avec le code, pèse 11 Mo et ne sert qu'au système qui l'a fait. |
+| Où | Un job à part de `release.yml`, sur les machines de GitHub | Deux compilations complètes : environ une heure de plus avant la publication. |
+| Échec de ce job | La version part avec le serveur compilé normalement | Un gain de vitesse ne doit pas bloquer une publication. |
