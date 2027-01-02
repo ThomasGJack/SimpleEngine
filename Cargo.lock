@@ -963,6 +963,7 @@ dependencies = [
  "se_space",
  "se_starter",
  "se_terrain",
+ "se_threads",
  "se_tilemap",
  "se_trail",
  "se_tree",
@@ -3763,6 +3764,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ntapi"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
+dependencies = [
+ "winapi",
+]
+
+[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5675,6 +5685,7 @@ name = "se_assets"
 version = "0.2.3"
 dependencies = [
  "axum",
+ "se_threads",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5924,6 +5935,7 @@ dependencies = [
  "indexmap",
  "rayon",
  "se_ecs",
+ "se_threads",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5976,6 +5988,7 @@ dependencies = [
  "se_platform",
  "serde",
  "serde_json",
+ "sysinfo",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
@@ -6598,6 +6611,7 @@ dependencies = [
  "glam 0.34.3",
  "renet2",
  "renet2_netcode",
+ "rustix 1.1.6",
  "se_core",
  "se_ecs",
  "se_lobby",
@@ -6634,6 +6648,7 @@ dependencies = [
  "pollster",
  "se_core",
  "se_ecs",
+ "se_threads",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6690,6 +6705,7 @@ dependencies = [
  "se_matter",
  "se_mcp",
  "se_render",
+ "se_threads",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6838,6 +6854,7 @@ dependencies = [
  "se_sea",
  "se_shader",
  "se_sky",
+ "se_threads",
  "se_tree",
  "serde",
  "serde_json",
@@ -7132,6 +7149,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_threads"
+version = "0.2.3"
+dependencies = [
+ "thread-priority",
+]
+
+[[package]]
 name = "se_tilemap"
 version = "0.2.3"
 dependencies = [
@@ -7349,6 +7373,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_threads",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -8247,6 +8272,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysinfo"
+version = "0.40.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
+dependencies = [
+ "libc",
+ "memchr",
+ "ntapi",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "windows",
+]
+
+[[package]]
 name = "taffy"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8326,6 +8365,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "thread-priority"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d2e834949be5111506bb252643498af1514f600d9e1dceedaa42afae155b67f"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "libc",
+ "log",
+ "rustversion",
+ "windows",
 ]
 
 [[package]]
@@ -9484,6 +9537,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9491,6 +9560,12 @@ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "windows"

@@ -12,6 +12,11 @@
 //! Absents exprès : le nom, la hiérarchie et les modèles d'entités d'origine. Le moteur a les
 //! siens ([`crate::Name`], [`crate::Parent`], `.seprefab`).
 
+/// Ensembles de composants : le numéro de celui d'une entité change dès qu'elle en gagne ou en perd un.
+pub mod archetype {
+    pub use bevy_ecs::archetype::{Archetype, ArchetypeId};
+}
+
 /// Lots de composants posés ou retirés ensemble.
 pub mod bundle {
     pub use bevy_ecs::bundle::*;
@@ -99,6 +104,17 @@ pub mod schedule {
                 .build()
         })
         .thread_num()
+    }
+
+    /// Lance les fils des systèmes, un par cœur comme par défaut, en exécutant `first` au début
+    /// de chacun. Sans effet s'ils tournent déjà.
+    #[cfg(feature = "multi_threaded")]
+    pub fn start_system_threads(first: fn()) {
+        bevy_tasks::ComputeTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new()
+                .on_thread_spawn(first)
+                .build()
+        });
     }
 }
 

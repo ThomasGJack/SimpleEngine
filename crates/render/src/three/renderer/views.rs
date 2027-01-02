@@ -161,11 +161,8 @@ pub(super) fn draw_key(i: &ModelInstance) -> DrawKey {
     )
 }
 
-/// Phase 91 : clé compacte, sphère et boîte monde d'une instance.
 /// Phase 92 : carré, empreinte, centre et rayon d'une instance fusionnable.
 pub(super) type HlodInfo = ((i32, i32), u64, Vec3, f32);
-
-pub(super) type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
 
 /// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127, le modèle par son rang ;
 /// les 32 bits bas reçoivent l'indice de l'instance).

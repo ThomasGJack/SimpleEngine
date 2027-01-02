@@ -130,6 +130,20 @@ fn with_allocs(stage: StageStats, window: Option<&VecDeque<AllocCounters>>) -> S
     }
 }
 
+fn longest(
+    limit: usize,
+    names: &[String],
+    windows: &[VecDeque<u32>],
+    micros: impl Fn(&VecDeque<u32>) -> f64,
+) -> Vec<(String, f64)> {
+    let mut all: Vec<(&String, f64)> = (names.iter())
+        .zip(windows.iter().map(|w| micros(w) / 1000.0))
+        .collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1));
+    all.truncate(limit);
+    all.into_iter().map(|(n, ms)| (n.clone(), ms)).collect()
+}
+
 impl TickProfile {
     /// Profil vide pour un pas fixe de `budget`.
     #[must_use]
@@ -187,6 +201,23 @@ impl TickProfile {
     pub fn mean_ms(&self) -> f64 {
         let sum: f64 = self.totals.iter().map(|us| f64::from(*us)).sum();
         sum / self.totals.len().max(1) as f64 / 1000.0
+    }
+
+    /// Étapes les plus longues en moyenne : nom, ms. Sans centiles ni tri des fenêtres : assez
+    /// léger pour être lu pendant le jeu.
+    #[must_use]
+    pub fn heaviest(&self, limit: usize) -> Vec<(String, f64)> {
+        longest(limit, &self.names, &self.samples, |w| {
+            w.iter().map(|us| f64::from(*us)).sum::<f64>() / w.len().max(1) as f64
+        })
+    }
+
+    /// Étapes les plus longues du dernier tick : nom, ms.
+    #[must_use]
+    pub fn heaviest_last(&self, limit: usize) -> Vec<(String, f64)> {
+        longest(limit, &self.names, &self.samples, |w| {
+            w.back().map_or(0.0, |us| f64::from(*us))
+        })
     }
 
     /// Ticks mesurés depuis le début.
@@ -280,6 +311,8 @@ mod tests {
         );
         assert!((r.stages[1].share - 0.75).abs() < 0.01, "{:?}", r.stages[1]);
         assert_eq!(p.hottest(1)[0].name, "b");
+        assert_eq!(p.heaviest(1), [("b".to_owned(), 3.0)]);
+        assert_eq!(p.heaviest_last(2)[1].0, "a");
         assert_eq!(r.ecs_ms, 0.0);
         p.record_launch(Duration::from_micros(300));
         p.record_launch(Duration::from_micros(500));

@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 949 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -342,6 +342,7 @@ Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 g
 | `fidelity_board` | read | Dernier tableau de fidélité : un verdict par sujet (fidèle, proche, à revoir) en une phrase, puis chaque ligne rouge avec sa valeur attendue, sa source, sa mesure, son écart, son coût et les commits qui l'ont probablement causée |
 | `fidelity_check` | run | Le moteur est-il toujours fidèle à la réalité ? Compare le moteur à toutes ses références (lois de la physique, voiture, sons, liquides, lumière, images, vitesse) en arrière-plan et rend la main tout de suite ; lire le résultat avec fidelity_board |
 | `get_gpu_recovery` | read | Reprises du rendu après une perte du GPU : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente |
+| `get_hardware` | read | Matériel de l'ordinateur qui fait tourner le moteur : système, processeur et ses cœurs, RAM (Mo), carte graphique et sa mémoire (Mo), avec leur occupation du moment |
 | `get_profile` | read | Statistiques du profileur (en cours ou dernier enregistrement) |
 | `golden_capture` | run | Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture et une copie de la scène, que `fidelity_check` redessine) |
 | `golden_check` | read | Recapture la scène avec les paramètres de la référence `golden/<name>.png` et compare pixel à pixel |
@@ -349,6 +350,12 @@ Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 g
 | `list_crashes` | read | Liste les rapports de crash .secrash (application, date, message, emplacement), du plus récent au plus ancien |
 | `perf_baseline` | run | Enregistre une référence de performance `perf/<name>.seperf` |
 | `perf_check` | read | Mesure à nouveau (mêmes règles que perf_baseline) et compare à `perf/<name>.seperf` : une métrique régresse si sa moyenne monte de plus de `threshold_pct` % (défaut 15) et d'au moins 0,05 ms |
+| `performance_compare` | read | Compare deux parties enregistrées, pour savoir si un changement a accéléré ou ralenti le jeu : chaque valeur qui a bougé d'au moins 5 %, avant et après |
+| `performance_memory` | read | Ce qui remplit la RAM et la mémoire vidéo du jeu, du plus gros au plus petit, avec les plus gros éléments de chaque famille (modèles et textures par fichier, sons, objets du monde par composant, scripts, animations) |
+| `performance_record` | run | Pose un repère dans l'enregistrement des performances, ou l'éteint et le rallume |
+| `performance_recordings` | read | Liste les parties enregistrées du projet, de la plus récente à la plus ancienne : nom, scène, début, machine |
+| `performance_report` | read | À appeler en premier quand le jeu rame : dit pourquoi, d'après ce que le moteur a enregistré tout seul pendant qu'on jouait ou qu'on testait |
+| `performance_timeline` | read | Valeurs du moteur et de la machine au fil du temps : FPS, ms, processeur, RAM, mémoire vidéo, carte graphique, objets, physique |
 | `profile_start` | run | Lance le profileur CPU/GPU : chaque image de l'éditeur ou du jeu est enregistrée avec ses portées (logique, rendu, interface…) et son temps GPU |
 | `profile_stop` | run | Arrête le profileur et renvoie les statistiques par portée (moyenne, 95e centile, max en ms ; « frame » = image entière, « gpu » = temps GPU) |
 | `read_crash` | read | Lit un rapport de crash : message, fichier:ligne, pile d'appels, derniers logs, scène ouverte, OS et version |
@@ -412,13 +419,17 @@ Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 g
 | Outil | Permission | Rôle |
 |---|---|---|
 | `clear_console` | read | Vide la console de l'éditeur (les logs restent lisibles par get_logs) |
+| `culling_show` | read | Montre dans la vue 3D de l'éditeur ce que le moteur dessine vraiment pour une caméra, et ce qu'il laisse de côté : hors du champ ou derrière elle (rouge), caché derrière un mur (jaune), trop petit (violet) |
 | `discard_autosave` | scenes | Supprime la sauvegarde automatique de la scène ouverte (`<scène>.autosave`) |
+| `discard_play_changes` | scenes | Abandonne des changements faits pendant la partie et en attente (list_play_changes) |
 | `drop_entities` | scenes | Fait descendre des objets 3D jusqu'à ce qui se trouve dessous (sol, table), comme la touche Fin |
 | `duplicate_entities` | scenes | Duplique des objets avec tout ce qui y est attaché : `copies` fois (défaut 1), chaque copie décalée de `offset` mètres ([x, y, z] ou [x, y], défaut [1, 0, 0]) par rapport à la précédente |
 | `focus_view` | read | Cadre la vue de l'éditeur sur une entité (`id`, qui est aussi sélectionnée) ou sur toute la scène (sans `id`), comme Affichage > Cadrer la scène |
 | `get_selection` | read | Objets sélectionnés par l'utilisateur dans l'éditeur (ID et nom), l'objet principal en premier : pour agir sur « ceux-là » |
 | `group_entities` | scenes | Réunit des objets sous un nouvel objet vide (`name`, défaut « groupe ») placé en leur centre : le déplacer les déplace tous |
+| `keep_play_changes` | scenes | Garde dans la scène des changements faits pendant la partie, une fois celle-ci arrêtée (stop) : en une seule annulation (undo) |
 | `list_journeys` | read | Liste les parcours d'éditeur fournis (créer, annuler, jouer, sauver, builder…) : `id`, `description`, nombre d'étapes |
+| `list_play_changes` | read | Changements faits à la scène pendant que le jeu tournait (objets déplacés, réglés, ajoutés, supprimés), par la personne ou par toi |
 | `move_entities` | scenes | Déplace, tourne ou redimensionne plusieurs objets ensemble, en une seule annulation : `by` [x, y, z] ou [x, y] en mètres, `turn` en degrés autour de leur centre commun (axe vertical en 3D), `scale` depuis ce centre |
 | `place_assets` | scenes | Pose des assets dans la scène, comme en les glissant à la souris, en une seule annulation |
 | `restore_autosave` | scenes | Recharge la sauvegarde automatique de la scène ouverte (`<scène>.autosave`, écrite toutes les 2 min ou laissée par un plantage) à la place de la scène |
@@ -426,6 +437,7 @@ Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 g
 | `search_assets` | read | Cherche de quoi poser dans la scène : modèles intégrés (murs, portes, fenêtres, meubles, lampes, arbres…) et fichiers du projet (.glb, .png, .seprefab, .ogg, .luau) |
 | `select_entities` | read | Sélectionne plusieurs objets dans l'éditeur (`ids`, le premier est l'objet principal de l'inspecteur ; liste vide : rien) |
 | `select_entity` | read | Sélectionne une entité dans l'éditeur (hiérarchie + inspecteur), pour montrer à l'utilisateur de quoi on parle |
+| `set_game_view` | read | Où le jeu s'affiche quand on le lance dans l'éditeur : here, à la place de la scène (défaut) ; beside, dans un panneau à côté ; window, dans sa propre fenêtre, sur le deuxième écran s'il y en a un |
 | `set_snap` | read | Aimant des déplacements à la souris de l'utilisateur : `on`, pas de la `grid` en mètres (défaut 0,25), pas de rotation `angle` en degrés (défaut 15), `surfaces` : un objet déplacé se pose sur ce qui est sous la souris |
 | `ungroup_entities` | scenes | Détache tout ce que contiennent ces groupes et supprime les groupes vides ; les objets restent en place |
 

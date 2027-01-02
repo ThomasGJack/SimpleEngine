@@ -12,6 +12,8 @@ pub(super) const RT_MATERIALS_BINDING: u32 = 32;
 pub(super) const SUN_TINT_BINDING: u32 = 33;
 /// Reflets tracés des vitres.
 pub(super) const RT_GLASS_BINDING: u32 = 36;
+/// Mémoire des ombres ([`crate::three::raytrace::ShadowMemory`]).
+pub(super) const RT_SHADOW_NOTES_BINDING: u32 = 37;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 pub(super) const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 

@@ -17,6 +17,7 @@
 mod glass;
 pub(crate) mod hybrid;
 mod light;
+mod shadow_memory;
 
 use std::collections::{HashMap, HashSet};
 
@@ -33,6 +34,9 @@ pub(crate) use hybrid::{
 #[cfg(test)]
 pub(crate) use light::light_filters_source;
 pub(crate) use light::{LightFilters, LightRequest, PathLight, SunMaps};
+pub(crate) use shadow_memory::{
+    Changes, Lit, MEMORY_ROWS, SHADOW_ENTRIES_WGSL, SHADOW_MEMORY_WGSL, ShadowMemory,
+};
 
 use super::keyed::KeyMap;
 use super::renderer::parallel::par_chunks;
@@ -147,6 +151,10 @@ pub(crate) struct RayTracer {
     material_buffer: Option<wgpu::Buffer>,
     /// Objets dont la lumière est lancée en photons ; vide après une écriture des matériaux.
     marks: Vec<(u32, u32)>,
+    /// Ceux du décor, d'une image à l'autre : empreinte, place.
+    marked: KeyMap<Bounds>,
+    /// Ce que la dernière image a changé à la lumière que laisse passer le décor.
+    changes: Changes,
     /// Objets des TLAS, dans l'ordre de leurs numéros (phase 149, path tracing et ultra seulement).
     pub placed: Vec<TraceInstance>,
     /// Nombre d'instances des deux TLAS.
@@ -197,6 +205,13 @@ fn box_of(mut boxes: impl Iterator<Item = Option<(Vec3, Vec3)>>) -> (Vec3, Vec3)
     }
 }
 
+/// Boîte d'un objet dans le monde, `None` si elle est inconnue.
+pub(crate) type Bounds = Option<(Vec3, Vec3)>;
+
+/// Jeu (m) entre un objet et le carré fusionné qui le remplace : sa simplification déplace un peu les
+/// bords.
+const SWAP_MARGIN: f32 = 1.0;
+
 /// Images sans mouvement avant qu'un objet rejoigne le décor.
 const SETTLE_FRAMES: u64 = 600;
 
@@ -210,10 +225,20 @@ const SMALL_SETTLE_FRAMES: u64 = 60;
 /// entre d'un coup, un ou deux objets posés ne le font pas refaire.
 const FEW_NEW: usize = 64;
 
+/// Un objet du décor.
+#[derive(Debug, Clone, Copy)]
+struct Still {
+    model: u32,
+    place: Bounds,
+    merged: bool,
+}
+
 /// Un objet mobile.
 #[derive(Debug, Clone, Copy)]
 struct Mobile {
     model: u32,
+    /// Place d'un carré fusionné.
+    place: Bounds,
     /// Image depuis laquelle il n'a pas bougé.
     since: u64,
     merged: bool,
@@ -227,13 +252,16 @@ struct Mobile {
 /// quand plus aucun ne change.
 #[derive(Debug, Default)]
 struct Sides {
-    /// Objets du décor (empreinte → modèle).
-    still: KeyMap<u32>,
+    /// Objets du décor, par empreinte.
+    still: KeyMap<Still>,
     /// Empreinte du décor, dans l'ordre.
     still_hash: Option<u64>,
     /// Objets mobiles, par empreinte.
     moving: KeyMap<Mobile>,
     frame: u64,
+    /// Ce que la dernière image a ajouté au décor ou en a retiré. Un carré fusionné qui remplace ses
+    /// objets au même endroit n'y est pas : il fait la même ombre.
+    changed: Changes,
 }
 
 /// Empreintes (décor, mobiles), qui tiennent compte de l'ordre dans chaque groupe.
@@ -252,7 +280,12 @@ impl Sides {
     ///
     /// Le décor n'est refait que si un de ses objets manque, si beaucoup d'objets arrivent
     /// ensemble, ou si des mobiles sont posés depuis [`SETTLE_FRAMES`].
-    fn split(&mut self, instances: &[TraceKey]) -> ([u64; 2], Vec<bool>) {
+    fn split(
+        &mut self,
+        instances: &[TraceKey],
+        bounds: impl Fn(&TraceKey) -> Bounds,
+    ) -> ([u64; 2], Vec<bool>) {
+        self.changed = Changes::default();
         self.frame += 1;
         let frame = self.frame;
         let still = &self.still;
@@ -273,6 +306,7 @@ impl Sides {
                 new_merged = true;
                 let mobile = Mobile {
                     model: i.model,
+                    place: bounds(i),
                     since: frame,
                     merged: true,
                 };
@@ -292,6 +326,7 @@ impl Sides {
         let mobile = |i: &TraceKey| {
             let mobile = Mobile {
                 model: i.model,
+                place: None,
                 since: frame,
                 merged: false,
             };
@@ -338,7 +373,7 @@ impl Sides {
         let gone: HashSet<u32> = self
             .still
             .iter()
-            .map(|(h, model)| (h, *model))
+            .map(|(h, s)| (h, s.model))
             .chain(self.moving.iter().map(|(h, m)| (h, m.model)))
             .filter(|(h, _)| !now.contains_key(h))
             .map(|(_, model)| model)
@@ -363,12 +398,53 @@ impl Sides {
             .map(|i| moving.contains_key(&i.hash))
             .collect();
         let hashes = hashes_of(instances, &sides);
+        // Carrés fusionnés arrivés ou repartis à cette image.
+        let mut swapped: Vec<(Vec3, Vec3)> = (moving.iter())
+            .filter(|(h, m)| m.merged && !self.moving.contains_key(h))
+            .filter_map(|(_, m)| m.place)
+            .collect();
+        swapped.extend(
+            (self.moving.iter().map(|(h, m)| (h, m.merged, m.place)))
+                .chain(self.still.iter().map(|(h, s)| (h, s.merged, s.place)))
+                .filter(|(h, merged, _)| *merged && !now.contains_key(h))
+                .filter_map(|(_, _, place)| place),
+        );
+        let mut before = std::mem::take(&mut self.still);
+        let mut changed = Changes::default();
+        // Objets sans carré qui apparaissent ou partent.
+        let mut change = |place: Bounds, merged: bool, known: bool| {
+            let same = match place {
+                Some((lo, hi)) => swapped.iter().any(|(a, b)| {
+                    a.cmple(lo + SWAP_MARGIN).all() && b.cmpge(hi - SWAP_MARGIN).all()
+                }),
+                None => false,
+            };
+            if known || !(merged || same) {
+                changed.add(place);
+            }
+        };
         self.still = instances
             .iter()
             .zip(&sides)
             .filter(|(_, s)| !**s)
-            .map(|(i, _)| (i.hash, i.model))
+            .map(|(i, _)| {
+                let kept = before.remove(&i.hash).unwrap_or_else(|| {
+                    let place = bounds(i);
+                    // Posé depuis longtemps parmi les mobiles, il passe dans l'autre structure.
+                    change(place, i.merged, self.moving.contains_key(&i.hash));
+                    Still {
+                        model: i.model,
+                        place,
+                        merged: i.merged,
+                    }
+                });
+                (i.hash, kept)
+            })
             .collect();
+        for gone in before.into_values() {
+            change(gone.place, gone.merged, false);
+        }
+        self.changed = changed;
         self.still_hash = Some(hashes[0]);
         self.moving = moving;
         (hashes, sides)
@@ -417,6 +493,8 @@ impl RayTracer {
             materials: Vec::new(),
             material_buffer: None,
             marks: Vec::new(),
+            marked: KeyMap::default(),
+            changes: Changes::default(),
             placed: Vec::new(),
             instance_count: 0,
             sides: Sides::default(),
@@ -564,7 +642,8 @@ impl RayTracer {
         // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
         // Phase 65 : le décor et les objets mobiles ont chacun la leur ; une voiture qui roule
         // ne fait plus refaire celle des dizaines de milliers d'objets immobiles.
-        let (keys, sides) = self.sides.split(instances);
+        let (keys, sides) = self.sides.split(instances, &bounds);
+        self.changes = std::mem::take(&mut self.sides.changed);
         let moving = instances.iter().zip(&sides).filter(|(_, side)| **side);
         self.moving_box = box_of(moving.map(|(key, _)| bounds(key)));
         // Phase 149 : relevé même si les TLAS sont gardées (le rang des objets peut changer).
@@ -737,7 +816,25 @@ impl RayTracer {
 
     /// Phase 212 : note les objets (numéro, 1 soleil | 2 lampes) dont la lumière est lancée en
     /// photons. Hors de l'empreinte des objets : un verre qui sort de l'image ne fait rien refaire.
-    pub fn mark(&mut self, gpu: &GpuContext, marks: Vec<(u32, u32)>) {
+    /// `places` : boîte de chacun.
+    pub fn mark(&mut self, gpu: &GpuContext, marks: Vec<(u32, u32)>, places: &[Bounds]) {
+        // Ce qui bouge est cherché à chaque image : seul le décor compte.
+        let still = (marks.iter().zip(places))
+            .filter(|((k, _), _)| *k < self.still.materials)
+            .filter_map(|((k, flags), place)| {
+                let hash = instance_hash(self.placed.get(*k as usize)?);
+                Some((hash ^ u64::from(*flags).rotate_left(32), *place))
+            });
+        let marked: KeyMap<Bounds> = still.collect();
+        let one_side = |a: &KeyMap<Bounds>, b: &KeyMap<Bounds>| -> Vec<Bounds> {
+            (a.iter().filter(|(h, _)| !b.contains_key(h)))
+                .map(|(_, place)| *place)
+                .collect()
+        };
+        let old = std::mem::replace(&mut self.marked, marked);
+        for place in [one_side(&old, &self.marked), one_side(&self.marked, &old)].concat() {
+            self.changes.add(place);
+        }
         let Some(buffer) = self
             .material_buffer
             .as_ref()
@@ -756,6 +853,11 @@ impl RayTracer {
             }
         }
         self.marks = marks;
+    }
+
+    /// Ce que la dernière image a changé à la lumière que laisse passer le décor.
+    pub fn changes(&self) -> &Changes {
+        &self.changes
     }
 
     /// Change quand un maillage est ajouté, remplacé ou déformé.
@@ -787,6 +889,10 @@ impl RayTracer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn unknown(_: &TraceKey) -> Bounds {
+        None
+    }
 
     #[test]
     fn a_ray_searches_the_box_of_what_moves() {
@@ -841,29 +947,29 @@ mod tests {
         };
         let near: Vec<_> = (0..SMALL_SCENE).map(|k| at(0, k as f32)).collect();
         let with = |key: TraceKey| [&near[..], &[key]].concat();
-        let (first, _) = parts.split(&near);
+        let (first, _) = parts.split(&near, unknown);
         let mut scene = near.clone();
         for k in 0..20 {
             scene.push(cell(100 + k));
-            let (hashes, sides) = parts.split(&scene);
+            let (hashes, sides) = parts.split(&scene, unknown);
             assert_eq!(hashes[0], first[0]);
             assert!(!sides[1] && sides[near.len()]);
         }
         // Un carré refait à la même place change la petite structure, pas la grande.
-        let (before, _) = parts.split(&with(cell(100)));
+        let (before, _) = parts.split(&with(cell(100)), unknown);
         let again = TraceKey {
             hash: !cell(100).hash,
             ..cell(100)
         };
         let scene = with(again);
-        let (after, _) = parts.split(&scene);
+        let (after, _) = parts.split(&scene, unknown);
         assert_eq!(before[0], after[0]);
         assert_ne!(before[1], after[1]);
         // Plus rien ne change : tout finit dans la même structure.
         for _ in 0..SETTLE_FRAMES {
-            parts.split(&scene);
+            parts.split(&scene, unknown);
         }
-        assert!(!parts.split(&scene).1.contains(&true));
+        assert!(!parts.split(&scene, unknown).1.contains(&true));
     }
 
     /// Une caméra qui avance refait des carrés sans arrêt : ceux d'avant n'attendent pas les autres.
@@ -871,7 +977,7 @@ mod tests {
     fn cells_of_a_small_scene_join_it_while_others_arrive() {
         let mut parts = Sides::default();
         let mut scene = vec![at(0, 0.0)];
-        parts.split(&scene);
+        parts.split(&scene, unknown);
         let mut most = 0;
         for k in 0..400u32 {
             if k % 10 == 0 {
@@ -880,32 +986,70 @@ mod tests {
                     ..at(100 + k, 0.0)
                 });
             }
-            let moving = parts.split(&scene).1.iter().filter(|s| **s).count();
+            let moving = parts
+                .split(&scene, unknown)
+                .1
+                .iter()
+                .filter(|s| **s)
+                .count();
             most = most.max(moving);
         }
         assert!((1..=7).contains(&most), "{most} carrés à part");
     }
 
+    /// La boîte de ce qui change ne contient que l'objet parti, à la place qu'il quitte.
+    #[test]
+    fn what_leaves_the_scenery_tells_where_it_was() {
+        let place = |i: &TraceKey| {
+            let x = f32::from_bits(i.rank);
+            Some((Vec3::splat(x), Vec3::splat(x + 1.0)))
+        };
+        let put = |model, x: f32| TraceKey {
+            rank: x.to_bits(),
+            ..at(model, x)
+        };
+        let mut parts = Sides::default();
+        parts.split(&[put(0, 2.0), put(0, 50.0), put(1, -30.0)], place);
+        let all = parts.changed.whole().unwrap();
+        assert!(all.0.x <= -30.0 && all.1.x >= 51.0, "{all:?}");
+        let moved = [put(0, 2.1), put(0, 50.0), put(1, -30.0)];
+        parts.split(&moved, place);
+        let gone = (Vec3::splat(2.0), Vec3::splat(3.0));
+        assert_eq!(parts.changed.whole(), Some(gone));
+        parts.split(&moved, place);
+        assert_eq!(parts.changed.whole(), None);
+        // Un carré fusionné prend la place d'un objet : la même ombre, rien n'a changé.
+        let tile = TraceKey {
+            merged: true,
+            ..put(2, 50.0)
+        };
+        parts.split(&[moved[0], moved[2], tile], place);
+        assert_eq!(parts.changed.whole(), None);
+        // Un objet retiré ailleurs compte toujours.
+        parts.split(&[moved[0], tile], place);
+        assert_eq!(parts.changed.whole().map(|(lo, _)| lo.x), Some(-30.0));
+    }
+
     #[test]
     fn only_objects_that_move_leave_the_still_structure() {
         let mut parts = Sides::default();
-        let (_, sides) = parts.split(&[at(0, 0.0), at(0, 5.0), at(1, 0.0)]);
+        let (_, sides) = parts.split(&[at(0, 0.0), at(0, 5.0), at(1, 0.0)], unknown);
         assert_eq!(sides, [false; 3]);
         // Un seul cube (modèle 0) avance : l'autre reste dans le décor, où qu'il soit rangé.
-        let (first, sides) = parts.split(&[at(0, 0.1), at(1, 0.0), at(0, 5.0)]);
+        let (first, sides) = parts.split(&[at(0, 0.1), at(1, 0.0), at(0, 5.0)], unknown);
         assert_eq!(sides, [true, false, false]);
         for frame in 3..20 {
             let x = 0.1 * (frame.min(10) as f32);
-            let (hashes, sides) = parts.split(&[at(0, x), at(1, 0.0), at(0, 5.0)]);
+            let (hashes, sides) = parts.split(&[at(0, x), at(1, 0.0), at(0, 5.0)], unknown);
             assert_eq!(hashes[0], first[0]);
             assert_eq!(sides, [true, false, false]);
         }
         // Arrêté longtemps, il rejoint le décor.
         let parked = [at(0, 1.0), at(1, 0.0), at(0, 5.0)];
         for _ in 0..SETTLE_FRAMES {
-            parts.split(&parked);
+            parts.split(&parked, unknown);
         }
-        assert_eq!(parts.split(&parked).1, [false; 3]);
+        assert_eq!(parts.split(&parked, unknown).1, [false; 3]);
     }
 
     #[test]
@@ -916,13 +1060,13 @@ mod tests {
             scene.extend((0..200).map(|i| at(1, i as f32 + 0.001 * step as f32)));
             scene
         };
-        parts.split(&scene(0));
-        let (first, sides) = parts.split(&scene(1));
+        parts.split(&scene(0), unknown);
+        let (first, sides) = parts.split(&scene(1), unknown);
         assert!(!sides[0] && sides[1..].iter().all(|mobile| *mobile));
         // Le modèle 2 s'est arrêté : il rejoint le décor quand celui-ci est retrié, ce que les 200
         // objets en mouvement ne demandent pas.
         for step in 2..SETTLE_FRAMES as usize {
-            let (hashes, sides) = parts.split(&scene(step));
+            let (hashes, sides) = parts.split(&scene(step), unknown);
             assert_eq!(hashes[0], first[0]);
             assert!(sides[1], "retrié à l'image {step}");
         }
@@ -931,15 +1075,15 @@ mod tests {
     #[test]
     fn a_few_new_objects_do_not_rebuild_the_still_structure() {
         let mut parts = Sides::default();
-        let (first, _) = parts.split(&[at(0, 0.0)]);
-        let (hashes, sides) = parts.split(&[at(0, 0.0), at(0, 9.0)]);
+        let (first, _) = parts.split(&[at(0, 0.0)], unknown);
+        let (hashes, sides) = parts.split(&[at(0, 0.0), at(0, 9.0)], unknown);
         assert_eq!((hashes[0], sides), (first[0], vec![false, true]));
         // Beaucoup à la fois : autant refaire le décor avec eux (l'arrivé d'avant attend).
         let many: Vec<_> = (0..200).map(|i| at(0, i as f32)).collect();
-        let (before, sides) = parts.split(&many);
+        let (before, sides) = parts.split(&many, unknown);
         assert_eq!(sides.iter().filter(|mobile| **mobile).count(), 1);
         // Un objet du décor retiré : le décor change.
-        let (after, _) = parts.split(&many[1..]);
+        let (after, _) = parts.split(&many[1..], unknown);
         assert_ne!(after[0], before[0]);
     }
 }

@@ -195,6 +195,8 @@ pub struct RayTracingStats {
     pub bounce_light: bool,
     /// Éclairage de chaque pixel par les rayons (préréglage ultra).
     pub path_lighting: bool,
+    /// Les ombres du décor immobile sont reprises de l'image d'avant (`shadow_memory`).
+    pub shadow_memory: bool,
     /// Cet éclairage utilise un programme taillé pour la scène (`path_fitted`).
     pub path_fitted: bool,
     /// Lumière concentrée par le verre, l'eau ou le métal poli ajoutée à cette image.
@@ -1574,6 +1576,7 @@ mod tests {
         validate(&denoise_source());
         validate(BLIT);
         validate(&crate::three::renderer::pbr_source(None, true));
+        validate(&crate::three::renderer::noted_source(true));
         validate(&crate::three::renderer::pbr_source(None, false));
     }
 

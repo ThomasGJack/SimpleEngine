@@ -136,6 +136,12 @@ impl HeadlessEditor {
         self.egui.set_pixels_per_point(self.density);
     }
 
+    /// Lit les modèles sur d'autres fils, comme la vraie fenêtre ([`Viewport::beside_window`]).
+    /// La vue repart de zéro.
+    pub fn load_beside_window(&mut self) {
+        self.viewport = Viewport::new(&self.gpu, &self.state.assets_root).beside_window();
+    }
+
     /// Une image : logique, viewport, interface, comme la boucle de la fenêtre.
     ///
     /// # Errors
@@ -151,6 +157,7 @@ impl HeadlessEditor {
         let updated = std::time::Instant::now();
         let scaled = |pixels: u32| ((pixels as f32 * self.render_scale) as u32).max(1);
         let (width, height) = self.ui.viewport_pixels;
+        self.viewport.game_scale = self.render_scale;
         crate::shot::render_view(
             &mut self.viewport,
             &self.gpu,

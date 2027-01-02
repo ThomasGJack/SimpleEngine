@@ -195,6 +195,17 @@ impl ResidencyPlanner {
         index
     }
 
+    /// Nouvelles tailles des textures d'un modèle, par niveau ; son niveau reste le même.
+    pub fn resize(&mut self, model: u32, tex_bytes: Vec<u64>) {
+        if let Some(s) = self.slots.get_mut(model as usize)
+            && !tex_bytes.is_empty()
+        {
+            s.tex_bytes = tex_bytes;
+            let most = s.max_level();
+            s.resident = s.resident.map(|level| level.min(most));
+        }
+    }
+
     /// Octets du modèle `model` à pleine résolution (maillages et textures).
     #[must_use]
     pub fn full_bytes(&self, model: u32) -> u64 {
@@ -214,6 +225,12 @@ impl ResidencyPlanner {
     #[must_use]
     pub fn resident(&self, model: u32) -> Option<u8> {
         self.slots.get(model as usize).and_then(|s| s.resident)
+    }
+
+    /// Octets du modèle `model` en mémoire vidéo.
+    #[must_use]
+    pub fn bytes(&self, model: u32) -> u64 {
+        (self.slots.get(model as usize)).map_or(0, |s| s.bytes_at(s.resident))
     }
 
     /// Octets en mémoire vidéo.
@@ -318,19 +335,20 @@ impl ResidencyPlanner {
                         &mut actions,
                         free_needed,
                         (now, limits.keep_seconds),
-                        (model, pixels, visible),
+                        Some((model, pixels, visible)),
                     )
                 {
                     chosen = Some(l);
                     break;
                 }
             }
-            let Some(l) = chosen else {
-                if level[i].is_none() {
-                    over_budget |= visible;
-                }
-                continue;
-            };
+            // Rien à libérer pour un modèle vu : il vient quand même. Un objet absent de l'écran
+            // serait pire qu'un budget dépassé.
+            if chosen.is_none() && level[i].is_none() && visible {
+                over_budget = true;
+                chosen = Some(target);
+            }
+            let Some(l) = chosen else { continue };
             let cost = self.slots[i].bytes_at(Some(l));
             let upload = match level[i] {
                 None => cost,
@@ -359,7 +377,7 @@ impl ResidencyPlanner {
                 &mut actions,
                 excess,
                 (now, limits.keep_seconds),
-                (u32::MAX, f32::INFINITY, true),
+                None,
             ) {
                 over_budget = true;
             }
@@ -402,8 +420,9 @@ impl ResidencyPlanner {
     }
 
     /// Libère au moins `amount` octets (dans la copie de travail `level`), sans toucher au
-    /// modèle `for_model` ni aux modèles vus plus importants que lui. Renvoie `false`
-    /// (et ne change rien) si c'est impossible.
+    /// modèle demandeur ni aux modèles vus plus importants que lui. Renvoie `false` (et ne
+    /// change rien) si c'est impossible. Sans demandeur, le budget est dépassé : ce qui peut
+    /// l'être sans que l'image change est libéré même si cela ne suffit pas.
     fn free(
         &self,
         level: &mut [Option<u8>],
@@ -411,13 +430,14 @@ impl ResidencyPlanner {
         actions: &mut Vec<ResidencyAction>,
         amount: u64,
         (now, keep): (f64, f64),
-        (for_model, pixels, visible): (u32, f32, bool),
+        for_model: Option<(u32, f32, bool)>,
     ) -> bool {
+        let (model, pixels, visible) = for_model.unwrap_or((u32::MAX, f32::INFINITY, true));
         // Candidats : (rang, clé de tri, modèle, nouveau niveau).
         let mut candidates: Vec<(u8, f64, u32, Option<u8>)> = Vec::new();
         for (i, s) in self.slots.iter().enumerate() {
             let Some(l) = level[i] else { continue };
-            if s.pinned || i as u32 == for_model {
+            if s.pinned || i as u32 == model {
                 continue;
             }
             match s.need {
@@ -443,8 +463,8 @@ impl ResidencyPlanner {
         }
         candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let mut freed = 0u64;
-        let mut picked: Vec<(u32, Option<u8>)> = Vec::new();
-        for &(_, _, model, new_level) in &candidates {
+        let mut picked: Vec<(u8, u32, Option<u8>)> = Vec::new();
+        for &(rank, _, model, new_level) in &candidates {
             if freed >= amount {
                 break;
             }
@@ -453,13 +473,17 @@ impl ResidencyPlanner {
             let after = s.bytes_at(new_level);
             if after < before {
                 freed += before - after;
-                picked.push((model, new_level));
+                picked.push((rank, model, new_level));
             }
         }
-        if freed < amount {
-            return false;
+        let enough = freed >= amount;
+        if !enough {
+            if for_model.is_some() {
+                return false;
+            }
+            picked.retain(|&(rank, ..)| rank < 2);
         }
-        for (model, new_level) in picked {
+        for (_, model, new_level) in picked {
             let s = &self.slots[model as usize];
             *total = *total + s.bytes_at(new_level) - s.bytes_at(level[model as usize]);
             level[model as usize] = new_level;
@@ -468,7 +492,7 @@ impl ResidencyPlanner {
                 Some(level) => ResidencyAction::Load { model, level },
             });
         }
-        true
+        enough
     }
 
     /// Tout remettre en mémoire vidéo à pleine résolution (streaming coupé).
@@ -694,6 +718,31 @@ mod tests {
         assert_eq!(p.resident(0), Some(0));
         assert_eq!(p.resident(1), Some(0));
         assert!(p.stats().over_budget);
+    }
+
+    #[test]
+    fn a_visible_model_always_shows_even_when_nothing_fits() {
+        // Onze modèles vus de 200 octets à leur taille à l'écran, et un douzième jamais vu.
+        let mut p = planner(10);
+        p.add((1000, vec![400, 100, 25], 256), false, true);
+        p.add((100, vec![400, 100, 25], 256), false, false);
+        let mut now = 10.0;
+        for turn in 0..10 {
+            for model in (0..10).chain([11]) {
+                p.need(model, visible(32.0));
+            }
+            let actions = p.plan(now, LIMITS);
+            // Le budget est hors d'atteinte : rien ne va et vient.
+            assert!(turn == 0 || actions.is_empty(), "{actions:?}");
+            apply(&mut p, &actions);
+            now += 3.0;
+        }
+        assert!(p.stats().over_budget);
+        // Le nouveau est là, celui qu'on ne voit pas est parti, et aucune texture n'est plus
+        // grossière que l'écran ne le demande.
+        assert_eq!(p.resident(11), Some(1));
+        assert_eq!(p.resident(10), None);
+        assert!((0..10).all(|m| p.resident(m) == Some(1)));
     }
 
     #[test]
