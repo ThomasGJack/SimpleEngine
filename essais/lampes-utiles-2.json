@@ -1,0 +1,248 @@
+{
+ "titre": "Lampes utiles, version finale",
+ "versions": {
+  "avant": "9de544dbc4d1c69b5da6365d7aa2ace5744cd3ae",
+  "apres": "a3932f451d03eedf015e3f0eac60aa21c56c6829",
+  "final": "dd2e0d8dfb839c49749b533b810191df89beffef"
+ },
+ "cibles": [
+  "se_render/myriade",
+  "client/banc_ecart_lumiere",
+  "client/banc_jeu",
+  "client/ville_rp"
+ ],
+ "passages": 3,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$"
+ },
+ "mesures": [
+  {
+   "nom": "mille-high-avant",
+   "version": "avant",
+   "banc": "myriade",
+   "args": [
+    "--lights",
+    "1000",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--moving",
+    "--png",
+    "{sortie}/mille-high-avant.png",
+    "--quality",
+    "high"
+   ]
+  },
+  {
+   "nom": "mille-high-final",
+   "version": "final",
+   "banc": "myriade",
+   "args": [
+    "--lights",
+    "1000",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--moving",
+    "--png",
+    "{sortie}/mille-high-final.png",
+    "--quality",
+    "high"
+   ],
+   "contre": "mille-high-avant"
+  },
+  {
+   "nom": "marche-avant",
+   "version": "avant",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "chiffres": {
+    "écart immobile": "\\| marche_de_nuit \\| ([\\d.]+) \\|",
+    "écart en mouvement": "\\| marche_de_nuit \\| [\\d.]+ \\| ([\\d.]+) \\|",
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$"
+   }
+  },
+  {
+   "nom": "marche-final",
+   "version": "final",
+   "banc": "banc_ecart_lumiere",
+   "args": [
+    "--scenes",
+    "marche_de_nuit",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--samples",
+    "512",
+    "--start",
+    "game",
+    "--settle",
+    "60",
+    "--frames",
+    "60"
+   ],
+   "contre": "marche-avant",
+   "chiffres": {
+    "écart immobile": "\\| marche_de_nuit \\| ([\\d.]+) \\|",
+    "écart en mouvement": "\\| marche_de_nuit \\| [\\d.]+ \\| ([\\d.]+) \\|",
+    "carte graphique (ms)": "\\| marche_de_nuit \\|.* ([\\d.]+) \\|$"
+   }
+  },
+  {
+   "nom": "parking-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ]
+  },
+  {
+   "nom": "parking-final",
+   "version": "final",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "contre": "parking-avant"
+  },
+  {
+   "nom": "ville-avant",
+   "version": "avant",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-final",
+   "version": "final",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "23",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "contre": "ville-avant",
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  }
+ ],
+ "images": [
+  {
+   "nom": "parking-images-final",
+   "version": "final",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "parking-images-propre",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}",
+    "--set",
+    "{\"ray_tracing\":{\"ao_samples\":8}}"
+   ]
+  }
+ ]
+}
