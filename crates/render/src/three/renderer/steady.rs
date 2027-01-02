@@ -346,6 +346,9 @@ pub(super) struct Steady {
     /// Objets qui ont bougé il y a peu, jamais fusionnés : image où ils rejoignent leur carré, et
     /// ce qui a été lu d'eux.
     restless: BTreeMap<u32, (u64, HlodInfo)>,
+    /// Objets qui ont changé de couleur ou de matière sans bouger : image où c'est oublié. Une
+    /// fois, ils restent dans leur carré ; une deuxième, ce sont des objets remuants.
+    repainted: BTreeMap<u32, u64>,
     /// Images lues.
     image: u64,
     /// `info` et `cells` sont à jour.
@@ -592,6 +595,7 @@ impl Steady {
             std::mem::swap(&mut before, &mut self.info);
             par_fill(&mut self.info, all.len(), read);
             if !known {
+                self.repainted.clear();
                 self.restless.clear();
             }
             self.rested();
@@ -609,6 +613,7 @@ impl Steady {
             let mut moves = None;
             // Une liste remaniée n'est pas une foule qui bouge.
             if changed.len() > all.len() / MOST_RESTLESS + 64 {
+                self.repainted.clear();
                 self.restless.clear();
             } else {
                 let gone = (0..).zip(&before).skip(all.len());
@@ -659,7 +664,14 @@ impl Steady {
             return new;
         }
         if was.1 != now.1 {
-            self.restless.insert(k, (self.image + REST_IMAGES, now));
+            let until = self.image + REST_IMAGES;
+            if was.2 == now.2
+                && !self.restless.contains_key(&k)
+                && self.repainted.insert(k, until).is_none()
+            {
+                return new;
+            }
+            self.restless.insert(k, (until, now));
         }
         (!self.restless.contains_key(&k)).then_some(now)
     }
@@ -670,6 +682,7 @@ impl Steady {
         if !image.is_multiple_of(16) {
             return Vec::new();
         }
+        self.repainted.retain(|_, until| *until > image);
         let rested = self
             .restless
             .extract_if(.., |_, (until, _)| *until <= image);
