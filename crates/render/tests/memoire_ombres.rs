@@ -299,3 +299,30 @@ fn glass_still_tints_the_light() {
         "{gaps:?} {grain:?}"
     );
 }
+
+/// Un pixel découpé n'écrit pas de profondeur : ce qui est derrière, dessiné ensuite, reste visible.
+#[test]
+fn cut_leaves_show_what_is_behind() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../demos/dernier-virage/assets/models/decors/sol_touffes_1.glb"
+    );
+    let tufts = ModelData::from_glb_file(path).unwrap();
+    let image = |memory: bool| {
+        let mut stage = stage()?;
+        let tufts = stage.renderer.load_model(&tufts).unwrap();
+        stage.instances.insert(
+            0,
+            ModelInstance::new(tufts, Mat4::from_scale(Vec3::splat(2.0))),
+        );
+        let scene = |_: u16, _: &mut Vec<ModelInstance>| (eye(0.0), SUN, Vec::new());
+        Some(play(&mut stage, memory, 0..6, scene).0)
+    };
+    let (Some(kept), Some(full)) = (image(true), image(false)) else {
+        return;
+    };
+    save("decoupe_memoire", &kept);
+    save("decoupe_recalcul", &full);
+    let (mean, far) = gap(&kept, &full, 12);
+    assert!(mean < 1.0 && far < 0.005, "{mean} {far}");
+}

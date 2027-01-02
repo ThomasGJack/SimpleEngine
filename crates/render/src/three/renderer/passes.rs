@@ -1115,8 +1115,12 @@ impl Renderer3d {
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.all());
                 pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
+                // La mémoire des ombres teste la profondeur avant son shader : le pipeline ordinaire
+                // écrirait celle des pixels découpés, et cacherait ce qui est derrière.
+                let must =
+                    rt.is_some() && self.rt.as_ref().is_some_and(|rt| rt.noted) && holes(g, mesh);
                 let known = (set.laid())
-                    .filter(|laid| self.patient || laid.ready())
+                    .filter(|laid| self.patient || must || laid.ready())
                     .filter(|_| depth_first && !transparent)
                     .filter(|_| laid(g, mesh, detail.is_some()));
                 pass.set_pipeline(if let Some(known) = known {

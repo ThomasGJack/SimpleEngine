@@ -50,6 +50,12 @@ fn set_index(kind: u32) -> usize {
     }
 }
 
+/// Un feuillage de la variante `kind` ne se dessine qu'avec [`PbrSet::laid`] : la mémoire des ombres
+/// teste la profondeur avant son shader, qui découpe trop tard.
+fn needs_laid(source: Source, kind: u32) -> bool {
+    source.rays && source.notes && kind & 15 == 1
+}
+
 /// Variantes que demandent `meshes`, pour un objet opaque et pour un objet transparent.
 pub(super) fn mesh_kinds<'a>(meshes: impl Iterator<Item = &'a GpuMesh>) -> [Kinds; 2] {
     let mut kinds = [0; 2];
@@ -133,7 +139,7 @@ impl Renderer3d {
     }
 
     /// Les pipelines à rayons tiennent la mémoire des ombres. Une découpe doit être faite avant la
-    /// scène (`depth_first`) : sa profondeur y est écrite avant que le shader ne la voie.
+    /// scène (`depth_first`), qui la dessine alors sans écrire sa profondeur (`PbrSet::laid`).
     pub(super) fn notes_shadows(&self, settings: &PostSettings) -> bool {
         self.rt.as_ref().is_some_and(|rt| rt.can_note)
             && settings.ray_tracing.shadow_memory
@@ -177,6 +183,7 @@ impl Renderer3d {
                 sets[set_index(*kind)].is_some_and(|set| {
                     set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                         .ready()
+                        && (!needs_laid(source, *kind) || set.laid().is_none_or(Later::ready))
                 })
             })
             .fold(0, |ready, kind| ready | 1 << kind)
@@ -189,6 +196,9 @@ impl Renderer3d {
             if let Some(set) = sets[set_index(kind)] {
                 set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                     .plan(jobs);
+                if let Some(laid) = set.laid().filter(|_| needs_laid(source, kind)) {
+                    laid.plan(jobs);
+                }
             }
         }
     }

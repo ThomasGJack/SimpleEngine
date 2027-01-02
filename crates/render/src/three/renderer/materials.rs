@@ -426,9 +426,8 @@ pub(super) fn add_pbr_set(
         );
     let set = PbrSet {
         opaque: make("se_render.pbr", "vs_main", false, false),
-        // La mémoire des ombres teste déjà la profondeur avant son shader. Dans une page, chaque
-        // pipeline de plus se compile au chargement.
-        laid: (!(noted || living || cfg!(target_arch = "wasm32")))
+        // Dans une page, chaque pipeline de plus se compile au chargement.
+        laid: (!(living || cfg!(target_arch = "wasm32")))
             .then(|| make(LAID, "vs_main", false, false)),
         skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
         glass,
