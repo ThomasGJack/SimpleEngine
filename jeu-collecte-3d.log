@@ -1,0 +1,7 @@
+jeu « Mon été collecte-3d » 0.1.0 : archive « C:\Jeux\essai\recu-collecte-3d\game\data.sepak » (empreinte 33cf4bbcda8a1caa, extraite dans « C:\Jeux\essai\maison-collecte-3d\SimpleEngine\MonEteCollecte3d\cache\data\33cf4bbcda8a1caa »)
+plateforme : mode local
+appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1×, rendu « haut »
+scripts : « C:\Jeux\essai\maison-collecte-3d\SimpleEngine\MonEteCollecte3d\cache\data\33cf4bbcda8a1caa\assets\scripts » (rechargement à chaud actif)
+SimpleEngine 0.2.3 — scène « C:\Jeux\essai\maison-collecte-3d\SimpleEngine\MonEteCollecte3d\cache\data\33cf4bbcda8a1caa\assets\scenes/ile.sescene » chargée : 30 entités, logique à 20 Hz
+entrées : 8 action(s) (carry, dive, jump, move_down, move_left, move_right, move_up, restart)
+GPU : Microsoft Basic Render Driver (Dx12, Cpu)

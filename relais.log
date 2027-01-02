@@ -1,0 +1,4 @@
+relais ouvert sur le port 4700 (UDP et TCP)
+à mettre dans le projet, section [multiplayer] :
+relay = "serelais://127.0.0.1:4700/0dd10635a4dbacfd23b76e2a0d4fa3799ce49f374cc52e33ae74977c8bdc8344"
+{"rooms":0,"guests":0,"links":0,"relayed_bytes":0,"wrong_codes":0,"handovers":0,"alert":false}

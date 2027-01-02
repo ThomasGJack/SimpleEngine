@@ -1,0 +1,16 @@
+jeu « Mon été plateforme-2d » 0.1.0 : archive « C:\Jeux\essai\recu-plateforme-2d\game\data.sepak » (empreinte c9c8119f32ad9fcb, extraite dans « C:\Jeux\essai\maison-plateforme-2d\SimpleEngine\MonEtePlateforme2d\cache\data\c9c8119f32ad9fcb »)
+plateforme : mode local
+appareil : windows (ordinateur windows) ; profil desktop 1280×720, texte ≥ 1×, rendu « haut »
+scripts : « C:\Jeux\essai\maison-plateforme-2d\SimpleEngine\MonEtePlateforme2d\cache\data\c9c8119f32ad9fcb\assets\scripts » (rechargement à chaud actif)
+SimpleEngine 0.2.3 — scène « C:\Jeux\essai\maison-plateforme-2d\SimpleEngine\MonEtePlateforme2d\cache\data\c9c8119f32ad9fcb\assets\scenes/niveau1.sescene » chargée : 26 entités, logique à 20 Hz
+entrées : 4 action(s) (jump, move_left, move_right, restart)
+GPU : Microsoft Basic Render Driver (Dx12, Cpu)
+chargement « launch:niveau1.sescene » : 0.56 s (textures 0.55 s)
+première image 1.2 s après le lancement
+4.1 FPS — tick 6
+3.0 FPS — tick 16
+3.2 FPS — tick 26
+3.2 FPS — tick 36
+3.1 FPS — tick 46
+3.2 FPS — tick 56
+3.1 FPS — tick 66

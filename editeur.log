@@ -1,0 +1,2 @@
+MCP : claude mcp add --transport http simpleengine http://127.0.0.1:7878/mcp --header "Authorization: Bearer JETON" (JETON : jeton du client « claude-code » dans C:\Jeux\essai\maison\se\mcp.toml)
+GPU : Microsoft Basic Render Driver (Dx12, Cpu)

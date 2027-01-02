@@ -1,0 +1,107 @@
+[
+ {
+  "etape": "ancien projet : ouvert sans rien changer",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "ancien projet : joué et enregistré",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "plateforme-2d : script écrit et joué",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "plateforme-2d : scène enregistrée",
+  "ok": true,
+  "detail": "[WindowsPath('C:/Jeux/essai/Mes jeux/Mon été plateforme-2d/assets/scenes/mon-niveau.sescene')]"
+ },
+ {
+  "etape": "plateforme-2d : rouverte à l'identique",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "Mon été plateforme-2d : exporté",
+  "ok": true,
+  "detail": "1 s ; C:\\Jeux\\essai\\Mes jeux\\Mon été plateforme-2d\\dist\\MonEtePlateforme2d\\game"
+ },
+ {
+  "etape": "collecte-3d : script écrit et joué",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "collecte-3d : scène enregistrée",
+  "ok": true,
+  "detail": "[WindowsPath('C:/Jeux/essai/Mes jeux/Mon été collecte-3d/assets/scenes/mon-niveau.sescene')]"
+ },
+ {
+  "etape": "collecte-3d : rouverte à l'identique",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "Mon été collecte-3d : exporté",
+  "ok": true,
+  "detail": "3 s ; C:\\Jeux\\essai\\Mes jeux\\Mon été collecte-3d\\dist\\MonEteCollecte3d\\game"
+ },
+ {
+  "etape": "rendu multijoueur, avec un relais",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "Mon été collecte-3d : exporté",
+  "ok": false,
+  "detail": "6 s ; C:\\Jeux\\essai\\Mes jeux\\Mon été collecte-3d\\dist\\MonEteCollecte3d\\game"
+ },
+ {
+  "etape": "éditeur : toujours ouvert, sans erreur",
+  "ok": true,
+  "detail": "MCP : claude mcp add --transport http simpleengine http://127.0.0.1:7878/mcp --header \"Authorization: Bearer JETON\" (JETON : jeton du client « claude-code » dans C:\\Jeux\\essai\\maison\\se\\mcp.toml)\nGPU : Microsoft Basic Render Driver (Dx12, Cpu)\n"
+ },
+ {
+  "etape": "plateforme-2d : le jeu exporté s'ouvre",
+  "ok": true,
+  "detail": "-2d\\SimpleEngine\\MonEtePlateforme2d\\cache\\data\\c9c8119f32ad9fcb\\assets\\scenes/niveau1.sescene » chargée : 26 entités, logique à 20 Hz\nentrées : 4 action(s) (jump, move_left, move_right, restart)\nGPU : Microsoft Basic Render Driver (Dx12, Cpu)\nchargement « launch:niveau1.sescene » : 0.56 s (textures 0.55 s)\npremière image 1.2 s après le lancement\n4.1 FPS — tick 6\n3.0 FPS — tick 16\n3.2 FPS — tick 26"
+ },
+ {
+  "etape": "plateforme-2d : il répond au clavier",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "etape": "plateforme-2d : aucune erreur écrite",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "etape": "collecte-3d : le jeu exporté s'ouvre",
+  "ok": false,
+  "detail": "ache\\data\\33cf4bbcda8a1caa\\assets\\scripts » (rechargement à chaud actif)\nSimpleEngine 0.2.3 — scène « C:\\Jeux\\essai\\maison-collecte-3d\\SimpleEngine\\MonEteCollecte3d\\cache\\data\\33cf4bbcda8a1caa\\assets\\scenes/ile.sescene » chargée : 30 entités, logique à 20 Hz\nentrées : 8 action(s) (carry, dive, jump, move_down, move_left, move_right, move_up, restart)\nGPU : Microsoft Basic Render Driver (Dx12, Cpu)"
+ },
+ {
+  "etape": "collecte-3d : il répond au clavier",
+  "ok": false,
+  "detail": ""
+ },
+ {
+  "etape": "collecte-3d : aucune erreur écrite",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "etape": "amis : partie",
+  "ok": false,
+  "detail": "FileNotFoundError : [Errno 2] No such file or directory: 'C:\\\\Jeux\\\\essai\\\\Mes jeux\\\\Mon été collecte-3d\\\\dist\\\\MonEteCollecte3d\\\\game\\\\multijoueur.toml'"
+ },
+ {
+  "etape": "serveur : partie",
+  "ok": false,
+  "detail": "FileNotFoundError : [Errno 2] No such file or directory: 'C:\\\\Jeux\\\\essai\\\\Mes jeux\\\\Mon été collecte-3d\\\\dist\\\\MonEteCollecte3d\\\\game\\\\multijoueur.toml'"
+ }
+]
