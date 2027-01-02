@@ -250,7 +250,11 @@ def git(*args, ou=None, jeton=False):
         env |= {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
                 "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {b}",
                 "GIT_CONFIG_KEY_1": "credential.helper", "GIT_CONFIG_VALUE_1": ""}
-    r = subprocess.run(["git", *map(str, args)], cwd=ou, env=env, capture_output=True, text=True, encoding="utf-8")
+    for essai in range(4):
+        r = subprocess.run(["git", *map(str, args)], cwd=ou, env=env, capture_output=True, text=True, encoding="utf-8")
+        if not r.returncode or args[0] != "fetch" or essai == 3:
+            break
+        time.sleep(5 * 2**essai)  # une coupure du réseau ne doit pas perdre une piste
     if r.returncode:
         raise RuntimeError(f"git {args[0]} : {r.stderr.strip()[-400:]}")
     return r.stdout
@@ -328,7 +332,11 @@ def actifs():
 
 def pause_demandee():
     # Un fichier essais/PAUSE poussé sur la branche arrête la file avant le passage suivant.
-    git("fetch", "-q", "--depth", "1", "origin", "chore/essais-pc", ou=RACINE / "depot")
+    try:
+        git("fetch", "-q", "--depth", "1", "origin", "chore/essais-pc", ou=RACINE / "depot")
+    except RuntimeError as e:
+        print(f"  réseau : {e}")
+        return False
     return bool(git("ls-tree", "FETCH_HEAD", "essais/PAUSE", ou=RACINE / "depot").strip())
 
 
@@ -588,6 +596,7 @@ def file():
             arret = rate = True
         except Exception as e:  # une piste ratée n'arrête pas les autres
             print(f"::error::{prete} : {type(e).__name__} {e}")
+            ecartees.add(prete)  # pas de marque : la prochaine file la reprendra
             rate = True
         if dossier.exists():
             try:
@@ -597,7 +606,8 @@ def file():
                 rate = True
         if arret:
             break
-        (sorties / f"{prete}.fait").write_text(vue)
+        if prete not in ecartees:
+            (sorties / f"{prete}.fait").write_text(vue)
         debut = time.time()
     sys.exit(rate)
 

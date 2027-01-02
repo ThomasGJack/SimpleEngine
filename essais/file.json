@@ -1,14 +1,12 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "memoire-des-surfaces-3",
   "lampes-utiles",
   "lumiere-precalculee",
   "reactivite",
   "calculs-carres-repares",
   "solveur-foules",
   "solveur-immeuble",
-  "memoire-des-surfaces-2",
   "ciel-cache",
   "affichage-leger",
   "detail-variable-cout",
@@ -20,6 +18,7 @@
   "pgo",
   "feuillages-caches-lac",
   "cartes-sans-rayons-lac",
+  "memoire-des-surfaces-2",
   "cartes-sans-rayons-effets",
   "calculs-du-jeu-lac"
  ]
