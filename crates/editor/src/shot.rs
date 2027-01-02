@@ -639,7 +639,11 @@ fn render_views(
     let mut game = match viewport.game.take() {
         Some(game) => game,
         None => {
-            let mut game = Box::new(Viewport::new(gpu, &state.assets_root));
+            let mut game = Viewport::new(gpu, &state.assets_root);
+            if viewport.is_beside() {
+                game = game.beside_window();
+            }
+            let mut game = Box::new(game);
             game.set_clear_color(viewport.clear_color());
             game
         }
@@ -667,10 +671,13 @@ fn render_one(
 ) -> Result<(), String> {
     let playing = apart || state.mode() == PlayMode::Playing;
     state.shots.collect(gpu);
+    // Une capture montre toute la scène : elle attend les modèles encore en route.
+    let ready = viewport.coming().is_none();
     if let Some(order) = state.shots.waiting.front_mut() {
-        order.settled = true;
+        order.settled = ready;
     }
-    if state.shots.growing.is_none()
+    if ready
+        && state.shots.growing.is_none()
         && let Some(order) = state.shots.waiting.pop_front_if(|o| {
             !o.wanted.with_editor && o.wanted.size.pixels().is_some_and(|wanted| wanted != size)
         })
@@ -708,6 +715,11 @@ fn render_one(
                 .poll(wgpu::PollType::wait_indefinitely())
                 .map_err(|e| e.to_string())?;
         }
+        if viewport.coming().is_some() {
+            growing.since = Instant::now();
+            state.shots.growing = Some(growing);
+            return Ok(());
+        }
         growing.frames += 1;
         let held = growing.since.elapsed();
         let enough = !viewport.is_3d
@@ -724,6 +736,12 @@ fn render_one(
     }
     let ui = state.game.ui.as_mut();
     viewport.render(gpu, egui_renderer, &mut state.engine, size, playing, ui)?;
+    if viewport.coming().is_some() {
+        if let Some(order) = state.shots.waiting.front_mut() {
+            order.settled = false;
+        }
+        return Ok(());
+    }
     while let Some(order) = state.shots.waiting.pop_front_if(|o| {
         !o.wanted.with_editor && o.wanted.size.pixels().is_none_or(|wanted| wanted == size)
     }) {
