@@ -1,0 +1,333 @@
+{
+ "titre": "Ciel caché par le décor : ses nuages refaits huit fois moins souvent",
+ "versions": {
+  "avant": "12a1f40bbaf94b380f7c7b9408ed93fd3fb9da4c",
+  "apres": "84deff770cfdea4471e66e3ca10603dce9a1efd9"
+ },
+ "cibles": [
+  "client/banc_jeu"
+ ],
+ "passages": 2,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+  "Lueur (ms)": "^\\s*([\\d.]+) ms\\s+Lueur",
+  "sonde de reflets (ms)": "^\\s*([\\d.]+) ms\\s+sonde de reflets",
+  "sondes GI (ms)": "^\\s*([\\d.]+) ms\\s+sondes GI",
+  "ombres (ms)": "^\\s*([\\d.]+) ms\\s+ombres\\s*$",
+  "nuages (ms)": "^\\s*([\\d.]+) ms\\s+nuages",
+  "éclairage écran (ms)": "^\\s*([\\d.]+) ms\\s+post : éclairage écran",
+  "exposition et bloom (ms)": "^\\s*([\\d.]+) ms\\s+post : exposition",
+  "composition (ms)": "^\\s*([\\d.]+) ms\\s+post : composition",
+  "brouillard (ms)": "^\\s*([\\d.]+) ms\\s+brouillard",
+  "passe tardive (ms)": "^\\s*([\\d.]+) ms\\s+passe tardive",
+  "Maille (ms)": "^\\s*([\\d.]+) ms\\s+Maille \\(",
+  "ombre des nuages (ms)": "^\\s*([\\d.]+) ms\\s+ombre des nuages",
+  "profondeur d'abord (ms)": "^\\s*([\\d.]+) ms\\s+profondeur d'abord"
+ },
+ "mesures": [
+  {
+   "nom": "lac-bas-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "low",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ]
+  },
+  {
+   "nom": "lac-bas-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "low",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ],
+   "contre": "lac-bas-avant"
+  },
+  {
+   "nom": "lac-moyen-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ]
+  },
+  {
+   "nom": "lac-moyen-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ],
+   "contre": "lac-moyen-avant"
+  },
+  {
+   "nom": "lac-haut-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ]
+  },
+  {
+   "nom": "lac-haut-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ],
+   "contre": "lac-haut-sans-memoire-avant"
+  },
+  {
+   "nom": "parking-bas-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "low",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ]
+  },
+  {
+   "nom": "parking-bas-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "low",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ],
+   "contre": "parking-bas-avant"
+  },
+  {
+   "nom": "parking-moyen-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ]
+  },
+  {
+   "nom": "parking-moyen-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240"
+   ],
+   "contre": "parking-moyen-avant"
+  },
+  {
+   "nom": "parking-haut-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ]
+  },
+  {
+   "nom": "parking-haut-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/dernier-virage",
+    "--scene",
+    "scenes/rassemblement.sescene",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}"
+   ],
+   "contre": "parking-haut-sans-memoire-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "lac-images-moyen-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "lac-images-moyen-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "medium",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--png",
+    "{images}"
+   ],
+   "contre": "lac-moyen-avant"
+  },
+  {
+   "nom": "lac-images-haut-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "lac-images-haut-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--set",
+    "{\"ray_tracing\":{\"shadow_memory\":false}}",
+    "--png",
+    "{images}"
+   ],
+   "contre": "lac-haut-sans-memoire-avant"
+  }
+ ]
+}
