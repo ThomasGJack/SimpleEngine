@@ -1,7 +1,7 @@
 {
  "titre": "Mémoire des surfaces : toutes les lampes gardées, image corrigée",
  "versions": {
-  "essai": "43b47db74580241536c8e46b98f3188be84837bc"
+  "essai": "042af5a4ad9e9a845467b79cb660820e62465d5c"
  },
  "cibles": [
   "client/banc_jeu",
