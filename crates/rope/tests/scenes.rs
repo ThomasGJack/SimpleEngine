@@ -600,7 +600,7 @@ fn a_crate_falling_on_its_own_rope_throws_nothing_away() {
             let far = report.along.iter().map(|p| Vec3::from(p.0).length());
             let far = far.fold(at(&e, load).length(), f32::max);
             assert!(
-                far < 15.0 && (report.whole > 0.0 || !holds),
+                far < 12.0 && (report.whole > 0.0 || !holds),
                 "{half} {diameter}, tick {tick} : à {far} m, cassée : {}",
                 report.whole <= 0.0
             );
