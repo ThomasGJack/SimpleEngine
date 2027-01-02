@@ -123,10 +123,13 @@ fn known(c: vec4<f32>) -> bool {
 
 // Le rayon `at` est-il lancé ? Toujours s'il sert à un pixel visible : un pixel lit les rayons
 // jusqu'à trois places de lui, et seize lectures lissées couvrent un carré de huit. Sinon le décor
-// cache ce ciel : une image sur huit suffit à le garder prêt pour quand il se découvrira. Ici,
+// cache ce ciel : une image sur huit suffit à le garder prêt pour quand il se découvrira. Le tour
+// passe par carrés de seize rayons : une carte graphique calcule des pixels voisins ensemble, et un
+// seul rayon lancé retient tout son groupe. Ici,
 // `ray_color` porte `hidden.wgsl`.
 fn useful(at: vec2<f32>) -> bool {
-    if vault.before_eye.w < 0.5 || (at.x + 3.0 * at.y + vault.before_eye.w) % 8.0 < 0.5 {
+    let tile = floor(at / 16.0);
+    if vault.before_eye.w < 0.5 || (tile.x + 3.0 * tile.y + vault.before_eye.w) % 8.0 < 0.5 {
         return true;
     }
     var open = 0.0;

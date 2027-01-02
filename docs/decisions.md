@@ -4525,7 +4525,8 @@ Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du 
 | Marge | Trois rayons autour de ce qui se voit : tout ce qu'un pixel visible peut lire est exact |
 | Ciel reflété dans l'eau | Même règle : une image de 32 x 18 points dit où l'on voit peut-être de l'eau (décor plus bas que l'eau la plus haute), avec deux points de marge pour les vagues. Un reflet n'est jamais laissé vide : sans image d'avant, il commence par un ciel sans nuage. Mer agitée, rivières et liquides qui coulent : tout le reflet est calculé, comme avant |
 | Ce qui reste calculé en entier | La première image, et le ciel derrière ce que la pré-passe ne dessine pas (terrain volumique, foules, herbe) |
-| Mesure | Passe nommée « profondeur d'abord » à part de « scène » dans le profil ; le gain reste à mesurer sur PC-THOMAS (essai `ciel-cache`) |
+| Mesure | PC-THOMAS, 1920 x 1080, carte entière, avant puis après (reflets compris) : lac bas 6,45 puis 6,22 ms, moyen 11,50 puis 11,19 ms, haut 21,92 puis 21,59 ms, soit 1,5 à 3,5 %. Parking, sans les reflets : 0,2 à 0,5 %, dans le bruit. Images du lac presque identiques (écart moyen sous 0,01 niveau). La passe « profondeur d'abord » (0,49 ms) n'est pas un coût nouveau : elle était comptée dans « scène » |
+| Pourquoi si peu | Un rayon sur huit était réparti en damier. Une carte graphique calcule des pixels voisins ensemble : un seul rayon lancé retenait tout son groupe. Le tour passe désormais par carrés de 16 x 16 rayons, pour le même écart d'image au banc ; gain à mesurer sur PC-THOMAS (essai `ciel-cache-carres`) |
 
 ## Boîte noire (phase 228) — 2027-01-01
 
