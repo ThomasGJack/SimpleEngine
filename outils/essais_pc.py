@@ -600,7 +600,7 @@ def envoyer(piste, dossier, lot):
     fichiers = sorted((f for f in dossier.iterdir() if f.is_file()), key=lambda f: f.suffix in (".png", ".jpg"))
     for groupe in sorted((dossier / "images").glob("*")):
         toutes = sorted(f for f in groupe.rglob("*") if f.suffix in (".png", ".jpg", ".mp4"))
-        fichiers += toutes[:: max(1, len(toutes) // 3)][:3]
+        fichiers += toutes if len(toutes) < 3 else [toutes[0], toutes[len(toutes) // 2], toutes[-1]]
     total = 0
     for f in fichiers:
         total += f.stat().st_size
