@@ -159,7 +159,8 @@ fn draw(
 /// nettement faux.
 fn compare(a: &ImageData, b: &ImageData) -> (f64, f64) {
     let (mut sum, mut wrong) = (0.0, 0_u32);
-    for (p, q) in a.rgba().chunks_exact(4).zip(b.rgba().chunks_exact(4)) {
+    let pixels = |i: &ImageData| i.rgba().as_chunks::<4>().0.to_vec();
+    for (p, q) in pixels(a).iter().zip(&pixels(b)) {
         let mut most = 0;
         for c in 0..3 {
             let d = i32::from(p[c]) - i32::from(q[c]);
