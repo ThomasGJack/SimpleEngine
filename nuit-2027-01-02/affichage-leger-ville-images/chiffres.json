@@ -1,0 +1,97 @@
+{
+ "piste": "affichage-leger-ville-images",
+ "titre": "Ville : images avant et après l'affichage léger",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "14a70a820c2ca728b72d8c12744cb3e9bd036f91"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "ville-apres": {
+   "image (ms)": {
+    "mediane": 26.18,
+    "min": 26.18,
+    "max": 26.18,
+    "passages": 1
+   },
+   "pire image (ms)": {
+    "mediane": 44.5,
+    "min": 44.5,
+    "max": 44.5,
+    "passages": 1
+   }
+  },
+  "ville-avant": {
+   "image (ms)": {
+    "mediane": 33.29,
+    "min": 33.29,
+    "max": 33.29,
+    "passages": 1
+   },
+   "pire image (ms)": {
+    "mediane": 48.5,
+    "min": 48.5,
+    "max": 48.5,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "ville-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.07,
+    "pire image (ms)": 49.6
+   },
+   "secondes": 23.6
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 26.05,
+    "pire image (ms)": 43.9
+   },
+   "secondes": 24.4
+  },
+  {
+   "mesure": "ville-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 26.18,
+    "pire image (ms)": 44.5
+   },
+   "secondes": 24.4
+  },
+  {
+   "mesure": "ville-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 60 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 33.29,
+    "pire image (ms)": 48.5
+   },
+   "secondes": 23.7
+  }
+ ]
+}
