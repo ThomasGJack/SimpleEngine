@@ -459,7 +459,7 @@ impl Motor {
         if car.shift <= 0.0 && !slipping {
             torque -= (1.0 - car.gas) * p.engine_brake * wheel_rpm / p.redline_rpm;
         }
-        let torque = torque.clamp(-p.clutch_torque, p.clutch_torque) * ratio * share;
+        let torque = torque.max(-p.clutch_torque).min(p.clutch_torque) * ratio * share;
         let torque = if torque * ratio > 0.0 {
             torque * p.driveline_efficiency
         } else {

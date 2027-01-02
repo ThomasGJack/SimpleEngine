@@ -142,6 +142,7 @@ pub use maille::{
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
+pub(crate) use maps::srgb;
 pub use maps::{AlphaMode, AverageMaterial, DetailVertex, MaterialMaps, TextureMap, UvPlace};
 pub use massive::{
     FieldId, FieldLook, FieldModel, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS,

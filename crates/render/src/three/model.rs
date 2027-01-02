@@ -10,7 +10,7 @@ use glam::{Mat3, Mat4, Vec3};
 use se_anim::clip_store::GlbFile;
 
 use super::animation::{Skeleton, read_skeleton};
-use super::gltf_material::{read_material, take_common_place};
+use super::gltf_material::{image_packs, read_material, take_common_place};
 use super::living::Nature;
 use super::maps::{DetailVertex, ExtraAttributes, MaterialMaps};
 use crate::{ImageData, RenderError};
@@ -173,6 +173,7 @@ impl ModelData {
             })
             .collect::<Result<_, _>>()?;
 
+        let packs = image_packs(&gltf);
         let mut images = Vec::new();
         for (index, image) in gltf.images().enumerate() {
             let data = match image.source() {
@@ -201,11 +202,8 @@ impl ModelData {
                 }
             };
             let origin = format!("{origin}, texture n° {index}");
-            images.push(if data.starts_with(&crate::ktx2::KTX2_IDENTIFIER) {
-                ImageData::from_ktx2_bytes(data, &origin)?
-            } else {
-                ImageData::from_png_bytes(data, &origin)?
-            });
+            let pack = packs.get(index).copied().flatten();
+            images.push(crate::images::read(data, &origin, pack)?);
         }
 
         let mut notes = Vec::new();

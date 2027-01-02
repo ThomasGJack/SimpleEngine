@@ -362,7 +362,29 @@ impl Default for VehicleState {
 /// ni les pièces d'une voiture réaliste.
 pub const STATE_BYTES: usize = 16 * 4 + 3;
 
+/// Vitesse (m/s) et rotation (rad/s) au-delà desquelles un état est une erreur de saisie, pas un
+/// véhicule.
+const FASTEST: (f32, f32) = (1e5, 500.0);
+
 impl VehicleState {
+    /// Le même état, sans vitesse ni réglage impossible : un nombre fou ne doit pas arrêter le
+    /// calcul de tous les véhicules. Ne change rien à un état normal.
+    pub(crate) fn tamed(mut self) -> Self {
+        let calm = |v: Vec3, most: f32| {
+            if v.is_finite() && v.abs().max_element() <= most {
+                v
+            } else {
+                Vec3::ZERO
+            }
+        };
+        self.velocity = calm(self.velocity, FASTEST.0);
+        self.machine.spin = calm(self.machine.spin, FASTEST.1);
+        let flight = &mut self.machine.flight;
+        flight.rotor = flight.rotor.clamp(0.0, 10.0);
+        flight.ice = flight.ice.clamp(0.0, 1.0);
+        self
+    }
+
     /// État immobile en `position`, orienté `yaw`.
     #[must_use]
     pub fn at(position: Vec3, yaw: f32) -> Self {

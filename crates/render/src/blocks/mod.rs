@@ -86,6 +86,18 @@ pub(crate) fn nearest(p: &PixelF, palette: &[PixelF]) -> (usize, f32) {
     best
 }
 
+thread_local! {
+    static ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Fait `work` sur ce seul fil, sans prendre les autres cœurs.
+pub(crate) fn alone<R>(work: impl FnOnce() -> R) -> R {
+    let before = ALONE.replace(true);
+    let result = work();
+    ALONE.set(before);
+    result
+}
+
 /// Appelle `f(rang, rangée)` sur chaque rangée de `row` octets de `out`, réparties entre les
 /// fils de calcul. Le résultat ne dépend pas du nombre de fils.
 pub(crate) fn par_rows(out: &mut [u8], row: usize, f: impl Fn(usize, &mut [u8]) + Sync) {
@@ -98,7 +110,7 @@ pub(crate) fn par_rows(out: &mut [u8], row: usize, f: impl Fn(usize, &mut [u8]) 
         let threads = std::thread::available_parallelism()
             .map_or(1, std::num::NonZeroUsize::get)
             .min(rows / 8);
-        if threads > 1 {
+        if threads > 1 && !ALONE.get() {
             let next = std::sync::Mutex::new(out.chunks_mut(row).enumerate());
             std::thread::scope(|scope| {
                 for _ in 0..threads {

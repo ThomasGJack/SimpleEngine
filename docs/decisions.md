@@ -4492,6 +4492,26 @@ Piste 14 de la chasse aux performances. En qualité basse, l'ombre recevait une 
 
 Limites connues : le relief d'une carte de normales ne module pas cette lumière ; le passage à l'éclairage direct est immédiat, sans fondu ; le calcul demande une carte avec ray tracing, pas la lecture.
 
+## Cordes en tas et câbles cassés (2 janvier 2027)
+
+Des parties jouées au hasard (`crates/editor/tests/melange.rs`) figeaient le jeu dès qu'une corde tombait en tas ou qu'un câble de grue cassait.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Travail d'un sous-pas | Borné à un million de produits de blocs ; au-delà, trois passages par pas et plus aucun pas refait | Un tas n'a pas d'équilibre à trouver. La borne est comptée, pas chronométrée : même résultat sur toutes les machines. |
+| Contacts d'un tas | Au-delà de 800, un seul par couple de bouts de corde de quatre rayons, six au plus autour d'un brin | Il n'y a pas la place pour plus. Les nœuds restent sous ce nombre et ne changent pas. |
+| Tas posé | S'endort quand son milieu n'a pas bougé de 5 cm en 1,5 s, même si des brins s'agitent encore | L'agitation vient du calcul, pas du mouvement. Une vraie secousse le réveille. |
+| Corde trop étirée | Casse d'après la place de ses points, au double de l'allongement de rupture | Un pas loin de l'équilibre ne dit pas la vraie tension, et la rupture attendait un pas juste qui ne venait jamais. |
+| Corde incassable trop étirée | Tire trois fois le poids de son objet, pas plus | Sa raideur entière lançait l'objet à des centaines de mètres par seconde. |
+| Vitesse donnée par une corde | 150 m/s au plus | Au-dessus de ce que fouette un câble d'acier qui casse. |
+| Corde qui tombe de bout | Coupée juste au-dessus du sol ; le point neuf part de côté aussi vite qu'elle descend, en tournant | Un brin ne résiste pas à la compression : il se repliait sur lui-même. C'est ainsi qu'une vraie corde se love. |
+| Brin posé au sol plus court que sa longueur | Il pousse ses bouts de l'effort d'Euler, `π²·EI/L²` | C'est une tige qui a flambé entre deux points. Sans cet effort, la corde posée perdait la moitié de sa longueur. Limité aux brins posés sur un appui : partout, il faisait glisser une corde pendue sur une autre. |
+| Nombre impossible dans un composant | Il est borné là où il sert, sans changer la scène | Un système qui panique reste arrêté pour tout le jeu : un seul objet mal réglé touchait tous les autres. L'essai `reglages_absurdes` remplace chaque nombre de chaque composant et le surveille. |
+| Eau sur une case de liquide | La pluie et les sources s'arrêtent à 256 m d'épaisseur | La hauteur est un entier : au-delà, les cases voisines pouvaient le faire déborder. Un lac rempli à la main garde sa profondeur. |
+| Énergie d'une corde | Au-dessus de 3 m/s en moyenne, elle ne gagne que ce que donnent la pesanteur, le vent, ce qui la tire et ce qu'elle gardait étirée ou pliée | Serrée entre une caisse et le sol, elle fouettait sans fin. Une cordelette de 12 mm écrasée en boule peut encore casser. |
+| Corde posée dans le sol | Remonte à 0,5 m/s | Elle en jaillissait à 30 m/s. |
+| Sol sec et plat au bord de la mer | Une vague s'y éteint en 4 m, contre 200 m sur une plage en pente, et le sol boit les trois derniers centimètres | Rien ne fait redescendre l'eau : elle s'étale. Sans cela, un film couvrait toute une île posée au niveau de la mer. |
+
 ## Rémanence : ne recalculer que ce qui a changé (1er janvier 2027)
 
 Le rendu relisait, triait et comparait tous les objets à chaque image, même immobiles. Il garde maintenant ce qu'il en a déduit.
@@ -4558,9 +4578,19 @@ Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun
 | `rustix` 1.1 (Linux), `thread-priority` 3.1 (Windows) | Deux dépendances en Rust ; `rustix` était déjà dans l'arbre | Elles donnent `sendmmsg` et le rang d'un fil sans `unsafe` chez nous. |
 | Rang des fils | Image et tick un cran au-dessus, chargements un cran au-dessous, jamais « temps réel » | Un fil « temps réel » peut bloquer la souris ou le son. Mesuré sur le PC fixe, tous les cœurs occupés : image de 16,3 à 4,1 ms, chargements 20 % de travail en moins dans le même temps. |
 
-## Budget de mémoire vidéo dépassé (2 janvier 2027)
+## Ouverture et mémoire (2 janvier 2027)
 
-Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande : un objet absent est pire qu'un dépassement, que le pilote absorbe.
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lecture directe des gros fichiers (`mmap`) | Écartée | Elle demande du code `unsafe`, interdit ici, et le plus gros modèle des démos fait 24 Mo : la copie évitée ne se verrait pas. Le temps partait dans le calcul, maintenant gardé sur le disque, et dans la relecture de l'archive du jeu, supprimée. |
+| Reconnaître une archive | Taille, date et empreinte du dernier Mo | La fin d'un zip porte la somme de contrôle de chaque fichier : un contenu changé se voit même à taille et date égales. Au moindre écart, l'archive est relue en entier. |
+| Compression des images | D'office, en arrière-plan, gardée si elle est fidèle (38 dB au moins) | Aucun réglage pour un débutant. La première partie s'ouvre avec les images d'origine et s'allège pendant qu'on joue. |
+| Ordre des triangles | Essayé, puis retiré | 38 à 42 % de sommets calculés en moins, mais aucun gain net sur la RTX 5070 Ti : de 1,3 % plus lent à 0,4 % plus rapide selon la scène. |
+| Route refaite à l'ouverture d'une course | L'ancienne reste sur le disque tant qu'une scène ou un objet prêt à poser la demande | L'effacer avant l'enregistrement laissait le jeu sans route si la personne fermait sans enregistrer. |
+| Captures et tests | Attendent tout, sans compression | Une même scène donne la même image d'une machine à l'autre. |
+| Première image 3D de l'éditeur | Dessinée hors écran sur un autre fil, avec le ciel, l'eau et les effets de la scène, avant d'être montrée | Leurs shaders se compilaient sur le fil de la fenêtre : 4,6 s de blocage au bord du lac (RTX 5070 Ti), 0,27 s depuis. Un jeu le faisait déjà derrière son écran d'attente. |
+| Vue 3D de l'éditeur | Vide tant que les shaders du décor manquent | Une interface qui répond tout de suite vaut mieux qu'une fenêtre figée. |
+| Budget de mémoire vidéo dépassé | Un modèle vu est envoyé quand même, à la taille de texture que l'écran demande | Un objet absent est pire qu'un dépassement, que le pilote absorbe. |
 
 ## Montrer ce que le moteur dessine (1er janvier 2027)
 

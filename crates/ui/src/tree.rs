@@ -2773,7 +2773,8 @@ fn slider_track(rect: &Rect, text_scale: f32) -> Rect {
 
 /// Borne et arrondit au pas.
 fn snap(v: f64, min: f64, max: f64, step: f64) -> f64 {
-    let v = v.clamp(min, max);
+    // Un curseur écrit à l'envers (min > max) ne doit pas fermer le jeu.
+    let v = v.max(min).min(max);
     if step > 0.0 {
         (min + ((v - min) / step).round() * step).clamp(min, max)
     } else {
