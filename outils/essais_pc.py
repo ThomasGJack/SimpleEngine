@@ -26,6 +26,7 @@ DEPOT = os.environ.get("GITHUB_REPOSITORY", "ThomasGJack/SimpleEngine")
 RACINE = Path(os.environ.get("SE_BANCS", "E:/se-bancs"))
 # Chemin des sources dans les bancs compilés ; sur le PC, une jonction vers RACINE.
 LIEN = Path("C:/se-bancs")
+LAC = "demos/lac-de-montagne"
 BRANCHE_RESULTATS = "chore/resultats-pc"
 COMPILATEURS = {"cargo.exe", "rustc.exe", "link.exe", "rust-lld.exe", "lld-link.exe", "cl.exe", "cargo-nextest.exe"}
 MEMOIRE_MIN = 5000  # MHz : 14001 en charge, 810 quand la carte se met au repos
@@ -125,8 +126,8 @@ def api(chemin, brut=False):
         return f.read() if brut else json.load(f)
 
 
-def artefact(c):
-    for a in api(f"actions/artifacts?name=banc-{c}&per_page=10")["artifacts"]:
+def artefact(c, genre="banc"):
+    for a in api(f"actions/artifacts?name={genre}-{c}&per_page=10")["artifacts"]:
         r = a["workflow_run"]
         # Dépôt public : un fork peut avoir une branche du même nom.
         if not a["expired"] and r["head_branch"] == "chore/essais-pc" and r["head_repository_id"] == r["repository_id"]:
@@ -292,6 +293,23 @@ def programmes(c):
     return ou
 
 
+def modeles_du_lac(sha, ou):
+    """Le dépôt ne contient pas ces modèles : sans eux le banc filme un lac vide, sans le dire."""
+    lac = Path(ou) / LAC / "assets"
+    if not (lac / "models").exists():
+        c = git("rev-parse", f"{sha}:{LAC}", ou=RACINE / "depot").strip()[:12]
+        a = artefact(c, "modeles-lac")
+        if a is None:
+            return f"modèles du lac {c} jamais fabriqués (modeles-lac.yml)"
+        provisoire = lac / "models.part"
+        shutil.rmtree(provisoire, ignore_errors=True)
+        zipfile.ZipFile(io.BytesIO(api(a["archive_download_url"], brut=True))).extractall(provisoire)
+        provisoire.rename(lac / "models")
+    voulus = set(re.findall(r'"(models/[^"]+\.glb)"', (lac / "scenes/lac.sescene").read_text(encoding="utf-8")))
+    absents = sorted(x for x in voulus if not (lac / x).exists())
+    return f"modèles du lac absents : {', '.join(absents)}" if absents else None
+
+
 def actifs():
     """Compilateurs en marche, et secondes depuis le dernier geste au clavier ou à la souris."""
     if os.name != "nt":
@@ -335,6 +353,8 @@ def lancer(m, d, dossier, nom):
     """Un passage. Rend (raison s'il est faussé, notes, chiffres lus, secondes)."""
     sha = d["versions"][m["version"]]
     ou = source(sha)
+    if LAC in json.dumps(m) and (manque := modeles_du_lac(sha, ou)):
+        return f"échec : {manque}", [], {}, 0
     donner_le_chemin(sha)
     images = dossier / "images" / m["nom"]
     valeurs = {"{images}": str(images), "{sortie}": str(dossier), "{source}": str(ou)}

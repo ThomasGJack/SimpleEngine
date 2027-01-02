@@ -1,0 +1,99 @@
+{
+ "titre": "Calculs du jeu (Rémanence) (lac avec ses modèles)",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "991329b7bd054d229fa35f6c8f60907e11053bda"
+ },
+ "cibles": [
+  "se_render/tamis",
+  "client/banc_jeu",
+  "client/ville_rp"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "lac-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$"
+   }
+  },
+  {
+   "nom": "lac-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+    "processeur (ms)": ", CPU ([\\d.]+) ms$"
+   },
+   "contre": "lac-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "lac-images-avant",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "lac-images-apres",
+   "version": "apres",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}

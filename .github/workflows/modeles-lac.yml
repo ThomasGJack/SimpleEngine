@@ -1,0 +1,36 @@
+# Modèles du lac de montagne (240 Mo, absents du dépôt), fabriqués une fois par les scripts de la démo.
+name: Essais PC, modèles du lac
+on:
+  push:
+    branches: [chore/essais-pc]
+    paths: [".github/workflows/modeles-lac.yml"]
+permissions:
+  contents: read
+jobs:
+  fabriquer:
+    if: github.event_name == 'push' && github.repository == 'ThomasGJack/SimpleEngine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy scipy pillow numba fastscapelib
+      # Le nom porte l'empreinte du dossier de la démo : d'autres scripts demandent d'autres modèles.
+      - id: nom
+        run: echo "nom=modeles-lac-$(git rev-parse HEAD:demos/lac-de-montagne | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      - run: python demos/lac-de-montagne/blender/tout.py
+      - name: La scène du dépôt est-elle la même ?
+        run: |
+          git diff --stat
+          ls -la demos/lac-de-montagne/assets/models
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.nom.outputs.nom }}
+          path: demos/lac-de-montagne/assets/models
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true

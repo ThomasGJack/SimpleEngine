@@ -1,0 +1,169 @@
+{
+ "titre": "Mémoire des surfaces : gain maximal possible (lac avec ses modèles)",
+ "versions": {
+  "essai": "9be293f29bbf1ee844fff1bf10bf63780e288e00"
+ },
+ "cibles": [
+  "client/banc_jeu",
+  "client/ville_rp"
+ ],
+ "passages": 2,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+  "surfaces reprises (%)": "reprennent leur lumière.*: (\\d+) %"
+ },
+ "mesures": [
+  {
+   "nom": "lac-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "lac-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   },
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "lac-plafond-lumiere",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "lumiere"
+   },
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "lac-plafond-soleil",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "soleil"
+   },
+   "contre": "lac-sans"
+  },
+  {
+   "nom": "lac-plafond-tout",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480"
+   ],
+   "env": {
+    "SE_SURFACE": "tout"
+   },
+   "contre": "lac-sans"
+  }
+ ],
+ "images": [
+  {
+   "nom": "lac-images-sans",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "non"
+   }
+  },
+  {
+   "nom": "lac-images-avec",
+   "version": "essai",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "480",
+    "--png",
+    "{images}"
+   ],
+   "env": {
+    "SE_SURFACE": "oui"
+   }
+  }
+ ]
+}
