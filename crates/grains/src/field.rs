@@ -66,7 +66,8 @@ impl GroundBed {
     pub fn new(ground: &LooseGround, at: DVec3) -> Self {
         let cell = ground.cell.clamp(0.02, 2.0);
         let size = Vec2::from(ground.size).max(Vec2::splat(cell));
-        let count = (size / cell).round().as_ivec2() + 1;
+        // `Bed` borne la taille ; ici, un nombre démesuré ne déborde pas.
+        let count = (size / cell).round().min(Vec2::splat(1e6)).as_ivec2() + 1;
         let mut bed = Bed::new(ground.soil, cell, count);
         let count = bed.size();
         let half = (count - 1).as_vec2() * bed.cell() * 0.5;
