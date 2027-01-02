@@ -315,6 +315,8 @@ fn main() -> Result<()> {
         let mut passes: Vec<(String, f64)> = Vec::new();
         let (mut gpu, mut cpu, mut counts) = (0.0, 0.0, Value::Null);
         let mut shadows = (0u64, 0.0f64);
+        // Secondes à finir les shaders avant la mesure, puis millisecondes à en attendre pendant.
+        let mut shaders = (0.0, 0.0);
         let mut whole: Vec<f64> = Vec::new();
         let (mut moved, mut memory) = ((0, 0), String::new());
         for frame in 0..o.warmup + o.frames {
@@ -357,6 +359,14 @@ fn main() -> Result<()> {
             let shot = (frame.checked_sub(o.warmup))
                 .filter(|f| f % every == every - 1)
                 .and(o.png.as_ref());
+            if frame == o.warmup {
+                // Hors écran, une image attend ses shaders au lieu de montrer l'objet plus tard : ceux
+                // que la caméra découvrirait pendant la mesure se finissent ici, et se comptent à part.
+                let since = std::time::Instant::now();
+                let gpu = renderer.gpu().clone();
+                renderer.renderer_3d()?.prepare_pipelines(&gpu, &post);
+                shaders = (since.elapsed().as_secs_f64(), 0.0);
+            }
             let started = std::time::Instant::now();
             let image =
                 with_offscreen_frame(&mut renderer, o.size, &mut engine, &mut models, |r, f| {
@@ -394,6 +404,7 @@ fn main() -> Result<()> {
                 );
             }
             whole.push(spent);
+            shaders.1 += f64::from(profile.pipelines_ms);
             gpu += f64::from(profile.gpu_ms);
             cpu += f64::from(profile.cpu_ms);
             for pass in &profile.passes {
@@ -420,6 +431,10 @@ fn main() -> Result<()> {
             "  ombres : {:.0} triangles et {:.2} carte du soleil redessinés par image",
             shadows.0 as f64 / n,
             shadows.1 / n
+        );
+        println!(
+            "  shaders : {:.2} s à les finir avant la mesure, {:.0} ms à en attendre pendant",
+            shaders.0, shaders.1
         );
         whole.sort_by(f64::total_cmp);
         println!(
