@@ -645,7 +645,7 @@ fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: ve
             depth + min(dot(o, plane), 0.0),
         );
     }
-    return lit / 16.0;
+    return lit * 0.0625;
 }
 
 // PCSS : recherche des bloqueurs, puis pénombre proportionnelle à l'écart receveur-bloqueur.
