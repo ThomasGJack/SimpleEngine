@@ -4473,6 +4473,30 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Rémanence : ne recalculer que ce qui a changé (1er janvier 2027)
+
+Le rendu relisait, triait et comparait tous les objets à chaque image, même immobiles. Il garde maintenant ce qu'il en a déduit.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Liste des objets | `InstanceList` remplace `Vec<ModelInstance>` et note chaque place écrite. **Toute écriture passe par elle** ; un lecteur compare seulement les places notées depuis sa dernière lecture (`Unchanged`) | Comparer 200 000 objets coûte autant que les relire. Sans `Unchanged`, le rendu relit tout, comme avant. |
+| Preuve | En debug, chaque image est refaite en entier et comparée (`Steady::verify`) ; `tests/remanence.rs` compare deux rendus au pixel près sur une suite de changements | Un oubli de mise à jour se verrait par un objet figé, rare et difficile à reproduire. |
+| Objets remuants | Un objet qui a bougé depuis moins de 600 images reste hors du carré fusionné de son quartier | Avant, il défaisait le carré à chaque image : tout le quartier était redessiné objet par objet. Conséquence acceptée : au loin, le décor autour d'un objet mobile est la version fusionnée, celle qu'on voit quand rien ne bouge. |
+| Carré réparé | Un objet qui quitte un carré fusionné y est effacé (ses sommets ramenés en un point), un objet qui arrive est dessiné à part ; nouvelle fusion au calme, ou quand un quart du maillage est effacé | Défaire le carré coûtait une cinquantaine d'images lentes quand 500 objets démarraient ensemble. Le contenu est suivi par empreinte : un changement inconnu défait le carré comme avant. `tests/remanence.rs` compare un carré réparé à un carré neuf. |
+| Objet supprimé ou créé | Une suppression laisse une place vide (`ModelInstance::ABSENT`), une création reprend la sienne ; la liste est refaite quand il y a trop de places vides | Décaler la liste obligeait à tout relire. L'ordre de dessin ne change pas. |
+| Images intermédiaires | La copie rendue au tick suivant est rattrapée (`InstanceList::follow`) au lieu d'être recopiée ; seules les entités qui ont changé de place passent par une table (`Origins`) | La copie de 200 000 objets coûtait plus que leur lecture. |
+
+Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages valides, avant la réparation des carrés) :
+
+| Temps par image | Avant | Après |
+|---|---|---|
+| Ville de 200 000 objets, 500 en mouvement | 64,4 ms | 8,9 ms |
+| Même ville, rien ne bouge | 11,0 ms | 7,7 ms |
+| Ville RP, midi | 25,4 ms | 21,5 ms |
+| Course (temps de la carte graphique) | 9,3 ms | inchangé |
+
+Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
+
 ## Boîte noire (phase 228) — 2027-01-01
 
 | Sujet | Décision | Raison |
