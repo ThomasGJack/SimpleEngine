@@ -301,6 +301,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **« Inviter des amis » montre le code dès l'arrivée en partie.** Depuis l'accueil d'un jeu exporté, la partie s'ouvrait sans le montrer ; il fallait le retrouver dans la pause.
+- **L'adresse d'un vrai serveur, écrite après l'export, compte enfin.** Un jeu qui s'ouvre sur « Jouer entre amis » ignorait celle de `multijoueur.toml` et ne proposait jamais son serveur. Le bouton « Rejoindre le serveur du jeu » apparaît, et les explications livrées avec le jeu disent quoi faire.
 - **Un objet rendu à moitié transparent par sa teinte montre ce qui est derrière lui.** Il pouvait percer un trou couleur de ciel dans le décor. Son ombre s'éclaircit avec lui, et une feuille qui s'efface garde sa forme.
 - **Le métal ne retire plus un centième de la lumière de ce qu'il cache,** et ne brille plus 0,8 % de trop devant un fond noir.
 - **L'ombre par rayons des feuillages a la même forme que les feuilles à l'écran,** même quand le modèle déplace son image ou efface ses feuilles par la couleur des sommets.
