@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 944 outils, en 87 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -342,6 +342,7 @@ Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 g
 | `fidelity_board` | read | Dernier tableau de fidélité : un verdict par sujet (fidèle, proche, à revoir) en une phrase, puis chaque ligne rouge avec sa valeur attendue, sa source, sa mesure, son écart, son coût et les commits qui l'ont probablement causée |
 | `fidelity_check` | run | Le moteur est-il toujours fidèle à la réalité ? Compare le moteur à toutes ses références (lois de la physique, voiture, sons, liquides, lumière, images, vitesse) en arrière-plan et rend la main tout de suite ; lire le résultat avec fidelity_board |
 | `get_gpu_recovery` | read | Reprises du rendu après une perte du GPU : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente |
+| `get_hardware` | read | Matériel de l'ordinateur qui fait tourner le moteur : système, processeur et ses cœurs, RAM (Mo), carte graphique et sa mémoire (Mo), avec leur occupation du moment |
 | `get_profile` | read | Statistiques du profileur (en cours ou dernier enregistrement) |
 | `golden_capture` | run | Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture et une copie de la scène, que `fidelity_check` redessine) |
 | `golden_check` | read | Recapture la scène avec les paramètres de la référence `golden/<name>.png` et compare pixel à pixel |
@@ -349,6 +350,12 @@ Elle est produite à partir du moteur de la branche `main` : 937 outils, en 87 g
 | `list_crashes` | read | Liste les rapports de crash .secrash (application, date, message, emplacement), du plus récent au plus ancien |
 | `perf_baseline` | run | Enregistre une référence de performance `perf/<name>.seperf` |
 | `perf_check` | read | Mesure à nouveau (mêmes règles que perf_baseline) et compare à `perf/<name>.seperf` : une métrique régresse si sa moyenne monte de plus de `threshold_pct` % (défaut 15) et d'au moins 0,05 ms |
+| `performance_compare` | read | Compare deux parties enregistrées, pour savoir si un changement a accéléré ou ralenti le jeu : chaque valeur qui a bougé d'au moins 5 %, avant et après |
+| `performance_memory` | read | Ce qui remplit la RAM et la mémoire vidéo du jeu, du plus gros au plus petit, avec les plus gros éléments de chaque famille (modèles et textures par fichier, sons, objets du monde par composant, scripts, animations) |
+| `performance_record` | run | Pose un repère dans l'enregistrement des performances, ou l'éteint et le rallume |
+| `performance_recordings` | read | Liste les parties enregistrées du projet, de la plus récente à la plus ancienne : nom, scène, début, machine |
+| `performance_report` | read | À appeler en premier quand le jeu rame : dit pourquoi, d'après ce que le moteur a enregistré tout seul pendant qu'on jouait ou qu'on testait |
+| `performance_timeline` | read | Valeurs du moteur et de la machine au fil du temps : FPS, ms, processeur, RAM, mémoire vidéo, carte graphique, objets, physique |
 | `profile_start` | run | Lance le profileur CPU/GPU : chaque image de l'éditeur ou du jeu est enregistrée avec ses portées (logique, rendu, interface…) et son temps GPU |
 | `profile_stop` | run | Arrête le profileur et renvoie les statistiques par portée (moyenne, 95e centile, max en ms ; « frame » = image entière, « gpu » = temps GPU) |
 | `read_crash` | read | Lit un rapport de crash : message, fichier:ligne, pile d'appels, derniers logs, scène ouverte, OS et version |
