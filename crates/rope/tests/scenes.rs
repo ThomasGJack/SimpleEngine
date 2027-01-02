@@ -605,5 +605,12 @@ fn a_crate_falling_on_its_own_rope_throws_nothing_away() {
                 report.whole <= 0.0
             );
         }
+        // Posée, elle a gardé sa longueur au lieu de se tasser sur elle-même.
+        let report = e.world.resource::<Ropes>().report(tail).unwrap();
+        let steps = report.along.windows(2);
+        let long: f32 = steps
+            .map(|w| Vec3::from(w[0].0).distance(Vec3::from(w[1].0)))
+            .sum();
+        assert!(long > 0.75 * 9.5, "{half} {diameter} : {long} m posés");
     }
 }

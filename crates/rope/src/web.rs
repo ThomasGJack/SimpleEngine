@@ -72,6 +72,12 @@ const BRISK: f64 = 3.0;
 /// Écart toléré sur son énergie.
 const SPARE_ENERGY: f64 = 1.05;
 
+/// Effort qui fait flamber une tige articulée aux deux bouts, en part de sa raideur sur sa longueur
+/// au carré (Euler).
+const BUCKLED: f64 = std::f64::consts::PI * std::f64::consts::PI;
+/// Raccourcissement à partir duquel un brin plié pousse de tout cet effort.
+const FOLDED: f64 = 0.05;
+
 /// Loi d'un brin, par mètre.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Law {
@@ -1255,6 +1261,29 @@ impl Web {
                 let (mut tension, slope) = (tension * s.whole, slope * s.whole);
                 if tension <= 0.0 && !law.rigid {
                     s.tension = 0.0;
+                    // Plus court que sa longueur, un brin est plié en arc, plus fin que les points ne
+                    // le montrent : il pousse ses bouts comme une tige qui a flambé.
+                    // Ailleurs que sur un appui, son poids la détend déjà.
+                    let laid = s.ends.iter().any(|e| chain.nodes[*e as usize].touches());
+                    let most = if chain.line && laid {
+                        BUCKLED * law.bend / (s.rest * s.rest)
+                    } else {
+                        0.0
+                    };
+                    if most > 0.0 && strain < 0.0 {
+                        let push = most * (strain / FOLDED).max(-1.0);
+                        let along = most / FOLDED / s.rest;
+                        *pull = (unit, along, push);
+                        if full {
+                            let k = outer(unit, unit * along);
+                            m.add_block(a, a, &k);
+                            m.add_block(b, b, &k);
+                            m.add_block(a.max(b), a.min(b), &-k);
+                            m.right[a] += unit * push;
+                            m.right[b] -= unit * push;
+                        }
+                        continue;
+                    }
                     *pull = (unit, slope * s.arc / s.rest, tension);
                     continue;
                 }
