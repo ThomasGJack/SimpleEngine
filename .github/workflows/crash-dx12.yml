@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ["trace", "trace-dxc"]
+        version: ["temps"]
     env:
       GH_TOKEN: ${{ github.token }}
       PYTHONUTF8: "1"
@@ -41,7 +41,7 @@ jobs:
             gh run download 53320573409 -R "$GITHUB_REPOSITORY" -n "moteur-$MOTEUR" -D brut
           fi
           find brut -name 'editor*.exe'
-          if [ "${{ matrix.version }}" = trace-dxc ]; then
+          if true; then
             curl -sSL -o dxc.zip https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.9.2609.5/microsoft.direct3d.dxc.1.9.2609.5.nupkg
             echo "73cfa082245918c2cc1ec6740250eb7377e83a757b3b3a3e16e0d71535bfbfc3  dxc.zip" | sha256sum -c
             7z e -y -obrut/bin dxc.zip build/native/bin/x64/dxcompiler.dll > /dev/null && ls -la brut/bin
@@ -57,7 +57,6 @@ jobs:
             reg add "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\$k.exe" //v DumpFolder //t REG_EXPAND_SZ //d 'C:\Jeux\dumps' //f
           done
           python -m pip install -q pillow
-          MSYS_NO_PATHCONV=1 "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/gflags.exe" /p /enable editor.exe /full
           cat > cherche.py <<'P'
           import sys, time, shutil
           from pathlib import Path
@@ -66,19 +65,30 @@ jobs:
           moteur = next(Path("C:/Jeux/brut").rglob("bin/editor.exe"), None)
           moteur = moteur.parent.parent
           sortie = Path("C:/Jeux/sortie"); sortie.mkdir(exist_ok=True)
-          if True:
-              lance = p.lance
-              cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
-              p.lance = lambda ordre, *a: lance([cdb, "-G", "-o", "-logo", "C:/Jeux/cdb.log", "-y", "srv*C:/sym*https://msdl.microsoft.com/download/symbols", "-c",
-                  "sxd eh;sxd ld;g;.echo PILE;.lastevent;.exr -1;kn 90;.echo TOUS;~*kn 25;lm;q"] + list(ordre), *a)
           ed = p.Editeur(moteur, sortie, Path("C:/Jeux/maison"))
           copie = Path("C:/Jeux/circuit")
+          import subprocess, threading, re, collections
+          cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          vus, fini = collections.Counter(), threading.Event()
+          def regarde():
+              while not fini.wait(4):
+                  s = subprocess.run([cdb, "-pv", "-p", str(ed.p.pid), "-c", "~*kn 40;qd"], capture_output=True, text=True, errors="replace").stdout
+                  for fil in re.split(r"\n\s*[.#]?\s*\d+\s+Id: ", s)[1:]:
+                      mods = re.findall(r"`[0-9a-f]{8}\s+(\w+)[!+]", fil)
+                      bas = next((m for m in mods if m.lower() in ("dxcompiler", "d3d10warp", "d3d12core")), None)
+                      attend = mods[:1] == ["ntdll"] and re.search(r"ntdll!(Nt|Zw)(Wait|Remove|Delay|TrWait)", fil)
+                      if bas and not attend:
+                          vus[bas] += 1
+                  vus["releves"] += 1
+          threading.Thread(target=regarde, daemon=True).start()
           shutil.copytree("tests/temoins/0.2.3/examples/circuit", copie)
           for nom, a in [("open_project", dict(path=str(copie), discard=True)), ("screenshot", {}), ("screenshot", {}), ("run", {}), ("pause", {}),
                          ("step", dict(n=40)), ("screenshot", {}), ("stop", {}), ("save_scene", {}), ("screenshot", {})]:
               t = time.time()
               try:
                   r = ed.outil(nom, image=sortie / f"{nom}.png", **a)
+                  if nom == "screenshot" and not fini.is_set():
+                      fini.set(); print("RELEVES", dict(vus))
                   print("OK  ", nom, f"{time.time()-t:.1f} s", r[:200].replace("\n", " "))
               except Exception as e:
                   print("RATE", nom, f"{time.time()-t:.1f} s", type(e).__name__, str(e)[:300])
