@@ -83,7 +83,8 @@
     "--no-vsync",
     "--fps-limit",
     "30"
-   ]
+   ],
+   "carte": false
   },
   {
    "nom": "arene-30-images-creees",
@@ -115,7 +116,8 @@
     "irrégularité (%)": "irrégularité (\\d+) %",
     "calcul de l'image créée (ms)": "image créée ([\\d.]+)[,)]",
     "attente entre les moitiés (ms)": "attente entre les deux moitiés ([\\d.]+)"
-   }
+   },
+   "carte": false
   }
  ]
 }

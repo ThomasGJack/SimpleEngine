@@ -1,13 +1,12 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "chargements-virage",
-  "reactivite",
   "ciel-cache",
   "memoire-des-surfaces-2",
   "feuilles-decoupees",
   "affichage-leger",
   "lampes-utiles-2",
+  "reactivite-2",
   "detail-variable-cout",
   "pages-virtuelles",
   "flaques-posees",
