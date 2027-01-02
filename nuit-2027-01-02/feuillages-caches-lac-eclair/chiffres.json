@@ -1,0 +1,255 @@
+{
+ "piste": "feuillages-caches-lac-eclair",
+ "titre": "Feuillages cachés écartés avant l'éclairage (lac avec ses modèles)",
+ "versions": {
+  "avant": "197b9ad89080ebc2b2f81360beb3777e627122ea",
+  "apres": "a01557bcd4646088e98335002a0e550c93d87f75"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "lac-bas-apres": {
+   "carte graphique (ms)": {
+    "mediane": 6.54,
+    "min": 6.54,
+    "max": 6.54,
+    "passages": 1
+   },
+   "processeur (ms)": {
+    "mediane": 3.32,
+    "min": 3.32,
+    "max": 3.32,
+    "passages": 1
+   },
+   "scène (ms)": {
+    "mediane": 2.539,
+    "min": 2.539,
+    "max": 2.539,
+    "passages": 1
+   },
+   "Lueur (ms)": {
+    "mediane": 0.001,
+    "min": 0.001,
+    "max": 0.001,
+    "passages": 1
+   },
+   "sonde de reflets (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "sondes GI (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "ombres (ms)": {
+    "mediane": 0.45,
+    "min": 0.45,
+    "max": 0.45,
+    "passages": 1
+   },
+   "nuages (ms)": {
+    "mediane": 2.138,
+    "min": 2.138,
+    "max": 2.138,
+    "passages": 1
+   },
+   "exposition et bloom (ms)": {
+    "mediane": 0.057,
+    "min": 0.057,
+    "max": 0.057,
+    "passages": 1
+   },
+   "composition (ms)": {
+    "mediane": 0.051,
+    "min": 0.051,
+    "max": 0.051,
+    "passages": 1
+   },
+   "brouillard (ms)": {
+    "mediane": 0.111,
+    "min": 0.111,
+    "max": 0.111,
+    "passages": 1
+   },
+   "passe tardive (ms)": {
+    "mediane": 0.017,
+    "min": 0.017,
+    "max": 0.017,
+    "passages": 1
+   },
+   "Maille (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "ombre des nuages (ms)": {
+    "mediane": 0.024,
+    "min": 0.024,
+    "max": 0.024,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "lac-bas-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 27% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.69,
+    "processeur (ms)": 2.36,
+    "scène (ms)": 3.682,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.444,
+    "nuages (ms)": 2.138,
+    "exposition et bloom (ms)": 0.058,
+    "composition (ms)": 0.052,
+    "brouillard (ms)": 0.115,
+    "passe tardive (ms)": 0.018,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024
+   },
+   "secondes": 25.8
+  },
+  {
+   "mesure": "lac-bas-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 14% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2542 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.53,
+    "processeur (ms)": 8.71,
+    "scène (ms)": 2.487,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.454,
+    "nuages (ms)": 2.127,
+    "exposition et bloom (ms)": 0.063,
+    "composition (ms)": 0.052,
+    "brouillard (ms)": 0.125,
+    "passe tardive (ms)": 0.018,
+    "Maille (ms)": 0.001,
+    "ombre des nuages (ms)": 0.026
+   },
+   "secondes": 59.6
+  },
+  {
+   "mesure": "lac-bas-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "clavier ou souris utilisés",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2868 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.68,
+    "processeur (ms)": 3.22,
+    "scène (ms)": 2.585,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.453,
+    "nuages (ms)": 2.196,
+    "exposition et bloom (ms)": 0.059,
+    "composition (ms)": 0.054,
+    "brouillard (ms)": 0.116,
+    "passe tardive (ms)": 0.022,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.025
+   },
+   "secondes": 33.0
+  },
+  {
+   "mesure": "lac-bas-apres",
+   "passage": 1,
+   "essai": 1,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.54,
+    "processeur (ms)": 3.32,
+    "scène (ms)": 2.539,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.45,
+    "nuages (ms)": 2.138,
+    "exposition et bloom (ms)": 0.057,
+    "composition (ms)": 0.051,
+    "brouillard (ms)": 0.111,
+    "passe tardive (ms)": 0.017,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024
+   },
+   "secondes": 32.1
+  },
+  {
+   "mesure": "lac-bas-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 33% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2167 MHz, 56 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.77,
+    "processeur (ms)": 12.11,
+    "scène (ms)": 3.727,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.477,
+    "nuages (ms)": 2.051,
+    "exposition et bloom (ms)": 0.063,
+    "composition (ms)": 0.055,
+    "brouillard (ms)": 0.139,
+    "passe tardive (ms)": 0.019,
+    "Maille (ms)": 0.001,
+    "ombre des nuages (ms)": 0.026
+   },
+   "secondes": 33.0
+  },
+  {
+   "mesure": "lac-bas-avant",
+   "passage": 1,
+   "essai": 1,
+   "fausse": "mémoire de la carte ralentie pendant 27% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 7.6,
+    "processeur (ms)": 2.6,
+    "scène (ms)": 3.649,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.446,
+    "nuages (ms)": 2.099,
+    "exposition et bloom (ms)": 0.058,
+    "composition (ms)": 0.053,
+    "brouillard (ms)": 0.117,
+    "passe tardive (ms)": 0.019,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024
+   },
+   "secondes": 27.4
+  }
+ ]
+}
