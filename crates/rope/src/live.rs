@@ -16,12 +16,22 @@ use crate::knot::{Knot, near, rush};
 use crate::mesh::Grain;
 use crate::reeve::Reeve;
 use crate::solid::{Solid, d, r, turn};
-use crate::web::{Body, Chain, Hold, Law, Pin, Web};
+use crate::web::{BUDGET, Body, Chain, Hold, Law, Pin, SWIFTEST, Web};
 
 /// Vitesse (m/s) en dessous de laquelle une corde est immobile.
 const STILL: f64 = 0.015;
 /// Durée (s) d'immobilité avant qu'elle s'endorme.
 const DOZE: f64 = 0.6;
+/// Une corde en tas dont le milieu reste à moins de cela (m) pendant cette durée (s) est posée.
+const HEAPED: f64 = 0.05;
+const SETTLING: f64 = 1.5;
+/// Nombre de contacts entre cordes à partir duquel c'est un tas.
+const TANGLED: usize = 60;
+/// Une corde incassable étirée à l'excès tire au plus autant de fois le poids de son objet.
+const HAULED: f64 = 3.0;
+/// Durée (s) pendant laquelle un palan tendu bien au-delà de sa rupture résiste encore, quand le
+/// calcul ne trouve pas son équilibre et ne dit donc pas sa vraie tension.
+const TEARING: f64 = 0.01;
 /// Fermeté d'une attache (N/m).
 const PINNED: f64 = 1e9;
 /// Le sous-pas est coupé pour que la plus lente vibration tourne de moins que cela (rad).
@@ -105,6 +115,13 @@ pub(crate) struct Strand {
     pub unbreakable: bool,
     pub asleep: bool,
     pub still: f64,
+    /// Corde en tas : son milieu, durée (s) depuis laquelle il n'a pas bougé, et durée des pas
+    /// restés pendant ce temps loin de l'équilibre.
+    pub heap: (DVec3, f64, f64),
+    /// Part de sa force qu'elle met pendant ce pas.
+    pub soft: f64,
+    /// Durée (s) depuis laquelle elle tire bien au-delà de sa rupture.
+    pub torn: f64,
     /// Vent (m/s) relevé le long de la corde.
     pub wind: [DVec3; 5],
     pub calm: bool,
@@ -148,6 +165,8 @@ struct Isle {
     web: Web,
     steps: u32,
     work: u64,
+    /// Un tas de cordes n'a pas trouvé son équilibre pendant ce sous-pas.
+    rough: bool,
 }
 
 /// Corps d'un îlot.
@@ -224,6 +243,9 @@ impl Strand {
             unbreakable: false,
             asleep: false,
             still: 0.0,
+            heap: (DVec3::ZERO, 0.0, 0.0),
+            soft: 1.0,
+            torn: 0.0,
             wind: [DVec3::ZERO; 5],
             calm: true,
             low: DVec3::ZERO,
@@ -267,6 +289,33 @@ impl Strand {
     pub fn wake(&mut self) {
         self.asleep = false;
         self.still = 0.0;
+        (self.heap.1, self.heap.2) = (0.0, 0.0);
+    }
+
+    /// Une corde en tas dont le milieu ne bouge plus est posée, même si le calcul agite encore ses
+    /// brins : trop de contacts pour qu'il leur trouve une place à tous. Rend `true` si c'est fait.
+    fn heaps_up(&mut self, h: f64, rough: bool) -> bool {
+        let Form::Chain(chain) = &self.form else {
+            return false;
+        };
+        let middle = chain.nodes.iter().map(|n| n.at).sum::<DVec3>() / chain.nodes.len() as f64;
+        let (spot, rested, strained) = &mut self.heap;
+        if middle.distance(*spot) > HEAPED || self.winch != 0.0 {
+            self.heap = (middle, 0.0, 0.0);
+            return false;
+        }
+        *rested += h;
+        *strained += if rough { h } else { 0.0 };
+        *rested > SETTLING && *strained > 0.2 * *rested
+    }
+
+    /// Arrête tous ses points.
+    fn halt(&mut self) {
+        if let Form::Chain(chain) = &mut self.form {
+            for node in &mut chain.nodes {
+                (node.velocity, node.fresh) = (DVec3::ZERO, true);
+            }
+        }
     }
 
     pub fn bounds(&mut self) {
@@ -824,7 +873,8 @@ impl Live {
         if let Some(m) = &old {
             body.recall(&m.body);
             for k in 0..2 {
-                let felt = now[k] - m.expected[k];
+                // Un choc ne change pas davantage la vitesse d'un corps en un sous-pas.
+                let felt = (now[k] - m.expected[k]).clamp_length_max(SWIFTEST);
                 speeds[k] = m.goal[k] + felt;
                 touched[k] = felt / h;
             }
@@ -868,8 +918,20 @@ impl Live {
             self.steps += isle.steps;
             self.work += isle.work;
             let quiet = isle.is_quiet();
+            let held = isle.bodies.iter().all(|b| b.body.velocity.length() < 0.1);
+            let rough = isle.rough;
+            let heaps = isle.strands.iter_mut().map(|(_, s)| s.heaps_up(h, rough));
+            // Toutes les cordes de l'îlot, sans s'arrêter à la première qui bouge.
+            let heap = heaps.fold(held, |all, one| all & one);
             for (_, strand) in &mut isle.strands {
-                strand.still = if quiet { strand.still + h } else { 0.0 };
+                strand.still = match (quiet, heap) {
+                    (_, true) => 2.0 * DOZE,
+                    (true, _) => strand.still + h,
+                    _ => 0.0,
+                };
+                if heap {
+                    strand.halt();
+                }
             }
             let doze = isle.strands.iter().all(|(_, s)| s.still > DOZE);
             for carried in &isle.bodies {
@@ -1004,7 +1066,7 @@ impl Isle {
         self.bodies.clear();
         self.solids.clear();
         self.web.clear();
-        (self.steps, self.work) = (0, 0);
+        (self.steps, self.work, self.rough) = (0, 0, false);
     }
 
     /// Attache telle que l'îlot la calcule.
@@ -1051,6 +1113,7 @@ impl Isle {
 
     fn advance(&mut self, h: f64, place: &impl Fn(&Anchor) -> Hold) {
         let mut web = std::mem::take(&mut self.web);
+        web.spare = Some(BUDGET);
         self.rub(h);
         web.bodies.extend(self.bodies.iter().map(|b| b.body));
         let holds: Vec<[Option<Hold>; 2]> = self
@@ -1119,6 +1182,32 @@ impl Isle {
                         if feed != 0.0 {
                             chain.feed(feed, s.grain);
                         }
+                        if let [Some(a), Some(b)] = ends
+                            && let places = [a, b].map(|e| web.place(e))
+                            && chain.is_torn(places)
+                        {
+                            if s.unbreakable {
+                                // Elle ramène son objet sans le lancer comme une fronde.
+                                let held = [a, b].map(|e| match e {
+                                    Hold::Body(b, _) => web.bodies[b as usize].mass,
+                                    _ => 0.0,
+                                });
+                                let pull = HAULED * 9.81 * held[0].max(held[1]);
+                                s.soft = (pull / s.law.most).clamp(1e-6, 1.0);
+                            } else {
+                                chain.tear(places);
+                                s.broke = true;
+                            }
+                        }
+                        if !s.unbreakable && chain.tear_stretched() {
+                            s.broke = true;
+                        }
+                        chain.soften(s.soft);
+                        for (end, hold) in ends.iter().enumerate() {
+                            if let Some(hold) = hold {
+                                chain.follow_jump(end, web.place(*hold));
+                            }
+                        }
                         chain.refine(s.grain);
                         chain.watch(&self.solids, &web.bodies, (step, passed), s.owners);
                         let (c, last) = (web.chains.len() as u32, chain.nodes.len() as u32 - 1);
@@ -1177,6 +1266,7 @@ impl Isle {
             }
             let effort = web.step(step, &self.solids, passed);
             self.work += u64::from(effort.work);
+            self.rough |= effort.rough > 0 && web.crossings.len() > TANGLED;
             // Un pas resté loin de l'équilibre ne dit pas la vraie tension : il ne casse rien.
             let sure = effort.rough == 0;
             for (b, body) in self.bodies.iter_mut().zip(&web.bodies) {
@@ -1198,6 +1288,7 @@ impl Isle {
                         if let Some(chain) = chains.next() {
                             *kept = chain;
                         }
+                        kept.soften(1.0 / std::mem::replace(&mut s.soft, 1.0));
                         for (pull, hold) in s.pulls.iter_mut().zip(&holds[i]) {
                             *pull = match hold {
                                 Some(_) => pins.next().map_or(0.0, |p| p.force.length()),
@@ -1219,6 +1310,12 @@ impl Isle {
                         ];
                         if sure && !s.unbreakable {
                             broke = kept.wear();
+                        }
+                        let over = kept.is_overstretched() && !s.unbreakable;
+                        s.torn = if over { s.torn + step } else { 0.0 };
+                        if s.torn > TEARING {
+                            kept.snap();
+                            broke = true;
                         }
                         if broke {
                             // Cassée, elle retombe comme une corde ordinaire.

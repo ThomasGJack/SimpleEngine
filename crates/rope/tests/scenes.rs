@@ -271,6 +271,86 @@ fn a_rope_dropped_on_another_hangs_from_it() {
     assert!(top > 2.7, "{top}");
 }
 
+/// Une longue corde qui tombe en tas au fond d'une caisse se recroise partout. Chaque tick garde un
+/// travail borné : sans cela, le jeu se figeait pendant des minutes.
+#[test]
+fn a_rope_falling_in_a_heap_never_freezes_the_game() {
+    let mut e = engine();
+    thing(&mut e, 1, Vec3::Y * -0.5, Vec3::new(3.0, 0.5, 3.0), None);
+    for (id, side) in [
+        (4, Vec3::X),
+        (5, Vec3::NEG_X),
+        (6, Vec3::Z),
+        (7, Vec3::NEG_Z),
+    ] {
+        let half = Vec3::new(0.3, 1.0, 0.3) - side.abs() * 0.2;
+        thing(&mut e, id, side * 0.3 + Vec3::Y, half, None);
+    }
+    let heap = rope(
+        &mut e,
+        3,
+        Vec3::new(0.05, 7.0, 0.02),
+        Rope {
+            diameter: Some(0.03),
+            from_free: true,
+            to_free: true,
+            to_anchor: Vec3::new(-0.1, -6.5, 0.0),
+            ..Rope::default()
+        },
+    );
+    let mut most = 0;
+    for _ in 0..240 {
+        run(&mut e, 0.05);
+        most = most.max(e.world.resource::<Ropes>().effort().0);
+    }
+    let report = e.world.resource::<Ropes>().report(heap).unwrap();
+    let highs = || report.along.iter().map(|p| p.0[1]);
+    let (low, top) = (
+        highs().fold(f32::MAX, f32::min),
+        highs().fold(f32::MIN, f32::max),
+    );
+    assert!(top < 1.0 && low > -0.02, "de {low} à {top} m");
+    assert!(most < 150_000, "{most}");
+    // Posé, le tas ne coûte plus rien.
+    let (work, _, awake) = e.world.resource::<Ropes>().effort();
+    assert_eq!((work, awake), (0, 0));
+}
+
+/// Un objet déplacé d'un coup à la main, bien plus loin que sa corde n'est longue : elle casse, et
+/// rien ne part à l'infini.
+#[test]
+fn a_load_moved_away_by_hand_snaps_its_rope() {
+    for unbreakable in [false, true] {
+        let mut e = engine();
+        thing(&mut e, 1, Vec3::Y * -0.5, Vec3::new(30.0, 0.5, 30.0), None);
+        let from = Vec3::new(0.0, 7.0, 0.0);
+        let load = thing(&mut e, 2, from, Vec3::splat(0.3), Some(50.0));
+        let cable = rope(
+            &mut e,
+            3,
+            Vec3::Y * 8.3,
+            Rope {
+                kind: RopeKind::SteelCable,
+                to: Some(EntityId(2)),
+                to_anchor: Vec3::Y * 0.3,
+                length: Some(1.0),
+                unbreakable,
+                ..Rope::default()
+            },
+        );
+        run(&mut e, 1.0);
+        e.world.get_mut::<Transform3d>(load).unwrap().translation = Vec3::new(10.0, 6.0, 0.0);
+        for _ in 0..80 {
+            run(&mut e, 0.05);
+            let place = at(&e, load);
+            assert!(place.length() < 60.0, "{unbreakable} : {place}");
+            let report = e.world.resource::<Ropes>().report(cable).unwrap();
+            let far = report.along.iter().map(|p| Vec3::from(p.0).length());
+            assert!(far.fold(0.0, f32::max) < 60.0, "{unbreakable} : {report:?}");
+        }
+    }
+}
+
 /// Un nœud simple se serre sous la charge et ne se défait pas, même après une secousse.
 #[test]
 fn an_overhand_knot_tightens_and_holds() {

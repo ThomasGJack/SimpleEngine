@@ -45,6 +45,7 @@ fn cable() -> Law {
         firmness: 2e9,
         friction: 0.3,
         strength: 58.4e3,
+        most: f64::MAX,
         strands: 6.0,
         wear: 0.0,
         section: 3.3e-5,

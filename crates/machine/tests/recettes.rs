@@ -10,6 +10,10 @@ use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig};
 use se_rope::{Ropes, install_ropes};
 
 fn world(recipe: Recipe) -> (Engine, Vec<EntityId>) {
+    world_at(recipe, 0.0)
+}
+
+fn world_at(recipe: Recipe, high: f64) -> (Engine, Vec<EntityId>) {
     let mut e = Engine::new(20.0).unwrap();
     se_physics::install_physics3d(&mut e, Physics3dConfig::default()).unwrap();
     install_ropes(&mut e);
@@ -20,7 +24,7 @@ fn world(recipe: Recipe) -> (Engine, Vec<EntityId>) {
     e.world
         .spawn((EntityId(1), Transform3d::at(DVec3::Y * -0.5), floor));
     let mut next = 1;
-    let list = build(recipe, DVec3::new(3.0, 0.0, -2.0), 0.6, &mut || {
+    let list = build(recipe, DVec3::new(3.0, high, -2.0), 0.6, &mut || {
         next += 1;
         EntityId(next)
     });
@@ -63,6 +67,20 @@ fn a_sentence_builds_a_watermill_that_saws() {
     println!("{} {:?} {}", report.why, report.watts, saw.rpm.unwrap());
     assert!((300.0..600.0).contains(&saw.rpm.unwrap().abs()));
     assert!(report.watts[1] > 2000.0);
+}
+
+/// Une grue posée trop haut tombe, et son câble se met en tas : le jeu continue.
+#[test]
+fn a_crane_dropped_from_above_never_freezes_the_game() {
+    for high in [0.8, 5.0] {
+        let (mut e, _) = world_at(Recipe::Crane, high);
+        let mut most = 0;
+        for _ in 0..200 {
+            e.tick();
+            most = most.max(e.world.resource::<Ropes>().effort().0);
+        }
+        assert!(most < 150_000, "{high} m : {most}");
+    }
 }
 
 #[test]

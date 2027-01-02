@@ -165,6 +165,7 @@ impl RopeMatter for RopeKind {
             firmness: x.firmness,
             friction: x.friction,
             strength: x.strength * square,
+            most: f64::MAX,
             strands: x.strands,
             wear: x.wear,
             section: self.fill() * DISC * square,

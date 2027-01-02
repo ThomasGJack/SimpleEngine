@@ -178,6 +178,7 @@ impl Span {
             mass: 0.0,
             stretch: 0.3 * STEEL[1] * area,
             strength: f64::MAX,
+            most: f64::MAX,
             rigid: true,
             sheath: None,
             loss: 0.0,

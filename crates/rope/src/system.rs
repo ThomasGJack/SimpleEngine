@@ -374,6 +374,7 @@ pub fn law_of(rope: &Rope, library: &se_matter::Library) -> Result<Law, String> 
         }
         law.friction = f64::from(f);
     }
+    law.most = law.strength * if rope.unbreakable { 30.0 } else { 10.0 };
     Ok(law)
 }
 

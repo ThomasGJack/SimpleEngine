@@ -1,8 +1,11 @@
 //! Cordes qui se touchent, entre elles ou elles-mêmes : c'est ce qui fait tenir un nœud.
 
+use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use glam::DVec3;
 
-use crate::mesh::MOST_NODES;
 use crate::web::{Chain, Crossing, Web};
 
 /// En dessous de cette longueur de corde (en rayons), deux brins d'une même corde se suivent.
@@ -16,6 +19,18 @@ const REACH: f64 = 2.3;
 /// Vitesse (m/s) à laquelle se séparent deux cordes posées l'une dans l'autre.
 const PARTING: f64 = 0.2;
 
+/// Au-delà de ce nombre de contacts, une corde en tas n'en garde qu'un par endroit : deux brins
+/// pressés l'un contre l'autre se touchent alors tous les [`PLACE`] rayons, et non partout.
+const CROWD: usize = 800;
+const PLACE: f64 = 4.0;
+/// Brins gardés au plus autour d'un autre dans un tas.
+const AROUND: usize = 6;
+/// Une corde de plus de points que cela n'est plus coupée si finement à ses contacts (en rayons).
+const MANY: usize = 96;
+const COARSE: f64 = 3.0;
+/// Ni coupée du tout à ses contacts avec d'autres cordes au-delà de ce nombre de points.
+const DENSE: usize = 240;
+
 /// Contact entre cordes gardé d'un pas à l'autre, repéré par la longueur de corde.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Knot {
@@ -27,9 +42,29 @@ pub struct Knot {
     pub at: Crossing,
 }
 
-impl Knot {
-    fn is_at(&self, chains: [u32; 2], arcs: [f64; 2], near: f64) -> bool {
-        self.chains == chains && (0..2).all(|i| (self.arcs[i] - arcs[i]).abs() < near)
+/// Contacts du pas précédent, rangés par chaînes puis par longueur de corde : en tas, une corde en
+/// a des centaines, cherchés pour chaque couple de brins.
+struct Before(Vec<Knot>);
+
+impl Before {
+    fn new(old: &[Knot]) -> Self {
+        let mut all = old.to_vec();
+        all.sort_by(|a, b| {
+            (a.chains.cmp(&b.chains))
+                .then(a.arcs[0].total_cmp(&b.arcs[0]))
+                .then(a.arcs[1].total_cmp(&b.arcs[1]))
+        });
+        Self(all)
+    }
+
+    /// Ceux qui ont glissé de moins de `near` depuis cet endroit.
+    fn at(&self, chains: [u32; 2], arcs: [f64; 2], near: f64) -> impl Iterator<Item = &Knot> {
+        let first = (self.0).partition_point(|k| {
+            (k.chains.cmp(&chains)).then(k.arcs[0].total_cmp(&(arcs[0] - near))) == Ordering::Less
+        });
+        (self.0[first..].iter())
+            .take_while(move |k| k.chains == chains && k.arcs[0] < arcs[0] + near)
+            .filter(move |k| (0..2).all(|i| (k.arcs[i] - arcs[i]).abs() < near))
     }
 }
 
@@ -169,6 +204,7 @@ impl Web {
     /// Relève les contacts entre cordes du prochain pas ; `old` : ceux du précédent.
     pub fn find_crossings(&mut self, h: f64, old: &[Knot]) {
         self.crossings.clear();
+        self.arcs.clear();
         self.knotted = true;
         for node in self.chains.iter_mut().flat_map(|c| &mut c.nodes) {
             node.crossed = false;
@@ -179,13 +215,14 @@ impl Web {
         {
             return;
         }
+        let old = &Before::new(old);
         let mut spans = self.spans(h);
         let mut found = self.pairs(&spans, h, old);
         if found.is_empty() {
             return;
         }
         // Un point là où deux cordes se touchent : c'est lui qui porte, même corde pliée en deux.
-        if self.pin_down(&spans, &found) {
+        if !self.is_late() && self.pin_down(&spans, &found) {
             spans = self.spans(h);
             found = self.pairs(&spans, h, old);
         }
@@ -234,7 +271,7 @@ impl Web {
     }
 
     /// Couples de brins qui se touchent ou vont se toucher, dans un ordre fixe.
-    fn pairs(&self, spans: &[Span], h: f64, old: &[Knot]) -> Vec<Found> {
+    fn pairs(&self, spans: &[Span], h: f64, old: &Before) -> Vec<Found> {
         let mut out = Vec::new();
         for (i, a) in spans.iter().enumerate() {
             for (j, b) in spans.iter().enumerate().skip(i + 1) {
@@ -248,6 +285,9 @@ impl Web {
                 }
             }
         }
+        if out.len() > CROWD {
+            self.thin_out(spans, &mut out);
+        }
         out.sort_by_key(|f| {
             let [a, b] = f.spans.map(|i| &spans[i]);
             (a.chain, a.segment, b.chain, b.segment)
@@ -255,7 +295,51 @@ impl Web {
         out
     }
 
-    fn meet(&self, spans: &[Span], pair: [usize; 2], h: f64, old: &[Knot]) -> Option<Found> {
+    /// Un seul contact, le plus serré, par couple de bouts de corde de [`PLACE`] rayons.
+    fn thin_out(&self, spans: &[Span], found: &mut Vec<Found>) {
+        let place = |f: &Found| {
+            let ends = [0, 1].map(|k| {
+                let x = &spans[f.spans[k]];
+                let chain = &self.chains[x.chain as usize];
+                let s = &chain.segments[x.segment as usize];
+                let long = PLACE * chain.laws[usize::from(s.law)].radius;
+                (x.chain, ((x.arc + f.shares[k] * s.rest) / long) as u32)
+            });
+            (ends[0].min(ends[1]), ends[0].max(ends[1]))
+        };
+        let rank = |f: &Found| f.spans.map(|i| (spans[i].chain, spans[i].segment));
+        let nearer = |a: &Found, b: &Found| {
+            let near = a.away.length_squared().total_cmp(&b.away.length_squared());
+            near.then_with(|| rank(a).cmp(&rank(b)))
+        };
+        // Il peut y en avoir cent mille : les trier tous coûterait plus que tout le reste.
+        let mut best: HashMap<_, Found> = HashMap::new();
+        for f in found.drain(..) {
+            match best.entry(place(&f)) {
+                Entry::Vacant(free) => {
+                    free.insert(f);
+                }
+                Entry::Occupied(mut kept) => {
+                    if nearer(&f, kept.get()).is_lt() {
+                        kept.insert(f);
+                    }
+                }
+            }
+        }
+        found.extend(best.into_values());
+        // Autour d'un brin, il n'y a de place que pour quelques autres : les plus proches.
+        found.sort_by(nearer);
+        let mut around = vec![0_usize; spans.len()];
+        found.retain(|f| {
+            let free = f.spans.iter().all(|i| around[*i] < AROUND);
+            if free {
+                f.spans.iter().for_each(|i| around[*i] += 1);
+            }
+            free
+        });
+    }
+
+    fn meet(&self, spans: &[Span], pair: [usize; 2], h: f64, old: &Before) -> Option<Found> {
         let [a, b] = pair.map(|i| &spans[i]);
         let [(ca, sa), (cb, sb)] = [a, b].map(|x| {
             let chain = &self.chains[x.chain as usize];
@@ -274,10 +358,15 @@ impl Web {
         let flow = p.velocity.lerp(q.velocity, s) - c.velocity.lerp(d.velocity, t);
         let closing = (-flow.dot(away.normalize_or_zero())).max(0.0);
         let pressed = || {
-            old.iter()
-                .any(|k| k.at.push > 0.0 && k.is_at([a.chain, b.chain], arcs, SAME * sum))
+            let mut old = old.at([a.chain, b.chain], arcs, SAME * sum);
+            old.any(|k| k.at.push > 0.0)
         };
-        (away.length() < 0.5 * REACH * sum + closing * h || pressed()).then_some(Found {
+        let mut ahead = closing * h;
+        if self.is_late() {
+            // Dans un tas qui s'agite, regarder plus loin ferait toucher tout le monde à la fois.
+            ahead = ahead.min(2.0 * sum);
+        }
+        (away.length() < 0.5 * REACH * sum + ahead || pressed()).then_some(Found {
             spans: pair,
             shares: [s, t],
             away,
@@ -291,11 +380,16 @@ impl Web {
             for (x, share) in f.spans.map(|i| &spans[i]).into_iter().zip(f.shares) {
                 let chain = &self.chains[x.chain as usize];
                 let s = &chain.segments[x.segment as usize];
-                let near = SNAP * chain.laws[usize::from(s.law)].radius;
+                let fine = if chain.nodes.len() > MANY {
+                    COARSE
+                } else {
+                    SNAP
+                };
+                let near = fine * chain.laws[usize::from(s.law)].radius;
                 let one = |c: &(u32, u32, f64)| (c.0, c.1) == (x.chain, x.segment);
                 if share * s.rest > near
                     && (1.0 - share) * s.rest > near
-                    && chain.nodes.len() < MOST_NODES
+                    && chain.nodes.len() < DENSE
                     && !cuts.iter().any(one)
                 {
                     cuts.push((x.chain, x.segment, share));
@@ -321,7 +415,7 @@ impl Web {
         [a, b]: [&Span; 2],
         shares: [f64; 2],
         away: DVec3,
-        (h, old): (f64, &[Knot]),
+        (h, old): (f64, &Before),
     ) {
         let (mut arcs, mut points) = ([0.0; 2], [DVec3::ZERO; 2]);
         let mut sides = [(0, 0); 2];
@@ -337,11 +431,10 @@ impl Web {
         }
         // Deux brins qui se suivent voient le même point : une seule fois suffit.
         let chains = [a.chain, b.chain];
-        let twin = |c: &Crossing| {
-            let there = self.arcs_of(c);
-            c.sides.map(|s| s.0) == chains && (0..2).all(|i| (there[i] - arcs[i]).abs() < 1e-7)
+        let twin = |(c, there): (&Crossing, &[f64; 2])| {
+            (0..2).all(|i| (there[i] - arcs[i]).abs() < 1e-7) && c.sides.map(|s| s.0) == chains
         };
-        if self.crossings.iter().any(twin) {
+        if self.crossings.iter().zip(&self.arcs).any(twin) {
             return;
         }
         let normal = (points[0] - points[1]).normalize_or(away.normalize_or(DVec3::Y));
@@ -356,8 +449,7 @@ impl Web {
         };
         let gap = |k: &Knot| (k.arcs[0] - arcs[0]).abs() + (k.arcs[1] - arcs[1]).abs();
         if let Some(k) = old
-            .iter()
-            .filter(|k| k.is_at(chains, arcs, SAME * sum))
+            .at(chains, arcs, SAME * sum)
             .min_by(|x, y| gap(x).total_cmp(&gap(y)))
         {
             (at.push, at.rub, at.load) = (k.at.push, k.at.rub, k.at.load);
@@ -367,16 +459,7 @@ impl Web {
             }
         }
         self.crossings.push(at);
-    }
-
-    /// Longueur de corde jusqu'au contact, de chaque côté.
-    fn arcs_of(&self, c: &Crossing) -> [f64; 2] {
-        [0, 1].map(|k| {
-            let (chain, segment) = c.sides[k];
-            let before = &self.chains[chain as usize].segments[..=segment as usize];
-            let all: f64 = before.iter().map(|s| s.rest).sum();
-            all - before.last().map_or(0.0, |s| s.rest) * (1.0 - c.shares[k])
-        })
+        self.arcs.push(arcs);
     }
 
     /// Contacts à garder pour le pas suivant.
@@ -384,9 +467,10 @@ impl Web {
     pub fn knots(&self) -> Vec<Knot> {
         self.crossings
             .iter()
-            .map(|c| Knot {
+            .zip(&self.arcs)
+            .map(|(c, arcs)| Knot {
                 chains: c.sides.map(|s| s.0),
-                arcs: self.arcs_of(c),
+                arcs: *arcs,
                 at: *c,
             })
             .collect()

@@ -215,6 +215,16 @@ impl Reeve {
         self.cut()
     }
 
+    /// Tire-t-elle autant qu'elle peut, bien au-delà de sa rupture ?
+    pub(crate) fn is_overstretched(&self) -> bool {
+        !self.cut() && self.most() >= self.law.most * self.whole * 0.99
+    }
+
+    /// Casse d'un coup.
+    pub(crate) fn snap(&mut self) {
+        self.whole = 0.0;
+    }
+
     fn path(&self, ends: [DVec3; 2], wheels: &[(DVec3, DVec3)]) -> Path {
         let n = wheels.len();
         // Entrée et sortie de chaque poulie, affinées en alternance.

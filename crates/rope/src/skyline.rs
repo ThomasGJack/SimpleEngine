@@ -11,6 +11,7 @@ use glam::{DMat3, DVec3};
 pub struct Skyline {
     /// Première colonne de chaque ligne.
     first: Vec<usize>,
+    marked: Vec<usize>,
     /// Début de chaque ligne dans `low`.
     start: Vec<usize>,
     low: Vec<DMat3>,
@@ -115,6 +116,23 @@ impl Skyline {
     pub fn reach(&mut self, row: usize, column: usize) {
         let first = &mut self.first[row];
         *first = column.min(*first);
+    }
+
+    /// Produits de blocs d'une résolution, à peu près.
+    #[must_use]
+    pub fn cost(&self) -> f64 {
+        let wide = self.first.iter().enumerate().map(|(i, f)| (i - f) as f64);
+        wide.map(|w| 1.0 + 0.5 * w * w).sum()
+    }
+
+    /// Garde la forme atteinte jusqu'ici : [`Self::retreat`] y revient.
+    pub fn mark(&mut self) {
+        self.marked.clone_from(&self.first);
+    }
+
+    /// Revient à la forme gardée.
+    pub fn retreat(&mut self) {
+        self.first.clone_from(&self.marked);
     }
 
     /// La forme est complète : fait la place des blocs.
