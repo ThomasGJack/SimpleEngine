@@ -4493,9 +4493,9 @@ Mesures sur le PC fixe (RTX 5070 Ti, 1080p, « haute », médiane des passages v
 | Ville de 200 000 objets, 500 en mouvement | 64,4 ms | 8,9 ms |
 | Même ville, rien ne bouge | 11,0 ms | 7,7 ms |
 | Ville RP, midi | 25,4 ms | 21,5 ms |
-| Lac et course (temps de la carte graphique) | 9,4 et 9,3 ms | inchangé |
+| Course (temps de la carte graphique) | 9,3 ms | inchangé |
 
-Images avant et après : au plus un niveau sur 255 d'écart sur le lac et la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
+Images avant et après : au plus un niveau sur 255 d'écart sur la course, aucun sur la ville immobile ; avec 500 objets en mouvement, 0,24 % des pixels changent, de 17 niveaux au plus.
 
 ## Boîte noire (phase 228) — 2027-01-01
 
