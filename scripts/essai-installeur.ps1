@@ -233,9 +233,11 @@ Rename-Item -LiteralPath $dxc "dxcompiler.retiree"
 $env:WGPU_BACKEND = "dx12"
 $editor = Start-Process $exe -PassThru
 Start-Sleep 20
-$editor.Refresh()
-Check "sans cette DLL, un message l'explique" ([bool](-not $editor.HasExited -and $editor.MainWindowTitle -like "*démarrage impossible*")) $(if ($editor.HasExited) { "fermé sans rien dire" } else { "fenêtre « $($editor.MainWindowTitle) »" })
+# Le message est une fenêtre de PowerShell, ouverte par l'éditeur.
+$box = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "SimpleEngine*impossible" }
+Check "sans cette DLL, un message l'explique" ([bool]$box) $(if ($box) { "fenêtre « $($box.MainWindowTitle) »" } elseif ($editor.HasExited) { "fermé sans rien dire" } else { "éditeur ouvert" })
 Photo "sans-dxc"
+Close $box
 Close $editor
 $env:WGPU_BACKEND = $null
 Rename-Item -LiteralPath (Join-Path (Split-Path $dxc) "dxcompiler.retiree") "dxcompiler.dll"
