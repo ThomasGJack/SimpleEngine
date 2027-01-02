@@ -1,0 +1,365 @@
+{
+  "bounds": {
+    "min": [
+      -500.0,
+      -500.0
+    ],
+    "max": [
+      500.0,
+      500.0
+    ]
+  },
+  "roads": 32,
+  "avenues": 13,
+  "blocks": 224,
+  "building_blocks": 192,
+  "plazas": 11,
+  "parks": 21,
+  "buildings": 1148,
+  "floors_total": 3088,
+  "props": 6637,
+  "landmarks": 206,
+  "entities_created": 50779,
+  "entities_removed": 0,
+  "files_written": 0,
+  "kit": "models/kit/ville_simple.sekit",
+  "seed": 65
+}
+navmesh : {
+{
+ville prête en 1.9 s : 1052710 objets (46140 pièces de ville, 1148 bâtiments, 60 magasins, 5000 piétons, 1500 voitures, 12 avions, 999998 arbres)
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+{
+  "version": 1,
+  "adapter": "NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)",
+  "mode": "offscreen",
+  "size": [
+    1920,
+    1080
+  ],
+  "quality": "high",
+  "objects": 1052710,
+  "city_entities": 46140,
+  "buildings": 1148,
+  "shops": 60,
+  "walkers": 5000,
+  "cars": 1500,
+  "planes": 12,
+  "trees": 999998,
+  "frames": 300,
+  "cpu_ms_avg": 15.859986666666668,
+  "cpu_stages_ms": {
+    "survol": {
+      "HLOD": 0.5582026657333337,
+      "Lueur et TLAS": 3.441520654000001,
+      "cibles et réglages": 0.042229333099999995,
+      "envoi anticipé au GPU (submit)": 0.7723999976666663,
+      "envoi au GPU (submit)": 1.8609940020000006,
+      "foules": 0.08495133351333335,
+      "hors du rendu": 3.7482053520533327,
+      "massif, nature, effets": 0.05230266636,
+      "ombres et sondes (enregistrement)": 0.22714733386666666,
+      "plan d'éclairage et vues": 0.017145333306666656,
+      "scène et post-traitement (enregistrement)": 2.4759466606666685,
+      "tri des instances et bornes": 0.5047333330666667,
+      "tri par vue, poses et envoi des instances": 2.4698413346666657
+    },
+    "voiture": {
+      "HLOD": 0.5429313322000001,
+      "Lueur et TLAS": 4.522498671333335,
+      "cibles et réglages": 0.04281866671999997,
+      "envoi anticipé au GPU (submit)": 0.6873806647333329,
+      "envoi au GPU (submit)": 1.9113413306666667,
+      "foules": 0.18736133297999996,
+      "hors du rendu": 3.7177313267900014,
+      "massif, nature, effets": 0.05317266673999999,
+      "ombres et sondes (enregistrement)": 0.2433413334,
+      "plan d'éclairage et vues": 0.014529333303333333,
+      "scène et post-traitement (enregistrement)": 1.440898002,
+      "tri des instances et bornes": 0.5101373331333331,
+      "tri par vue, poses et envoi des instances": 1.5902113393333324
+    }
+  },
+  "frame_ms_avg": 25.377731333333333,
+  "frame_ms_worst": 58.2196,
+  "fps_avg": 39.404625530356704,
+  "logic_ms_per_frame": 1.9255383333333336,
+  "lamps": 0,
+  "gpu": {
+    "gpu_timing": true,
+    "gpu_ms": 12.375296,
+    "passes": [
+      {
+        "name": "Lueur : assemblage",
+        "ms": 0.31056
+      },
+      {
+        "name": "Lueur (GI dynamique)",
+        "ms": 3.00848
+      },
+      {
+        "name": "attente du CPU (Lueur soumis en avance)",
+        "ms": 1.619936
+      },
+      {
+        "name": "préparation (CPU → GPU)",
+        "ms": 0.00032
+      },
+      {
+        "name": "Maille (parcours et rastérisation logicielle)",
+        "ms": 0.000896
+      },
+      {
+        "name": "Maille et nature (préparation)",
+        "ms": 0.00032
+      },
+      {
+        "name": "ombre des nuages",
+        "ms": 0.022272
+      },
+      {
+        "name": "nuages (Voûte)",
+        "ms": 2.281728
+      },
+      {
+        "name": "ombres",
+        "ms": 0.203136
+      },
+      {
+        "name": "sondes GI",
+        "ms": 0.000288
+      },
+      {
+        "name": "sonde de reflets",
+        "ms": 0.483104
+      },
+      {
+        "name": "préparation (massif, nature, effets)",
+        "ms": 0.038688
+      },
+      {
+        "name": "pré-passe et occlusion (Hi-Z)",
+        "ms": 0.12288
+      },
+      {
+        "name": "scène (opaques, ciel, foules)",
+        "ms": 3.199328
+      },
+      {
+        "name": "vitesse des objets",
+        "ms": 0.020032
+      },
+      {
+        "name": "brouillard et pluie",
+        "ms": 0.063072
+      },
+      {
+        "name": "rayons : ciel",
+        "ms": 0.00032
+      },
+      {
+        "name": "rayons : tracé",
+        "ms": 1.50256
+      },
+      {
+        "name": "rayons : lissage",
+        "ms": 0.293888
+      },
+      {
+        "name": "reflets nets : tracé",
+        "ms": 0.1792
+      },
+      {
+        "name": "reflets nets : lissage",
+        "ms": 0.148288
+      },
+      {
+        "name": "rayons : fin",
+        "ms": 0.00064
+      },
+      {
+        "name": "post : éclairage écran (AO, SSR, contact)",
+        "ms": 0.270816
+      },
+      {
+        "name": "post : TAA",
+        "ms": 0.13328
+      },
+      {
+        "name": "post : exposition et bloom",
+        "ms": 0.057504
+      },
+      {
+        "name": "post : composition, AA et sortie",
+        "ms": 0.033376
+      },
+      {
+        "name": "agrandissement FSR et style",
+        "ms": 0.00032
+      }
+    ],
+    "cpu_ms": 9.7319,
+    "submit_ms": 1.9057,
+    "pipelines_created": 0,
+    "pipelines_ms": 0.0,
+    "pipeline_stutters": 0,
+    "cpu_stages": [
+      {
+        "name": "cibles et réglages",
+        "ms": 0.0349
+      },
+      {
+        "name": "HLOD",
+        "ms": 0.53239995
+      },
+      {
+        "name": "tri des instances et bornes",
+        "ms": 0.4758
+      },
+      {
+        "name": "foules",
+        "ms": 0.1717
+      },
+      {
+        "name": "Lueur et TLAS",
+        "ms": 3.3569
+      },
+      {
+        "name": "envoi anticipé au GPU (submit)",
+        "ms": 0.3015
+      },
+      {
+        "name": "plan d'éclairage et vues",
+        "ms": 0.0163
+      },
+      {
+        "name": "tri par vue, poses et envoi des instances",
+        "ms": 1.5526999
+      },
+      {
+        "name": "ombres et sondes (enregistrement)",
+        "ms": 0.247
+      },
+      {
+        "name": "massif, nature, effets",
+        "ms": 0.055600002
+      },
+      {
+        "name": "scène et post-traitement (enregistrement)",
+        "ms": 1.3826001
+      },
+      {
+        "name": "envoi au GPU (submit)",
+        "ms": 1.6042
+      }
+    ],
+    "instances": 50345,
+    "main_drawn": 11151,
+    "main_outside": 39194,
+    "main_small": 0,
+    "main_lod": 0,
+    "hlod_cells": 3,
+    "hlod_merged": 654,
+    "occlusion": true,
+    "occluders": 931,
+    "main_tested": 11175,
+    "main_occluded": 6457,
+    "triangles_occluded": 331024,
+    "occlusion_paused": false,
+    "shadow_drawn": 3502,
+    "shadow_culled": 147533,
+    "capture_drawn": 22040,
+    "capture_culled": 280030,
+    "views": 11,
+    "shadow_maps_rendered": 3,
+    "shadow_maps_reused": 0,
+    "shadow_maps_deferred": 1,
+    "draw_calls": 40,
+    "triangles": 571050,
+    "streaming": {
+      "enabled": true,
+      "budget_mb": 3072.0,
+      "resident_mb": 14.389427,
+      "peak_mb": 14.389427,
+      "full_mb": 14.389427,
+      "models": 43,
+      "resident_models": 43,
+      "evicted_models": 0,
+      "degraded_models": 0,
+      "pending_models": 0,
+      "uploaded_mb": 0.0,
+      "loads_total": 0,
+      "evictions_total": 0,
+      "over_budget": false
+    },
+    "budget": {
+      "enabled": false,
+      "target_ms": 16.7,
+      "measured_ms": 0.0,
+      "level": 0,
+      "reductions": [],
+      "changes": 0
+    },
+    "far_poses_shared": 0,
+    "movers": 1570,
+    "far_particles_skipped": 0,
+    "early_submit": true,
+    "lueur_cascades_updated": 3
+  },
+  "ray_tracing": {
+    "supported": true,
+    "vertex_return": true,
+    "status": "ray tracing matériel actif",
+    "shadows": true,
+    "reflections": true,
+    "ao": true,
+    "bounce_light": true,
+    "path_lighting": false,
+    "path_fitted": false,
+    "caustics": false,
+    "path_tracing": false,
+    "denoise": true,
+    "trace_size": [
+      960,
+      540
+    ],
+    "instances": 50345,
+    "rebuilds": [
+      46,
+      390
+    ],
+    "path_samples": 0,
+    "fallbacks": []
+  },
+  "crowd": {
+    "total": 5000,
+    "culled": 4366,
+    "per_level": [
+      2,
+      8,
+      14,
+      615
+    ],
+    "full": 0,
+    "friends": 0,
+    "over_budget": 0,
+    "draw_calls": 7,
+    "triangles": 10062,
+    "cpu_pose_samples": 0,
+    "cpu_ms": 0.169,
+    "gpu_ms": null,
+    "models": {
+      "models/personnage_lod0.glb": 0
+    }
+  },
+  "traffic": {
+    "cars": 1500,
+    "stopped": 267,
+    "mean_speed": 5.468327,
+    "crossings": 2613,
+    "turns": 921,
+    "planes": 12
+  }
+}
+
+Résultat : 39 FPS (25.38 ms par image, pire 58.2 ms), 1052710 objets — écrit dans ville_rp_bench.json

@@ -1,0 +1,901 @@
+{
+ "piste": "calculs-du-jeu",
+ "titre": "Calculs du jeu (Rémanence)",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92",
+  "apres": "991329b7bd054d229fa35f6c8f60907e11053bda"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "ville-rp-apres": {
+   "image (ms)": {
+    "mediane": 21.48,
+    "min": 21.4,
+    "max": 21.63,
+    "passages": 3
+   },
+   "pire image (ms)": {
+    "mediane": 35.6,
+    "min": 35.5,
+    "max": 47.2,
+    "passages": 3
+   }
+  },
+  "ville-rp-avant": {
+   "image (ms)": {
+    "mediane": 25.37,
+    "min": 25.23,
+    "max": 25.38,
+    "passages": 3
+   },
+   "pire image (ms)": {
+    "mediane": 58.2,
+    "min": 39.2,
+    "max": 90.2,
+    "passages": 3
+   }
+  },
+  "course-apres": {
+   "carte graphique (ms)": {
+    "mediane": 9.3,
+    "min": 9.3,
+    "max": 9.33,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 3.93,
+    "min": 3.92,
+    "max": 3.93,
+    "passages": 3
+   }
+  },
+  "course-avant": {
+   "carte graphique (ms)": {
+    "mediane": 9.3,
+    "min": 9.28,
+    "max": 9.33,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 3.96,
+    "min": 3.95,
+    "max": 3.97,
+    "passages": 3
+   }
+  },
+  "lac-apres": {
+   "carte graphique (ms)": {
+    "mediane": 9.41,
+    "min": 9.36,
+    "max": 9.44,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 7.26,
+    "min": 7.24,
+    "max": 7.28,
+    "passages": 3
+   }
+  },
+  "lac-avant": {
+   "carte graphique (ms)": {
+    "mediane": 9.39,
+    "min": 9.38,
+    "max": 9.42,
+    "passages": 3
+   },
+   "processeur (ms)": {
+    "mediane": 7.9,
+    "min": 7.9,
+    "max": 7.96,
+    "passages": 3
+   }
+  },
+  "ville-500-mobiles-apres": {
+   "processeur (ms)": {
+    "mediane": 5.04,
+    "min": 4.94,
+    "max": 5.19,
+    "passages": 3
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.72,
+    "min": 4.71,
+    "max": 4.76,
+    "passages": 3
+   },
+   "objets dessinés": {
+    "mediane": 12321.0,
+    "min": 12321.0,
+    "max": 12321.0,
+    "passages": 3
+   },
+   "image médiane (ms)": {
+    "mediane": 8.9,
+    "min": 8.76,
+    "max": 8.97,
+    "passages": 3
+   },
+   "image, 99e centile (ms)": {
+    "mediane": 57.34,
+    "min": 56.84,
+    "max": 57.87,
+    "passages": 3
+   }
+  },
+  "ville-immobile-apres": {
+   "processeur (ms)": {
+    "mediane": 4.4,
+    "min": 4.27,
+    "max": 5.0,
+    "passages": 3
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.48,
+    "min": 4.47,
+    "max": 4.49,
+    "passages": 3
+   },
+   "objets dessinés": {
+    "mediane": 11991.0,
+    "min": 11991.0,
+    "max": 11991.0,
+    "passages": 3
+   },
+   "image médiane (ms)": {
+    "mediane": 7.67,
+    "min": 7.64,
+    "max": 7.71,
+    "passages": 3
+   },
+   "image, 99e centile (ms)": {
+    "mediane": 9.69,
+    "min": 8.92,
+    "max": 9.79,
+    "passages": 3
+   }
+  },
+  "ville-immobile-avant": {
+   "processeur (ms)": {
+    "mediane": 7.07,
+    "min": 6.83,
+    "max": 7.48,
+    "passages": 3
+   },
+   "carte graphique (ms)": {
+    "mediane": 4.71,
+    "min": 4.49,
+    "max": 4.86,
+    "passages": 3
+   },
+   "objets dessinés": {
+    "mediane": 11991.0,
+    "min": 11991.0,
+    "max": 11991.0,
+    "passages": 3
+   },
+   "image médiane (ms)": {
+    "mediane": 10.97,
+    "min": 10.96,
+    "max": 11.1,
+    "passages": 3
+   },
+   "image, 99e centile (ms)": {
+    "mediane": 13.15,
+    "min": 12.68,
+    "max": 26.7,
+    "passages": 3
+   }
+  },
+  "ville-500-mobiles-avant": {
+   "processeur (ms)": {
+    "mediane": 58.260000000000005,
+    "min": 57.93,
+    "max": 58.59,
+    "passages": 2
+   },
+   "carte graphique (ms)": {
+    "mediane": 11.08,
+    "min": 10.21,
+    "max": 11.95,
+    "passages": 2
+   },
+   "objets dessinés": {
+    "mediane": 57161.0,
+    "min": 57161.0,
+    "max": 57161.0,
+    "passages": 2
+   },
+   "image médiane (ms)": {
+    "mediane": 64.355,
+    "min": 64.01,
+    "max": 64.7,
+    "passages": 2
+   },
+   "image, 99e centile (ms)": {
+    "mediane": 80.375,
+    "min": 78.42,
+    "max": 82.33,
+    "passages": 2
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "ville-immobile-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 7.62,
+    "carte graphique (ms)": 4.6,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 11.28,
+    "image, 99e centile (ms)": 17.22
+   },
+   "secondes": 17.2
+  },
+  {
+   "mesure": "ville-immobile-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 4.37,
+    "carte graphique (ms)": 4.5,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 7.95,
+    "image, 99e centile (ms)": 9.17
+   },
+   "secondes": 15.8
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 75% du passage",
+   "notes": [
+    "mémoire 810 MHz, cœur 1661 MHz, 50 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 59.25,
+    "carte graphique (ms)": 5.26,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 66.75,
+    "image, 99e centile (ms)": 81.77
+   },
+   "secondes": 30.4
+  },
+  {
+   "mesure": "ville-500-mobiles-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 5.89,
+    "carte graphique (ms)": 4.91,
+    "objets dessinés": 12321.0,
+    "image médiane (ms)": 9.18,
+    "image, 99e centile (ms)": 57.88
+   },
+   "secondes": 16.1
+  },
+  {
+   "mesure": "lac-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 55 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.45,
+    "processeur (ms)": 7.96
+   },
+   "secondes": 14.0
+  },
+  {
+   "mesure": "lac-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 57 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.45,
+    "processeur (ms)": 7.3
+   },
+   "secondes": 13.9
+  },
+  {
+   "mesure": "course-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 61 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.33,
+    "processeur (ms)": 3.99
+   },
+   "secondes": 12.6
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 59 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.29,
+    "processeur (ms)": 4.12
+   },
+   "secondes": 12.7
+  },
+  {
+   "mesure": "ville-rp-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 25.32,
+    "pire image (ms)": 39.1
+   },
+   "secondes": 21.0
+  },
+  {
+   "mesure": "ville-rp-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.68,
+    "pire image (ms)": 93.2
+   },
+   "secondes": 20.4
+  },
+  {
+   "mesure": "ville-rp-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.63,
+    "pire image (ms)": 47.2
+   },
+   "secondes": 20.3
+  },
+  {
+   "mesure": "ville-rp-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 25.23,
+    "pire image (ms)": 90.2
+   },
+   "secondes": 20.7
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.3,
+    "processeur (ms)": 3.92
+   },
+   "secondes": 12.4
+  },
+  {
+   "mesure": "course-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.3,
+    "processeur (ms)": 3.95
+   },
+   "secondes": 12.3
+  },
+  {
+   "mesure": "lac-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.36,
+    "processeur (ms)": 7.24
+   },
+   "secondes": 13.5
+  },
+  {
+   "mesure": "lac-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.39,
+    "processeur (ms)": 7.9
+   },
+   "secondes": 13.6
+  },
+  {
+   "mesure": "ville-500-mobiles-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2876 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 5.19,
+    "carte graphique (ms)": 4.71,
+    "objets dessinés": 12321.0,
+    "image médiane (ms)": 8.76,
+    "image, 99e centile (ms)": 57.34
+   },
+   "secondes": 6.8
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 608 MHz, cœur 1268 MHz, 39 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 57.4,
+    "carte graphique (ms)": 10.97,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 64.92,
+    "image, 99e centile (ms)": 84.05
+   },
+   "secondes": 20.9
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 1,
+   "essai": 1,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 405 MHz, cœur 1395 MHz, 40 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 57.81,
+    "carte graphique (ms)": 5.25,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 64.8,
+    "image, 99e centile (ms)": 77.23
+   },
+   "secondes": 21.0
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 1,
+   "essai": 2,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 810 MHz, cœur 1207 MHz, 40 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 56.15,
+    "carte graphique (ms)": 11.74,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 64.05,
+    "image, 99e centile (ms)": 75.29
+   },
+   "secondes": 21.0
+  },
+  {
+   "mesure": "ville-immobile-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 4.27,
+    "carte graphique (ms)": 4.48,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 7.67,
+    "image, 99e centile (ms)": 9.79
+   },
+   "secondes": 6.4
+  },
+  {
+   "mesure": "ville-immobile-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 7.48,
+    "carte graphique (ms)": 4.86,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 10.97,
+    "image, 99e centile (ms)": 26.7
+   },
+   "secondes": 7.4
+  },
+  {
+   "mesure": "ville-immobile-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 47 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 6.83,
+    "carte graphique (ms)": 4.49,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 10.96,
+    "image, 99e centile (ms)": 12.68
+   },
+   "secondes": 7.3
+  },
+  {
+   "mesure": "ville-immobile-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 5.0,
+    "carte graphique (ms)": 4.49,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 7.71,
+    "image, 99e centile (ms)": 9.69
+   },
+   "secondes": 6.4
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 50% du passage",
+   "notes": [
+    "mémoire 3906 MHz, cœur 1335 MHz, 44 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 58.23,
+    "carte graphique (ms)": 5.19,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 64.25,
+    "image, 99e centile (ms)": 83.13
+   },
+   "secondes": 21.0
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 2,
+   "essai": 1,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "processeur (ms)": 58.59,
+    "carte graphique (ms)": 11.95,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 64.7,
+    "image, 99e centile (ms)": 82.33
+   },
+   "secondes": 21.1
+  },
+  {
+   "mesure": "ville-500-mobiles-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 5.04,
+    "carte graphique (ms)": 4.76,
+    "objets dessinés": 12321.0,
+    "image médiane (ms)": 8.9,
+    "image, 99e centile (ms)": 57.87
+   },
+   "secondes": 7.0
+  },
+  {
+   "mesure": "lac-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 53 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.38,
+    "processeur (ms)": 7.96
+   },
+   "secondes": 13.6
+  },
+  {
+   "mesure": "lac-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2865 MHz, 54 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.44,
+    "processeur (ms)": 7.26
+   },
+   "secondes": 13.7
+  },
+  {
+   "mesure": "course-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 59 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.33,
+    "processeur (ms)": 3.96
+   },
+   "secondes": 12.4
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2857 MHz, 58 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.33,
+    "processeur (ms)": 3.93
+   },
+   "secondes": 12.4
+  },
+  {
+   "mesure": "ville-rp-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 25.37,
+    "pire image (ms)": 39.2
+   },
+   "secondes": 20.6
+  },
+  {
+   "mesure": "ville-rp-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.4,
+    "pire image (ms)": 35.5
+   },
+   "secondes": 19.9
+  },
+  {
+   "mesure": "ville-rp-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 21.48,
+    "pire image (ms)": 35.6
+   },
+   "secondes": 20.0
+  },
+  {
+   "mesure": "ville-rp-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "image (ms)": 25.38,
+    "pire image (ms)": 58.2
+   },
+   "secondes": 20.8
+  },
+  {
+   "mesure": "course-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.3,
+    "processeur (ms)": 3.93
+   },
+   "secondes": 12.4
+  },
+  {
+   "mesure": "course-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 49 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.28,
+    "processeur (ms)": 3.97
+   },
+   "secondes": 12.4
+  },
+  {
+   "mesure": "lac-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.41,
+    "processeur (ms)": 7.28
+   },
+   "secondes": 13.6
+  },
+  {
+   "mesure": "lac-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 9.42,
+    "processeur (ms)": 7.9
+   },
+   "secondes": 13.7
+  },
+  {
+   "mesure": "ville-500-mobiles-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 46 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 4.94,
+    "carte graphique (ms)": 4.72,
+    "objets dessinés": 12321.0,
+    "image médiane (ms)": 8.97,
+    "image, 99e centile (ms)": 56.84
+   },
+   "secondes": 7.2
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": "mémoire de la carte ralentie pendant 100% du passage",
+   "notes": [
+    "mémoire 810 MHz, cœur 1474 MHz, 39 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 56.52,
+    "carte graphique (ms)": 11.62,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 64.56,
+    "image, 99e centile (ms)": 77.61
+   },
+   "secondes": 21.0
+  },
+  {
+   "mesure": "ville-500-mobiles-avant",
+   "passage": 3,
+   "essai": 1,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "processeur (ms)": 57.93,
+    "carte graphique (ms)": 10.21,
+    "objets dessinés": 57161.0,
+    "image médiane (ms)": 64.01,
+    "image, 99e centile (ms)": 78.42
+   },
+   "secondes": 21.0
+  },
+  {
+   "mesure": "ville-immobile-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 45 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 4.4,
+    "carte graphique (ms)": 4.47,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 7.64,
+    "image, 99e centile (ms)": 8.92
+   },
+   "secondes": 6.4
+  },
+  {
+   "mesure": "ville-immobile-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2880 MHz, 45 °C"
+   ],
+   "chiffres": {
+    "processeur (ms)": 7.07,
+    "carte graphique (ms)": 4.71,
+    "objets dessinés": 11991.0,
+    "image médiane (ms)": 11.1,
+    "image, 99e centile (ms)": 13.15
+   },
+   "secondes": 7.5
+  }
+ ]
+}

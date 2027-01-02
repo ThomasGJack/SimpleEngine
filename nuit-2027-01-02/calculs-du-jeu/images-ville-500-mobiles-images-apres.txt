@@ -1,0 +1,45 @@
+HLOD : 275 carrés fusionnés en 84 images (1251 ms)
+pendant la fusion : médiane 15.26 ms, 95ᵉ centile 21.73 ms, pire 23.09 ms
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu) — scène ville, 200001 objets, 1920x1080, préréglage High, Upscaling { mode: Off, scale: 1.0, sharpness: 0.8 }, images continues, culling actif, cache d'ombres actif, 500 objets qui bougent : 12.30 ms par image (81.3 FPS)
+cadence : médiane 8.75 ms, 95ᵉ centile 21.36 ms, 99ᵉ centile 57.39 ms, pire 78.07 ms, écart type 10.19 ms, 53 saccades ; Lueur soumis en avance ; Lueur : 2 cascade(s) à la dernière image ; images en vol : 1 (attente après chaque image)
+CPU 5.42 ms (dont envoi au GPU 1.27) | GPU 4.75 ms | objets 32254 : caméra 12321 (hors champ 17534, petits 2399, simplifiés 0, cachés 10811 sur 12321 testés, 1024 occulteurs), ombres 375 (écartés 64133), cartes d'ombre 2 redessinées / 0 en cache / 2 différées, sondes 256 (écartés 31998), 6 vues, 207 appels, 892094 triangles (593232 cachés), HLOD 275 carrés pour 168022 objets
+ Mémoire vidéo des modèles : 74 / 3072 Mo (pic 74, tout chargé 74), 277 résidents, 0 déchargés, 0 en attente, 0 textures réduites, envoyé 0.0 Mo
+ CPU :
+  cibles et réglages                      0.041 ms
+  HLOD                                    0.116 ms
+  tri des instances et bornes             0.174 ms
+  foules                                  0.002 ms
+  Lueur et TLAS                           1.834 ms
+  envoi anticipé au GPU (submit)          0.229 ms
+  plan d'éclairage et vues                0.008 ms
+  tri par vue, poses et envoi des instances    1.611 ms
+  ombres et sondes (enregistrement)       0.063 ms
+  massif, nature, effets                  0.021 ms
+  scène et post-traitement (enregistrement)    0.256 ms
+  envoi au GPU (submit)                   1.045 ms
+ GPU :
+  Lueur : assemblage                      0.111 ms
+  Lueur (GI dynamique)                    1.207 ms
+  attente du CPU (Lueur soumis en avance)    1.673 ms
+  préparation (CPU → GPU)                 0.001 ms
+  Maille (parcours et rastérisation logicielle)    0.000 ms
+  Maille et nature (préparation)          0.001 ms
+  ombre des nuages                        0.001 ms
+  ombres                                  0.040 ms
+  sondes GI                               0.000 ms
+  sonde de reflets                        0.110 ms
+  préparation (massif, nature, effets)    0.002 ms
+  pré-passe et occlusion (Hi-Z)           0.161 ms
+  scène (opaques, ciel, foules)           0.742 ms
+  vitesse des objets                      0.000 ms
+  rayons : tracé                          1.441 ms
+  rayons : lissage                        0.327 ms
+  reflets nets : tracé                    0.096 ms
+  reflets nets : lissage                  0.117 ms
+  rayons : fin                            0.001 ms
+  post : éclairage écran (AO, SSR, contact)    0.176 ms
+  post : TAA                              0.126 ms
+  post : exposition et bloom              0.058 ms
+  post : composition, AA et sortie        0.034 ms
+  agrandissement FSR et style             0.000 ms
+image : E:\se-bancs\sorties\nuit-2027-01-02\calculs-du-jeu\images\ville-500-mobiles-images-apres/image.png

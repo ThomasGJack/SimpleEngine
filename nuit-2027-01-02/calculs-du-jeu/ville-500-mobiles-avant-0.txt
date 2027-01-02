@@ -1,0 +1,44 @@
+HLOD : 275 carrés fusionnés en 84 images (1579 ms)
+pendant la fusion : médiane 19.33 ms, 95ᵉ centile 28.11 ms, pire 28.89 ms
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu) — scène ville, 200001 objets, 1920x1080, préréglage High, Upscaling { mode: Off, scale: 1.0, sharpness: 0.8 }, images continues, culling actif, cache d'ombres actif, 500 objets qui bougent : 66.92 ms par image (14.9 FPS)
+cadence : médiane 66.75 ms, 95ᵉ centile 74.98 ms, 99ᵉ centile 81.77 ms, pire 87.64 ms, écart type 4.54 ms, 0 saccades ; Lueur soumis en avance ; Lueur : 2 cascade(s) à la dernière image ; images en vol : 1 (attente après chaque image)
+CPU 59.25 ms (dont envoi au GPU 12.05) | GPU 5.26 ms | objets 174270 : caméra 57161 (hors champ 53492, petits 63617, simplifiés 0, cachés 53726 sur 57161 testés, 1024 occulteurs), ombres 375 (écartés 348165), cartes d'ombre 2 redessinées / 0 en cache / 2 différées, sondes 5446 (écartés 168824), 6 vues, 58 appels, 783602 triangles (724908 cachés), HLOD 88 carrés pour 25819 objets
+ Mémoire vidéo des modèles : 74 / 3072 Mo (pic 74, tout chargé 74), 277 résidents, 0 déchargés, 0 en attente, 0 textures réduites, envoyé 0.0 Mo
+ CPU :
+  cibles et réglages                      0.052 ms
+  HLOD                                    2.359 ms
+  tri des instances et bornes             2.291 ms
+  foules                                  0.005 ms
+  Lueur et TLAS                          32.742 ms
+  envoi anticipé au GPU (submit)         10.423 ms
+  plan d'éclairage et vues                0.025 ms
+  tri par vue, poses et envoi des instances    9.273 ms
+  ombres et sondes (enregistrement)       0.081 ms
+  massif, nature, effets                  0.038 ms
+  scène et post-traitement (enregistrement)    0.332 ms
+  envoi au GPU (submit)                   1.632 ms
+ GPU :
+  Lueur : assemblage                      0.513 ms
+  Lueur (GI dynamique)                    1.191 ms
+  attente du CPU (Lueur soumis en avance)    9.961 ms
+  préparation (CPU → GPU)                 0.000 ms
+  Maille (parcours et rastérisation logicielle)    0.000 ms
+  Maille et nature (préparation)          0.001 ms
+  ombre des nuages                        0.000 ms
+  ombres                                  0.056 ms
+  sondes GI                               0.000 ms
+  sonde de reflets                        0.082 ms
+  préparation (massif, nature, effets)    0.002 ms
+  pré-passe et occlusion (Hi-Z)           0.162 ms
+  scène (opaques, ciel, foules)           0.752 ms
+  vitesse des objets                      0.000 ms
+  rayons : tracé                          1.448 ms
+  rayons : lissage                        0.364 ms
+  reflets nets : tracé                    0.115 ms
+  reflets nets : lissage                  0.131 ms
+  rayons : fin                            0.000 ms
+  post : éclairage écran (AO, SSR, contact)    0.205 ms
+  post : TAA                              0.129 ms
+  post : exposition et bloom              0.076 ms
+  post : composition, AA et sortie        0.036 ms
+  agrandissement FSR et style             0.000 ms
