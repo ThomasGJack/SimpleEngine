@@ -4502,6 +4502,6 @@ Carte graphique par image, PC-THOMAS (RTX 5070 Ti, Vulkan, 1080p), mémoire des 
 |---|---|---|---|
 | Parking de Dernier Virage | 6,74 puis 4,24 ms (-37 %, un seul passage valide) | 12,28 puis 8,33 ms (-32 %) | 30,18 puis 19,19 ms (-36 %) |
 | Course de Dernier Virage | 1,32 puis 1,16 ms (-13 %) | 4,03 puis 3,65 ms (-9 %) | non mesuré : mémoire de la carte ralentie |
-| Lac de montagne | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
+| Lac de montagne sans ses modèles (ciel et eau seuls) | 3,19 puis 3,14 ms (-1 %) | 5,61 puis 5,52 ms (-2 %) | 9,87 puis 9,66 ms (-2 %) |
 
-Le lac y gagne peu : plus de la moitié de son image est prise par les nuages. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
+Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces chiffres ne disent rien de sa forêt, à mesurer de nouveau. Ils montrent le prix du ciel, dont les nuages font plus de la moitié. Trois essais pour les alléger sont écartés : refaire le ciel en seize images au lieu de quatre (écart au-delà du seuil de `tests/voute.rs` quand la caméra tourne), ne le faire que pour le reflet dans l'eau (-15 % seulement, et le reflet s'écarte trop du calcul complet), partager la lumière entre échantillons voisins (-16 %, et le ciel s'assombrit).
