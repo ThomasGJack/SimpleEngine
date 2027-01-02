@@ -4590,6 +4590,7 @@ Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces c
 | Tri | `sort` range dans une liste les faces qui portent une surface ; `light` les éclaire, un fil par face ; `gather` s'occupe des rares faces qu'aucune sonde ne voit, dix fois plus chères que les autres. L'air n'est marqué que lorsque sa matière change |
 | Faces sans sonde | Six rayons, toujours les mêmes : quand ni le décor ni la vue ne changent, elles ne les relancent qu'une fois sur quatre et gardent leur lumière indirecte entre-temps. Soleil et lampes restent recalculés à chaque passage, et tout l'est après un changement. Au lac, sur processeur, ces faces prenaient 60 % de ce qui restait |
 | Même résultat | Le tri donne les mêmes valeurs qu'avant, chiffre pour chiffre (`tests/lueur.rs`, `tests/sylve_lueur.rs`). Avec les faces sans sonde qui se relaient, l'écart reste sous 0,05 % |
+| Captures | L'ordre de la liste change d'un calcul à l'autre. En qualité haute, deux captures de suite différaient alors de quelques pixels, d'un niveau (`tests/captures.rs`, rendu logiciel) : sans doute des rayons qui tombent sur deux murs confondus, départagés selon leurs voisins. Une image isolée éclaire donc ses faces dans un ordre fixe, sans liste (`light_still`, créé à la première capture) |
 | Mémoire | 6,8 Mo de listes. Elles tiennent trois faces par voxel, air compris, et 131 072 faces sans sonde ; au-delà, une face attendrait l'image suivante |
 | Mesure | PC-THOMAS, lac, qualité moyenne, un seul passage de chaque (essai rapide) : carte 10,81 puis 9,79 ms (-9 %), lumière des surfaces 1,84 puis 0,84 ms, tri compris ; les autres postes ne bougent pas. Un autre passage « après », à 43 ms, est écarté : nuages et ombres, inchangés, y étaient aussi trois à six fois plus lents. L'essai complet (`lueur-faces-utiles`) reste à lire |
 
@@ -4809,3 +4810,11 @@ Chaque point du décor immobile gardait la lumière de ses lampes et de ses rebo
 | Garder la lumière point par point | Non retenu | 66 à 78 % des points sont repris, sans aucun gain : parking 20,09 ms sans et 20,03 avec, course 9,05 et 9,30, lac 21,57 et 22,12. |
 | Recalculer à part les seuls points qui en ont besoin | Pas maintenant | Éviter le calcul d'un point sur deux ne rapporte rien s'ils sont dispersés, et 7 % s'ils sont réunis par carreaux de 8 × 8. Il faudrait séparer la lumière du dessin des objets, un gros chantier dont le gain n'est pas prouvé. |
 | Où chercher | Le coût des lampes | Les lampes gratuites partout feraient gagner 42 % au parking, les rebonds 4 %. |
+
+## Lumière ultra : un cœur libre ne prend pas le pixel suivant (2 janvier 2027)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Idée essayée | Dans le calcul des rayons d'ultra, un cœur de la carte dont le chemin est fini passe au pixel suivant au lieu d'attendre ses voisins. Deux formes : « relais », chacun pour soi, et « groupes », servis ensemble avec les sous-groupes de wgpu 30 | De 34 à 61 % du temps des cœurs était compté comme perdu à attendre. L'image restait identique au pixel près |
+| Résultat (RTX 5070 Ti, essai court) | Retirée | Rayons, en ms, avant / relais / groupes : verre 3,6 / 43 / 5,3 ; pièce fermée 2,6 / 39 / 3,7 ; rue mouillée la nuit 4,8 / 63 à 80 / 8,3 ; extérieur au soleil 0,7 / 5,1 / 0,9 à 3,4 ; salle aux lampes 3,6 / 62 / 6,4. « Avant » n'a qu'un passage, les deux autres en ont deux |
+| À retenir | Un temps d'attente compté en tours de boucle ne prédit pas un gain | La cause du ralentissement n'a pas été cherchée. Toute nouvelle forme passe d'abord par un essai court sur la vraie carte |

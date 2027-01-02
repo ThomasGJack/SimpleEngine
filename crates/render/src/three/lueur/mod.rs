@@ -571,7 +571,10 @@ struct Resources {
 
 /// Pipelines d'une variante (logicielle ou RT).
 struct Variant {
+    module: wgpu::ShaderModule,
     light: (wgpu::BindGroupLayout, ComputePipeline),
+    /// Lumière d'une image isolée, en ordre fixe. Créé à la première : un jeu n'en a pas besoin.
+    light_still: std::sync::OnceLock<(wgpu::BindGroupLayout, ComputePipeline)>,
     gather: (wgpu::BindGroupLayout, ComputePipeline),
     trace: (wgpu::BindGroupLayout, ComputePipeline),
 }
@@ -1221,6 +1224,8 @@ impl LueurRenderer {
             light: pass(device, &module, "light", LIGHT_SLOTS),
             gather: pass(device, &module, "gather", LIGHT_SLOTS),
             trace: pass(device, &module, "trace", TRACE_SLOTS),
+            light_still: std::sync::OnceLock::new(),
+            module: module.clone(),
         };
         let hardware = ray_query.then(|| {
             let rt = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1231,6 +1236,8 @@ impl LueurRenderer {
                 light: pass(device, &rt, "light", &with_tlas(LIGHT_SLOTS)),
                 gather: pass(device, &rt, "gather", &with_tlas(LIGHT_SLOTS)),
                 trace: pass(device, &rt, "trace", &with_tlas(TRACE_SLOTS)),
+                light_still: std::sync::OnceLock::new(),
+                module: rt,
             }
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -1989,7 +1996,16 @@ impl LueurRenderer {
         let relocate_group = bind(RELOCATE_SLOTS, &self.relocate.0);
         let trace_group = bind(&trace_slots, &variant.trace.0);
         let blend_group = bind(BLEND_SLOTS, &self.blend.0);
-        let cascades_used = layout.cascades.len() as u32;
+        let blocks_x = LUEUR_FIELD_DIMS[0] / 4;
+        let blocks_y = LUEUR_FIELD_DIMS[1] * layout.cascades.len() as u32 / 4;
+        let blocks_z = LUEUR_FIELD_DIMS[2] / 4;
+        // Image isolée : toujours le même ordre, pour des captures identiques.
+        let still = (!continuous).then(|| {
+            let (layout, pipeline) = variant
+                .light_still
+                .get_or_init(|| pass(&gpu.device, &variant.module, "light_still", &light_slots));
+            (pipeline, bind(&light_slots, layout))
+        });
         for k in 0..iterations {
             let offset = (u64::from(k) * PARAM_STRIDE) as u32;
             let begin = |encoder: &mut wgpu::CommandEncoder, label| {
@@ -2000,40 +2016,43 @@ impl LueurRenderer {
                     })
                     .forget_lifetime()
             };
-            // Seules les faces qui portent une surface sont éclairées, un fil chacune.
-            encoder.clear_buffer(&res.work, 0, Some(u64::from(WORK_HEAD) * 4));
-            {
-                let mut cpass = begin(encoder, "se_render.lueur_sort");
-                cpass.set_pipeline(&self.sort.1);
-                cpass.set_bind_group(0, &sort_group, &[offset]);
-                cpass.dispatch_workgroups(
-                    LUEUR_FIELD_DIMS[0] / 4,
-                    LUEUR_FIELD_DIMS[1] * cascades_used / 4,
-                    LUEUR_FIELD_DIMS[2] / 4,
-                );
-            }
-            if let Some(timer) = timer.as_mut().filter(|_| continuous) {
-                timer.mark(encoder, "Lueur : tri des faces");
-            }
-            encoder.copy_buffer_to_buffer(&res.work, 0, &res.work_groups, 0, 4);
-            {
+            if let Some((pipeline, group)) = &still {
                 let mut cpass = begin(encoder, "se_render.lueur_light");
-                cpass.set_pipeline(&variant.light.1);
-                cpass.set_bind_group(0, &light_group, &[offset]);
-                cpass.dispatch_workgroups_indirect(&res.work_groups, 0);
-            }
-            if let Some(timer) = timer.as_mut().filter(|_| continuous) {
-                timer.mark(encoder, "Lueur : lumière des surfaces");
-            }
-            encoder.copy_buffer_to_buffer(&res.work, 8, &res.work_groups, 12, 4);
-            {
-                let mut cpass = begin(encoder, "se_render.lueur_gather");
-                cpass.set_pipeline(&variant.gather.1);
-                cpass.set_bind_group(0, &gather_group, &[offset]);
-                cpass.dispatch_workgroups_indirect(&res.work_groups, 12);
-            }
-            if let Some(timer) = timer.as_mut().filter(|_| continuous) {
-                timer.mark(encoder, "Lueur : faces sans sonde");
+                cpass.set_pipeline(pipeline);
+                cpass.set_bind_group(0, group, &[offset]);
+                cpass.dispatch_workgroups(blocks_x, blocks_y, blocks_z);
+            } else {
+                // Seules les faces qui portent une surface sont éclairées, un fil chacune.
+                encoder.clear_buffer(&res.work, 0, Some(u64::from(WORK_HEAD) * 4));
+                {
+                    let mut cpass = begin(encoder, "se_render.lueur_sort");
+                    cpass.set_pipeline(&self.sort.1);
+                    cpass.set_bind_group(0, &sort_group, &[offset]);
+                    cpass.dispatch_workgroups(blocks_x, blocks_y, blocks_z);
+                }
+                if let Some(timer) = timer.as_mut() {
+                    timer.mark(encoder, "Lueur : tri des faces");
+                }
+                encoder.copy_buffer_to_buffer(&res.work, 0, &res.work_groups, 0, 4);
+                {
+                    let mut cpass = begin(encoder, "se_render.lueur_light");
+                    cpass.set_pipeline(&variant.light.1);
+                    cpass.set_bind_group(0, &light_group, &[offset]);
+                    cpass.dispatch_workgroups_indirect(&res.work_groups, 0);
+                }
+                if let Some(timer) = timer.as_mut() {
+                    timer.mark(encoder, "Lueur : lumière des surfaces");
+                }
+                encoder.copy_buffer_to_buffer(&res.work, 8, &res.work_groups, 12, 4);
+                {
+                    let mut cpass = begin(encoder, "se_render.lueur_gather");
+                    cpass.set_pipeline(&variant.gather.1);
+                    cpass.set_bind_group(0, &gather_group, &[offset]);
+                    cpass.dispatch_workgroups_indirect(&res.work_groups, 12);
+                }
+                if let Some(timer) = timer.as_mut() {
+                    timer.mark(encoder, "Lueur : faces sans sonde");
+                }
             }
             {
                 let mut cpass = begin(encoder, "se_render.lueur_trace");
