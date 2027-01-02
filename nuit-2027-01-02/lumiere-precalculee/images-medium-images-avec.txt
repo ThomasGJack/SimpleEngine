@@ -1,0 +1,98 @@
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |
+|---|---|---|---|---|---|
+  lumière du décor : 0 %
+  lumière du décor : 100 %
+    lumière précalculée : 10.6 s, 38057 points, 0.49 Mo, 17 objets
+  piece_fenetre : référence (27.0 s)
+  piece_fenetre : caméra immobile et deux trajets (29.9 s)
+  piece_fenetre : temps par passe (30.7 s)
+| piece_fenetre | 0.131 | 0.131 | 0.000 | 0.11 | 0.86 |
+    brouillard et pluie                                   0.044 ms
+    nuages (Voûte)                                        0.184 ms
+    ombres                                                0.017 ms
+    post : SSAO                                           0.076 ms
+    post : composition, AA et sortie                      0.067 ms
+    post : exposition et bloom                            0.041 ms
+    post : éclairage écran (AO, SSR, contact)             0.058 ms
+    pré-passe et occlusion (Hi-Z)                         0.063 ms
+    scène (opaques, ciel, foules)                         0.331 ms
+    sonde de reflets                                      0.031 ms
+  lumière du décor : 0 %
+  lumière du décor : 100 %
+    lumière précalculée : 10.4 s, 16108 points, 0.48 Mo, 10 objets
+  piece_fermee : référence (64.7 s)
+  piece_fermee : caméra immobile et deux trajets (65.0 s)
+  piece_fermee : temps par passe (65.7 s)
+| piece_fermee | 0.105 | 0.105 | 0.000 | 0.09 | 0.65 |
+    ombres                                                0.012 ms
+    post : SSAO                                           0.081 ms
+    post : composition, AA et sortie                      0.073 ms
+    post : exposition et bloom                            0.042 ms
+    post : éclairage écran (AO, SSR, contact)             0.047 ms
+    pré-passe et occlusion (Hi-Z)                         0.065 ms
+    scène (opaques, ciel, foules)                         0.360 ms
+    sonde de reflets                                      0.030 ms
+  lumière du décor : 0 %
+  lumière du décor : 100 %
+    lumière précalculée : 18.6 s, 17467 points, 0.48 Mo, 9 objets
+  salle_lampes : référence (76.4 s)
+  salle_lampes : caméra immobile et deux trajets (76.9 s)
+  salle_lampes : temps par passe (77.7 s)
+| salle_lampes | 0.233 | 0.233 | 0.000 | 0.11 | 1.14 |
+    ombres                                                0.017 ms
+    post : SSAO                                           0.083 ms
+    post : composition, AA et sortie                      0.075 ms
+    post : exposition et bloom                            0.051 ms
+    post : éclairage écran (AO, SSR, contact)             0.049 ms
+    pré-passe et occlusion (Hi-Z)                         0.071 ms
+    scène (opaques, ciel, foules)                         0.818 ms
+    sonde de reflets                                      0.044 ms
+  lumière du décor : 0 %
+  lumière du décor : 21 %
+  lumière du décor : 33 %
+  lumière du décor : 48 %
+  lumière du décor : 61 %
+  lumière du décor : 70 %
+  lumière du décor : 100 %
+    lumière précalculée : 45.0 s, 334489 points, 3.60 Mo, 13 objets
+  exterieur_soleil : référence (10.0 s)
+  exterieur_soleil : caméra immobile et deux trajets (10.4 s)
+  exterieur_soleil : temps par passe (11.2 s)
+| exterieur_soleil | 0.072 | 0.072 | 0.001 | 0.19 | 1.00 |
+    brouillard et pluie                                   0.044 ms
+    nuages (Voûte)                                        0.186 ms
+    ombres                                                0.031 ms
+    post : SSAO                                           0.054 ms
+    post : composition, AA et sortie                      0.076 ms
+    post : exposition et bloom                            0.041 ms
+    post : éclairage écran (AO, SSR, contact)             0.130 ms
+    pré-passe et occlusion (Hi-Z)                         0.068 ms
+    scène (opaques, ciel, foules)                         0.394 ms
+    sonde de reflets                                      0.033 ms
+  lumière du décor : 6 %
+  lumière du décor : 12 %
+  lumière du décor : 18 %
+  lumière du décor : 21 %
+  lumière du décor : 24 %
+  lumière du décor : 27 %
+  lumière du décor : 30 %
+  lumière du décor : 34 %
+  lumière du décor : 37 %
+  lumière du décor : 40 %
+  lumière du décor : 44 %
+  lumière du décor : 47 %
+  lumière du décor : 60 %
+  lumière du décor : 100 %
+    lumière précalculée : 67.4 s, 1334687 points, 9.97 Mo, 71 objets
+  piece_reference_jour : référence (27.9 s)
+  piece_reference_jour : caméra immobile et deux trajets (28.2 s)
+  piece_reference_jour : temps par passe (28.9 s)
+| piece_reference_jour | 0.277 | 0.277 | 0.000 | 0.12 | 0.74 |
+    ombres                                                0.023 ms
+    post : SSAO                                           0.079 ms
+    post : composition, AA et sortie                      0.068 ms
+    post : éclairage écran (AO, SSR, contact)             0.067 ms
+    pré-passe et occlusion (Hi-Z)                         0.075 ms
+    scène (opaques, ciel, foules)                         0.464 ms
+    sonde de reflets                                      0.034 ms

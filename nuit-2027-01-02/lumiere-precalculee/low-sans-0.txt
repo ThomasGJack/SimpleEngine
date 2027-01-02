@@ -1,0 +1,46 @@
+GPU : NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu)
+| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |
+|---|---|---|---|---|---|
+  piece_fenetre : référence (5.8 s)
+  piece_fenetre : caméra immobile et deux trajets (6.7 s)
+  piece_fenetre : temps par passe (7.4 s)
+| piece_fenetre | 0.641 | 0.641 | 0.000 | 0.01 | 0.57 |
+    brouillard et pluie                                   0.044 ms
+    nuages (Voûte)                                        0.161 ms
+    post : composition, AA et sortie                      0.046 ms
+    post : exposition et bloom                            0.041 ms
+    pré-passe et occlusion (Hi-Z)                         0.065 ms
+    scène (opaques, ciel, foules)                         0.269 ms
+  piece_fermee : référence (9.6 s)
+  piece_fermee : caméra immobile et deux trajets (9.8 s)
+  piece_fermee : temps par passe (10.4 s)
+| piece_fermee | 0.793 | 0.793 | 0.000 | 0.01 | 0.39 |
+    post : composition, AA et sortie                      0.047 ms
+    post : exposition et bloom                            0.038 ms
+    pré-passe et occlusion (Hi-Z)                         0.064 ms
+    scène (opaques, ciel, foules)                         0.298 ms
+  salle_lampes : référence (13.2 s)
+  salle_lampes : caméra immobile et deux trajets (13.6 s)
+  salle_lampes : temps par passe (14.3 s)
+| salle_lampes | 0.451 | 0.451 | 0.000 | 0.01 | 0.81 |
+    post : composition, AA et sortie                      0.047 ms
+    post : exposition et bloom                            0.045 ms
+    pré-passe et occlusion (Hi-Z)                         0.068 ms
+    scène (opaques, ciel, foules)                         0.706 ms
+  exterieur_soleil : référence (5.5 s)
+  exterieur_soleil : caméra immobile et deux trajets (5.8 s)
+  exterieur_soleil : temps par passe (6.5 s)
+| exterieur_soleil | 0.255 | 0.255 | 0.001 | 0.01 | 0.62 |
+    brouillard et pluie                                   0.044 ms
+    nuages (Voûte)                                        0.165 ms
+    post : composition, AA et sortie                      0.046 ms
+    post : exposition et bloom                            0.041 ms
+    pré-passe et occlusion (Hi-Z)                         0.066 ms
+    scène (opaques, ciel, foules)                         0.303 ms
+  piece_reference_jour : référence (3.5 s)
+  piece_reference_jour : caméra immobile et deux trajets (3.6 s)
+  piece_reference_jour : temps par passe (4.3 s)
+| piece_reference_jour | 0.864 | 0.864 | 0.000 | 0.01 | 0.43 |
+    post : composition, AA et sortie                      0.037 ms
+    pré-passe et occlusion (Hi-Z)                         0.075 ms
+    scène (opaques, ciel, foules)                         0.380 ms
