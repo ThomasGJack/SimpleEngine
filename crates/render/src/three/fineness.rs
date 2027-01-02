@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn a_repeated_image_shrinks_before_a_unique_one() {
-        let mut model = ModelData::cuboid([2.0, 2.0, 2.0], [1.0; 4]);
+        let mut model = ModelData::cube(2.0, [1.0; 4]);
         model.images = (0..2)
             .map(|_| ImageData::from_rgba(256, 256, vec![200; 256 * 256 * 4]).unwrap())
             .collect();

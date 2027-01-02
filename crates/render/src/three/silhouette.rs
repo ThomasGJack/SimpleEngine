@@ -191,40 +191,74 @@ mod tests {
             .unwrap()
     }
 
-    #[test]
-    #[ignore = "étude : triangles gardés par écart"]
-    fn study() {
-        let dir = std::env::var("SE_MODELES").unwrap();
-        for file in std::fs::read_dir(dir).unwrap() {
-            let path = file.unwrap().path();
-            let Ok(model) = ModelData::from_glb_file(&path) else {
-                continue;
-            };
-            let usual = crate::three::build_lods(&model, crate::three::LodBuild::default());
-            let started = std::time::Instant::now();
-            let levels = silhouettes(&model, &usual);
-            let spent = started.elapsed();
-            let count = |l: &LodLevel| {
-                let n = l.meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>();
-                format!("{:.1} mm : {n}", l.error * 1e3)
-            };
-            let solid = model.meshes.iter().filter(|m| is_solid(&model, m));
-            let Some(all) = weld(solid, 0) else { continue };
-            for l in &levels {
-                let (there, back) = (gaps(&all, &l.meshes[0]), gaps(&l.meshes[0], &all));
-                println!(
-                    "   niveau {:.1} mm : original → forme {there:.1?}, forme → original {back:.1?} (médiane, 90 %, 99 %, max en mm)",
-                    l.error * 1e3
-                );
+    /// Boule faite de bandes séparées, comme une carrosserie faite de pièces : chaque bande a ses
+    /// sommets, et sa couture de texture.
+    fn body() -> ModelData {
+        let mut model = ModelData::sphere(2.0, [1.0; 4]);
+        let mut mesh = MeshData::empty("bandes", 0);
+        let (bands, turns) = (48, 96);
+        for band in 0..bands {
+            let first = mesh.vertices.len() as u32;
+            for (row, turn) in (0..2).flat_map(|r| (0..=turns).map(move |t| (r, t))) {
+                let up = (band + row) as f32 / bands as f32 * std::f32::consts::PI;
+                let round = (turn % turns) as f32 / turns as f32 * std::f32::consts::TAU;
+                let normal = [up.sin() * round.cos(), up.cos(), up.sin() * round.sin()];
+                mesh.vertices.push(Vertex3d {
+                    position: normal,
+                    normal,
+                    uv: [turn as f32, row as f32],
+                });
             }
-            println!(
-                "{} {} maillages, {} triangles, {spent:?}\n   ombre {:?}\n   image {:?}",
-                path.file_name().unwrap().display(),
-                model.meshes.len(),
-                model.triangle_count(),
-                levels.iter().map(count).collect::<Vec<_>>(),
-                usual.iter().map(count).collect::<Vec<_>>(),
+            for t in 0..turns {
+                let (a, b) = (first + t, first + t + turns + 1);
+                mesh.indices.extend([a, a + 1, b, a + 1, b + 1, b]);
+            }
+        }
+        model.meshes = vec![mesh];
+        model
+    }
+
+    #[test]
+    fn a_shape_made_of_parts_gets_light_and_stays_close() {
+        let model = body();
+        let levels = silhouettes(&model, &[]);
+        let all = weld(model.meshes.iter(), 0).unwrap();
+        assert!(levels.len() >= 3, "{}", levels.len());
+        let mut before = all.indices.len();
+        for l in &levels {
+            let now = l.meshes[0].indices.len();
+            assert!(now as f32 <= before as f32 * (1.0 - WORTH) + 3.0);
+            before = now;
+            let most = gaps(&all, &l.meshes[0])[2].max(gaps(&l.meshes[0], &all)[2]);
+            assert!(
+                most <= l.error * 1e3,
+                "{most} mm pour {} m annoncés",
+                l.error
             );
         }
+    }
+
+    #[test]
+    fn see_through_and_light_models_have_no_shape() {
+        let mut model = body();
+        model.materials[0].base_color[3] = 0.5;
+        assert!(silhouettes(&model, &[]).is_empty());
+        assert!(silhouettes(&ModelData::cube(1.0, [1.0; 4]), &[]).is_empty());
+    }
+
+    #[test]
+    fn crumbs_leave_and_large_parts_stay() {
+        let mut mesh = weld(body().meshes.iter(), 0).unwrap();
+        let (kept, next) = (mesh.indices.len(), mesh.vertices.len() as u32);
+        for corner in [[3.0, 0.0, 0.0], [3.01, 0.0, 0.0], [3.0, 0.01, 0.0]] {
+            mesh.vertices.push(Vertex3d {
+                position: corner,
+                normal: [0.0; 3],
+                uv: [0.0; 2],
+            });
+        }
+        mesh.indices.extend([next, next + 1, next + 2]);
+        assert_eq!(without_crumbs(&mesh, 0.1).indices.len(), kept);
+        assert_eq!(without_crumbs(&mesh, 0.001).indices.len(), kept + 3);
     }
 }
