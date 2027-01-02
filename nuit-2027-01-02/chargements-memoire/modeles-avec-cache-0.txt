@@ -1,0 +1,7 @@
+lecture    49 ms, préparation  1566 ms  demos/dernier-virage/assets\models\decors\lointains.glb
+lecture    17 ms, préparation  1485 ms  demos/dernier-virage/assets\models\race\terrain_155f4ab924972af5.glb
+lecture   109 ms, préparation   739 ms  demos/dernier-virage/assets\models\decors\sol_prairie.glb
+lecture    10 ms, préparation   392 ms  demos/dernier-virage/assets\terrains\col_baked\chunk_4_4_lod0.glb
+lecture     3 ms, préparation   385 ms  demos/dernier-virage/assets\terrains\col_baked\chunk_0_5_lod0.glb
+487 modèles, 3354518 triangles ; calcul : lecture 2385 ms, préparation 37994 ms ; attente 5146 ms sur 8 fils
+images compressées à côté, sur un fil : 12573 ms

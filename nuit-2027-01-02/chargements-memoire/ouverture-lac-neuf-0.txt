@@ -1,0 +1,7 @@
+image 108 : 5003 ms (logique 0, vue 4991, interface 3) ; modèles Some((0, 27))
+image 164 : 1603 ms (logique 0, vue 1598, interface 4) ; modèles Some((23, 27))
+image 165 : 267 ms (logique 0, vue 195, interface 1) ; modèles Some((24, 27))
+image 166 : 290 ms (logique 0, vue 227, interface 1) ; modèles Some((25, 27))
+image 538 : 281 ms (logique 0, vue 253, interface 1) ; modèles Some((0, 0))
+13419 objets montrés en 19863 ms, 723 images ; première 16 ms, la plus longue 5003 ms
+modèles : 657 Mo en mémoire vive, 1045 Mo sur la carte graphique

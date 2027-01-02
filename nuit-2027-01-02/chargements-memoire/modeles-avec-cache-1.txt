@@ -1,0 +1,6 @@
+lecture   196 ms, préparation    37 ms  demos/dernier-virage/assets\models\decors\sol_prairie.glb
+lecture   111 ms, préparation    26 ms  demos/dernier-virage/assets\models\decors\buvette.glb
+lecture    92 ms, préparation    22 ms  demos/dernier-virage/assets\models\decors\chalet_grand.glb
+lecture    88 ms, préparation    16 ms  demos/dernier-virage/assets\models\decors\abri_bois.glb
+lecture    88 ms, préparation    16 ms  demos/dernier-virage/assets\models\personnages\ines_lod0.glb
+487 modèles, 3354518 triangles ; calcul : lecture 7653 ms, préparation 3534 ms ; attente 1403 ms sur 8 fils

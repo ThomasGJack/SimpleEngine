@@ -1,0 +1,6 @@
+lecture    40 ms, préparation    39 ms  demos/dernier-virage/assets\models\decors\lointains.glb
+lecture    49 ms, préparation    24 ms  demos/dernier-virage/assets\models\decors\sol_prairie.glb
+lecture    33 ms, préparation    29 ms  demos/dernier-virage/assets\models\voitures\lisiere.glb
+lecture    50 ms, préparation     9 ms  demos/dernier-virage/assets\models\personnages\kenzo_lod0.glb
+lecture    50 ms, préparation     7 ms  demos/dernier-virage/assets\models\personnages\bastien_lod0.glb
+487 modèles, 3354518 triangles ; calcul : lecture 1705 ms, préparation 1481 ms ; attente 404 ms sur 8 fils

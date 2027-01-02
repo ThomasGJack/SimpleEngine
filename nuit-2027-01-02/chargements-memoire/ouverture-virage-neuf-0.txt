@@ -1,0 +1,3 @@
+image 98 : 909 ms (logique 0, vue 871, interface 37) ; modèles Some((0, 12))
+751 objets montrés en 15595 ms, 871 images ; première 40 ms, la plus longue 909 ms
+modèles : 27 Mo en mémoire vive, 194 Mo sur la carte graphique

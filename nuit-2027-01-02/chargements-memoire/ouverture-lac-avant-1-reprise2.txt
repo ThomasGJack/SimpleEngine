@@ -1,0 +1,3 @@
+image 0 : 34405 ms (logique 0, vue 34198, interface 8) ; modèles None
+13419 objets montrés en 34462 ms, 3 images ; première 34405 ms, la plus longue 34405 ms
+modèles : 793 Mo en mémoire vive, 1022 Mo sur la carte graphique
