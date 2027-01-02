@@ -2,11 +2,11 @@
  "lot": "nuit-2027-01-02",
  "ordre": [
   "lumiere-precalculee",
-  "reactivite",
   "calculs-carres-repares",
-  "chargements-virage",
   "solveur-foules",
   "solveur-immeuble",
+  "chargements-virage",
+  "reactivite",
   "ciel-cache",
   "affichage-leger",
   "lampes-utiles-2",
