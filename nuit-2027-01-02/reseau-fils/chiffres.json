@@ -1,0 +1,752 @@
+{
+ "piste": "reseau-fils",
+ "titre": "Envois réseau par lots et rang des fils sous Windows",
+ "versions": {
+  "apres": "ede3eac458df70c2206c2181abeb3c5dc5ead6f3"
+ },
+ "etat": "terminé",
+ "mesures": {
+  "fils-chargement-apres": {
+   "image médiane (ms)": {
+    "mediane": 4.13,
+    "min": 4.13,
+    "max": 4.13,
+    "passages": 3
+   },
+   "99 % (ms)": {
+    "mediane": 5.22,
+    "min": 5.2,
+    "max": 5.27,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 6.2,
+    "min": 5.54,
+    "max": 6.23,
+    "passages": 3
+   },
+   "en retard (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 3
+   },
+   "travail des chargements (s)": {
+    "mediane": 44.9,
+    "min": 44.8,
+    "max": 45.0,
+    "passages": 3
+   }
+  },
+  "fils-chargement-avant": {
+   "image médiane (ms)": {
+    "mediane": 16.28,
+    "min": 15.99,
+    "max": 16.31,
+    "passages": 3
+   },
+   "99 % (ms)": {
+    "mediane": 25.74,
+    "min": 25.66,
+    "max": 27.83,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 33.79,
+    "min": 30.55,
+    "max": 56.01,
+    "passages": 3
+   },
+   "en retard (%)": {
+    "mediane": 99.8,
+    "min": 97.9,
+    "max": 100.0,
+    "passages": 3
+   },
+   "travail des chargements (s)": {
+    "mediane": 56.2,
+    "min": 56.0,
+    "max": 56.4,
+    "passages": 3
+   }
+  },
+  "fils-programme-apres": {
+   "image médiane (ms)": {
+    "mediane": 4.11,
+    "min": 4.1,
+    "max": 4.14,
+    "passages": 3
+   },
+   "99 % (ms)": {
+    "mediane": 5.29,
+    "min": 5.06,
+    "max": 5.37,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 6.49,
+    "min": 5.88,
+    "max": 15.35,
+    "passages": 3
+   },
+   "en retard (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.2,
+    "passages": 3
+   }
+  },
+  "fils-programme-avant": {
+   "image médiane (ms)": {
+    "mediane": 15.2,
+    "min": 11.03,
+    "max": 16.31,
+    "passages": 3
+   },
+   "99 % (ms)": {
+    "mediane": 24.92,
+    "min": 24.16,
+    "max": 26.95,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 28.08,
+    "min": 27.04,
+    "max": 37.35,
+    "passages": 3
+   },
+   "en retard (%)": {
+    "mediane": 99.4,
+    "min": 99.1,
+    "max": 99.6,
+    "passages": 3
+   }
+  },
+  "fils-aucun-apres": {
+   "image médiane (ms)": {
+    "mediane": 4.19,
+    "min": 4.18,
+    "max": 4.24,
+    "passages": 3
+   },
+   "99 % (ms)": {
+    "mediane": 5.25,
+    "min": 5.08,
+    "max": 5.94,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 6.3,
+    "min": 6.04,
+    "max": 9.59,
+    "passages": 3
+   },
+   "en retard (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.6,
+    "passages": 3
+   }
+  },
+  "fils-aucun-avant": {
+   "image médiane (ms)": {
+    "mediane": 4.24,
+    "min": 4.2,
+    "max": 4.24,
+    "passages": 3
+   },
+   "99 % (ms)": {
+    "mediane": 5.13,
+    "min": 5.11,
+    "max": 5.23,
+    "passages": 3
+   },
+   "pire (ms)": {
+    "mediane": 5.65,
+    "min": 5.64,
+    "max": 5.74,
+    "passages": 3
+   },
+   "en retard (%)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 3
+   }
+  },
+  "envois-1000-joueurs": {
+   "un par un, médiane (ms)": {
+    "mediane": 5.172000000000001,
+    "min": 5.134,
+    "max": 5.189500000000001,
+    "passages": 3
+   },
+   "un par un, 99 % (ms)": {
+    "mediane": 8.3035,
+    "min": 8.0095,
+    "max": 17.485,
+    "passages": 3
+   },
+   "par lots, médiane (ms)": {
+    "mediane": 0.019,
+    "min": 0.019,
+    "max": 0.019,
+    "passages": 3
+   },
+   "par lots, 99 % (ms)": {
+    "mediane": 0.1285,
+    "min": 0.10350000000000001,
+    "max": 0.137,
+    "passages": 3
+   }
+  },
+  "envois-200-joueurs": {
+   "un par un, médiane (ms)": {
+    "mediane": 0.992,
+    "min": 0.985,
+    "max": 1.0875,
+    "passages": 3
+   },
+   "un par un, 99 % (ms)": {
+    "mediane": 1.9625,
+    "min": 1.826,
+    "max": 3.6599999999999997,
+    "passages": 3
+   },
+   "par lots, médiane (ms)": {
+    "mediane": 0.006500000000000001,
+    "min": 0.006500000000000001,
+    "max": 0.007,
+    "passages": 3
+   },
+   "par lots, 99 % (ms)": {
+    "mediane": 0.0615,
+    "min": 0.054,
+    "max": 0.08549999999999999,
+    "passages": 3
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 1.087,
+    "un par un, 99 % (ms)": 1.9935,
+    "par lots, médiane (ms)": 0.006,
+    "par lots, 99 % (ms)": 0.0925
+   },
+   "secondes": 16.8
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 5.1105,
+    "un par un, 99 % (ms)": 8.0825,
+    "par lots, médiane (ms)": 0.019,
+    "par lots, 99 % (ms)": 0.22349999999999998
+   },
+   "secondes": 18.9
+  },
+  {
+   "mesure": "fils-aucun-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.22,
+    "99 % (ms)": 5.29,
+    "pire (ms)": 6.21,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.3
+  },
+  {
+   "mesure": "fils-aucun-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.17,
+    "99 % (ms)": 5.11,
+    "pire (ms)": 5.42,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 16.32,
+    "99 % (ms)": 28.86,
+    "pire (ms)": 38.54,
+    "en retard (%)": 99.4
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.14,
+    "99 % (ms)": 5.76,
+    "pire (ms)": 8.67,
+    "en retard (%)": 0.1
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-avant",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 14.29,
+    "99 % (ms)": 25.07,
+    "pire (ms)": 28.57,
+    "en retard (%)": 99.6,
+    "travail des chargements (s)": 55.8
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-apres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.12,
+    "99 % (ms)": 5.17,
+    "pire (ms)": 5.7,
+    "en retard (%)": 0.0,
+    "travail des chargements (s)": 44.6
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.13,
+    "99 % (ms)": 5.22,
+    "pire (ms)": 5.54,
+    "en retard (%)": 0.0,
+    "travail des chargements (s)": 44.9
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 16.31,
+    "99 % (ms)": 27.83,
+    "pire (ms)": 56.01,
+    "en retard (%)": 99.8,
+    "travail des chargements (s)": 56.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.1,
+    "99 % (ms)": 5.06,
+    "pire (ms)": 6.49,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 16.31,
+    "99 % (ms)": 26.95,
+    "pire (ms)": 28.08,
+    "en retard (%)": 99.6
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-aucun-apres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.18,
+    "99 % (ms)": 5.08,
+    "pire (ms)": 6.04,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-aucun-avant",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.24,
+    "99 % (ms)": 5.13,
+    "pire (ms)": 5.74,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 5.172000000000001,
+    "un par un, 99 % (ms)": 17.485,
+    "par lots, médiane (ms)": 0.019,
+    "par lots, 99 % (ms)": 0.1285
+   },
+   "secondes": 18.9
+  },
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 1.0875,
+    "un par un, 99 % (ms)": 3.6599999999999997,
+    "par lots, médiane (ms)": 0.006500000000000001,
+    "par lots, 99 % (ms)": 0.054
+   },
+   "secondes": 16.8
+  },
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 0.992,
+    "un par un, 99 % (ms)": 1.9625,
+    "par lots, médiane (ms)": 0.006500000000000001,
+    "par lots, 99 % (ms)": 0.08549999999999999
+   },
+   "secondes": 16.8
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 5.189500000000001,
+    "un par un, 99 % (ms)": 8.3035,
+    "par lots, médiane (ms)": 0.019,
+    "par lots, 99 % (ms)": 0.137
+   },
+   "secondes": 18.9
+  },
+  {
+   "mesure": "fils-aucun-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.24,
+    "99 % (ms)": 5.23,
+    "pire (ms)": 5.65,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-aucun-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.19,
+    "99 % (ms)": 5.94,
+    "pire (ms)": 9.59,
+    "en retard (%)": 0.6
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 15.2,
+    "99 % (ms)": 24.92,
+    "pire (ms)": 37.35,
+    "en retard (%)": 99.4
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.11,
+    "99 % (ms)": 5.29,
+    "pire (ms)": 5.88,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-avant",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 16.28,
+    "99 % (ms)": 25.66,
+    "pire (ms)": 30.55,
+    "en retard (%)": 100.0,
+    "travail des chargements (s)": 56.4
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-apres",
+   "passage": 2,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.13,
+    "99 % (ms)": 5.2,
+    "pire (ms)": 6.2,
+    "en retard (%)": 0.0,
+    "travail des chargements (s)": 45.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.13,
+    "99 % (ms)": 5.27,
+    "pire (ms)": 6.23,
+    "en retard (%)": 0.0,
+    "travail des chargements (s)": 44.8
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-chargement-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 15.99,
+    "99 % (ms)": 25.74,
+    "pire (ms)": 33.79,
+    "en retard (%)": 97.9,
+    "travail des chargements (s)": 56.2
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.14,
+    "99 % (ms)": 5.37,
+    "pire (ms)": 15.35,
+    "en retard (%)": 0.2
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-programme-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 11.03,
+    "99 % (ms)": 24.16,
+    "pire (ms)": 27.04,
+    "en retard (%)": 99.1
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-aucun-apres",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.24,
+    "99 % (ms)": 5.25,
+    "pire (ms)": 6.3,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "fils-aucun-avant",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "image médiane (ms)": 4.2,
+    "99 % (ms)": 5.11,
+    "pire (ms)": 5.64,
+    "en retard (%)": 0.0
+   },
+   "secondes": 9.2
+  },
+  {
+   "mesure": "envois-1000-joueurs",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 5.134,
+    "un par un, 99 % (ms)": 8.0095,
+    "par lots, médiane (ms)": 0.019,
+    "par lots, 99 % (ms)": 0.10350000000000001
+   },
+   "secondes": 18.9
+  },
+  {
+   "mesure": "envois-200-joueurs",
+   "passage": 3,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "un par un, médiane (ms)": 0.985,
+    "un par un, 99 % (ms)": 1.826,
+    "par lots, médiane (ms)": 0.007,
+    "par lots, 99 % (ms)": 0.0615
+   },
+   "secondes": 16.8
+  }
+ ]
+}

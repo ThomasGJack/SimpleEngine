@@ -1,0 +1,9 @@
+200 joueurs, 800 octets chacun, 200 ticks
+un par un : médiane 0.968 ms, 99 % 1.840 ms, pire 5.250 ms
+  reçus : 16400 sur 40000
+par lots : médiane 0.007 ms, 99 % 0.050 ms, pire 0.124 ms
+  reçus : 16400 sur 40000
+un par un : médiane 1.002 ms, 99 % 1.812 ms, pire 5.300 ms
+  reçus : 16400 sur 40000
+par lots : médiane 0.007 ms, 99 % 0.073 ms, pire 0.359 ms
+  reçus : 16400 sur 40000

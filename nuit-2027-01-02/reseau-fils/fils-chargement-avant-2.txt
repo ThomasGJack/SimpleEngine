@@ -1,0 +1,2 @@
+502 images, charge « chargement » : médiane 16.28 ms, 99 % 25.66 ms, pire 30.55 ms, en retard 100.0 %
+travail des chargements : 56.4 s de processeur

@@ -1,0 +1,1 @@
+1151 images, charge « programme » : médiane 4.14 ms, 99 % 5.37 ms, pire 15.35 ms, en retard 0.2 %

@@ -1,0 +1,1 @@
+1153 images, charge « aucun » : médiane 4.24 ms, 99 % 5.13 ms, pire 5.74 ms, en retard 0.0 %
