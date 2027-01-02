@@ -1,0 +1,40 @@
+NVIDIA GeForce RTX 5070 Ti (Vulkan, DiscreteGpu), 1920x1080, 240 images
+composants du serveur ignorés : Breakable, CrowdGait, Data, DayCycle, DestructionSettings, Director, Grabbable, LifeMemory, LifePlace, NavAgent, NavDoor, NavWander, NetReach, Npc, Relationships, Resident, Script, Senses, TalkNpc, Town, Zone
+
+scenes/demo.sescene, medium : GPU 6.28 ms, CPU 4.29 ms
+  modèles : 985 Mo sur 512 Mo permis, 1270 Mo pour tout garder ; 151 envois et 2 retraits pendant la mesure
+  5.31 ms de processeur pour une image courante (médiane, scène et dessin)
+    2.908 ms  attente du CPU (Lueur soumis en avance)
+    1.922 ms  scène (opaques, ciel, foules)
+    1.055 ms  Lueur (GI dynamique)
+    1.047 ms  feux et fumées (calcul)
+    0.681 ms  nuages (Voûte)
+    0.293 ms  liquides (copies réduites)
+    0.187 ms  ombres
+    0.171 ms  sonde de reflets
+    0.137 ms  post : éclairage écran (AO, SSR, contact)
+    0.107 ms  liquides (copie de l'image)
+    0.082 ms  post : composition, AA et sortie
+    0.076 ms  décals, verre et fumée (éclairage)
+    0.075 ms  liquides (verre)
+    0.074 ms  brouillard et pluie
+    0.067 ms  lumière dans la fumée
+    0.057 ms  post : exposition et bloom
+    0.053 ms  pré-passe et occlusion (Hi-Z)
+    0.051 ms  post : SSAO
+    0.049 ms  liquides (dessin)
+    0.039 ms  passe tardive (verre, décals, fumée, particules)
+    0.020 ms  Lueur : assemblage
+    0.020 ms  ombre des nuages
+    0.014 ms  préparation (massif, nature, effets)
+    0.001 ms  Maille (parcours et rastérisation logicielle)
+    0.001 ms  liquides (copie de la profondeur)
+    0.001 ms  préparation (CPU → GPU)
+    0.001 ms  préparation (massif et nature)
+    0.000 ms  mer (nappes)
+    0.000 ms  Maille et nature (préparation)
+    0.000 ms  liquides
+    0.000 ms  sondes GI
+    0.000 ms  vitesse des objets
+    0.000 ms  agrandissement FSR et style
+  {"gpu_timing":true,"gpu_ms":6.4468803,"lueur_cascades_updated":2,"cpu_ms":5.1562,"submit_ms":3.1082,"pipelines_created":0,"pipelines_ms":0.0,"pipeline_stutters":0,"cpu_stages":[{"name":"cibles et réglages","ms":0.0261},{"name":"HLOD","ms":0.2426},{"name":"tri des instances et bornes","ms":0.1486},{"name":"foules","ms":0.0129},{"name":"Lueur et TLAS","ms":0.2347},{"name":"envoi anticipé au GPU (submit)","ms":0.1752},{"name":"plan d'éclairage et vues","ms":0.018299999},{"name":"tri par vue, poses et envoi des instances","ms":0.4221},{"name":"ombres et sondes (enregistrement)","ms":0.2311},{"name":"massif, nature, effets","ms":0.0106},{"name":"scène et post-traitement (enregistrement)","ms":0.70089996},{"name":"envoi au GPU (submit)","ms":2.933}],"instances":3860,"main_drawn":1569,"main_outside":2273,"main_small":18,"main_lod":118,"hlod_cells":276,"hlod_merged":3163,"occlusion":true,"occluders":512,"main_tested":1557,"main_occluded":738,"triangles_occluded":1615810,"occlusion_paused":false,"shadow_drawn":113,"shadow_culled":7607,"capture_drawn":10,"capture_culled":3850,"views":5,"shadow_maps_rendered":2,"shadow_maps_reused":0,"shadow_maps_deferred":1,"draw_calls":1415,"triangles":3599084,"streaming":{"enabled":true,"budget_mb":512.0,"resident_mb":984.68854,"peak_mb":1116.727,"full_mb":1269.7853,"models":759,"resident_models":677,"evicted_models":82,"degraded_models":10,"pending_models":0,"uploaded_mb":0.0,"loads_total":183,"evictions_total":242,"over_budget":true},"budget":{"enabled":false,"target_ms":16.7,"measured_ms":0.0,"level":0,"reductions":[],"changes":0},"far_poses_shared":0,"movers":0,"far_particles_skipped":0,"early_submit":true}
