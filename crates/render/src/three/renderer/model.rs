@@ -553,7 +553,7 @@ impl PartDetail {
 /// Sorte de modèle envoyé au GPU.
 pub(super) enum UploadKind {
     /// Modèle chargé par le jeu, avec sa préparation si elle est déjà faite.
-    Normal(Option<ModelPrep>),
+    Normal(Option<Box<ModelPrep>>),
     /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
     Hlod(Option<ModelId>, hlod::MergedParts),
     /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
@@ -1445,7 +1445,7 @@ impl Renderer3d {
         model: &ModelData,
         prep: ModelPrep,
     ) -> Result<ModelId, RenderError> {
-        self.upload_model(gpu, model, UploadKind::Normal(Some(prep)))
+        self.upload_model(gpu, model, UploadKind::Normal(Some(Box::new(prep))))
     }
 
     /// Jusqu'à [`Self::send_parcel`], les morceaux de [`Self::load_shard_model`] sont mis de côté
@@ -1563,7 +1563,7 @@ impl Renderer3d {
         let mut prep = None;
         let (slot, merged, mut ready, bounds) = match kind {
             UploadKind::Normal(ready) => {
-                prep = ready;
+                prep = ready.map(|p| *p);
                 (None, None, Vec::new(), None)
             }
             UploadKind::Part(detail, _) => {
