@@ -1,20 +1,19 @@
 {
  "lot": "nuit-2027-01-02",
  "ordre": [
-  "lampes-utiles-2",
-  "pages-virtuelles-2",
   "panneaux-lointains",
+  "pages-virtuelles-2",
+  "lumiere-precalculee-4",
   "cartes-sans-rayons-lac",
   "lueur-rayons-utiles",
   "flaques-posees-2",
   "reactivite-2",
-  "detail-variable-camera",
   "detail-variable-cout-2",
-  "lumiere-precalculee-4",
   "fenetre-reduite",
   "ultra-relais",
   "feuillages-caches-lac",
   "calculs-du-jeu-lac",
-  "ciel-cache-carres"
+  "ciel-cache-carres",
+  "detail-variable-camera"
  ]
 }
