@@ -76,6 +76,8 @@ pub struct LightTrial {
     /// Mesure le programme taillé pour la scène (phase 173), compilé avant les images. Coupé, le
     /// programme général donne la même image, plus lentement.
     pub fitted: bool,
+    /// Précalcule d'abord la lumière du décor fixe, à cette finesse.
+    pub bake: Option<se_ecs::LightBakeQuality>,
     /// Écrit chaque étape sur la sortie d'erreur.
     pub verbose: bool,
 }
@@ -94,6 +96,7 @@ impl Default for LightTrial {
             game: false,
             lamps: 1.0,
             fitted: false,
+            bake: None,
             verbose: false,
         }
     }
@@ -354,6 +357,52 @@ fn measure(
     })
 }
 
+/// Précalcule la lumière du décor de `engine` dans un fichier provisoire, et l'y branche.
+fn bake(
+    renderer: &mut OffscreenRenderer,
+    engine: &mut Engine,
+    models: &mut SceneModels,
+    quality: se_ecs::LightBakeQuality,
+    verbose: bool,
+) -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("se-lumiere-{}", std::process::id()));
+    let file = dir.join("decor.selight").to_string_lossy().into_owned();
+    let mut baker = crate::light_bake::LightBaker::default();
+    loop {
+        engine.world.insert_resource(se_ecs::LightBake {
+            order: Some(se_ecs::LightBakeOrder {
+                file: file.clone(),
+                quality,
+                max_megabytes: 16.0,
+                seconds: 5.0,
+                ..se_ecs::LightBakeOrder::default()
+            }),
+            answer: None,
+        });
+        baker.answer(renderer, engine, models);
+        let state = (engine.world.remove_resource::<se_ecs::LightBake>())
+            .and_then(|b| b.answer)
+            .context("calcul de la lumière sans réponse")?
+            .map_err(anyhow::Error::msg)?;
+        if verbose {
+            eprintln!("  lumière du décor : {:.0} %", state.done * 100.0);
+        }
+        if state.finished {
+            println!(
+                "    lumière précalculée : {:.1} s, {} points, {:.2} Mo, {} objets",
+                state.seconds, state.points, state.megabytes, state.still
+            );
+            break;
+        }
+    }
+    let light = se_ecs::BakedLighting {
+        file,
+        enabled: true,
+    };
+    engine.world.spawn((se_ecs::Name::new("lumière"), light));
+    Ok(())
+}
+
 /// Mesure la scène `scene` de `assets`.
 ///
 /// # Errors
@@ -380,6 +429,9 @@ pub fn measure_scene(
     }
     // Un moteur 3D neuf par scène : aucun reste de la précédente.
     let mut models = SceneModels::new(assets.to_path_buf());
+    if let Some(quality) = trial.bake {
+        bake(renderer, &mut engine, &mut models, quality, trial.verbose)?;
+    }
     with_offscreen_frame(
         renderer,
         trial.size,

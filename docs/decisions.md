@@ -4508,6 +4508,29 @@ Avec cent corps, chaque tick du serveur dépassait les 50 ms disponibles, même 
 | Remise en place | Seulement au-delà de 2 mm ou 0,01 rad | Un déplacement invisible suffit à réveiller le voisinage. C'est le seul écart de pose avec la version d'avant, et il ne concerne que les corps couchés. |
 | Force lue sur un corps endormi | L'exact contraire de son poids | Son élan ne change pas : la somme des forces est nulle. |
 
+## Lumière précalculée des décors fixes (2 janvier 2027)
+
+Piste 14 de la chasse aux performances. En qualité basse, l'ombre recevait une lumière uniforme ; Lueur coûte trop cher sur un petit PC, un téléphone ou dans le navigateur.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Où est rangée la lumière | Par morceaux de surface dans une grille éparse, retrouvés par la place et la normale du pixel | Ni dépliage de texture ni nouvelle donnée dans les modèles : tout `.glb` marche, y compris quand il sert cent fois. |
+| Finesse | Points ajoutés seulement là où la lumière change vite | Un mur uniforme tient en quelques points ; une ombre de meuble garde son bord. |
+| Calcul | Le tracé de chemins de l'image de référence | Une seule vérité dans le moteur, déjà comparée aux lois physiques. |
+| Ce qui est rangé | Seulement la lumière indirecte | Le soleil et les lampes restent calculés en direct : ombres nettes, objets mobiles justes. |
+| Lampes à surface (panneau, tube) | Leur surface n'éclaire pas pendant la mesure ; elle compte dès le premier rebond | Le jeu calcule déjà leur lumière directe : elle était comptée deux fois, et une pièce à lampes sortait trop claire. |
+| Reflets en qualité moyenne | L'image de la sonde est ramenée à la clarté reçue à cet endroit | Une sonde qui voit dehors éclairait le sol d'une pièce en blanc bleuté. |
+| Point mesuré | La surface la plus proche est choisie avant la retouche vers l'intérieur de son triangle | Sur la diagonale d'une vitre ou le bord d'un tapis, la surface cachée derrière l'emportait : une tache sombre. |
+| Sondes de reflet et d'éclairage | Triangles pris dans l'autre sens que pour la caméra | Les faces d'un cube sont des images en miroir : depuis la phase 20, tout y était éclairé par derrière, et un sol au soleil sortait noir dans le chrome. |
+| Où la sonde est lue | Son alpha garde la distance de ce qu'elle montre ; le rayon reflété y avance jusqu'au premier objet, et celui d'un reflet satiné s'élargit en avançant et prend à chaque pas sa part de ce qu'il croise (tiré au hasard, il coûtait 0,2 ms de plus et scintillait en qualité moyenne, sans lissage d'une image à l'autre) | Lue comme si tout était très loin, elle mettait la fenêtre d'une pièce au pied du mur : un sol blanc bleuté. Une boîte autour de la pièce aurait demandé un réglage par lieu. |
+| Sonde au soleil, surface mate à l'ombre, sans précalcul | La sonde ne donne pas plus du double de la lumière reçue sur place | Une fois la sonde juste, une pièce sombre aurait reflété le jardin. Un miroir garde l'image entière. |
+| Quand la lumière change | Retour à l'éclairage direct, avec la raison dans `get_render_settings` | Une lumière fausse est pire qu'une lumière simple. Le cycle jour et nuit sort donc de cette technique. |
+| Qualités | Lue en basse et moyenne, pas en haute ni en ultra | Là, Lueur et les rayons suivent aussi les objets mobiles. |
+| Objet qui peut bouger | Laissé de côté d'office (script, corps libre, porte, véhicule…), et tout ce qui lui est attaché | Une ombre restée sur place après le départ d'un objet se verrait. Un objet avec un script immobile est donc éclairé, mais ne fait pas rebondir la lumière. |
+| Calcul par tranches | L'outil et l'éditeur rendent la main et reprennent où ils en étaient | L'éditeur reste utilisable, et un assistant IA ne dépasse pas son délai. |
+
+Limites connues : le relief d'une carte de normales ne module pas cette lumière ; le passage à l'éclairage direct est immédiat, sans fondu ; le calcul demande une carte avec ray tracing, pas la lecture.
+
 ## Lampes utiles (1er janvier 2027)
 
 Détails et mesures : `docs/lumiere.md`, « Lampes utiles ».

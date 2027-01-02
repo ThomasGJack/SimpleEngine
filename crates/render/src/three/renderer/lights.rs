@@ -191,12 +191,13 @@ pub(super) fn capture_set(
             let targets = [
                 Some(wgpu::ColorTargetState {
                     format: HDR_FORMAT,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    // L'alpha n'est pas une opacité, mais une distance (`probe_distance`).
+                    blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 }),
                 None,
             ];
-            make_pipeline(
+            make_sided_pipeline(
                 &device,
                 label,
                 &layout,
@@ -204,11 +205,17 @@ pub(super) fn capture_set(
                 (skinned, 1),
                 Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some("fs_probe"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &targets,
                 }),
-                (wgpu::DepthBiasState::default(), true, None),
+                // Prises à l'envers, les faces d'un cube éclaireraient chaque surface par derrière : un
+                // sol au soleil serait noir dans les reflets.
+                (
+                    wgpu::DepthBiasState::default(),
+                    true,
+                    (wgpu::FrontFace::Cw, None),
+                ),
             )
         })
     };
@@ -842,17 +849,24 @@ impl Renderer3d {
         let pool = (frame.water.iter())
             .filter(|w| !w.river)
             .min_by(|a, b| to_camera(a).total_cmp(&to_camera(b)));
+        let baked = (frame.baked)
+            .filter(|_| self.baked.status.active)
+            .map(|b| b.uniform(frame.origin));
         let drowned = (frame.water.iter())
             .filter(|w| w.flowing.is_none())
             .min_by(|a, b| to_camera(a).total_cmp(&to_camera(b)));
-        let uniform = LightsUniform {
+        let mut uniform = LightsUniform {
             sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
             sun_color: (light.color * light.intensity.max(0.0))
                 .extend(settings.relief.for_shader())
                 .to_array(),
             ambient: light
                 .ambient
-                .extend(f32::from(u8::from(grid.is_some())))
+                .extend(match (baked.is_some(), grid.is_some()) {
+                    (true, _) => 2.0,
+                    (_, true) => 1.0,
+                    _ => 0.0,
+                })
                 .to_array(),
             sky: [
                 r,
@@ -892,6 +906,8 @@ impl Renderer3d {
                 let [x, y, z] = grid.map_or([1, 1, 1], |g| g.counts);
                 [x as f32, y as f32, z as f32, 0.0]
             },
+            baked_air: baked.map_or([0.0; 4], |b| b.air),
+            baked_counts: baked.map_or([0; 4], |b| b.air_counts),
             probe: self
                 .env_position
                 .unwrap_or(Vec3::ZERO)
@@ -909,6 +925,11 @@ impl Renderer3d {
             drowned: drowned.map_or([0.0; 4], |w| [w.center.x, w.center.z, w.center.y, 1.0]),
             drowned_half: drowned.map_or([0.0; 4], |w| [w.size.x * 0.5, w.size.y * 0.5, 0.0, 0.0]),
         };
+        if let Some(b) = baked {
+            uniform.gi_origin = b.origin;
+            uniform.gi_spacing[..3].copy_from_slice(&b.spacing);
+            uniform.gi_counts[..3].copy_from_slice(&b.counts);
+        }
         LightingPlan {
             uniform,
             shadow_views,

@@ -23,6 +23,7 @@
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
+mod baked;
 mod between;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use between::{create_copy, full_screen, screen_group};
@@ -98,6 +99,10 @@ mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
+};
+pub use baked::{
+    BakeProgress, BakeRequest, BakeSettings, BakeStats, BakedLight, BakedLightFileError,
+    BakedStatus, Baker, LampKey, LightKey, Solids,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
 pub use builtin::{BUILTIN_MODELS, MISSING_MODEL, builtin_shape};

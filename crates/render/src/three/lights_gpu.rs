@@ -76,6 +76,8 @@ pub(crate) struct LightsUniform {
     pub gi_origin: [f32; 4],
     pub gi_spacing: [f32; 4],
     pub gi_counts: [f32; 4],
+    pub baked_air: [f32; 4],
+    pub baked_counts: [u32; 4],
     pub probe: [f32; 4],
     /// Phase 149 : table d'énergie des matériaux (`brdf.wgsl`).
     pub brdf_table: [[u32; 4]; 264],
@@ -452,7 +454,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11744);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11776);
     }
 
     #[test]

@@ -559,7 +559,8 @@ impl MailleRenderer {
             device,
             "se_render.maille_draw",
             &format!(
-                "{}\n{}\n{}\n{}\n{}",
+                "{}\n{}\n{}\n{}\n{}\n{}",
+                crate::three::baked::scene_light_source(),
                 super::super::lueur::pbr_block(),
                 crate::three::clouds::data_source(0, CLOUD_BINDINGS),
                 wind_block(1, 7),

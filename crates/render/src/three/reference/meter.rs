@@ -11,6 +11,8 @@ pub(crate) const TILE: u32 = 32;
 const ROW: u32 = 64;
 /// Mesures par envoi au GPU.
 pub(crate) const MAX_PROBES: usize = 256;
+/// Distance (m) au-delà de laquelle un point est dit dégagé (`METER_REACH`).
+pub(crate) const REACH: f32 = 60.0;
 
 /// Ce que mesure un [`LightProbe`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,6 +23,23 @@ pub enum LightProbe {
         /// Point de la surface.
         position: Vec3,
         /// Direction vers laquelle le capteur est tourné.
+        normal: Vec3,
+    },
+    /// Éclairement indirect : ciel, surfaces lumineuses et rebonds, sans le soleil ni les lampes
+    /// en direct. C'est la lumière que garde [`crate::BakedLight`].
+    Bounced {
+        /// Point de la surface.
+        position: Vec3,
+        /// Direction vers laquelle la surface est tournée.
+        normal: Vec3,
+    },
+    /// Alentours d'un point du côté de `normal`, qui ne sont pas une lumière. Rouge : part des
+    /// rayons qui voient le dedans d'un objet fermé (1 : point enfoui). Vert : distance libre
+    /// devant le point, en part de 60 m, à la puissance huit.
+    Around {
+        /// Point regardé.
+        position: Vec3,
+        /// Côté regardé.
         normal: Vec3,
     },
     /// Luminance : lumière qui arrive en `eye` depuis `position`.
@@ -45,6 +64,25 @@ pub enum LightProbe {
         /// Place de l'œil.
         eye: Vec3,
     },
+}
+
+impl LightProbe {
+    /// La même mesure, `shift` plus loin.
+    #[must_use]
+    pub fn moved(mut self, shift: Vec3) -> Self {
+        let (at, eye) = match &mut self {
+            Self::Received { position, .. }
+            | Self::Bounced { position, .. }
+            | Self::Around { position, .. } => (position, None),
+            Self::Seen { position, eye } => (position, Some(eye)),
+            Self::Hit { toward, eye } | Self::HitNormal { toward, eye } => (toward, Some(eye)),
+        };
+        *at += shift;
+        if let Some(eye) = eye {
+            *eye += shift;
+        }
+        self
+    }
 }
 
 /// Lumière mesurée, en unités du moteur.
@@ -79,14 +117,19 @@ pub(crate) fn probe_texture(
     probes: &[LightProbe],
 ) -> wgpu::Texture {
     let seen = |at: Vec3, eye: Vec3, kind| [at.extend(kind), Vec3::Y.extend(0.0), eye.extend(0.0)];
+    let faced = |at: Vec3, normal: Vec3, kind| {
+        [
+            at.extend(kind),
+            normal.normalize_or(Vec3::Y).extend(0.0),
+            Vec3::ZERO.extend(0.0),
+        ]
+    };
     let mut rows = [const { Vec::<[f32; 4]>::new() }; 3];
     for p in probes {
         let cells = match *p {
-            LightProbe::Received { position, normal } => [
-                position.extend(0.0),
-                normal.normalize_or(Vec3::Y).extend(0.0),
-                Vec3::ZERO.extend(0.0),
-            ],
+            LightProbe::Received { position, normal } => faced(position, normal, 0.0),
+            LightProbe::Bounced { position, normal } => faced(position, normal, 4.0),
+            LightProbe::Around { position, normal } => faced(position, normal, 5.0),
             LightProbe::Seen { position, eye } => seen(position, eye, 1.0),
             LightProbe::Hit { toward, eye } => seen(toward, eye, 2.0),
             LightProbe::HitNormal { toward, eye } => seen(toward, eye, 3.0),

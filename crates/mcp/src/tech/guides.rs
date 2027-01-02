@@ -396,7 +396,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             ),
         ],
         not_measured: "Les cartes dédiées de milieu de gamme.",
-        lighter: "Qualité `medium`, set_upscaling à 0,67, moins de lampes ombrées à la fois, portées plus courtes. Sur une puce intégrée, `low` : la lumière rebondie devient uniforme.",
+        lighter: "Qualité `medium`, set_upscaling à 0,67, moins de lampes ombrées à la fois, portées plus courtes. Sur une puce intégrée, `low` : la lumière rebondie devient uniforme, sauf si le décor fixe a sa lumière précalculée (light_bake), lue presque gratuitement en `low` et `medium`.",
         avoid: &[
             "Ne pas éclaircir une pièce avec des lampes cachées ou une lumière ambiante : passer en `medium` ou plus pour activer Lueur.",
             "Un objet au matériau `emissive` éclaire déjà autour de lui à partir de `medium`.",
@@ -405,6 +405,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         check: "screenshot, puis compare_with_reference (carte avec ray tracing) : sous 0,05 l'image est très proche de la référence, au-dessus de 0,15 quelque chose est faux.",
         also: &[
             "light_measure",
+            "light_bake",
             "lights_add",
             "light_set",
             "light_list",

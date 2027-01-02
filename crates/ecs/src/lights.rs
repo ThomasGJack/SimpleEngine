@@ -142,6 +142,27 @@ impl PointLight {
 #[serde(deny_unknown_fields)]
 pub struct ReflectionProbe {}
 
+/// Lumière du décor fixe calculée à l'avance, puis lue en jeu presque gratuitement (outil MCP
+/// `light_bake`). Elle sert aux qualités basse et moyenne, tant que le soleil et les lampes sont
+/// ceux du calcul ; sinon la scène s'éclaire en direct.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BakedLighting {
+    /// Fichier `.selight`, depuis le dossier des assets.
+    pub file: String,
+    /// Faux : la scène s'éclaire en direct, le fichier est gardé.
+    pub enabled: bool,
+}
+
+impl Default for BakedLighting {
+    fn default() -> Self {
+        Self {
+            file: "lumiere/decor.selight".to_owned(),
+            enabled: true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

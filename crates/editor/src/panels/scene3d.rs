@@ -44,6 +44,7 @@ impl Viewer<'_> {
             self.draw_selection_3d(&painter, rect);
             self.draw_light_meter(&painter, rect);
         }
+        self.draw_light_bake(&painter, rect);
         self.view_controls(ui, rect);
         self.sort_legend(ui, rect);
     }

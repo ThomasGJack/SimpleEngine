@@ -6,6 +6,7 @@
 //!     [--size 1920x1080] [--quality ultra] [--samples 1024] [--bounces 8] [--frames 60] [--settle 32]
 //!     [--set '{"ray_tracing":{"path_bounces":4}}'] [--png dossier] [--json fichier]
 //!     [--references dossier] [--start capture|game]
+//!     [--bake draft|normal|fine]
 //! ```
 //!
 //! Pour chaque scène de `assets/scenes/lumiere`, ou chaque fichier `.sescene` donné par son chemin :
@@ -26,6 +27,7 @@
 //! `--set` change des réglages du rendu : une technique se mesure en la coupant. Les temps sont ceux
 //! du programme taillé pour la scène, que le jeu compile à côté de la partie ; ceux du programme
 //! général, en attendant, se mesurent avec `{"ray_tracing":{"path_fitted":false}}`.
+//! `--bake` précalcule d'abord la lumière du décor fixe, lue aux qualités `low` et `medium`.
 //! `--references` garde les images de référence d'un essai à l'autre (vider le dossier si une
 //! scène, un matériau ou une lampe change).
 
@@ -80,6 +82,9 @@ fn args() -> Result<Args> {
             }
             "--png" => out.png = Some(v.into()),
             "--json" => out.json = Some(v.into()),
+            "--bake" => {
+                out.trial.bake = Some(serde_json::from_value(json!(v)).context("--bake")?);
+            }
             "--references" => out.trial.references = Some(v.into()),
             "--start" => {
                 out.trial.game = match v.as_str() {
@@ -89,7 +94,7 @@ fn args() -> Result<Args> {
                 };
             }
             _ => bail!(
-                "option inconnue « {a} » ; options : --scenes, --size, --quality, --samples, --bounces, --frames, --settle, --set, --png, --json, --references, --start"
+                "option inconnue « {a} » ; options : --scenes, --size, --quality, --samples, --bounces, --frames, --settle, --set, --png, --json, --references, --start, --bake"
             ),
         }
     }
