@@ -228,6 +228,12 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
         &lueur::pbr_block(),
         1,
     );
+    let trial = std::env::var("SE_LAMPES").unwrap_or_else(|_| "0".to_owned());
+    let composed = composed.replacen(
+        "const TRIAL: u32 = 0u;",
+        &format!("const TRIAL: u32 = {trial}u;"),
+        1,
+    );
     let composed = composed.replacen("//#relief", include_str!("../hollow.wgsl"), 1);
     let sky = [
         data_source(0, CLOUD_BINDINGS),

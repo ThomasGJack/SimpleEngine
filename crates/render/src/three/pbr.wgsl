@@ -197,6 +197,10 @@ fn myriade_light(i: u32) -> MyriadeLight {
     return l;
 }
 
+// ESSAI, jamais pour un lot : 1 aucune lampe, 2 sans Myriade, 3 sans lampes à carte, 4 celles-ci
+// sans ombre, 5 sans leurs rayons (cartes), 6 rayons seuls, 7 vernis et verre sans lampes,
+// 8 Myriade sans rayons, 9 parcours seul, sans matière, 10 matière simple, 11 panneaux simples.
+const TRIAL: u32 = 0u;
 const MYRIADE_MAX_RAYS: u32 = 4u;
 // Part de la lumière ombrée sous laquelle les lampes sans rayon à elles n'en reçoivent pas.
 const MYRIADE_FAINT: f32 = 0.02;
@@ -965,10 +969,19 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
     if dist2 >= range * range {
         return vec3<f32>(0.0);
     }
+    if TRIAL == 9u {
+        return color * 1e-6;
+    }
+    if TRIAL == 10u {
+        return m.diffuse * color * (max(dot(n, to_light), 0.0) * light_falloff(dist2, range) * 0.3);
+    }
     let pl = to_light / max(sqrt(dist2), 1e-4);
     var beam = 1.0;
     if shape > 0u {
         let lamp = lamp_shape(shape);
+        if TRIAL == 11u && lamp.kind >= LAMP_PANEL {
+            return m.diffuse * color * (max(dot(n, pl), 0.0) * light_falloff(dist2, range) * 0.3);
+        }
         if lamp.kind >= LAMP_PANEL {
             let area = lamp_area_light(lamp, pos_range.xyz, color, p, n, v, m);
             let shown = select(1.0, 1.0 - lamp_seen_share(m.roughness), lamp.seen);
@@ -1006,13 +1019,13 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
     var out: MyriadeShade;
     out.vis = 1.0;
     let cl = myriade_cluster(frag, p);
-    if cl < 0 {
+    if cl < 0 || TRIAL == 1u || TRIAL == 2u {
         return out;
     }
     let head = MYRIADE_LIGHT_WORDS + u32(cl) * 2u;
     let start = myriade_data[head];
     let count = myriade_data[head + 1u];
-    let rays = select(0u, min(myriade.shadow.x, MYRIADE_MAX_RAYS), (myriade.grid.w & 4u) != 0u);
+    let rays = select(0u, min(myriade.shadow.x, MYRIADE_MAX_RAYS), (myriade.grid.w & 4u) != 0u && TRIAL != 8u);
     let stochastic = (myriade.grid.w & 2u) != 0u;
     var seed = myriade_hash(u32(frag.x) + u32(frag.y) * 8192u + myriade_hash(myriade.shadow.z));
     var direct = vec3<f32>(0.0);
@@ -1232,12 +1245,18 @@ struct MappedLamp {
 
 // Part de la lumière d'une lampe qui arrive, lue dans sa carte d'ombre.
 fn mapped_lamp_visibility(index: i32, world_pos: vec3<f32>, n: vec3<f32>) -> f32 {
+    if TRIAL == 4u || TRIAL == 6u {
+        return 1.0;
+    }
     let light = lights.points[index];
     return point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n);
 }
 
 // La même par rayons, avec les objets animés qu'ils ne voient pas.
 fn traced_lamp_visibility(index: i32, world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if TRIAL == 4u || TRIAL == 5u {
+        return vec3<f32>(mapped_lamp_visibility(index, world_pos, n));
+    }
     let light = lights.points[index];
     let traced = rt_lamp_shadow(u32(light.shape.x + 0.5), light.pos_range.xyz, world_pos, n, u32(index));
     if traced.r < 0.0 || rt_misses_animated() {
@@ -1254,7 +1273,7 @@ fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: Brdf
     var total = vec3<f32>(0.0);
     var first = MappedLamp(-1, vec3<f32>(0.0), 0.0);
     var second = first;
-    let point_count = i32(lights.shadow.z);
+    let point_count = select(i32(lights.shadow.z), 0, TRIAL == 1u || TRIAL == 3u || (TRIAL == 7u && !clustered));
     for (var i = 0; i < point_count; i++) {
         let light = lights.points[i];
         let mapped = light.color_shadow.w >= 0.0;
