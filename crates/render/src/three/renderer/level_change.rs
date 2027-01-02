@@ -235,6 +235,8 @@ mod tests {
             p.cpu_ms - submit.map(|s| s.ms).sum::<f32>()
         };
         for _ in 0..12 {
+            // Une machine occupée met plus d'une seconde par image : le palier descendrait tout seul.
+            r.renderer_3d().unwrap().budget = BudgetController::at(0);
             draw(&mut r);
         }
         let shadows = r.renderer_3d().unwrap().sun_shadows.size;

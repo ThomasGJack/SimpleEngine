@@ -658,15 +658,16 @@ fn rotate2(v: vec2<f32>, a: f32) -> vec2<f32> {
 // décollerait l'ombre du pied des objets. Là où le plan s'éloigne du soleil, il passe sous la
 // surface voisine (le sol au bas d'un mur) : on garde alors la profondeur du centre.
 fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: vec2<f32>) -> f32 {
-    let edge = vec2<f32>(0.5 * lights.shadow.x);
-    let turn = lights.cascade_turn[layer & 3].xy;
+    // Une fois pour toutes les lectures : la boucle reste aussi courte à préparer pour le pilote.
+    let edge = vec2<f32>((0.5 + 1.42 * radius) * lights.shadow.x);
+    let at = clamp(uv, edge, 1.0 - edge) + lights.cascade_turn[layer & 3].xy;
     var lit = 0.0;
     for (var i = 0; i < 16; i++) {
         let o = rotate2(POISSON[i], angle) * radius;
         lit += textureSampleCompareLevel(
             shadow_map,
             shadow_sampler,
-            clamp(uv + o * lights.shadow.x, edge, 1.0 - edge) + turn,
+            at + o * lights.shadow.x,
             layer,
             depth + min(dot(o, plane), 0.0),
         );
@@ -679,13 +680,15 @@ fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: ve
 fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f32, plane: vec2<f32>) -> f32 {
     let size = f32(textureDimensions(shadow_map).x);
     let search = 4.0 + lights.shadow.y * 24.0;
-    let turn = sun_map_turn(layer, i32(size));
+    let edge = vec2<f32>(1.42 * search + 1.0);
+    let wrap = vec2<i32>(i32(size));
+    let at = clamp(uv * size, edge, size - edge) + vec2<f32>(sun_map_turn(layer, i32(size)));
     var blockers = 0.0;
     var sum = 0.0;
     for (var i = 0; i < 16; i++) {
         let o = rotate2(POISSON[i], angle) * search;
-        let p = sun_map_texel(vec2<i32>(floor(uv * size + o)), turn, i32(size));
-        let d = textureLoad(shadow_map, p, layer, 0);
+        let p = vec2<i32>(at + o);
+        let d = textureLoad(shadow_map, select(p, p - wrap, p >= wrap), layer, 0);
         if d < depth + min(dot(o, plane), 0.0) {
             blockers += 1.0;
             sum += d;
