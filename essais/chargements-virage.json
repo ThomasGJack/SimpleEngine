@@ -1,12 +1,11 @@
 {
- "titre": "Dernier Virage en jeu : images compressées et ordre des triangles, route présente",
+ "titre": "Dernier Virage en jeu, et ouverture sans blocage de l'éditeur",
  "versions": {
-  "apres": "ea44091a463c0a8d357939c99327c9b018422c34"
+  "apres": "b5bea256f1e40f6259ebdbebd948d44e18458339"
  },
  "cibles": [
   "client/banc_jeu",
-  "editor/banc_ouverture",
-  "se_render/banc_modeles"
+  "editor/banc_ouverture"
  ],
  "passages": 3,
  "chiffres": {
@@ -32,24 +31,6 @@
    ]
   },
   {
-   "nom": "jeu-virage-triangles",
-   "version": "apres",
-   "banc": "banc_jeu",
-   "args": [
-    "--project",
-    "demos/dernier-virage",
-    "--quality",
-    "high",
-    "--size",
-    "1920x1080",
-    "--frames",
-    "480",
-    "--beside",
-    "yes"
-   ],
-   "contre": "jeu-virage-avant"
-  },
-  {
    "nom": "jeu-virage-apres",
    "version": "apres",
    "banc": "banc_jeu",
@@ -66,6 +47,74 @@
     "{source}/cache-essai"
    ],
    "contre": "jeu-virage-avant"
+  },
+  {
+   "nom": "ouverture-lac-avant",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/lac-de-montagne",
+    "--bloquant"
+   ],
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-lac-apres",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/lac-de-montagne",
+    "--cache",
+    "{source}/cache-essai"
+   ],
+   "contre": "ouverture-lac-avant",
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-virage-avant",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/dernier-virage",
+    "--bloquant"
+   ],
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
+  },
+  {
+   "nom": "ouverture-virage-apres",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/dernier-virage",
+    "--cache",
+    "{source}/cache-essai"
+   ],
+   "contre": "ouverture-virage-avant",
+   "chiffres": {
+    "ouverture (ms)": "montrés en ([\\d.]+) ms",
+    "première image (ms)": "première ([\\d.]+) ms",
+    "image la plus longue (ms)": "la plus longue ([\\d.]+) ms",
+    "mémoire vive des modèles (Mo)": "modèles : (\\d+) Mo en mémoire vive",
+    "mémoire vidéo des modèles (Mo)": "vive, (\\d+) Mo sur la carte"
+   }
   }
  ],
  "images": [
@@ -103,6 +152,29 @@
     "{source}/cache-essai",
     "--png",
     "{images}"
+   ]
+  },
+  {
+   "nom": "film-lac-avant",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/lac-de-montagne",
+    "--bloquant",
+    "--film",
+    "{sortie}/film-avant"
+   ]
+  },
+  {
+   "nom": "film-lac-apres",
+   "version": "apres",
+   "banc": "banc_ouverture",
+   "args": [
+    "demos/lac-de-montagne",
+    "--cache",
+    "{source}/cache-essai",
+    "--film",
+    "{sortie}/film-apres"
    ]
   }
  ]
