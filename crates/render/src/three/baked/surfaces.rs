@@ -266,9 +266,12 @@ pub(super) fn spot(
             continue;
         }
         let found = Vec2::new(p[u], p[v]);
-        let deep = ((p[axis] - middle).abs() - voxel * 0.5 - SHARED).max(0.0);
-        let cost = found.distance_squared(wanted) + deep * deep;
-        let out = p[axis] * key.sign();
+        // Comparé avant la retouche vers le dedans : sinon, sur la diagonale d'une vitre posée devant
+        // un mur, le mur caché derrière l'emporterait, et sa nuit ferait une tache sur la vitre.
+        let near = Vec2::new(edge[u], edge[v]);
+        let deep = ((edge[axis] - middle).abs() - voxel * 0.5 - SHARED).max(0.0);
+        let cost = near.distance_squared(wanted) + deep * deep;
+        let out = edge[axis] * key.sign();
         let better = best.is_none_or(|(c, o, _)| cost < c - 1e-8 || (cost < c + 1e-8 && out > o));
         if better {
             let spot = Spot {
@@ -356,5 +359,38 @@ mod tests {
         };
         let s = spot(&solids, &tiles[&key], key, (Vec3::ZERO, 0.25), Vec2::ONE).unwrap();
         assert!((s.at - Vec3::new(1.5, 0.0, 1.5)).length() < 0.01, "{s:?}");
+    }
+
+    #[test]
+    fn a_pane_hides_the_wall_behind_it_up_to_its_diagonal_and_edges() {
+        let mut solids = Solids::new(DVec3::ZERO);
+        // Un sol, et une plaque posée un centimètre au-dessus.
+        for (size, y) in [(4.0, 0.0), (1.0, 0.01)] {
+            let p = |x: f32, z: f32| Vec3::new(x * size, y, z * size);
+            for at in [
+                [p(0.0, 0.0), p(1.0, 1.0), p(1.0, 0.0)],
+                [p(0.0, 0.0), p(0.0, 1.0), p(1.0, 1.0)],
+            ] {
+                solids.triangles.push(Triangle {
+                    at,
+                    normals: [Vec3::Y; 3],
+                });
+            }
+        }
+        let tiles = tiles_of(&solids, Vec3::ZERO, 0.25);
+        let key = TileKey {
+            axis: 1,
+            back: false,
+            layer: 0,
+            u: 0,
+            v: 0,
+        };
+        for j in 0..=8 {
+            for i in 0..=8 {
+                let uv = Vec2::new(i as f32, j as f32) / 8.0;
+                let s = spot(&solids, &tiles[&key], key, (Vec3::ZERO, 0.25), uv).unwrap();
+                assert!(s.at.y > 0.009, "texel {i}, {j} mesuré dessous : {s:?}");
+            }
+        }
     }
 }

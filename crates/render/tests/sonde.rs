@@ -8,8 +8,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
-    OffscreenRenderer, PostSettings, Quality, ReflectionProbe,
+    AntiAliasing, Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData,
+    ModelInstance, OffscreenRenderer, PostSettings, Quality, ReflectionProbe,
 };
 
 const SIZE: u32 = 256;
@@ -125,4 +125,66 @@ fn the_default_probe_stays_above_a_hilly_ground() {
     );
     assert!(wrong > 3.0, "l'essai ne montre plus le défaut : {wrong}");
     assert!(gap < 0.5, "la sonde posée d'office est mal placée : {gap}");
+}
+
+/// Les faces d'une sonde sont des images en miroir : prises sans précaution, elles éclairaient chaque
+/// surface par derrière, et un sol en plein soleil était noir dans le chrome.
+#[test]
+fn a_sunlit_floor_stays_sunlit_in_a_mirror() {
+    let Some(mut r) = renderer() else { return };
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.5, 0.5, 0.5, 1.0]))
+        .unwrap();
+    let ball = r.load_model(&ModelData::sphere(1.0, [1.0; 4])).unwrap();
+    let chrome = MaterialOverride {
+        metallic: 1.0,
+        roughness: 0.05,
+        base_color: [1.0; 4],
+        ..MaterialOverride::default()
+    };
+    let instances = [
+        ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::NEG_Y) * Mat4::from_scale(Vec3::new(80.0, 2.0, 80.0)),
+        ),
+        ModelInstance {
+            material: Some(chrome),
+            ..ModelInstance::new(
+                ball,
+                Mat4::from_translation(Vec3::new(3.0, 1.5, 0.0))
+                    * Mat4::from_scale(Vec3::splat(2.0)),
+            )
+        },
+    ];
+    let mut post = PostSettings::preset(Quality::Medium);
+    post.exposure.auto = false;
+    post.anti_aliasing = AntiAliasing::None;
+    post.lueur.enabled = false;
+    post.ssr.enabled = false;
+    post.ssao.enabled = false;
+    let at = Vec3::new(3.0, 1.5, 0.0);
+    let frame = Frame3d {
+        post,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        light: DirectionalLight {
+            direction: Vec3::new(0.2, -1.0, -0.1),
+            color: Vec3::ONE,
+            intensity: 1.0,
+            ambient: Vec3::splat(0.02),
+            shadows: false,
+        },
+        reflection_probe: Some(ReflectionProbe {
+            position: Vec3::new(0.0, 2.0, 0.0),
+        }),
+        ..Frame3d::new(Camera3d::look_at(at + Vec3::Z * 5.0, at), &instances)
+    };
+    let image = r.render_3d(&frame).unwrap();
+    let green = |x: u32, y: u32| f32::from(image.rgba()[((y * SIZE + x) * 4 + 1) as usize]);
+    // Sous le milieu de la boule, le sol reflété ; en bas de l'image, le sol lui-même.
+    let (mirrored, floor) = (green(SIZE / 2, SIZE / 2 + 20), green(8, SIZE - 8));
+    assert!(floor > 60.0, "sol mal éclairé : {floor}");
+    assert!(
+        mirrored > 0.8 * floor,
+        "sol au soleil : {floor}, dans le chrome : {mirrored}"
+    );
 }

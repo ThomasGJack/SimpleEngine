@@ -1436,7 +1436,9 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
         flash = FLASH_COLOR * scene.ambient.w * open_sky(world_pos, n);
     }
     let baked = baked_on();
+    // Lumière reçue ici, soleil et lampes à part, quand un calcul la connaît.
     var around = vec3<f32>(0.0);
+    var known = baked;
     if baked {
         // Décor fixe : la lumière a été suivie une fois, avec les chemins de l'image de référence.
         let li = baked_received(world_pos, n).rgb;
@@ -1452,7 +1454,9 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
             let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
             let sky_light = dot(lueur.sky.rgb, luma) * lueur.sky.w * PI;
             flash *= clamp(dot(li.rgb, luma) / max(sky_light, 1e-4), 0.0, 1.0);
-            ambient_diffuse = (li.rgb * lueur.settings.w / PI + flash) * m.diffuse_albedo;
+            around = li.rgb * lueur.settings.w / PI;
+            known = true;
+            ambient_diffuse = (around + flash) * m.diffuse_albedo;
             open = (lueur.sky.rgb * lueur.sky.w * (0.5 + 0.5 * n.y) + flash) * m.diffuse_albedo;
         }
     }
@@ -1460,7 +1464,9 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     if probes_on {
         // GI par sondes (phase 20) : lumière rebondie.
         let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
-        ambient_diffuse = (e / PI + flash) * m.diffuse_albedo;
+        around = e / PI;
+        known = true;
+        ambient_diffuse = (around + flash) * m.diffuse_albedo;
     }
     ambient_diffuse = under_water(world_pos, n.y, ambient_diffuse, open);
     // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
@@ -1492,6 +1498,14 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
             let sure = smoothstep(0.1, 0.4, level / max(dot(around, LUMA), 1e-5));
             env *= min(around / max(there, vec3<f32>(0.1 * level + 1e-6)), vec3<f32>(4.0));
             env = mix(near, env, sure * (1.0 - smoothstep(0.4, 0.8, roughness)));
+        } else if known {
+            // Lumière calculée en direct, moins sûre : elle ne fait qu'assombrir une sonde prise au
+            // soleil, dont une pièce sombre ne doit pas refléter le jardin. Un miroir garde l'image, et un
+            // écart du simple au double reste permis : dehors, les deux calculs ne sont pas d'accord au
+            // dixième près.
+            let there = textureSampleLevel(env_cube, env_sampler, n, lights.probe.w).rgb * lights.sky.w;
+            let less = min(2.0 * dot(around, LUMA) / max(dot(there, LUMA), 1e-6), 1.0);
+            env *= mix(1.0, less, smoothstep(0.2, 0.6, roughness));
         }
     }
     if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 && mirror_searched(roughness) {

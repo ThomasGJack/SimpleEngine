@@ -196,7 +196,7 @@ pub(super) fn capture_set(
                 }),
                 None,
             ];
-            make_pipeline(
+            make_sided_pipeline(
                 &device,
                 label,
                 &layout,
@@ -208,7 +208,13 @@ pub(super) fn capture_set(
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &targets,
                 }),
-                (wgpu::DepthBiasState::default(), true, None),
+                // Prises à l'envers, les faces d'un cube éclaireraient chaque surface par derrière : un
+                // sol au soleil serait noir dans les reflets.
+                (
+                    wgpu::DepthBiasState::default(),
+                    true,
+                    (wgpu::FrontFace::Cw, None),
+                ),
             )
         })
     };

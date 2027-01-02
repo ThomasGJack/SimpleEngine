@@ -132,6 +132,33 @@ pub(super) fn make_pipeline(
     fragment: Option<wgpu::FragmentState<'_>>,
     (bias, depth_write, cull_mode): (wgpu::DepthBiasState, bool, Option<wgpu::Face>),
 ) -> RenderPipeline {
+    let sides = (wgpu::FrontFace::Ccw, cull_mode);
+    make_sided_pipeline(
+        device,
+        label,
+        layout,
+        (shader, vs_entry),
+        (skinned, samples),
+        fragment,
+        (bias, depth_write, sides),
+    )
+}
+
+/// Comme [`make_pipeline`], en disant dans quel sens tournent les triangles vus de face. Les faces
+/// d'un cube sont des images en miroir : ils y tournent à l'envers.
+pub(super) fn make_sided_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    (shader, vs_entry): (&wgpu::ShaderModule, &str),
+    (skinned, samples): (bool, u32),
+    fragment: Option<wgpu::FragmentState<'_>>,
+    (bias, depth_write, (front_face, cull_mode)): (
+        wgpu::DepthBiasState,
+        bool,
+        (wgpu::FrontFace, Option<wgpu::Face>),
+    ),
+) -> RenderPipeline {
     let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
     let buffers = &vertex_buffers(skinned, detail);
     crate::three::pipelines::render(
@@ -147,7 +174,7 @@ pub(super) fn make_pipeline(
             },
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
+                front_face,
                 // Pas d'élimination par défaut : les plans à une face exportés de Blender restent
                 // visibles des deux côtés (le shader retourne la normale des faces arrière). Les
                 // coques de contour éliminent les faces avant.

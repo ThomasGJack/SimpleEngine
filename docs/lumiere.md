@@ -322,6 +322,7 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 | 11 | Lampe coupée à sa portée | Voulu, pour le coût | Une lampe en lumens reçoit une portée où elle ne donne plus que 1 lux | Portée courte choisie à la main |
 | 12 | Foule, massifs et Maille : matériau plus simple | Éclairages séparés | La foule suit le même éclairage que les objets | Massifs et Maille gardent un matériau simplifié |
 | 13 | Un métal reflétait sa propre couleur | Sonde de réflexion posée dans un objet | La sonde cherche seule une place libre | |
+| 14 | Un sol en plein soleil était noir dans le chrome | Les faces d'une sonde sont des images en miroir : chaque surface y était éclairée par derrière | Sens des triangles retourné dans les sondes ; une surface mate à l'ombre ne reflète plus une sonde au soleil | Une seule sonde d'office par scène |
 
 ### Reflets en mouvement
 
@@ -437,7 +438,17 @@ Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) 
 
 Le fichier pèse 184 Ko. Le calcul suit 24 rebonds par défaut : avec 5, le mur du fond d'une pièce claire perdait la moitié de sa lumière ; avec 8, un quart.
 
-La vitesse en jeu n'est pas encore mesurée sur une vraie carte graphique : essai `lumiere-precalculee` de la file du PC fixe.
+PC fixe (RTX 5070 Ti, 1920 × 1080, trois passages, commit `5a3e3467`, 2 janvier 2027). Temps de calcul de la carte graphique par image, et écart à la référence, sans puis avec :
+
+| Scène | Moyenne, temps | Moyenne, écart | Basse, temps | Basse, écart |
+|---|---|---|---|---|
+| Pièce avec fenêtre | 1,34 → 0,89 ms | 0,164 → 0,139 | 0,58 → 0,62 ms | 0,641 → 0,127 |
+| Pièce fermée | 1,21 → 0,65 ms | 0,178 → 0,107 | 0,39 → 0,43 ms | 0,793 → 0,077 |
+| Salle aux lampes | 1,83 → 1,11 ms | 0,183 → 0,107 | 0,81 → 0,85 ms | 0,451 → 0,090 |
+| Extérieur au soleil | 1,53 → 1,00 ms | 0,117 → 0,073 | 0,61 → 0,68 ms | 0,255 → 0,073 |
+| Pièce meublée, de jour | 1,51 → 0,74 ms | 0,328 → 0,176 | 0,43 → 0,49 ms | 0,864 → 0,153 |
+
+En qualité moyenne, 34 à 51 % de temps en moins. En basse, 0,04 à 0,07 ms de plus. Le calcul préalable prend 19 s au plus.
 
 ## Coût
 

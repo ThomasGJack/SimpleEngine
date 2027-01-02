@@ -7,7 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
-- **La lumière d'un décor fixe se calcule une fois, puis se lit en jeu.** Soleil, ciel, lampes et tous leurs rebonds sont suivis exactement, rangés dans un petit fichier, et lus en jeu aux qualités basse et moyenne : petits PC, téléphones, navigateur. Une pièce en qualité basse n'est plus éclairée par une lumière uniforme. Bouton **Affichage > Précalculer la lumière du décor**, ou outil MCP `light_bake`. Les objets mobiles reçoivent aussi cette lumière ; si le soleil ou une lampe change, la scène repasse d'elle-même en éclairage direct.
+- **La lumière d'un décor fixe se calcule une fois, puis se lit en jeu.** Soleil, ciel, lampes et tous leurs rebonds sont suivis exactement, rangés dans un petit fichier, et lus en jeu aux qualités basse et moyenne : petits PC, téléphones, navigateur. Une pièce en qualité basse n'est plus éclairée par une lumière uniforme. Bouton **Affichage > Précalculer la lumière du décor**, ou outil MCP `light_bake`. Les objets mobiles reçoivent aussi cette lumière ; si le soleil ou une lampe change, la scène repasse d'elle-même en éclairage direct. En qualité moyenne, la carte graphique passe 34 à 51 % de temps en moins par image (RTX 5070 Ti, 1080p).
 - **La vue répond à la souris tout de suite.** En solo, elle avait 50 ms de retard, un tick de la logique ; elle tourne maintenant à chaque image avec le dernier geste, sans rien régler. L'arme ou l'objet tenu devant la caméra suit. Une caméra tournée par un script en profite avec le composant `CameraLook`.
 - **Les gestes sont lus au dernier moment** : le jeu attend l'écran avant de lire la souris, plus après avoir calculé l'image, en solo comme en ligne.
 - **Images créées entre deux vraies, en option.** Sur un écran rapide, le mouvement devient plus fluide ; le jeu répond un peu moins vite, donc c'est coupé par défaut. Elles sont comptées à part, jamais dans les images par seconde. Outil MCP `set_frame_pacing`, champ `created_frames`.
@@ -297,6 +297,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Les reflets montrent le décor du bon côté.** Dans le chrome, les vitres et les métaux, un sol en plein soleil sortait noir ou bleu : chaque surface y était éclairée par derrière. L'herbe et les murs y ont maintenant leur vraie lumière, et une pièce sombre ne luit plus du jardin.
 - **Une corde lâchée en tas ne fige plus le jeu.** Une seule image pouvait demander plus de deux minutes de calcul ; le tas se pose maintenant, s'arrête, et ne coûte plus rien. Serrer un nœud demande deux fois moins de calcul.
 - **Un câble étiré bien au-delà de sa rupture casse tout de suite.** Déplacer à la main un objet pendu, ou poser une grue trop haut, pouvait lancer les objets à l'infini et bloquer l'éditeur. Une corde incassable ramène son objet sans le lancer.
 - **Une corde qui tombe de bout se love en boucles sur le sol** au lieu de s'empiler sur elle-même et d'exploser. Une caisse qui tombe sur sa propre corde ne la jette plus à cent mètres.

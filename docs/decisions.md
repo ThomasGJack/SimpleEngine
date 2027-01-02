@@ -4500,6 +4500,9 @@ Piste 14 de la chasse aux performances. En qualité basse, l'ombre recevait une 
 | Ce qui est rangé | Seulement la lumière indirecte | Le soleil et les lampes restent calculés en direct : ombres nettes, objets mobiles justes. |
 | Lampes à surface (panneau, tube) | Leur surface n'éclaire pas pendant la mesure ; elle compte dès le premier rebond | Le jeu calcule déjà leur lumière directe : elle était comptée deux fois, et une pièce à lampes sortait trop claire. |
 | Reflets en qualité moyenne | L'image de la sonde est ramenée à la clarté reçue à cet endroit | Une sonde qui voit dehors éclairait le sol d'une pièce en blanc bleuté. |
+| Point mesuré | La surface la plus proche est choisie avant la retouche vers l'intérieur de son triangle | Sur la diagonale d'une vitre ou le bord d'un tapis, la surface cachée derrière l'emportait : une tache sombre. |
+| Sondes de reflet et d'éclairage | Triangles pris dans l'autre sens que pour la caméra | Les faces d'un cube sont des images en miroir : depuis la phase 20, tout y était éclairé par derrière, et un sol au soleil sortait noir dans le chrome. |
+| Sonde au soleil, surface mate à l'ombre, sans précalcul | La sonde ne donne pas plus du double de la lumière reçue sur place | Une fois la sonde juste, une pièce sombre aurait reflété le jardin. Un miroir garde l'image entière. |
 | Quand la lumière change | Retour à l'éclairage direct, avec la raison dans `get_render_settings` | Une lumière fausse est pire qu'une lumière simple. Le cycle jour et nuit sort donc de cette technique. |
 | Qualités | Lue en basse et moyenne, pas en haute ni en ultra | Là, Lueur et les rayons suivent aussi les objets mobiles. |
 | Objet qui peut bouger | Laissé de côté d'office (script, corps libre, porte, véhicule…), et tout ce qui lui est attaché | Une ombre restée sur place après le départ d'un objet se verrait. Un objet avec un script immobile est donc éclairé, mais ne fait pas rebondir la lumière. |
