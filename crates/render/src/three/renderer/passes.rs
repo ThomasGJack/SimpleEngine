@@ -39,6 +39,30 @@ pub(super) fn scene_attachment<'a>(
 /// Rebonds calculés d'un coup par les sondes de GI d'une capture isolée.
 const GI_BOUNCES: u32 = 3;
 
+/// Feuillage, grillage : la pré-passe de profondeur le découpe comme la scène.
+fn holes(g: &DrawGroup, mesh: &GpuMesh) -> bool {
+    mesh.cut
+        && !mesh.see_through
+        && !g.layers_and_style
+        && mesh.skin.is_none()
+        && mesh.morph.is_none()
+}
+
+/// Maillage plein et immobile de forme.
+fn hides(g: &DrawGroup, mesh: &GpuMesh) -> bool {
+    mesh.opaque
+        && (mesh.opaque_texture || (mesh.detail.is_some() && !g.layers_and_style))
+        && mesh.skin.is_none()
+        && mesh.morph.is_none()
+}
+
+/// `depth_prepass` a dessiné la profondeur de ce maillage, que la scène dessine avec ses cartes
+/// (`detailed`) ou sans : elle n'a plus à l'écrire.
+fn laid(g: &DrawGroup, mesh: &GpuMesh, detailed: bool) -> bool {
+    !(g.transparent || g.shader.is_some() || mesh.living)
+        && ((detailed && holes(g, mesh)) || (g.opaque && hides(g, mesh)))
+}
+
 impl Renderer3d {
     /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
     /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
@@ -628,7 +652,7 @@ impl Renderer3d {
                 (groups, indirect),
                 (false, strands, skin),
                 rt_group,
-                msaa,
+                (msaa, depth_first),
             );
         }
         if strands {
@@ -701,7 +725,7 @@ impl Renderer3d {
                     groups,
                     (true, false, false),
                     rt_group.as_ref(),
-                    msaa,
+                    (msaa, false),
                 );
             }
             if smoke {
@@ -889,12 +913,6 @@ impl Renderer3d {
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         (msaa, strands): (u32, bool),
     ) -> bool {
-        let hides = |g: &DrawGroup, mesh: &GpuMesh| {
-            mesh.opaque
-                && (mesh.opaque_texture || (mesh.detail.is_some() && !g.layers_and_style))
-                && mesh.skin.is_none()
-                && mesh.morph.is_none()
-        };
         let (Some(targets), Some(pipelines)) = (
             self.post.targets.as_ref(),
             for_samples(&self.depth_pipelines, msaa),
@@ -937,11 +955,7 @@ impl Renderer3d {
                 if strands && strands_of(g, mesh) {
                     continue;
                 }
-                let holes = mesh.cut
-                    && !mesh.see_through
-                    && !g.layers_and_style
-                    && mesh.skin.is_none()
-                    && mesh.morph.is_none();
+                let holes = holes(g, mesh);
                 // Un feuillage qui s'efface se découpe aussi : la scène ne jette aucun pixel qu'elle
                 // n'ait pas déjà jeté ici (`fs_detail_noted`).
                 if !g.opaque && !holes {
@@ -994,14 +1008,14 @@ impl Renderer3d {
     /// `strands` : les mèches sont déjà rangées par `store_strands`. `skin` : la peau proche est
     /// laissée à `spread_skin`.
     /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
-    /// les pipelines à ombres ray tracées (phase 24).
+    /// les pipelines à ombres ray tracées (phase 24). `depth_first` : `depth_prepass` est passée.
     pub(super) fn draw_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         (transparent, strands, skin): (bool, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
-        msaa: u32,
+        (msaa, depth_first): (u32, bool),
     ) {
         let Some([outline, outline_skinned]) = for_samples(&self.outlines, msaa) else {
             return;
@@ -1104,7 +1118,13 @@ impl Renderer3d {
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.all());
                 pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
-                pass.set_pipeline(if g.veil {
+                let known = (set.laid())
+                    .filter(|laid| self.patient || laid.ready())
+                    .filter(|_| depth_first && !transparent)
+                    .filter(|_| laid(g, mesh, detail.is_some()));
+                pass.set_pipeline(if let Some(known) = known {
+                    known.get()
+                } else if g.veil {
                     set.veil(skinned)
                 } else {
                     set.get(transparent, skinned, morph.is_some())

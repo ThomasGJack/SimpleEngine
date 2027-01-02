@@ -7,6 +7,10 @@ use crate::three::pipelines::RenderPipeline;
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
 pub(super) struct PbrSet {
     opaque: Later<RenderPipeline>,
+    /// Comme `opaque`, pour un maillage dont la profondeur est déjà dessinée (`depth_prepass`). Il ne
+    /// l'écrit plus : un shader qui découpe ses pixels empêche sinon la carte graphique d'écarter,
+    /// avant de les éclairer, ceux que cachent d'autres feuilles.
+    laid: Option<Later<RenderPipeline>>,
     skinned: Later<RenderPipeline>,
     glass: Later<RenderPipeline>,
     glass_skinned: Later<RenderPipeline>,
@@ -22,6 +26,11 @@ impl PbrSet {
     /// Pipeline d'un maillage ; le verre ignore les blend shapes.
     pub(super) fn get(&self, transparent: bool, skinned: bool, morph: bool) -> &RenderPipeline {
         self.slot(transparent, skinned, morph).get()
+    }
+
+    /// Pipeline d'un maillage immobile de forme dont la profondeur est déjà dessinée.
+    pub(super) fn laid(&self) -> Option<&Later<RenderPipeline>> {
+        self.laid.as_ref()
     }
 
     /// Pipeline d'un voile.
@@ -282,6 +291,7 @@ pub(super) type PbrLayouts<'a> = (
 
 /// Début du nom des pipelines des voiles.
 const VEIL: &str = "se_render.veil";
+const LAID: &str = "se_render.pbr_laid";
 
 /// Ajoute à `sets` les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes)
 /// d'un shader pour une variante, vers les cibles HDR + normales. Sans effet s'ils y sont.
@@ -307,6 +317,7 @@ pub(super) fn add_pbr_set(
     } = variant;
     let make = |label: &'static str, vs: &'static str, skinned: bool, transparent: bool| {
         let veil = label.starts_with(VEIL);
+        let writes_depth = label != LAID;
         let vs = match vs {
             _ if !detail || veil => vs,
             "vs_main" => "vs_detail",
@@ -386,7 +397,7 @@ pub(super) fn add_pbr_set(
                     (&shader, vs),
                     (skinned, samples),
                     fragment,
-                    (wgpu::DepthBiasState::default(), true, None),
+                    (wgpu::DepthBiasState::default(), writes_depth, None),
                 )
             }
         })
@@ -415,6 +426,10 @@ pub(super) fn add_pbr_set(
         );
     let set = PbrSet {
         opaque: make("se_render.pbr", "vs_main", false, false),
+        // La mémoire des ombres teste déjà la profondeur avant son shader. Dans une page, chaque
+        // pipeline de plus se compile au chargement.
+        laid: (!(noted || living || cfg!(target_arch = "wasm32")))
+            .then(|| make(LAID, "vs_main", false, false)),
         skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
         glass,
         glass_skinned,

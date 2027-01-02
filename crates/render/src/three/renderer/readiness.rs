@@ -193,6 +193,18 @@ impl Renderer3d {
         }
     }
 
+    /// Ajoute à `jobs` les pipelines des maillages dont la profondeur est déjà dessinée, pour ceux de
+    /// `kinds` : en attendant, leurs pipelines ordinaires donnent la même image.
+    fn plan_laid(&self, source: Source, kinds: Kinds, jobs: &mut Vec<Job>) {
+        let sets = self.family_sets(source, (None, false));
+        // Ni os, ni blend shapes, ni verre.
+        for kind in (0..KINDS).filter(|kind| kinds >> kind & 1 == 1 && kind & 14 == 0) {
+            if let Some(laid) = sets[set_index(kind)].and_then(PbrSet::laid) {
+                laid.plan(jobs);
+            }
+        }
+    }
+
     fn family(i: &ModelInstance) -> (Family, bool) {
         let (transparent, layers, shader, ..) = draw_key(i);
         ((shader, layers), transparent)
@@ -310,6 +322,7 @@ impl Renderer3d {
             self.spare_sources.retain(|(known, _)| *known != source);
             self.spare_sources.push((source, loaded));
             self.plan_kinds(source, (None, false), loaded, &mut jobs);
+            self.plan_laid(source, loaded, &mut jobs);
             for shader in self.custom.keys() {
                 self.plan_kinds(source, (Some(*shader), false), PLAIN, &mut jobs);
             }
