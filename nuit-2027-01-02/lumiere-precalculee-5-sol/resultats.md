@@ -1,26 +1,26 @@
 # Reflet doux du parquet satiné, avec lumière précalculée (court)
 
-État : interrompu (essai en cours). Médiane des passages valides, passage 0 (shaders) exclu.
+État : terminé. Médiane des passages valides, passage 0 (shaders) exclu.
 
 | Mesure | Chiffre | Médiane | Min à max | Passages | Écart |
 |---|---|---|---|---|---|
-| medium-avec | piece_fenetre : image (ms) | 0.9 | 0.9 à 0.9 | 1 |  |
-| medium-avec | piece_fenetre : écart immobile | 0.141 | 0.141 à 0.141 | 1 |  |
-| medium-avec | piece_fenetre : écart en mouvement | 0.141 | 0.141 à 0.141 | 1 |  |
-| medium-avec | piece_fermee : image (ms) | 0.69 | 0.69 à 0.69 | 1 |  |
-| medium-avec | piece_fermee : écart immobile | 0.107 | 0.107 à 0.107 | 1 |  |
-| medium-avec | piece_fermee : écart en mouvement | 0.107 | 0.107 à 0.107 | 1 |  |
-| medium-avec | salle_lampes : image (ms) | 1.32 | 1.32 à 1.32 | 1 |  |
-| medium-avec | salle_lampes : écart immobile | 0.099 | 0.099 à 0.099 | 1 |  |
-| medium-avec | salle_lampes : écart en mouvement | 0.099 | 0.099 à 0.099 | 1 |  |
-| medium-avec | exterieur_soleil : image (ms) | 0.96 | 0.96 à 0.96 | 1 |  |
-| medium-avec | exterieur_soleil : écart immobile | 0.071 | 0.071 à 0.071 | 1 |  |
-| medium-avec | exterieur_soleil : écart en mouvement | 0.071 | 0.071 à 0.071 | 1 |  |
-| medium-avec | piece_reference_jour : image (ms) | 0.87 | 0.87 à 0.87 | 1 |  |
-| medium-avec | piece_reference_jour : écart immobile | 0.168 | 0.168 à 0.168 | 1 |  |
-| medium-avec | piece_reference_jour : écart en mouvement | 0.168 | 0.168 à 0.168 | 1 |  |
-| medium-avec | calcul (s) | 20.8 | 20.8 à 20.8 | 1 |  |
-| medium-avec | mémoire (Mo) | 0.49 | 0.49 à 0.49 | 1 |  |
+| medium-avec | piece_fenetre : image (ms) | 0.88 | 0.86 à 0.9 | 2 |  |
+| medium-avec | piece_fenetre : écart immobile | 0.141 | 0.141 à 0.141 | 2 |  |
+| medium-avec | piece_fenetre : écart en mouvement | 0.141 | 0.141 à 0.141 | 2 |  |
+| medium-avec | piece_fermee : image (ms) | 0.705 | 0.69 à 0.72 | 2 |  |
+| medium-avec | piece_fermee : écart immobile | 0.107 | 0.107 à 0.107 | 2 |  |
+| medium-avec | piece_fermee : écart en mouvement | 0.107 | 0.107 à 0.107 | 2 |  |
+| medium-avec | salle_lampes : image (ms) | 1.31 | 1.3 à 1.32 | 2 |  |
+| medium-avec | salle_lampes : écart immobile | 0.099 | 0.099 à 0.099 | 2 |  |
+| medium-avec | salle_lampes : écart en mouvement | 0.099 | 0.099 à 0.099 | 2 |  |
+| medium-avec | exterieur_soleil : image (ms) | 0.965 | 0.96 à 0.97 | 2 |  |
+| medium-avec | exterieur_soleil : écart immobile | 0.071 | 0.071 à 0.071 | 2 |  |
+| medium-avec | exterieur_soleil : écart en mouvement | 0.071 | 0.071 à 0.071 | 2 |  |
+| medium-avec | piece_reference_jour : image (ms) | 0.875 | 0.87 à 0.88 | 2 |  |
+| medium-avec | piece_reference_jour : écart immobile | 0.168 | 0.168 à 0.168 | 2 |  |
+| medium-avec | piece_reference_jour : écart en mouvement | 0.168 | 0.168 à 0.168 | 2 |  |
+| medium-avec | calcul (s) | 22.7 | 20.8 à 24.6 | 2 |  |
+| medium-avec | mémoire (Mo) | 0.49 | 0.49 à 0.49 | 2 |  |
 | medium-sans | piece_fenetre : image (ms) | 1.35 | 1.35 à 1.35 | 1 |  |
 | medium-sans | piece_fenetre : écart immobile | 0.125 | 0.125 à 0.125 | 1 |  |
 | medium-sans | piece_fenetre : écart en mouvement | 0.124 | 0.124 à 0.124 | 1 |  |
