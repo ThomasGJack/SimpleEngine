@@ -32,6 +32,7 @@ COMPILATEURS = {"cargo.exe", "rustc.exe", "link.exe", "rust-lld.exe", "lld-link.
 MEMOIRE_MIN = 5000  # MHz : 14001 en charge, 810 quand la carte se met au repos
 plus_haute = [0]  # mémoire la plus rapide vue par cette file
 REPRISES = 1
+PRIORITE = [0x20]  # normale ; plus basse sur un PC dont quelqu'un se sert
 LIMITE_ENVOI = 80_000_000
 
 
@@ -386,7 +387,7 @@ def lancer(m, d, dossier, nom):
         del env[secret]
     horloge = dossier / f"{nom}.carte.csv"
     journal = dossier / f"{nom}.txt"
-    options = {"creationflags": 0x20} if os.name == "nt" else {}  # priorité normale
+    options = {"creationflags": PRIORITE[0]} if os.name == "nt" else {}
     with open(horloge, "w") as h, open(journal, "w", encoding="utf-8") as j:
         sonde = None
         if shutil.which("nvidia-smi"):
@@ -632,12 +633,49 @@ def acquis(sorties, piste):
     return [p for p in json.loads(chiffres.read_text(encoding="utf-8"))["passages"] if not p["fausse"]]
 
 
-def file():
+def preparer():
     (RACINE / "programmes").mkdir(parents=True, exist_ok=True)
     source_git = RACINE / "depot"
     if not source_git.exists():
         git("init", "-q", source_git)
         git("remote", "add", "origin", f"https://github.com/{DEPOT}", ou=source_git)
+
+
+def controle(piste):
+    """Sur un autre PC que celui des mesures : le programme tient-il, l'image est-elle bonne ? Aucune vitesse à en tirer.
+
+    Un seul lancement par série d'images, en priorité basse, sans attendre que le PC soit libre."""
+    d = lire(piste)
+    if d.get("prudent"):
+        sys.exit(f"{piste} peut bloquer la carte graphique : pas sur un PC dont quelqu'un se sert")
+    if shutil.disk_usage(RACINE.anchor).free < 15e9:
+        sys.exit(f"moins de 15 Go libres sur {RACINE.anchor}")
+    preparer()
+    PRIORITE[0] = 0x4000
+    dossier = RACINE / "sorties" / "portable" / piste
+    shutil.rmtree(dossier, ignore_errors=True)
+    dossier.mkdir(parents=True)
+    suite = d.get("images") or (eclair(d) or d)["mesures"]
+    for v in {m["version"] for m in suite}:
+        if not programmes(cle(d, v)):
+            sys.exit(f"version « {v} » pas encore compilée par GitHub")
+    lignes, rate = [f"# Contrôle de {piste}", "", "Plantage et image seulement, pas de vitesse.", ""], False
+    for m in suite:
+        (dossier / "images" / m["nom"]).mkdir(parents=True, exist_ok=True)
+        raison, _, _, duree = lancer({**m, "carte": False}, d, dossier, m["nom"])
+        echec = bool(raison and raison.startswith("échec"))
+        rate |= echec
+        lignes.append(f"- {m['nom']} ({m['version']}) : {raison if echec else 'tient'}, {duree:.0f} s")
+        print(lignes[-1], flush=True)
+        if echec and PERDUE in raison:
+            break
+    (dossier / "resultats.md").write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    envoyer(piste, dossier, "portable")
+    sys.exit(rate)
+
+
+def file():
+    preparer()
     if os.name == "nt":
         if not LIEN.exists():
             subprocess.run(["cmd", "/c", "mklink", "/J", str(LIEN), str(RACINE)], check=True)
@@ -733,4 +771,4 @@ if __name__ == "__main__":
     if commande == "present":
         print("present=" + ("oui" if artefact(reste[0]) else "non"))
     else:
-        {"demandes": demandes, "verifier": verifier, "compiler": compiler, "file": file}[commande](*reste)
+        {"demandes": demandes, "verifier": verifier, "compiler": compiler, "file": file, "controle": controle}[commande](*reste)

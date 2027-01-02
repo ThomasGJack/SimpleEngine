@@ -49,6 +49,12 @@ d'images. Les essais éclair de toute la file passent avant les essais complets.
 Le **premier chiffre** de la demande décide : y mettre celui qui compte, en ms. Un essai déjà court n'a pas d'essai
 éclair. Corriger la demande ou les commits relance les deux.
 
+## Contrôle sur un autre PC
+
+`SE_BANCS=C:/se-bancs GH_TOKEN=… python outils/essais_pc.py controle <piste>` lance une fois chaque série d'images avec
+les programmes déjà compilés, en priorité basse : tient-il, l'image est-elle bonne ? Résultats dans `portable/<piste>/`.
+Aucun chiffre de vitesse n'en sort, et une demande `prudent` y est refusée.
+
 ## Ce que fait la file
 
 Versions alternées, ordre renversé un passage sur deux, mémoire de la carte notée deux fois par seconde. Un
