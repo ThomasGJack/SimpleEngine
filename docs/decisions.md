@@ -4513,7 +4513,8 @@ Limites connues : le relief d'une carte de normales ne module pas cette lumière
 | Ce qui est gardé | Seulement les champs touchés par la personne, à leur valeur finale, en un seul pas annulable | Ce que la physique ou un script a changé sur le même objet n'est pas un choix de la personne. |
 | Changements d'une IA | Dans la liste, non cochés | Une IA fait des essais pendant la partie ; la personne décide. |
 | Objet tenu à la souris | Vitesse nulle, remis en place à chaque tick | Sinon la gravité le tire pendant qu'on le déplace. |
-| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Gain non mesuré sur la carte du PC fixe. |
+| Vue de la scène quand le jeu est ailleurs | Environ 30 images par seconde | Le jeu garde l'essentiel de la machine. Course de Dernier Virage sur la RTX 5070 Ti : 73 images par seconde dans sa fenêtre (1920 × 1009, écran à 75 Hz) avec la scène à côté, carte à 90 % ; 60 dans la scène seule (1963 × 738, écran à 60 Hz), carte à 53 %. |
+| Bouton « Jouer » | Largeur fixe, « Un pas » après « Arrêter » | « Arrêter » glissait sous la souris au lancement, et un clic tombait sur « Pause ». |
 | Souris d'un jeu qui vise, dans sa fenêtre | Prise au premier clic, pas au lancement | La fenêtre s'ouvre sur l'autre écran pendant que la souris est dans l'éditeur. |
 | Synchronisation verticale | Sur la fenêtre du jeu seulement | Attendre deux écrans à chaque image diviserait la cadence. |
 | Mémoire de la vue du jeu | Libérée deux minutes après l'arrêt | Relancer aussitôt reste immédiat. |

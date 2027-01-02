@@ -279,6 +279,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **« Arrêter » et « Pause » ne bougent plus au lancement du jeu.** Le bouton « Jouer » garde la même largeur pendant la partie : on n'appuie plus sur « Pause » en visant « Arrêter ».
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
 - **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
 - **Un jeu 3D démarre de nouveau sous Windows.** Le moteur 3D et le jeu étaient recopiés sur la pile du programme, limitée à 1 Mo sous Windows : sur le lac de montagne, il s'arrêtait après l'écran de chargement. Ils restent maintenant sur le tas. La version 0.2.3 n'est pas touchée.
