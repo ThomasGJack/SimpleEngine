@@ -426,6 +426,19 @@ Les rapports sur une vraie carte graphique restent à mesurer.
 
 Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) est recalculée en entier et coûte comme avant. Refaire la mesure : `cargo test -p se_render --release --test voute -- --ignored measure_every_sky --nocapture` (`SE_SIZE=1080`, `SE_ONLY`, `SE_COUNT`, `SE_SHOT_DIR`).
 
+## Lumière précalculée d'un décor fixe
+
+Écart à la référence, pièce d'essai avec une fenêtre, conteneur (rendu logiciel), test `a_baked_room_is_closer_to_the_reference` (2 janvier 2027). 0 : identique.
+
+| Qualité | Sans | Avec | Luminance sans | Luminance avec |
+|---|---|---|---|---|
+| Basse | 0,832 | 0,137 | × 2,23 | × 0,98 |
+| Moyenne | 0,407 | 0,229 | × 1,45 | × 1,12 |
+
+Le fichier pèse 184 Ko. Le calcul suit 24 rebonds par défaut : avec 5, le mur du fond d'une pièce claire perdait la moitié de sa lumière ; avec 8, un quart.
+
+La vitesse en jeu n'est pas encore mesurée sur une vraie carte graphique : essai `lumiere-precalculee` de la file du PC fixe.
+
 ## Coût
 
 ### Phase 151 : ultra optimisé
