@@ -1,8 +1,8 @@
 {
  "titre": "Lueur : n'éclairer que les faces utiles, et fond de lac sans éclat",
  "versions": {
-  "avant": "9f30a1c669391d979680b85c1148a898e14ffe4b",
-  "apres": "c81a26cba603ad1cdaaac1aac7f92a3923c658d0"
+  "avant": "578341f2960588118f24de8ac294367089731777",
+  "apres": "d95352eb29368d9f2432f6a3ec1b43d4f6433a8b"
  },
  "cibles": [
   "client/banc_jeu"
