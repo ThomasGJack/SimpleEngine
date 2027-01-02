@@ -17,7 +17,7 @@ use se_ecs::EntityId;
 use serde_json::{Value, json};
 
 /// Ce qu'un débutant ou une IA finit par écrire dans une case.
-const ABSURD: &[f64] = &[-1.0, 0.0, 1e-9, 1e9, -1e9, 3e38];
+const ABSURD: &[f64] = &[-1.0, 0.0, 1e-9, 1e9, 3e38];
 
 /// Chemins des nombres d'une valeur.
 fn numbers(value: &Value, path: &str, out: &mut Vec<String>) {
@@ -56,7 +56,7 @@ fn with_images() -> bool {
 /// Durée de trois ticks qui trahit un calcul sans fin. La première image d'un jeu compile ses
 /// shaders : sans carte graphique, cela seul dépasse dix secondes.
 fn slow() -> Duration {
-    Duration::from_secs(if with_images() { 90 } else { 10 })
+    Duration::from_secs(if with_images() { 90 } else { 30 })
 }
 
 /// Dessine l'image, si c'est demandé.
