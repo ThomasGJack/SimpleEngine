@@ -30,11 +30,12 @@ use client::window_rest::WindowRest;
 use editor::asset_watch::AssetWatch;
 use editor::gfx::{Gfx, WindowGfx};
 use editor::panels::{EditorUi, Tab, WindowRequest};
+use editor::play_place::{GameWindow, PlayPlace};
 use editor::project::OpenProject;
 use editor::state::{EditorState, PlayMode};
 use editor::viewport::Viewport;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -246,6 +247,9 @@ struct App {
     error: Option<anyhow::Error>,
     /// Fichiers déplacés ou modifiés hors de l'éditeur (phase 133).
     assets: AssetWatch,
+    /// Boîte noire (phase 228).
+    recorder: se_debug::BlackBox,
+    feed: client::blackbox::Feed,
 }
 
 impl App {
@@ -283,6 +287,8 @@ impl App {
             }
         };
         viewport_set_clear(&mut viewport, [lin(bg.r()), lin(bg.g()), lin(bg.b()), 1.0]);
+        client::blackbox::watch_gpu(&self.recorder, &gfx.gpu);
+        self.recorder.start(None);
         self.viewport = Some(viewport);
         self.gfx = Some(gfx);
         self.last = Instant::now();
@@ -301,6 +307,7 @@ impl App {
         let Some(lost) = self.gfx.take() else {
             return Ok(());
         };
+        self.recorder.forget_gpu();
         let main = lost.main.keep();
         let detached: Vec<_> = self
             .detached
@@ -319,6 +326,7 @@ impl App {
             viewport.gpu_restored(&gfx.gpu);
         }
         self.state.shots.gpu_lost();
+        client::blackbox::watch_gpu(&self.recorder, &gfx.gpu);
         self.gfx = Some(gfx);
         let seconds = started.elapsed().as_secs_f32();
         let world = &mut self.state.engine.world;
@@ -337,9 +345,19 @@ impl App {
 
     /// Ouvre une fenêtre pour chaque panneau détaché qui n'en a pas, ferme les autres.
     fn sync_windows(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(d) = self.detached.iter().find(|d| d.tab == Tab::Game)
+            && !self.ui.os_windows.contains(&Tab::Game)
+        {
+            let place = window_place(&d.gfx.window, self.ui.prefs.game_window);
+            self.ui.keep_game_window(place, &mut self.state);
+        }
         self.detached
             .retain(|d| self.ui.os_windows.contains(&d.tab));
-        let Some(gfx) = &self.gfx else { return };
+        let Some(gfx) = &mut self.gfx else { return };
+        // Deux fenêtres qui attendent chacune leur écran se ralentiraient l'une l'autre : le jeu
+        // seul donne le rythme.
+        let game = self.ui.os_windows.contains(&Tab::Game);
+        gfx.main.set_vsync(&gfx.gpu, !game);
         let missing: Vec<Tab> = self
             .ui
             .os_windows
@@ -348,10 +366,21 @@ impl App {
             .filter(|t| !self.detached.iter().any(|d| d.tab == *t))
             .collect();
         for tab in missing {
-            match open_detached(event_loop, gfx, tab, self.detached.len()) {
+            let opened = if tab == Tab::Game {
+                let asked = self.ui.game_mouse.asked();
+                open_game(event_loop, gfx, self.ui.prefs.game_window, asked)
+            } else {
+                open_detached(event_loop, gfx, tab, self.detached.len())
+            };
+            match opened {
                 Ok(d) => self.detached.push(d),
                 Err(e) => {
-                    self.ui.attach(tab);
+                    if tab == Tab::Game {
+                        // La partie continue, dans l'éditeur.
+                        self.state.set_play_place(PlayPlace::Beside);
+                    } else {
+                        self.ui.attach(tab);
+                    }
                     self.state.say(
                         editor::state::Severity::Error,
                         format!("fenêtre du panneau « {} » impossible : {e:#}", tab.title()),
@@ -370,10 +399,15 @@ impl App {
             // Le viewport est une texture du GPU partagé : chaque fenêtre l'enregistre dans
             // son propre rendu egui, et la réenregistre quand elle est recréée.
             let mut swapped = None;
-            if d.tab == Tab::Viewport
-                && let Some(view) = viewport.egui_view()
+            let shown = match d.tab {
+                Tab::Viewport => Some(&mut *viewport),
+                Tab::Game => viewport.game.as_deref_mut(),
+                _ => None,
+            };
+            if let Some(shown) = shown
+                && let Some(view) = shown.egui_view()
             {
-                let generation = viewport.generation;
+                let generation = shown.generation;
                 let id = match d.viewport_texture {
                     Some((id, g)) if g == generation => id,
                     Some((id, _)) => {
@@ -392,7 +426,7 @@ impl App {
                     ),
                 };
                 d.viewport_texture = Some((id, generation));
-                swapped = Some(viewport.texture_id.replace(id));
+                swapped = Some(shown.texture_id.replace(id));
             }
             let input = d.gfx.take_input();
             let ui_state = &mut self.ui;
@@ -402,7 +436,10 @@ impl App {
                 ui_state.show_window(ui, state, viewport, tab);
             });
             if let Some(main_id) = swapped {
-                viewport.texture_id = main_id;
+                match (d.tab, &mut viewport.game) {
+                    (Tab::Game, Some(game)) => game.texture_id = main_id,
+                    _ => viewport.texture_id = main_id,
+                }
             }
             let shots = (d.tab == Tab::Viewport).then_some(&mut self.state.shots);
             d.gfx.paint(&gfx.gpu, output, shots);
@@ -438,7 +475,13 @@ impl App {
     }
 
     /// Clavier : va au jeu pendant la lecture quand la souris est sur le viewport.
-    fn key_event(&mut self, key: &winit::event::KeyEvent, wants_keyboard: bool) {
+    /// `window` : fenêtre qui reçoit la touche.
+    fn key_event(
+        &mut self,
+        key: &winit::event::KeyEvent,
+        wants_keyboard: bool,
+        window: Option<Tab>,
+    ) {
         let pressed = key.state == ElementState::Pressed;
         let playing = self.state.mode() == PlayMode::Playing;
         let captured = self.ui.game_mouse.captured();
@@ -467,7 +510,7 @@ impl App {
             }
             return;
         }
-        let to_game = playing && self.ui.game_focus && !typing;
+        let to_game = playing && self.ui.game_focus && !typing && self.hosts_game(window);
         if to_game || !pressed {
             self.state.game_io.handle_key_event(key);
             if let Some(ui) = &mut self.state.game.ui {
@@ -495,9 +538,15 @@ impl App {
         egui::Key::from_name(&name).is_some_and(|key| self.ui.shot_shortcut().is(modifiers, key))
     }
 
+    /// Le jeu s'affiche dans cette fenêtre (`None` : la principale).
+    fn hosts_game(&mut self, window: Option<Tab>) -> bool {
+        self.ui.game_window(&mut self.state) == window
+    }
+
     /// Phase 131 : souris et molette vont au jeu pendant la lecture, sur le viewport.
-    fn mouse_event(&mut self, event: &WindowEvent) {
-        let to_game = self.state.mode() == PlayMode::Playing && self.ui.game_focus;
+    fn mouse_event(&mut self, event: &WindowEvent, window: Option<Tab>) {
+        let to_game =
+            self.state.mode() == PlayMode::Playing && self.ui.game_focus && self.hosts_game(window);
         match event {
             WindowEvent::MouseInput { state, button, .. }
                 if to_game || *state == ElementState::Released =>
@@ -522,8 +571,8 @@ impl App {
     /// Pendant que le jeu tient la souris, l'interface de l'éditeur ne voit ni ses mouvements ni
     /// les touches : un tir n'appuie pas sur un bouton caché derrière. F5 arrête toujours, et ce
     /// qui se relâche passe toujours. `true` : événement traité ici.
-    fn for_game_only(&mut self, event: &WindowEvent) -> bool {
-        if !self.ui.game_mouse.captured() {
+    fn for_game_only(&mut self, event: &WindowEvent, window: Option<Tab>) -> bool {
+        if !self.hosts_game(window) || !self.ui.game_mouse.captured() {
             return false;
         }
         match event {
@@ -533,7 +582,7 @@ impl App {
                     && (key.repeat || key.physical_key != PhysicalKey::Code(KeyCode::F5)) =>
             {
                 let key = key.clone();
-                self.key_event(&key, false);
+                self.key_event(&key, false, window);
                 true
             }
             WindowEvent::MouseInput {
@@ -541,7 +590,7 @@ impl App {
                 ..
             }
             | WindowEvent::MouseWheel { .. } => {
-                self.mouse_event(event);
+                self.mouse_event(event, window);
                 true
             }
             WindowEvent::CursorMoved { .. }
@@ -563,8 +612,9 @@ impl App {
 
     /// Donne la souris au jeu qui vise avec elle, ou la rend à l'éditeur.
     fn update_mouse(&mut self) {
+        let home = self.ui.game_window(&mut self.state);
         let Some(gfx) = &mut self.gfx else { return };
-        let detached = self.detached.iter().position(|d| d.tab == Tab::Viewport);
+        let detached = self.detached.iter().position(|d| Some(d.tab) == home);
         let host = detached.map_or(&gfx.main, |i| &self.detached[i].gfx);
         let wanted = self.state.game_wants_mouse();
         let mouse = &mut self.ui.game_mouse;
@@ -585,7 +635,7 @@ impl App {
         }
         if target.is_some() {
             // Au milieu du jeu : un clic n'y touche ni la barre de titre ni une autre fenêtre.
-            let center = self.ui.viewport_rect.center();
+            let center = self.ui.game_rect.center();
             let at = center * host.egui.pixels_per_point();
             // Refusé par certains systèmes : sans conséquence, la souris est gardée juste après.
             let _ = host
@@ -606,9 +656,11 @@ impl App {
 
     /// Événement d'une fenêtre de panneau détaché.
     fn detached_event(&mut self, index: usize, event: &WindowEvent) {
-        if self.for_game_only(event) {
+        let window = Some(self.detached[index].tab);
+        if self.for_game_only(event, window) {
             return;
         }
+        let home = self.ui.game_window(&mut self.state);
         let Some(gfx) = &self.gfx else { return };
         let d = &mut self.detached[index];
         // Rien à redemander : la fenêtre principale dessine aussi celle-ci, à chaque image. Sous
@@ -617,20 +669,31 @@ impl App {
         let _ = d.gfx.egui_state.on_window_event(&d.gfx.window, event);
         let wants_keyboard = d.gfx.egui.egui_wants_keyboard_input();
         match event {
+            // Fermer la fenêtre du jeu arrête la partie, comme chez un joueur.
+            WindowEvent::CloseRequested if d.tab == Tab::Game => self.state.stop(),
             // Fermer la fenêtre ramène le panneau dans l'éditeur.
             WindowEvent::CloseRequested => {
                 let tab = d.tab;
                 self.ui.attach(tab);
             }
             WindowEvent::Resized(size) => d.gfx.resize(&gfx.gpu, size.width, size.height),
+            WindowEvent::KeyboardInput { event: key, .. }
+                if d.tab == Tab::Game
+                    && key.physical_key == PhysicalKey::Code(KeyCode::F11)
+                    && key.state == ElementState::Pressed =>
+            {
+                if !key.repeat {
+                    toggle_fullscreen(&d.gfx.window);
+                }
+            }
             WindowEvent::KeyboardInput { event: key, .. } => {
                 let key = key.clone();
-                self.key_event(&key, wants_keyboard);
+                self.key_event(&key, wants_keyboard, window);
             }
             WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
-                self.mouse_event(event);
+                self.mouse_event(event, window);
             }
-            WindowEvent::Focused(false) if d.tab == Tab::Viewport => {
+            WindowEvent::Focused(false) if Some(d.tab) == home => {
                 self.ui.game_mouse.window_left();
                 self.release_game();
             }
@@ -639,9 +702,35 @@ impl App {
         }
     }
 
-    /// Personne ne voit l'éditeur : fenêtre réduite ou cachée, et aucun panneau détaché.
+    /// Personne ne voit l'éditeur ni ses panneaux détachés : fenêtres réduites ou cachées.
     fn at_rest(&self) -> bool {
-        self.rest.resting() && self.detached.is_empty() && !self.state.tuning()
+        let hidden = |d: &Detached| d.gfx.window.is_minimized() == Some(true);
+        self.rest.resting() && self.detached.iter().all(hidden) && !self.state.tuning()
+    }
+
+    /// Relève l'image qui vient de finir.
+    fn feed_blackbox(&mut self, profiler: &se_debug::ProfilerHandle) {
+        let mode = self.state.mode();
+        let activity = if mode == PlayMode::Edit {
+            se_debug::blackbox::Activity::Editing
+        } else {
+            se_debug::blackbox::Activity::Playing
+        };
+        let windows = self.gfx.iter().map(|g| &g.main);
+        let windows = windows.chain(self.detached.iter().map(|d| &d.gfx));
+        let seen = client::blackbox::Seen {
+            scene: self.state.scene_path.as_deref(),
+            paused: mode == PlayMode::Paused,
+            waited_ms: windows.map(|w| w.surface_wait_ms).sum(),
+            three: (self.viewport.as_ref()).and_then(editor::viewport::Viewport::renderer_3d),
+            audio: self.state.game_io.audio(),
+            size: (self.viewport.as_ref())
+                .and_then(editor::viewport::Viewport::texture)
+                .map(|t| (t.width(), t.height())),
+            ..client::blackbox::Seen::new(activity)
+        };
+        self.feed
+            .frame(&mut self.state.engine.world, profiler, &seen);
     }
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
@@ -667,6 +756,9 @@ impl App {
                 |p| format!("{} — {}", p.settings.name, se_core::ENGINE_NAME),
             );
             gfx.main.window.set_title(&title);
+            let folder = se_debug::blackbox::folder_of(&self.state.assets_root);
+            self.recorder.set_folder(folder);
+            (self.state.engine.world).insert_resource(self.recorder.clone());
         }
         if self
             .state
@@ -681,6 +773,9 @@ impl App {
         // temps, ou tout de suite pour une capture.
         let hidden =
             resting && !self.state.shots.busy() && now.duration_since(self.drawn) < HIDDEN_IMAGE;
+        if resting {
+            self.recorder.hidden();
+        }
         if hidden {
             profiler.end_frame();
             self.exit_if_over(event_loop);
@@ -732,6 +827,9 @@ impl App {
             self.handle_window_requests();
         }
         profiler.end_frame();
+        if !resting {
+            self.feed_blackbox(&profiler);
+        }
         if !self.shown {
             self.shown = true;
             se_starter::signal_ready();
@@ -748,6 +846,111 @@ impl App {
             event_loop.exit();
         }
     }
+}
+
+/// Taille de la fenêtre du jeu sans deuxième écran, en points.
+const GAME_SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
+
+/// Ouvre la fenêtre du jeu : là où elle était la dernière fois, sinon agrandie sur un autre écran
+/// que l'éditeur, sinon devant lui. `asked` : la personne l'a lancé, la fenêtre prend le clavier.
+fn open_game(
+    event_loop: &ActiveEventLoop,
+    gfx: &Gfx,
+    last: Option<GameWindow>,
+    asked: bool,
+) -> Result<Detached> {
+    let main = &gfx.main.window;
+    let screens: Vec<_> = event_loop.available_monitors().collect();
+    // Un écran débranché depuis : sa place ne vaut plus.
+    let last = last.filter(|w| {
+        let (x, y) = (w.at[0] + w.size[0].cast_signed() / 2, w.at[1] + 40);
+        screens.iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            (p.x..p.x + s.width.cast_signed()).contains(&x)
+                && (p.y..p.y + s.height.cast_signed()).contains(&y)
+        })
+    });
+    let current = main.current_monitor();
+    let other = screens.iter().find(|m| Some(*m) != current.as_ref());
+    let mut attributes = se_render::with_app_icon(Window::default_attributes())
+        .with_title("Jeu")
+        .with_inner_size(GAME_SIZE)
+        .with_active(asked)
+        .with_visible(false);
+    let (mut maximized, mut fullscreen) = (false, false);
+    if let Some(last) = last {
+        attributes = attributes
+            .with_position(PhysicalPosition::new(last.at[0], last.at[1]))
+            .with_inner_size(PhysicalSize::new(last.size[0], last.size[1]));
+        (maximized, fullscreen) = (last.maximized, last.fullscreen);
+    } else if let Some(monitor) = other {
+        let p = monitor.position();
+        attributes = attributes.with_position(PhysicalPosition::new(p.x + 40, p.y + 40));
+        maximized = true;
+    } else if let Ok(p) = main.outer_position() {
+        attributes = attributes.with_position(PhysicalPosition::new(p.x + 80, p.y + 80));
+    }
+    let window = Arc::new(
+        event_loop
+            .create_window(attributes)
+            .context("création de la fenêtre impossible")?,
+    );
+    let mut gfx = gfx.open_window(window)?;
+    gfx.attach_reader(event_loop);
+    // Une fois montrée, pour que le système garde sa taille d'avant.
+    if maximized {
+        gfx.window.set_maximized(true);
+    }
+    if fullscreen {
+        toggle_fullscreen(&gfx.window);
+    }
+    Ok(Detached {
+        tab: Tab::Game,
+        gfx,
+        viewport_texture: None,
+    })
+}
+
+/// Passe la fenêtre du jeu en plein écran, ou l'en sort (F11).
+fn toggle_fullscreen(window: &Window) {
+    let full = match window.fullscreen() {
+        Some(_) => None,
+        None => Some(winit::window::Fullscreen::Borderless(None)),
+    };
+    window.set_fullscreen(full);
+}
+
+/// Place de la fenêtre du jeu, à retrouver la prochaine fois. Agrandie ou en plein écran, elle
+/// garde la taille `before` qu'elle avait avant.
+fn window_place(window: &Window, before: Option<GameWindow>) -> Option<GameWindow> {
+    let (maximized, fullscreen) = (window.is_maximized(), window.fullscreen().is_some());
+    let at = window.outer_position().ok()?;
+    let size = window.inner_size();
+    if size.width == 0 || size.height == 0 || window.is_minimized() == Some(true) {
+        return before;
+    }
+    let size = if maximized || fullscreen {
+        before.map_or_else(
+            || {
+                let size = GAME_SIZE.to_physical::<u32>(window.scale_factor());
+                [size.width, size.height]
+            },
+            |b| b.size,
+        )
+    } else {
+        [size.width, size.height]
+    };
+    Some(GameWindow {
+        // Agrandie, son coin déborde un peu de l'écran.
+        at: if maximized || fullscreen {
+            [at.x + 40, at.y + 40]
+        } else {
+            [at.x, at.y]
+        },
+        size,
+        maximized,
+        fullscreen,
+    })
 }
 
 /// Ouvre la fenêtre d'un panneau détaché : sur un autre écran que la fenêtre principale
@@ -843,7 +1046,7 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let known = self.gfx.as_ref().is_some_and(|g| g.main.window.id() == id);
-        if known && self.for_game_only(&event) {
+        if known && self.for_game_only(&event, None) {
             return;
         }
         if known {
@@ -873,12 +1076,14 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Resized(size) => gfx.main.resize(&gfx.gpu, size.width, size.height),
             WindowEvent::RedrawRequested if !self.at_rest() => self.frame(event_loop),
-            WindowEvent::KeyboardInput { event: key, .. } => self.key_event(key, wants_keyboard),
+            WindowEvent::KeyboardInput { event: key, .. } => {
+                self.key_event(key, wants_keyboard, None);
+            }
             WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
-                self.mouse_event(&event);
+                self.mouse_event(&event, None);
             }
             WindowEvent::Focused(false) => {
-                if !self.ui.os_windows.contains(&Tab::Viewport) {
+                if self.hosts_game(None) {
                     self.ui.game_mouse.window_left();
                 }
                 self.release_game();
@@ -900,6 +1105,7 @@ impl ApplicationHandler for App {
         if let winit::event::DeviceEvent::MouseMotion { delta: (x, y) } = event
             && self.state.mode() == PlayMode::Playing
             && self.ui.game_focus
+            && self.ui.game_hovered
         {
             self.state.game_io.move_mouse(x as f32, y as f32);
         }
@@ -920,7 +1126,11 @@ impl ApplicationHandler for App {
         if self.rest.woke() {
             event_loop.set_control_flow(ControlFlow::Poll);
         }
-        if let Some(gfx) = &self.gfx {
+        let Some(gfx) = &self.gfx else { return };
+        // Éditeur réduit : le système ne lui demande plus d'image, le jeu d'à côté en a besoin.
+        if !self.detached.is_empty() && gfx.main.window.is_minimized() == Some(true) {
+            self.frame(event_loop);
+        } else {
             gfx.main.window.request_redraw();
         }
     }
@@ -1045,6 +1255,8 @@ fn run(options: Options) -> Result<()> {
         shown: false,
         error: None,
         assets: AssetWatch::default(),
+        recorder: se_debug::BlackBox::default(),
+        feed: client::blackbox::Feed::default(),
     };
     event_loop.run_app(&mut app)?;
     app.state.stop_mcp();

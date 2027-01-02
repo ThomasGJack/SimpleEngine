@@ -80,6 +80,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 | `.sesave` | La partie enregistrée d'un joueur | JSON |
 | `.sesession` | Une partie rejouable à l'identique, pour retrouver un bug | JSON |
 | `.sejourney` | Un parcours de clics rejoué dans l'éditeur, pour les tests | JSON |
+| `.seblackbox` | La boîte noire d'une partie : FPS, processeur, RAM, carte graphique, deux fois par seconde | JSON, une ligne par mesure |
 | `.seperf`, `.secrash` | Une mesure de référence ; un rapport de plantage | JSON |
 
 ## Une scène, vue de l'intérieur

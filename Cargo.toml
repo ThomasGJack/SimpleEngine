@@ -352,6 +352,8 @@ rayon = "1"
 # Phase 101 : allocateur compteur (bancs et tests « zéro allocation par tick »), sans `unsafe`
 # de notre côté. Dépendance de développement seulement.
 stats_alloc = "0.1"
+# Mesures de la machine pour la boîte noire (phase 228) : processeur, mémoire, carte graphique.
+sysinfo = { version = "0.40", default-features = false, features = ["system", "gpu"] }
 psd = "0.3"
 # Phase 86 (Greffe) : versions des mods (déjà dans l'arbre), signature ed25519 des auteurs,
 # aléa du système pour leurs clés (déjà dans l'arbre).

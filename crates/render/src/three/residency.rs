@@ -216,6 +216,12 @@ impl ResidencyPlanner {
         self.slots.get(model as usize).and_then(|s| s.resident)
     }
 
+    /// Octets du modèle `model` en mémoire vidéo.
+    #[must_use]
+    pub fn bytes(&self, model: u32) -> u64 {
+        (self.slots.get(model as usize)).map_or(0, |s| s.bytes_at(s.resident))
+    }
+
     /// Octets en mémoire vidéo.
     #[must_use]
     pub fn resident_bytes(&self) -> u64 {

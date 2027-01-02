@@ -149,7 +149,7 @@ fn main() -> Result<()> {
     );
     if load == "chargement" {
         println!(
-            "travail des chargements : {:.1} s de processeur",
+            "chargements avancés pendant la mesure : {:.1} s de processeur",
             loaded.load(Ordering::Relaxed) as f64 / ms as f64 / 1000.0
         );
     }

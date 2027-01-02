@@ -10,7 +10,11 @@
 //! le jeu avec un retard égal à la durée des ticks quand ils sont longs : l'état suivant est
 //! prêt au moment où l'écran en a besoin. Sans fil (navigateur), tout se fait à la suite.
 
+use std::any::Any;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Attente la plus longue du fil de rendu avant de regarder si le tick est fini.
@@ -22,35 +26,74 @@ const LIGHT: Duration = Duration::from_millis(4);
 const EASE: Duration = Duration::from_micros(500);
 const EASE_PART: u32 = 20;
 
+/// Ce que le fil de rendu a fait pendant la logique.
+pub struct Beside<R, S> {
+    /// Résultat de la logique.
+    pub result: R,
+    /// Instant de chaque image montrée.
+    pub shown: Vec<Instant>,
+    /// Ce qui avait été prêté au fil de rendu. Toujours rendu en pratique.
+    pub state: Option<S>,
+}
+
 /// Exécute `logic` sur ce fil et, tant qu'elle n'a pas fini, `draw` sur un autre à partir de
-/// `due`, puis tous les `gap`. `draw` renvoie `true` si l'image a été montrée. Renvoie le
-/// résultat de `logic` et l'instant de chaque image montrée.
-pub fn run_beside<R>(
+/// `due`, puis tous les `gap`. `draw` renvoie `true` si l'image a été montrée. `state` (le moteur
+/// de rendu) est prêté à l'autre fil et rendu à la fin.
+///
+/// Phase 184 : la fin de la logique n'attend que l'image en train de se dessiner. Ni la sieste de
+/// l'autre fil ni son arrêt ne comptent : il reste en vie et resservira au tick suivant.
+pub fn run_beside<R, S: Send + 'static>(
     due: Instant,
     gap: Duration,
+    state: S,
     logic: impl FnOnce() -> R,
-    draw: impl FnMut(Instant) -> bool + Send,
-) -> (R, Vec<Instant>) {
+    draw: impl FnMut(&mut S, Instant) -> bool + Send + 'static,
+) -> Beside<R, S> {
     if cfg!(target_arch = "wasm32") {
-        return (logic(), Vec::new());
-    }
-    let done = AtomicBool::new(false);
-    std::thread::scope(|scope| {
-        let worker = std::thread::Builder::new()
-            .name("rendu".to_owned())
-            .spawn_scoped(scope, || draw_until(&done, due, gap, draw));
-        // Dans tous les cas, même une panique de la logique : le fil de rendu s'arrête.
-        let stop = StopOnDrop(&done);
-        let result = logic();
-        drop(stop);
-        let shown = match worker.map(std::thread::ScopedJoinHandle::join) {
-            Ok(Ok(shown)) => shown,
-            Ok(Err(panic)) => std::panic::resume_unwind(panic),
-            // Pas de fil disponible : la logique s'est exécutée seule.
-            Err(_) => Vec::new(),
+        return Beside {
+            result: logic(),
+            shown: Vec::new(),
+            state: Some(state),
         };
-        (result, shown)
-    })
+    }
+    let shared = Arc::new(Shared {
+        done: AtomicBool::new(false),
+        loan: Mutex::new(Loan {
+            state: Some(state),
+            shown: Vec::new(),
+            panic: None,
+        }),
+    });
+    let theirs = Arc::clone(&shared);
+    // Sans fil disponible, la logique s'exécute seule.
+    lend(Box::new(move || draw_until(&theirs, due, gap, draw)));
+    // Dans tous les cas, même une panique de la logique : le fil de rendu s'arrête.
+    let stop = StopOnDrop(&shared.done);
+    let result = logic();
+    drop(stop);
+    let mut loan = shared.loan.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(panic) = loan.panic.take() {
+        drop(loan);
+        std::panic::resume_unwind(panic);
+    }
+    Beside {
+        result,
+        shown: std::mem::take(&mut loan.shown),
+        state: loan.state.take(),
+    }
+}
+
+/// Partagé entre la logique et le fil de rendu le temps d'un tick.
+struct Shared<S> {
+    done: AtomicBool,
+    /// Pris par le fil de rendu le temps d'une image, puis par la logique une fois finie.
+    loan: Mutex<Loan<S>>,
+}
+
+struct Loan<S> {
+    state: Option<S>,
+    shown: Vec<Instant>,
+    panic: Option<Box<dyn Any + Send>>,
 }
 
 struct StopOnDrop<'a>(&'a AtomicBool);
@@ -61,26 +104,65 @@ impl Drop for StopOnDrop<'_> {
     }
 }
 
-fn draw_until(
-    done: &AtomicBool,
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Fils de rendu en attente de travail. Un seul sert d'ordinaire ; plusieurs parties dans le même
+/// programme (tests) ont chacune le leur.
+static IDLE: Mutex<Vec<Sender<Job>>> = Mutex::new(Vec::new());
+
+/// Confie `job` à un fil de rendu libre, ou à un nouveau. Sans effet si aucun fil ne se crée.
+fn lend(job: Job) {
+    let free = IDLE.lock().unwrap_or_else(PoisonError::into_inner).pop();
+    let job = match free {
+        Some(free) => match free.send(job) {
+            Ok(()) => return,
+            Err(back) => back.0,
+        },
+        None => job,
+    };
+    let (sender, jobs) = std::sync::mpsc::channel::<Job>();
+    let worker = std::thread::Builder::new().name("rendu".to_owned());
+    let _ = worker.spawn(move || {
+        job();
+        loop {
+            let mut idle = IDLE.lock().unwrap_or_else(PoisonError::into_inner);
+            idle.push(sender.clone());
+            drop(idle);
+            let Ok(job) = jobs.recv() else { return };
+            job();
+        }
+    });
+}
+
+fn draw_until<S>(
+    shared: &Shared<S>,
     mut due: Instant,
     gap: Duration,
-    mut draw: impl FnMut(Instant) -> bool,
-) -> Vec<Instant> {
+    mut draw: impl FnMut(&mut S, Instant) -> bool,
+) {
     se_threads::game();
-    let mut shown = Vec::new();
-    while !done.load(Ordering::Acquire) {
+    while !shared.done.load(Ordering::Acquire) {
         let now = Instant::now();
         if now < due {
             std::thread::sleep((due - now).min(NAP));
             continue;
         }
-        if draw(now) {
-            shown.push(Instant::now());
+        let mut loan = shared.loan.lock().unwrap_or_else(PoisonError::into_inner);
+        // La logique a fini entre-temps et a repris le moteur de rendu.
+        let Some(state) = loan.state.as_mut() else {
+            return;
+        };
+        // Le fil survit à une panique du dessin : elle repart sur celui de la logique.
+        match std::panic::catch_unwind(AssertUnwindSafe(|| draw(state, now))) {
+            Ok(true) => loan.shown.push(Instant::now()),
+            Ok(false) => {}
+            Err(panic) => {
+                loan.panic = Some(panic);
+                return;
+            }
         }
         due = now + gap;
     }
-    shown
 }
 
 /// Horloge de l'affichage : quelle position entre deux ticks montrer à un instant donné.
@@ -129,16 +211,22 @@ mod tests {
     fn a_long_tick_does_not_stop_the_images() {
         let start = Instant::now();
         let gap = Duration::from_millis(10);
-        let (value, shown) = run_beside(
+        let beside = run_beside(
             start + gap,
             gap,
+            0_usize,
             || {
                 std::thread::sleep(Duration::from_millis(100));
                 42
             },
-            |_| true,
+            |drawn, _| {
+                *drawn += 1;
+                true
+            },
         );
-        assert_eq!(value, 42);
+        let shown = beside.shown;
+        assert_eq!(beside.result, 42);
+        assert_eq!(beside.state, Some(shown.len()));
         assert!((5..=10).contains(&shown.len()), "{} images", shown.len());
     }
 
@@ -147,13 +235,40 @@ mod tests {
         let due = Instant::now() + Duration::from_millis(500);
         let gap = Duration::from_millis(10);
         let start = Instant::now();
-        let ((), shown) = run_beside(due, gap, || {}, |_| true);
-        assert!(shown.is_empty());
+        let beside = run_beside(due, gap, (), || {}, |(), _| true);
+        assert!(beside.shown.is_empty());
         assert!(start.elapsed() < Duration::from_millis(300));
         let caught = std::panic::catch_unwind(|| {
-            run_beside(due, gap, || panic!("tick"), |_| true);
+            run_beside(due, gap, (), || panic!("tick"), |(), _| true);
         });
         assert!(caught.is_err());
+    }
+
+    /// Une panique du dessin repart sur le fil de la logique, et le tick suivant dessine encore.
+    #[test]
+    fn a_panic_while_drawing_comes_back_and_drawing_goes_on() {
+        let gap = Duration::from_millis(2);
+        let tick = || std::thread::sleep(Duration::from_millis(30));
+        let caught = std::panic::catch_unwind(|| {
+            run_beside(Instant::now(), gap, (), tick, |(), _| panic!("dessin"));
+        });
+        assert!(caught.is_err());
+        let beside = run_beside(Instant::now(), gap, 7, tick, |_, _| true);
+        assert!(!beside.shown.is_empty());
+        assert_eq!(beside.state, Some(7));
+    }
+
+    /// La fin du tick n'attend pas le fil de rendu quand il ne dessine pas : mille ticks vides
+    /// coûteraient mille siestes.
+    #[test]
+    fn a_tick_does_not_wait_for_a_sleeping_thread() {
+        let start = Instant::now();
+        for _ in 0..1000 {
+            let due = Instant::now() + Duration::from_secs(5);
+            run_beside(due, NAP, (), || {}, |(), _| true);
+        }
+        let spent = start.elapsed();
+        assert!(spent < NAP * 1000 / 2, "{spent:?}");
     }
 
     /// Ticks de 40 ms toutes les 50 ms, image toutes les 16,7 ms : le mouvement avance à la

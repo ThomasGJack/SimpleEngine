@@ -2,7 +2,43 @@
 
 use super::*;
 
+/// Mémoire d'un modèle chargé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelMemory {
+    /// Fichier, ou nom de la forme.
+    pub origin: String,
+    /// Octets en mémoire vive : maillages et images gardés pour les renvoyer à la carte.
+    pub ram: u64,
+    /// Octets en mémoire vidéo.
+    pub video: u64,
+}
+
 impl Renderer3d {
+    /// Mémoire de chaque modèle chargé. Une image commune compte pour le premier qui la porte.
+    #[must_use]
+    pub fn model_memory(&self) -> Vec<ModelMemory> {
+        let mut counted = std::collections::HashSet::new();
+        (self.models.iter().zip(&self.sources).enumerate())
+            .map(|(i, (model, source))| {
+                let mut ram = 0;
+                if let Some(source) = source {
+                    ram += mesh_bytes(&source.data);
+                    let smaller = source.pyramids.iter().flat_map(|p| p.iter());
+                    for image in source.data.images.iter().chain(smaller) {
+                        if counted.insert(image.key()) {
+                            ram += image.ram_bytes();
+                        }
+                    }
+                }
+                ModelMemory {
+                    origin: model.origin.clone(),
+                    ram,
+                    video: self.residency.bytes(i as u32),
+                }
+            })
+            .collect()
+    }
+
     /// Phase 94 : suit un modèle juste chargé (résident au niveau 0) et garde sa copie CPU
     /// si le streaming est actif.
     pub(super) fn track_model(
