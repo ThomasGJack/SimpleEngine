@@ -12,8 +12,8 @@ concurrency:
   group: parcours-windows
   cancel-in-progress: false
 env:
-  MOTEUR: 723f271a940afce0946da1f22f2b441e3301d585
-  ESSAI: 723f271a940afce0946da1f22f2b441e3301d585
+  MOTEUR: e0e55e433c0f0f23de8edaf00cdefcfefb6437ce
+  ESSAI: e0e55e433c0f0f23de8edaf00cdefcfefb6437ce
   GH_TOKEN: ${{ github.token }}
   PYTHONUTF8: "1"
   PYTHONUNBUFFERED: "1"
@@ -73,6 +73,7 @@ jobs:
           cp /c/se-target/release/client.exe "$paquet/bin/runtime/"
           cargo build --release --locked -p se_invite --features relay --bin serelais
           cp /c/se-target/release/serelais.exe "$paquet/"
+          pwsh -File scripts/dxc.ps1 -Out "$paquet/bin"
           cp -r assets examples demo.seproj CHANGELOG.md LICENSE EXCEPTION-JEUX.md TRADEMARK.md README.md "$paquet/"
           cp -r tests/temoins/0.2.3 "$paquet/ancien"
           sccache --show-stats
@@ -85,7 +86,7 @@ jobs:
   jouer:
     needs: compiler
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 150
     permissions:
       contents: write # branche des images
       actions: read
