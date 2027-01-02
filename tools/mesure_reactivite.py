@@ -53,6 +53,11 @@ class WindowsScreen:
                         ("flags", t.DWORD), ("time", t.DWORD), ("extra", ctypes.c_size_t)]
 
         self.Mouse = Mouse
+        # Un clic au milieu : Windows ne donne pas la souris à une fenêtre ouverte par un script.
+        self.u.SetCursorPos(x + w // 2, y + h // 2)
+        for flags in (0x0002, 0x0004):
+            self.send(0, flags)
+        time.sleep(1)
 
     def grab(self):
         x, y, w, h = self.box
@@ -61,7 +66,10 @@ class WindowsScreen:
         return ctypes.string_at(self.bits, w * h * 4)
 
     def move(self, dx):
-        event = self.Mouse(0, dx, 0, 0, 0x2001, 0, 0)  # relatif, sans regrouper
+        self.send(dx, 0x2001)  # relatif, sans regrouper
+
+    def send(self, dx, flags):
+        event = self.Mouse(0, dx, 0, 0, flags, 0, 0)
         self.u.SendInput(1, ctypes.byref(event), ctypes.sizeof(event))
 
 
@@ -137,8 +145,6 @@ def gesture(screen, dx, seconds):
     if abs(total) < 5:
         return None
     left = [(t, abs(shift(columns(image, w, h), end))) for t, image in seen]
-    if os.environ.get("SUIVI"):
-        print([(round(t), d) for t, d in left])
     first = next(t for t, d in left if d < abs(total) * 0.9)
     done = next(t for t, d in left if d <= max(1, abs(total) * 0.05))
     return first, done
