@@ -21,6 +21,9 @@ struct Vault {
     eye: vec4<f32>,
     // xyz : ancre des rebonds, vue de cet œil ; w : 1 s'ils sont mesurés.
     anchor: vec4<f32>,
+    // x : hauteur sous laquelle on voit peut-être de l'eau ; y : champ de la couche, en champs de
+    // l'écran.
+    water: vec4<f32>,
 };
 
 // Toutes les directions dans un carré : un octaèdre déplié, le zénith au milieu.

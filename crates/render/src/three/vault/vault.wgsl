@@ -130,6 +130,17 @@ fn useful(at: vec2<f32>) -> bool {
         return true;
     }
     var open = 0.0;
+    if vault.eye.w > 0.5 {
+        // Un reflet : l'eau vue au même endroit de l'écran le montre, ou celle d'à côté, dont les
+        // vagues dévient le regard.
+        let here = ((at + 0.5) / vault.sizes.zw - 0.5) * vault.water.y + 0.5;
+        let step = 1.0 / vec2<f32>(textureDimensions(ray_color));
+        for (var k = 0; k < 25; k++) {
+            let off = vec2<f32>(f32(k % 5), f32(k / 5)) - 2.0;
+            open += textureSampleLevel(ray_color, smooth_edge, here + off * step, 0.0).r;
+        }
+        return open > 0.0;
+    }
     for (var k = 0; k < 16; k++) {
         let off = vec2<f32>(f32(k % 4), f32(k / 4)) * 2.0 - 2.0;
         open += textureSampleLevel(ray_color, smooth_edge, (at + off) / vault.sizes.zw, 0.0).r;
@@ -339,6 +350,16 @@ fn fs_around(in: Full) -> Around {
     return Around(low - slack, high + slack, vec4<f32>(far / weight, 0.0, 0.0, 0.0));
 }
 
+// Pixel sans image d'avant. Une vague peut montrer un reflet que l'on croyait caché : sans rayon, il
+// commence par un ciel sans nuage.
+fn first(fresh: vec4<f32>, here: vec2<i32>) -> vec4<f32> {
+    if known(fresh) || vault.eye.w < 0.5 {
+        return fresh;
+    }
+    let own = textureLoad(ray_color, here, 0);
+    return select(NOTHING.color, own, known(own));
+}
+
 // Ici, les liaisons 1, 2 et 4 (`air_r`, `air_m`, `ray_far`) portent les trois images de `Around` :
 // la reprise ne lit pas la table de l'air.
 @fragment
@@ -359,11 +380,11 @@ fn fs_blend(in: Full) -> @location(0) vec4<f32> {
     let old_uv = vec2<f32>(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
     let margin = 0.5 / vault.sizes.xy;
     if clip.w <= 0.0 || any(old_uv < margin) || any(old_uv > 1.0 - margin) {
-        return fresh;
+        return first(fresh, here);
     }
     let kept = sharp_layer(old_uv);
     if !known(kept) {
-        return fresh;
+        return first(fresh, here);
     }
     let mine = all(abs(ray_at - nearest) < vec2<f32>(0.01));
     if !known(fresh) {

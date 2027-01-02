@@ -556,6 +556,46 @@ fn hidden_sky_comes_back_right() {
     }
 }
 
+/// De même pour le ciel que reflète un lac, entre des immeubles qui le cachent en partie.
+#[test]
+fn hidden_water_keeps_its_reflection_right() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    for (height, turn, speed) in [(0.0, 0.0, 0.0), (0.25, 20.0, 0.0), (0.0, 0.0, 30.0)] {
+        let street = |hides| Case {
+            eye: Vec3::new(0.0, 5.0, 0.0),
+            look: Vec3::new(0.0, -0.3, -1.0),
+            turn,
+            speed: Vec3::new(speed, 0.0, 0.0),
+            lake: Some(height),
+            street: Some(hides),
+            ..Case::new("rue au bord du lac", Some(still([0.35, 0.0, 0.2, 0.0])))
+        };
+        let vault = SkyVault {
+            bounces: 0,
+            ..PostSettings::preset(Quality::High).sky
+        };
+        let truth = studio.truth(&street(true), 20);
+        let (all, before) = studio.sequence(&street(false), 0, 20, vault);
+        let (seen, after) = studio.sequence(&street(true), 0, 20, vault);
+        let name = format!("lac, vagues {height}, {turn}° et {speed} m par seconde");
+        save(&format!("{name}, tout"), &all);
+        save(&format!("{name}, caché"), &seen);
+        let (full, short, apart) = (gap(&truth, &all), gap(&truth, &seen), gap(&all, &seen));
+        println!(
+            "{name} : {before} puis {after} ms, écart au calcul complet {full:?} puis {short:?}, \
+             entre les deux {apart:?}"
+        );
+        assert!(
+            short.0 < full.0 * 1.05 + 0.02,
+            "{name} : {full:?} {short:?}"
+        );
+        assert!(short.1 < full.1 * 1.1 + 2.0, "{name} : {full:?} {short:?}");
+    }
+}
+
 /// L'eau reflète la couche des reflets comme elle reflétait le ciel entier. Celui-ci y est calculé
 /// à gros pas : l'écart compte aussi ses erreurs à lui (voir `docs/lumiere.md`).
 #[test]

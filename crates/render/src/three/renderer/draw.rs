@@ -1104,6 +1104,7 @@ impl Renderer3d {
                             frame.camera.position,
                             frame.water,
                         ),
+                        level: LiquidRenderer::highest(frame.water),
                         depth: (self.post.targets.as_ref())
                             .filter(|_| laid)
                             .map(|t| (&t.depth, msaa)),
