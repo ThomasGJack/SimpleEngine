@@ -20,7 +20,9 @@ seul le fil « Accélérer les essais sur le PC fixe » le pousse.
 | `cibles` | `paquet/exemple` ou `paquet:programme` |
 | `profil`, `features` | `release` par défaut ou `dist` ; features séparées par des virgules |
 | `pgo` | facultatif : `versions` à compiler d'après des parties jouées, et `jouer`, les bancs sans carte graphique à lancer sur la machine de GitHub (`["banc", "argument", …]`). Deux compilations, sans cache |
-| `passages` | 3 par défaut, plus un passage 0 qui prépare les shaders et ne compte pas |
+| `passages` | au plus 3 par défaut, plus un passage 0 qui prépare les shaders et ne compte pas. Une mesure s'arrête dès que deux lancements donnent le même premier chiffre à 1 % près |
+| `eclair` | facultatif : noms des mesures les plus parlantes pour l'essai éclair |
+| `complet` | facultatif : `true` pour ni essai éclair ni arrêt avancé (chiffres qui varient beaucoup, pire image, long parcours) |
 | `chiffres` | nom et motif avec un groupe, lu dans la sortie du banc ; aussi possible dans une mesure |
 | `mesures` | `nom`, `version`, `banc`, `args`, et au choix `env`, `contre` (mesure de référence), `delai` (s), `carte: false` pour un banc du processeur |
 | `images` | comme `mesures`, une fois chacune ; `{images}` dans `args` = dossier où écrire les PNG |
@@ -32,6 +34,20 @@ Les bancs sont compilés dans `C:\se-bancs\version` ; le PC fait mener ce nom à
 
 Plusieurs pistes peuvent partager une compilation : les fusionner dans une branche d'essai, un réglage par piste,
 et une mesure par réglage. Les bancs partent de la racine de leur version : `demos/…` marche.
+
+## Essai éclair, puis essai complet
+
+Chaque piste passe d'abord un essai éclair d'environ trois minutes, publié sous `<piste>-eclair` : un passage compté,
+une scène par version nouvelle (la première mesure qui a un `contre`, ou celles de `eclair`) et les deux premières séries
+d'images. Les essais éclair de toute la file passent avant les essais complets.
+
+- Échec ou carte graphique perdue : l'essai complet n'est pas fait.
+- Plus de 5 % plus lent : il n'est pas fait si la demande nomme ses scènes dans `eclair`, sinon il passe après les autres.
+  Une scène prise au hasard peut ralentir alors que les autres gagnent.
+- Sinon il suit tout seul, sans refaire les passages de l'essai éclair.
+
+Le **premier chiffre** de la demande décide : y mettre celui qui compte, en ms. Un essai déjà court n'a pas d'essai
+éclair. Corriger la demande ou les commits relance les deux.
 
 ## Ce que fait la file
 

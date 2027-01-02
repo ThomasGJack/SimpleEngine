@@ -1,11 +1,12 @@
 {
  "titre": "Amorce du cache de compilation (rien à mesurer)",
  "versions": {
-  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92"
+  "avant": "791fb7c7c54a630a1f84b86d08912b9d640e9f22"
  },
  "cibles": [
   "client/banc_jeu",
-  "client/banc_scene"
+  "client/banc_scene",
+  "editor:editor"
  ],
  "mesures": [
   {

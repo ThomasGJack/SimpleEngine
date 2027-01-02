@@ -76,6 +76,9 @@ def lire(piste):
             fautes.append(f"mesure « {n} » : banc inconnu, bancs : {', '.join(sorted(connus))}")
         if not all(isinstance(a, str) for a in m.get("args", [])):
             fautes.append(f"mesure « {n} » : args = liste de textes")
+    for n in d.get("eclair") or []:
+        if n not in noms:
+            fautes.append(f"eclair : mesure « {n} » inconnue")
     if not d.get("mesures"):
         fautes.append("« mesures » vide")
     if "pgo" in d:
@@ -437,6 +440,63 @@ def lancer(m, d, dossier, nom):
 
 
 PERDUE = "carte graphique perdue"
+LENT = 5  # % de plus que la référence : l'essai complet n'apprendrait rien de mieux
+
+
+# --- Essai éclair, et passages inutiles ---------------------------------------------------------
+
+
+def principal(d, m):
+    """Le chiffre qui décide : le premier de la demande."""
+    return next(iter({**d.get("chiffres", {}), **m.get("chiffres", {})}), "")
+
+
+def eclair(d):
+    """La même demande en quelques minutes : un passage compté, une scène par version, une paire d'images. Rien si
+    l'essai entier est déjà court, ou si la demande n'en veut pas."""
+    if d.get("complet"):
+        return None
+    mesures = {m["nom"]: m for m in d["mesures"]}
+    choisies, vues = [], set()
+    for m in d["mesures"]:
+        if m["nom"] in d["eclair"] if d.get("eclair") else "contre" in m and m["version"] not in vues:
+            vues.add(m["version"])
+            choisies += [n for n in (m.get("contre"), m["nom"]) if n and n not in choisies]
+    images = (d.get("images") or [])[:2]
+    entier = len(mesures) * (int(d.get("passages", 3)) + 1) + len(d.get("images") or [])
+    if not choisies or entier < 2.5 * (2 * len(choisies) + len(images)):
+        return None
+    return {**d, "passages": 1, "mesures": [mesures[n] for n in choisies], "images": images}
+
+
+def verdict(d, passages, rates):
+    """(retenue, raison) : « oui » retient l'essai complet, « tard » le fait passer après les autres."""
+    if rates:
+        return "oui", rates[0]
+    lu = {p["mesure"]: p["chiffres"] for p in passages if p["passage"] and not p["fausse"]}
+    ecarts = []
+    for m in d["mesures"]:
+        quoi, contre = principal(d, m), m.get("contre")
+        if not contre:
+            continue
+        avant, apres = lu.get(contre, {}).get(quoi), lu.get(m["nom"], {}).get(quoi)
+        if "(ms" not in quoi or not avant or apres is None:
+            return "non", ""  # pas de quoi juger : l'essai complet le dira
+        ecarts.append((100 * (apres / avant - 1), m["nom"], quoi))
+    if ecarts and min(ecarts)[0] > LENT:
+        # Une scène prise au hasard peut ralentir quand les autres gagnent : seul un choix du demandeur élimine.
+        return "oui" if d.get("eclair") else "tard", "plus lent : " + ", ".join(
+            f"{n} {e:+.1f} % ({q})" for e, n, q in ecarts)
+    return "non", ""
+
+
+def assez(d, m, passages):
+    """Deux lancements à moins de 1 % l'un de l'autre, celui des shaders compris : un de plus ne change rien. Sur les
+    1 043 passages de la nuit du 1er janvier 2027 : 30 % de temps en moins, écarts déplacés de 0,1 point (1,9 au pire)."""
+    quoi = principal(d, m)
+    lus = [(p["passage"], p["chiffres"][quoi]) for p in passages
+           if p["mesure"] == m["nom"] and not p["fausse"] and quoi in p["chiffres"]]
+    return len(lus) > 1 and lus[-1][0] > 0 and any(abs(lus[-1][1] - x) <= 0.01 * abs(x) for _, x in lus[:-1])
 
 
 def bilan(piste, d, passages, dossier, fini):
@@ -468,10 +528,12 @@ def bilan(piste, d, passages, dossier, fini):
     return "\n".join(t)
 
 
-def mesurer(piste, dossier):
-    d = lire(piste)
+def mesurer(piste, dossier, d=None, acquis=()):
+    """Rend le verdict de ces passages. « acquis » : passages déjà faits par l'essai éclair."""
+    d = d or lire(piste)
     dossier.mkdir(parents=True, exist_ok=True)
-    passages, fini, perdues, mortelles, stop = [], "interrompu", set(), set(), False
+    passages, fini, perdues, mortelles, stop = list(acquis), "interrompu", set(), set(), False
+    rates, ralenties = [], set()
     # « prudent » : essai qui peut bloquer la carte. Personne au clavier depuis un quart d'heure, et arrêt au premier échec.
     prudent = bool(d.get("prudent"))
     repos_voulu = 900 if prudent else 120
@@ -482,7 +544,11 @@ def mesurer(piste, dossier):
             for m in d["mesures"][:: -1 if passage % 2 else 1]:
                 if stop or m["nom"] in perdues or m["version"] in mortelles:
                     continue
-                for essai in range(1 + (REPRISES if passage else 0)):
+                if any(p["mesure"] == m["nom"] and p["passage"] == passage for p in passages):
+                    continue  # déjà fait par l'essai éclair
+                if not d.get("complet") and assez(d, m, passages):
+                    continue
+                for essai in range(1 + (REPRISES if passage and m["nom"] not in ralenties else 0)):
                     attendre_le_calme(repos_voulu)
                     nom = f"{m['nom']}-{passage}" + (f"-reprise{essai}" if essai else "")
                     raison, notes, chiffres, duree = lancer(m, d, dossier, nom)
@@ -491,22 +557,32 @@ def mesurer(piste, dossier):
                     print(f"  {nom} : {raison or 'bon'} ; {' ; '.join(notes)} ; {chiffres} ; {duree:.0f} s")
                     if raison and raison.startswith("échec"):
                         perdues.add(m["nom"])  # la rejouer donnerait la même erreur
+                        rates.append(f"{m['nom']} : {raison}")
                         stop = prudent
                         if PERDUE in raison:
                             mortelles.add(m["version"])  # un tel blocage gêne tous les programmes du PC
                     if not raison or m["nom"] in perdues:
                         break
+                    if essai and "mémoire" in raison:
+                        ralenties.add(m["nom"])  # scène trop légère pour la carte : la refaire ne sert à rien
         for m in d.get("images") or []:
             if stop or m["version"] in mortelles:
                 print(f"  images {m['nom']} : non faites, après un échec")
+                continue
+            deja = dossier.with_name(f"{dossier.name}-eclair") / "images" / m["nom"]
+            if acquis and deja.exists():
+                shutil.copytree(deja, dossier / "images" / m["nom"])
                 continue
             attendre_le_calme(repos_voulu)
             (dossier / "images" / m["nom"]).mkdir(parents=True, exist_ok=True)
             raison, *_ = lancer({**m, "carte": False}, d, dossier, f"images-{m['nom']}")
             print(f"  images {m['nom']} : {raison or 'bon'}")
+            if raison and raison.startswith("échec"):
+                rates.append(f"images {m['nom']} : {raison}")
         fini = "arrêté au premier échec" if stop else "terminé"
     finally:
         print(bilan(piste, d, passages, dossier, fini))
+    return verdict(d, passages, rates)
 
 
 def envoyer(piste, dossier, lot):
@@ -548,6 +624,14 @@ def empreinte(piste):
     return hashlib.sha256((ESSAIS / f"{piste}.json").read_bytes()).hexdigest()
 
 
+def acquis(sorties, piste):
+    """Passages bons de l'essai éclair de cette même demande : l'essai complet ne les refait pas."""
+    marque, chiffres = sorties / f"{piste}-eclair.fait", sorties / f"{piste}-eclair" / "chiffres.json"
+    if not marque.exists() or not chiffres.exists() or marque.read_text(encoding="utf-8").split("\n")[0] != empreinte(piste):
+        return []
+    return [p for p in json.loads(chiffres.read_text(encoding="utf-8"))["passages"] if not p["fausse"]]
+
+
 def file():
     (RACINE / "programmes").mkdir(parents=True, exist_ok=True)
     source_git = RACINE / "depot"
@@ -569,7 +653,8 @@ def file():
         if not re.fullmatch(r"[a-z0-9-]+", lot):
             sys.exit("file.json : « lot » en minuscules, chiffres et tirets")
         sorties = RACINE / "sorties" / lot
-        prete, attendues = None, []
+        # Tous les essais éclair d'abord : ils disent quelles pistes méritent un essai complet.
+        prete, tardive, court, attendues = None, None, None, []
         for p in demande["ordre"]:
             try:
                 marque = sorties / f"{p}.fait"
@@ -579,13 +664,23 @@ def file():
                 if all(programmes(cle(d, v)) for v in d["versions"]):
                     for sha in d["versions"].values():
                         source(sha)
-                    prete = p
-                    break
+                    marque = sorties / f"{p}-eclair.fait"
+                    vu = marque.read_text(encoding="utf-8").split("\n") if marque.exists() else [""]
+                    if vu[0] != empreinte(p) and (court := eclair(d)):
+                        prete = p
+                        break
+                    avis = vu[1] if vu[0] == empreinte(p) else "non"
+                    if avis == "tard":
+                        tardive = tardive or p
+                    elif avis != "oui":
+                        prete = prete or p
+                    continue
                 attendues.append(p)
             except (ValueError, OSError, RuntimeError, urllib.error.URLError) as e:
                 print(f"::error::{p} écarté : {e}")
                 ecartees.add(p)
                 rate = True
+        prete = prete or tardive
         if prete is None:
             if not attendues:
                 print("file finie")
@@ -597,12 +692,21 @@ def file():
             print(f"bancs pas encore prêts : {', '.join(attendues)}")
             time.sleep(45)
             continue
-        print(f"== {prete} ({time.strftime('%H:%M')})", flush=True)
-        vue, dossier = empreinte(prete), sorties / prete
+        sous = f"{prete}-eclair" if court else prete
+        print(f"== {sous} ({time.strftime('%H:%M')})", flush=True)
+        vue, dossier = empreinte(prete), sorties / sous
         shutil.rmtree(dossier, ignore_errors=True)
         arret = False
         try:
-            mesurer(prete, dossier)
+            avis, pourquoi = mesurer(sous, dossier, court, [] if court else acquis(sorties, prete))
+            if court:
+                suite = {"oui": f"Essai complet annulé, {pourquoi}. Pour le faire quand même : \"complet\": true.",
+                         "tard": f"Essai complet après les autres, {pourquoi}.",
+                         "non": "Essai complet : à faire."}[avis]
+                print(suite)
+                vue += f"\n{avis}"
+                with open(dossier / "resultats.md", "a", encoding="utf-8") as f:
+                    f.write(f"\n{suite}\n")
         except Arret as e:
             print(f"::warning::file arrêtée : {e} ; à reprendre : {prete}")
             arret = rate = True
@@ -612,14 +716,14 @@ def file():
             rate = True
         if dossier.exists():
             try:
-                envoyer(prete, dossier, lot)
+                envoyer(sous, dossier, lot)
             except Exception as e:
-                print(f"::error::résultats de {prete} gardés dans {dossier}, envoi raté : {e}")
+                print(f"::error::résultats de {sous} gardés dans {dossier}, envoi raté : {e}")
                 rate = True
         if arret:
             break
         if prete not in ecartees:
-            (sorties / f"{prete}.fait").write_text(vue)
+            (sorties / f"{sous}.fait").write_text(vue, encoding="utf-8")
         debut = time.time()
     sys.exit(rate)
 
