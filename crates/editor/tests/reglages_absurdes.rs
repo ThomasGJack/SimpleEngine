@@ -3,6 +3,7 @@
 //! ordinaire, puis sur des objets complets (véhicule, porte, corde…), et le jeu avance.
 //!
 //! `SE_ABSURDE_IMAGE=1` dessine aussi une petite image après chaque réglage (long).
+//! `SE_OBJET=<outil>` limite à un objet complet (`vehicle_spawn`…).
 //! `SE_COMPOSANT=<nom>` limite à un composant, `SE_ABSURDE_PART=<i>/<n>` à une part d'entre eux.
 
 #![allow(clippy::unwrap_used)]
@@ -275,7 +276,11 @@ fn no_setting_breaks_a_finished_object() {
     let mut state = game(&dir);
     let mut seen = BTreeSet::new();
     let mut problems = Vec::new();
+    let wanted = std::env::var("SE_OBJET").ok();
     for (tool, args) in wishes() {
+        if wanted.as_ref().is_some_and(|w| w != tool) {
+            continue;
+        }
         let build = |state: &mut EditorState| {
             let before = scene(state);
             if tool == "crowd_spawn" {
