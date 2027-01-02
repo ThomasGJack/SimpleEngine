@@ -91,8 +91,18 @@ pub struct GameIo {
     pub messages: Vec<String>,
     /// Dernière relecture des sons à montrer.
     last_radar: Instant,
+    /// Origine des dates des gestes du regard.
+    started: Instant,
     /// Touches de changement et jeu de commandes montrés (une seule main).
     shown_sets: Option<(Vec<Binding>, bool)>,
+}
+
+/// La vue suit la souris à chaque image, entrées lues après l'attente de l'écran.
+/// `SE_LIVE_LOOK=off` rend l'ancien comportement, pour mesurer le gain sur une même version.
+#[must_use]
+pub fn live_look() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("SE_LIVE_LOOK").as_deref() != Ok("off"))
 }
 
 impl GameIo {
@@ -111,6 +121,7 @@ impl GameIo {
             heard_scene: None,
             shaken: 0.0,
             last_radar: Instant::now(),
+            started: Instant::now(),
             shown_sets: None,
             stamp: None,
             last_check: Instant::now(),
@@ -713,6 +724,39 @@ impl GameIo {
             .controls()
             .is_some_and(|c| c.settings().gyro != se_input::GyroMode::Off);
         self.motion.as_mut().and_then(|read| read(wanted))
+    }
+
+    /// Regard immédiat ([`se_camera::live`]) : note ce que le joueur a fait, souris pas encore
+    /// lue par la logique comprise. Après [`Self::before_ticks`], ou pour montrer une image
+    /// pendant un tick long.
+    pub fn sample_look(&self, world: &mut World) {
+        if !live_look() {
+            return;
+        }
+        let players = self.input.as_ref().map(|i| &i.players);
+        se_camera::live::sample(world, self.look_clock(), |turning| {
+            let Some(state) = players.and_then(|p| p.player(turning.player)) else {
+                return glam::DVec2::ZERO;
+            };
+            let [left, right, up, down] = turning
+                .actions
+                .each_ref()
+                .map(|a| f64::from(state.waiting_motion(a)));
+            glam::DVec2::new(right - left, up - down)
+        });
+    }
+
+    /// Tourne les caméras montrées vers le regard le plus récent, pour l'image à `alpha` entre
+    /// les deux derniers ticks. `lag` : retard de l'affichage sur la logique.
+    pub fn show_look(&self, world: &mut World, lag: Duration, alpha: f32) {
+        if !live_look() {
+            return;
+        }
+        se_camera::live::show(world, self.look_clock(), lag.as_secs_f64(), alpha);
+    }
+
+    fn look_clock(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
     }
 
     /// Après les ticks : joue les demandes audio des scripts, puis l'audio spatial

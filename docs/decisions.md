@@ -4621,3 +4621,33 @@ Mesuré sur le PC fixe, même code : tick de la ville de la démo de 1,66 à 1,5
 | Le profil | Refait à chaque version par `scripts/serveur-guide.sh`, jamais dans le dépôt | Il vieillit avec le code, pèse 11 Mo et ne sert qu'au système qui l'a fait. |
 | Où | Un job à part de `release.yml`, sur les machines de GitHub | Deux compilations complètes : environ une heure de plus avant la publication. |
 | Échec de ce job | La version part avec le serveur compilé normalement | Un gain de vitesse ne doit pas bloquer une publication. |
+
+## Vue qui suit la souris sans attendre la logique (1er janvier 2027)
+
+La logique avance vingt fois par seconde et l'image montre un instant entre les deux derniers ticks : la vue avait donc un tick entier de retard sur la souris, 50 ms, quelle que soit la cadence d'images.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Ce qui est corrigé | L'orientation seule, juste avant de lire la scène ; la place de la caméra reste interpolée | Le regard ne dépend que du joueur, on sait d'avance ce que le tick suivant en fera. La place dépend des murs et de la physique. |
+| Où vit la correction | `ShownPose`, la pose montrée | La simulation ne change pas d'un bit : rejeu, sauvegardes et scripts lisent la même caméra. |
+| Redresser l'image finie (« reprojection tardive ») | Écarté | Elle décale une image déjà calculée : bords vides à remplir, reflets et arme faux. Recalculer la caméra avant le dessin donne une image exacte. |
+| Caméra d'un script | Composant `CameraLook`, à poser par l'auteur du jeu | Le moteur ne peut pas deviner quelles actions tournent une caméra. S'il se trompe trois ticks de suite, il cesse d'anticiper. |
+| Ticks longs | Le geste est montré avec le retard de l'affichage | Pendant un long tick, les images suivent un mouvement passé pour rester régulières ; un regard sans retard y avancerait par à-coups. |
+| Véhicule | Pas de correction | La caméra suit la voiture, pas la souris. |
+| Attente de l'écran | Avant de lire les entrées (`wait_surface`) | Attendre une fois l'image calculée montrait un geste plus vieux de toute l'attente. |
+
+## Images créées entre deux vraies (2 janvier 2027)
+
+Le moteur peut ajouter une image calculée entre deux vraies (`set_frame_pacing`, `created_frames`). C'est une option, coupée par défaut : le mouvement est plus fluide, mais la vue termine son geste jusqu'à une image plus tard.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Compteur | Les images créées ne comptent jamais dans les FPS, elles sont écrites à part | Elles ne rendent pas le jeu plus rapide. |
+| Calcul | Chaque pixel des deux vraies images est envoyé au milieu, avec les vitesses déjà calculées pour l'anticrénelage et la profondeur | Pas de réseau de neurones ni de code d'un fabricant : marche sur toutes les cartes. Moins de 0,5 % de pixels nettement faux, contre 5 à 7 % pour un mélange. |
+| Interface | Dessinée nette sur les deux images | La déformer avec la scène brouillerait les textes. |
+| Espacement | Le calcul de l'image suivante part en deux moitiés, la vraie image est présentée entre les deux | Une carte graphique affiche dans l'ordre du travail reçu. Attendre la bonne heure ne suffit pas : la vraie image sortait collée à la suivante (irrégularité 84 %, 4 % ensuite). |
+| Carte déjà au maximum | La vraie image part dès que la première moitié va finir, même avant l'heure idéale | Attendre l'heure laissait la carte sans travail 11 ms par image : sur le lac, les vraies images tombaient de 21 à 15 par seconde. Un espacement moins régulier vaut mieux que des vraies images perdues. |
+| Où couper l'image | À la fin de la passe la plus proche de la moitié parmi celles où l'image peut être coupée, ou à la suivante si elle manque | Certaines vues avaient leur moitié dans l'eau ou les rayons, où la coupure n'est pas possible : l'image partait entière après l'attente, et le lac tombait de 31 à 18 vraies images par seconde. |
+| Quand | Seulement si l'écran a la place de deux images par vraie image | À 50 images par seconde sur un écran à 60 Hz, le jeu tomberait à 30 vraies images. |
+| Écran partagé, casque, navigateur | Pas d'image créée | Plusieurs vues, ou un affichage que le moteur ne règle pas. |
+| Coupe, caméra qui saute | Pas d'image créée pour cette paire | Rien ne relie les deux images. |

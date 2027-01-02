@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **La vue répond à la souris tout de suite.** En solo, elle avait 50 ms de retard, un tick de la logique ; elle tourne maintenant à chaque image avec le dernier geste, sans rien régler. L'arme ou l'objet tenu devant la caméra suit. Une caméra tournée par un script en profite avec le composant `CameraLook`.
+- **Les gestes sont lus au dernier moment** : le jeu attend l'écran avant de lire la souris, plus après avoir calculé l'image, en solo comme en ligne.
+- **Images créées entre deux vraies, en option.** Sur un écran rapide, le mouvement devient plus fluide ; le jeu répond un peu moins vite, donc c'est coupé par défaut. Elles sont comptées à part, jamais dans les images par seconde. Outil MCP `set_frame_pacing`, champ `created_frames`.
 - **Blocs de roche posés un peu autrement.** Ils s'appuient maintenant sur tous les coins de leurs faces, comme les gravats. Un pays refait avec la même phrase peut donc avoir ses blocs un peu décalés.
 - **Voir ce que le moteur ne dessine pas.** Le bouton en forme d'œil de la vue 3D fige la caméra et te laisse voler autour : ce qui est hors du champ est rouge, ce qui est caché derrière un mur est jaune, ce qui est trop petit est violet, ou tout cela disparaît. Une légende donne la part des triangles évités. Marche aussi pendant une partie, en suivant la caméra du jeu, et par l'outil MCP `culling_show`.
 - **Un jeu caché laisse la machine tranquille.** Fenêtre réduite ou entièrement couverte : plus aucune image n'est calculée, la partie continue et un joueur en ligne reste connecté. Avant, un jeu réduit tournait au contraire à vide, à pleine vitesse. L'éditeur fait de même, et garde le jeu en test et l'IA actifs.

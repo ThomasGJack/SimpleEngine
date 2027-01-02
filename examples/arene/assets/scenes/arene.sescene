@@ -587,6 +587,18 @@
           "near": 0.05,
           "far": 200.0
         },
+        "CameraLook": {
+          "player": 1,
+          "pitch": [
+            -80.0,
+            80.0
+          ],
+          "pivot": [
+            0.0,
+            0.0,
+            0.4
+          ]
+        },
         "PlayerView": {
           "player": 1
         }
@@ -698,6 +710,18 @@
           "fov": 65.0,
           "near": 0.05,
           "far": 200.0
+        },
+        "CameraLook": {
+          "player": 2,
+          "pitch": [
+            -80.0,
+            80.0
+          ],
+          "pivot": [
+            0.0,
+            0.0,
+            0.4
+          ]
         },
         "PlayerView": {
           "player": 2
@@ -811,6 +835,18 @@
           "near": 0.05,
           "far": 200.0
         },
+        "CameraLook": {
+          "player": 3,
+          "pitch": [
+            -80.0,
+            80.0
+          ],
+          "pivot": [
+            0.0,
+            0.0,
+            0.4
+          ]
+        },
         "PlayerView": {
           "player": 3
         }
@@ -922,6 +958,18 @@
           "fov": 65.0,
           "near": 0.05,
           "far": 200.0
+        },
+        "CameraLook": {
+          "player": 4,
+          "pitch": [
+            -80.0,
+            80.0
+          ],
+          "pivot": [
+            0.0,
+            0.0,
+            0.4
+          ]
         },
         "PlayerView": {
           "player": 4
