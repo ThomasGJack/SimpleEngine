@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Voir ce que le moteur ne dessine pas.** Le bouton en forme d'œil de la vue 3D fige la caméra et te laisse voler autour : ce qui est hors du champ est rouge, ce qui est caché derrière un mur est jaune, ce qui est trop petit est violet, ou tout cela disparaît. Une légende donne la part des triangles évités. Marche aussi pendant une partie, en suivant la caméra du jeu, et par l'outil MCP `culling_show`.
 - **Un jeu caché laisse la machine tranquille.** Fenêtre réduite ou entièrement couverte : plus aucune image n'est calculée, la partie continue et un joueur en ligne reste connecté. Avant, un jeu réduit tournait au contraire à vide, à pleine vitesse. L'éditeur fait de même, et garde le jeu en test et l'IA actifs.
 - **Le serveur n'attend plus ses envois.** Les paquets d'un tick partent ensemble, sur leur propre fil : pour 1 000 joueurs, le tick y passait 6,6 ms, maintenant 0,02 ms (PC fixe, Windows). Tous les paquets arrivent, pas plus tard qu'avant ; sous Linux, plus tôt.
 - **Sous Windows, l'image passe avant les chargements.** Processeur entièrement occupé, une image demandait 16,3 ms de calcul ; elle en demande 4,1. En échange, un chargement qui occupe tous les cœurs dure environ un quart de plus.
