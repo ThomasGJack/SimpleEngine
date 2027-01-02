@@ -1,0 +1,153 @@
+{
+ "titre": "Calculs du jeu : carrés réparés",
+ "versions": {
+  "avant": "991329b7bd054d229fa35f6c8f60907e11053bda",
+  "apres": "cf270f7da0a5ff9ed46c8628ef764d8c1dec4973"
+ },
+ "cibles": [
+  "se_render/tamis",
+  "client/ville_rp"
+ ],
+ "passages": 3,
+ "chiffres": {},
+ "mesures": [
+  {
+   "nom": "ville-500-mobiles-avant",
+   "version": "avant",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500"
+   ],
+   "chiffres": {
+    "processeur (ms)": "^\\s*CPU ([\\d.]+) ms",
+    "carte graphique (ms)": "\\| GPU ([\\d.]+) ms",
+    "objets dessinés": "caméra (\\d+) \\(",
+    "image médiane (ms)": "cadence : médiane ([\\d.]+) ms",
+    "image, 99e centile (ms)": "99ᵉ centile ([\\d.]+) ms",
+    "pire image (ms)": "pire ([\\d.]+) ms, écart",
+    "images lentes": "(\\d+) saccades"
+   }
+  },
+  {
+   "nom": "ville-500-mobiles-apres",
+   "version": "apres",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500"
+   ],
+   "chiffres": {
+    "processeur (ms)": "^\\s*CPU ([\\d.]+) ms",
+    "carte graphique (ms)": "\\| GPU ([\\d.]+) ms",
+    "objets dessinés": "caméra (\\d+) \\(",
+    "image médiane (ms)": "cadence : médiane ([\\d.]+) ms",
+    "image, 99e centile (ms)": "99ᵉ centile ([\\d.]+) ms",
+    "pire image (ms)": "pire ([\\d.]+) ms, écart",
+    "images lentes": "(\\d+) saccades"
+   },
+   "contre": "ville-500-mobiles-avant"
+  },
+  {
+   "nom": "ville-rp-avant",
+   "version": "avant",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "12",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   }
+  },
+  {
+   "nom": "ville-rp-apres",
+   "version": "apres",
+   "banc": "ville_rp",
+   "args": [
+    "--hour",
+    "12",
+    "--quality",
+    "high",
+    "--size",
+    "1920x1080",
+    "--offscreen",
+    "--bench",
+    "300"
+   ],
+   "chiffres": {
+    "image (ms)": "\\(([\\d.]+) ms par image",
+    "pire image (ms)": "pire ([\\d.]+) ms"
+   },
+   "contre": "ville-rp-avant"
+  }
+ ],
+ "images": [
+  {
+   "nom": "ville-500-mobiles-images-avant",
+   "version": "avant",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500",
+    "--png",
+    "{images}/image.png"
+   ]
+  },
+  {
+   "nom": "ville-500-mobiles-images-apres",
+   "version": "apres",
+   "banc": "tamis",
+   "args": [
+    "--scene",
+    "ville",
+    "--objects",
+    "200000",
+    "--high",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "250",
+    "--movers",
+    "500",
+    "--png",
+    "{images}/image.png"
+   ]
+  }
+ ]
+}
