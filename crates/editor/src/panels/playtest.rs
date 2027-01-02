@@ -202,6 +202,10 @@ impl Viewer<'_> {
     /// Donne au jeu la souris, le clavier et la place du pointeur dans `rect`.
     pub(super) fn game_input(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) -> Aim {
         let playing = self.state.mode() == PlayMode::Playing;
+        // Le tri du moteur est montré dans la scène : la souris est à la vue, le clavier au jeu.
+        let watching =
+            self.viewport.is_3d && self.state.sort_view.is_some() && self.state.playing_in_scene();
+        let travelling = watching && self.ui_state.travel.busy();
         // Dans sa propre fenêtre, le jeu a le clavier tant qu'elle est devant.
         let own = self.ui_state.current_window == Some(Tab::Game) && ui.input(|i| i.focused);
         let mouse = &mut self.ui_state.game_mouse;
@@ -209,12 +213,12 @@ impl Viewer<'_> {
         let captured = mouse.captured();
         // Un clic qui revient au jeu ne sert qu'à ça : il ne tire pas et n'appuie sur rien.
         let was_waiting = mouse.waiting();
-        if playing && response.clicked() {
+        if playing && !watching && response.clicked() {
             mouse.click();
         }
         let hovered = response.hovered();
-        self.ui_state.game_hovered = playing && (captured || hovered);
-        self.ui_state.game_focus = playing && mouse.game_has_input(hovered || own);
+        self.ui_state.game_hovered = playing && (captured || hovered && !watching);
+        self.ui_state.game_focus = playing && !travelling && mouse.game_has_input(hovered || own);
         self.ui_state.game_rect = rect;
         if captured {
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
@@ -226,7 +230,7 @@ impl Viewer<'_> {
             });
         }
         self.state.game.size = pixels(ui, rect);
-        let pointer = if captured || was_waiting {
+        let pointer = if captured || was_waiting || watching {
             None
         } else {
             response.hover_pos()

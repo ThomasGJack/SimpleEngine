@@ -8,7 +8,6 @@
 //! demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui
 //! manque seulement ses couches (neige, boue) ou son style, il se montre d'abord sans eux.
 
-use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use super::*;
@@ -533,7 +532,9 @@ impl Renderer3d {
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
         settings: &PostSettings,
-        all: &[&'a ModelInstance],
+        // Un objet par clé de tri suffit à savoir si tout est prêt.
+        heads: &[&ModelInstance],
+        all: impl FnOnce() -> Vec<&'a ModelInstance>,
     ) -> Option<Shown<'a>> {
         if self.patient || self.loading_frame {
             return None;
@@ -541,7 +542,7 @@ impl Renderer3d {
         let source = self.source(frame, settings);
         self.ensure_source(gpu, source);
         self.plan_source(frame, source);
-        if self.all_ready(source, all) {
+        if self.all_ready(source, heads) {
             return None;
         }
         let mut ready: HashMap<Family, Kinds> = HashMap::new();
@@ -551,6 +552,7 @@ impl Renderer3d {
             return None;
         }
         let mut missing: HashSet<(Family, Kinds)> = HashSet::new();
+        let all = all();
         let mut shown = Shown {
             instances: Vec::with_capacity(all.len()),
             without_layers: Vec::with_capacity(all.len()),

@@ -120,6 +120,7 @@ pub mod reader;
 pub mod render_thread;
 pub mod shader_cache;
 mod smoke_fire;
+pub mod sort_view;
 pub mod space_view;
 pub mod split_view;
 pub mod text_entry;

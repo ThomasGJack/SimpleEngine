@@ -82,8 +82,10 @@ impl StillScene {
             places.push(kept.then_some(next));
             next += usize::from(*kept);
         }
-        let mut row = keep.iter();
-        (scene.instances).retain(|_| row.next().copied().unwrap_or(false));
+        // Liste neuve : sa référence ne doit pas passer pour celle des images du jeu.
+        scene.instances = (scene.instances.iter().zip(&keep))
+            .filter_map(|(instance, kept)| kept.then_some(*instance))
+            .collect();
         scene.entities.retain(|e| self.keep.contains(e));
         scene.shader_requests = std::mem::take(&mut scene.shader_requests)
             .into_iter()

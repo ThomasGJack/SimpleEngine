@@ -8,6 +8,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Ajouté
 - **La lumière d'un décor fixe se calcule une fois, puis se lit en jeu.** Soleil, ciel, lampes et tous leurs rebonds sont suivis exactement, rangés dans un petit fichier, et lus en jeu aux qualités basse et moyenne : petits PC, téléphones, navigateur. Une pièce en qualité basse n'est plus éclairée par une lumière uniforme. Bouton **Affichage > Précalculer la lumière du décor**, ou outil MCP `light_bake`. Les objets mobiles reçoivent aussi cette lumière ; si le soleil ou une lampe change, la scène repasse d'elle-même en éclairage direct.
+- **Voir ce que le moteur ne dessine pas.** Le bouton en forme d'œil de la vue 3D fige la caméra et te laisse voler autour : ce qui est hors du champ est rouge, ce qui est caché derrière un mur est jaune, ce qui est trop petit est violet, ou tout cela disparaît. Une légende donne la part des triangles évités. Marche aussi pendant une partie, en suivant la caméra du jeu, et par l'outil MCP `culling_show`.
 - **Un jeu caché laisse la machine tranquille.** Fenêtre réduite ou entièrement couverte : plus aucune image n'est calculée, la partie continue et un joueur en ligne reste connecté. Avant, un jeu réduit tournait au contraire à vide, à pleine vitesse. L'éditeur fait de même, et garde le jeu en test et l'IA actifs.
 - **Le serveur n'attend plus ses envois.** Les paquets d'un tick partent ensemble, sur leur propre fil : pour 1 000 joueurs, le tick y passait 6,6 ms, maintenant 0,02 ms (PC fixe, Windows). Tous les paquets arrivent, pas plus tard qu'avant ; sous Linux, plus tôt.
 - **Sous Windows, l'image passe avant les chargements.** Processeur entièrement occupé, une image demandait 16,3 ms de calcul ; elle en demande 4,1. En échange, un chargement qui occupe tous les cœurs dure environ un quart de plus.
@@ -237,6 +238,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Rémanence : le moteur ne recalcule que ce qui a changé.** Objets visibles, tri, niveaux de détail et liste envoyée aux rayons sont gardés d'une image à l'autre ; seuls les objets déplacés, créés ou supprimés sont relus. Dans une ville de 200 000 objets immobiles, une image prend 7,7 ms au lieu de 11,0 sur une RTX 5070 Ti (1080p, « haute »), à image identique.
+- **Un objet qui bouge ne défait plus le décor autour de lui.** Il sort du carré fusionné de son quartier, qui reste fusionné : avec 500 objets en mouvement dans la même ville, 64,4 ms par image deviennent 8,9 et quatre fois moins d'objets sont dessinés. Au loin, le décor autour garde donc sa version fusionnée, comme lorsque rien ne bouge.
+- **Un décor fusionné se répare au lieu de se défaire.** Quand un objet démarre, s'arrête ou disparaît, ses triangles sont effacés du carré ou il est dessiné à part ; avant, tout le carré était dessiné objet par objet le temps d'une nouvelle fusion.
+- **Un objet qui apparaît ou disparaît ne fait plus relire toute la scène**, et les images intermédiaires ne recopient plus que les objets changés.
+- **Le solveur de SimpleEngine va 3 à 10 fois plus vite dans les scènes de casse** quand on le choisit (`PhysicsBudget`, `"solver": "simple"`).
 - **Images plus rapides sous un ciel couvert.** Quand un nuage cache tout à fait le soleil, son ombre et son retour par les vitres ne sont plus cherchés : 0,75 ms de moins par image en « haute » 1080p sur une RTX 5070 Ti (6,05 ms au lieu de 6,80 dans la rue d'essai), à image identique.
 - **Le reflet du soleil dans les vitres coûte moins cher en « haute ».** 0,1 ms de moins par image dans une rue à 40 vitrines et 0,17 ms devant une vitrine (1080p, RTX 5070 Ti), sans différence visible. Une scène sans vitre ne compile plus ce calcul.
 - **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
@@ -279,6 +285,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un tas de gravats finit toujours par se poser.** Un morceau dont une face a plus de quatre coins n'était porté que d'un côté et basculait sans fin ; sur 72 immeubles effondrés, plus aucun morceau ne bouge.
+- **Une pièce arrivée en haut de sa course est bien reconnue en butée** par l'explication d'une machine, même à l'instant où elle n'appuie pas.
+- **Un objet visible ne manque plus quand la mémoire vidéo est pleine.** Sur une carte à petite mémoire, un modèle déchargé pouvait ne jamais revenir, comme le sol entier de la piste d'essais. Il revient toujours, et la mémoire est libérée autant que possible même si le budget reste dépassé.
 - **« Arrêter » et « Pause » ne bougent plus au lancement du jeu.** Le bouton « Jouer » garde la même largeur pendant la partie : on n'appuie plus sur « Pause » en visant « Arrêter ».
 - **Le panneau Profileur se détache dans sa fenêtre**, comme les autres.
 - **Profileur :** une portée restée ouverte à la fin d'une image n'est plus perdue.
