@@ -4557,7 +4557,7 @@ Un modèle vu est envoyé quand même, à la taille de texture que l'écran dema
 
 ## Serveur compilé d'après de vraies parties (2 janvier 2027)
 
-Mesuré sur le PC fixe, même code : tick de la ville de la démo de 1,66 à 1,50 ms, foule et caisses de 1,51 à 1,42 ms. L'empreinte de l'état est la même à chaque tick, sur 200 ticks (sous Linux).
+Mesuré sur le PC fixe, même code : tick de la ville de la démo de 1,66 à 1,50 ms, foule et caisses de 1,51 à 1,42 ms. L'empreinte de l'état est la même à chaque tick, sur 200 ticks (sous Linux). Serveur entier sous Linux, avec ses envois : ville 6,8 à 5,8 ms, village 3D et 60 bots 3,8 à 3,2, carte 2D et 200 bots 3,1 à 2,4.
 
 | Sujet | Choix | Raison |
 |---|---|---|
