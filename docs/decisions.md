@@ -4615,7 +4615,7 @@ Au lac de montagne en qualité moyenne, les nuages étaient le plus gros poste a
 | Fond d'un nuage | Quand il reste moins d'un quart (`DEEP`) de ce qui est derrière à voir, les pas suivants gardent la lumière du dernier point calculé. L'opacité, elle, reste calculée à chaque pas |
 | Face au soleil | Le bord d'un nuage y brille par transparence et change vite : le seuil descend à un vingtième (`DEEP_BACKLIT`). Sans cela, l'écart à contre-jour était cinq fois plus grand |
 | Écart | Contre le calcul d'avant, image isolée en 480x270 : 0,02 à 0,26 niveau sur 255 en moyenne selon le ciel. L'image affichée, reprise d'une image à l'autre, s'écarte déjà d'environ 3 niveaux du calcul complet |
-| Mesure | À faire sur PC-THOMAS (essai `nuages-legers`) |
+| Mesure | PC-THOMAS, lac, qualité moyenne (essai rapide) : nuages 2,67 à 2,86 ms avant, 1,95 à 2,05 ms après, soit un quart à 30 % de moins ; carte 10,60 à 11,25 ms, puis 9,96 et 9,99 ms. Sur les huit images comparées, 0,07 niveau d'écart au plus en moyenne. Qualités basse et haute : essai complet `nuages-legers` à lire |
 
 ## Ciel caché par le décor (2 janvier 2027)
 
