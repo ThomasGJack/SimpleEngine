@@ -958,7 +958,7 @@ impl Renderer3d {
                 });
             self.warm_parts
                 .push(std::mem::replace(encoder, next).finish());
-        } else if self.halving && self.timer.is_half(label) {
+        } else if self.more_to_come && self.timer.is_half(label) && self.halving {
             self.halving = false;
             let next = gpu
                 .device

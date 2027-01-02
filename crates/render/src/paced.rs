@@ -253,6 +253,8 @@ fn run(shared: &Shared, device: &wgpu::Device, queue: &wgpu::Queue) {
             let mut state = shared.lock();
             loop {
                 if let Some(pair) = state.next.take() {
+                    // La moitié déjà envoyée était celle de cette paire, pas de l'image suivante.
+                    state.half = None;
                     break pair;
                 }
                 if state.stop {
@@ -266,7 +268,6 @@ fn run(shared: &Shared, device: &wgpu::Device, queue: &wgpu::Queue) {
         shared.update(|s| {
             s.copied = s.copied.max(s.shown + 1);
             s.shown += 1;
-            s.half = None;
             s.broken |= shown.is_none();
         });
     }
@@ -313,7 +314,11 @@ fn show(
                 s.counts.real += 1;
                 s.counts.held_ms = held.as_secs_f32() * 1000.0;
             }
-            s.at.push_back(Instant::now());
+        });
+    };
+    let seen = |at: Instant| {
+        shared.update(|s| {
+            s.at.push_back(at);
             while s.at.len() > KEPT {
                 s.at.pop_front();
             }
@@ -335,11 +340,16 @@ fn show(
     });
     let done = Instant::now();
     let half = period.half(done);
+    if first.is_some() {
+        // Présentée plus tôt, l'image créée n'est visible qu'une fois calculée.
+        seen(done);
+    }
     if waited.is_ok() && first.is_some() {
         wait_moment(shared, done + half * 9 / 10, done);
         held = done.elapsed();
     }
     present(frame, false, held);
+    seen(Instant::now());
     Some(())
 }
 

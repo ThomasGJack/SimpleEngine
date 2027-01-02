@@ -881,6 +881,9 @@ impl WindowRenderer {
         if let Some((half, ms)) = three.take_first_half() {
             self.gpu.queue.submit([half]);
             creation.presenter.half_sent(ms);
+        } else {
+            // Rien à calculer pendant l'attente : la vraie image part tout de suite.
+            creation.presenter.half_sent(0.0);
         }
         let asked = crate::clock::Instant::now();
         creation.presenter.wait_shown();
