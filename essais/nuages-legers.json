@@ -1,0 +1,193 @@
+{
+ "titre": "Nuages des cartes sans rayons",
+ "versions": {
+  "avant": "d9e10515a6dc016cca1c2ccd90204282e745de92"
+ },
+ "cibles": [
+  "client/banc_jeu"
+ ],
+ "passages": 2,
+ "chiffres": {
+  "carte graphique (ms)": ": GPU ([\\d.]+) ms, CPU",
+  "processeur (ms)": ", CPU ([\\d.]+) ms$",
+  "scène (ms)": "^\\s*([\\d.]+) ms\\s+scène",
+  "Lueur (ms)": "^\\s*([\\d.]+) ms\\s+Lueur",
+  "sonde de reflets (ms)": "^\\s*([\\d.]+) ms\\s+sonde de reflets",
+  "sondes GI (ms)": "^\\s*([\\d.]+) ms\\s+sondes GI",
+  "ombres (ms)": "^\\s*([\\d.]+) ms\\s+ombres\\s*$",
+  "nuages (ms)": "^\\s*([\\d.]+) ms\\s+nuages",
+  "éclairage écran (ms)": "^\\s*([\\d.]+) ms\\s+post : éclairage écran",
+  "exposition et bloom (ms)": "^\\s*([\\d.]+) ms\\s+post : exposition",
+  "composition (ms)": "^\\s*([\\d.]+) ms\\s+post : composition",
+  "brouillard (ms)": "^\\s*([\\d.]+) ms\\s+brouillard",
+  "passe tardive (ms)": "^\\s*([\\d.]+) ms\\s+passe tardive",
+  "Maille (ms)": "^\\s*([\\d.]+) ms\\s+Maille \\(",
+  "ombre des nuages (ms)": "^\\s*([\\d.]+) ms\\s+ombre des nuages"
+ },
+ "mesures": [
+  {
+   "nom": "bas-4",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "low",
+    "--set",
+    "{\"sky\":{\"resolution\":2,\"refresh\":4}}"
+   ]
+  },
+  {
+   "nom": "bas-16",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "low",
+    "--set",
+    "{\"sky\":{\"resolution\":2,\"refresh\":16}}"
+   ],
+   "contre": "bas-4"
+  },
+  {
+   "nom": "moyen-plein",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "medium",
+    "--set",
+    "{\"sky\":{\"resolution\":1,\"refresh\":16}}"
+   ]
+  },
+  {
+   "nom": "moyen-moitie",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "medium",
+    "--set",
+    "{\"sky\":{\"resolution\":2,\"refresh\":16}}"
+   ],
+   "contre": "moyen-plein"
+  }
+ ],
+ "images": [
+  {
+   "nom": "images-bas-4",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "low",
+    "--set",
+    "{\"sky\":{\"resolution\":2,\"refresh\":4}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-bas-16",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "low",
+    "--set",
+    "{\"sky\":{\"resolution\":2,\"refresh\":16}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-moyen-plein",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "medium",
+    "--set",
+    "{\"sky\":{\"resolution\":1,\"refresh\":16}}",
+    "--png",
+    "{images}"
+   ]
+  },
+  {
+   "nom": "images-moyen-moitie",
+   "version": "avant",
+   "banc": "banc_jeu",
+   "args": [
+    "--project",
+    "demos/lac-de-montagne",
+    "--cine",
+    "cine/travelling.secine",
+    "--size",
+    "1920x1080",
+    "--frames",
+    "240",
+    "--quality",
+    "medium",
+    "--set",
+    "{\"sky\":{\"resolution\":2,\"refresh\":16}}",
+    "--png",
+    "{images}"
+   ]
+  }
+ ]
+}
