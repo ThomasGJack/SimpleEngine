@@ -4604,6 +4604,18 @@ Les modèles du lac ne sont pas dans le dépôt et manquaient à l'essai : ces c
 | Limite | Seule l'étendue la plus proche de la caméra compte, et pas un liquide qui coule en suivant le relief |
 | Essai | `a_lake_bed_does_not_glare` (`tests/lumiere.rs`) |
 
+## Nuages : ne calculer que ce qui se voit (2 janvier 2027)
+
+Au lac de montagne en qualité moyenne, les nuages étaient le plus gros poste après la scène : 2,4 à 3,1 ms sur une RTX 5070 Ti. Chaque pas dans un nuage cherche sa lumière dans six directions, soit une trentaine de lectures ou plus.
+
+| Sujet | Décision |
+|---|---|
+| Sous les nuages | S'il ne pleut nulle part, un pas entièrement sous leur base ne lit plus rien : il n'y a que de l'air. La longueur des pas ne change pas, l'image est identique au pixel près |
+| Fond d'un nuage | Quand il reste moins d'un quart (`DEEP`) de ce qui est derrière à voir, les pas suivants gardent la lumière du dernier point calculé. L'opacité, elle, reste calculée à chaque pas |
+| Face au soleil | Le bord d'un nuage y brille par transparence et change vite : le seuil descend à un vingtième (`DEEP_BACKLIT`). Sans cela, l'écart à contre-jour était cinq fois plus grand |
+| Écart | Contre le calcul d'avant, image isolée en 480x270 : 0,02 à 0,26 niveau sur 255 en moyenne selon le ciel. L'image affichée, reprise d'une image à l'autre, s'écarte déjà d'environ 3 niveaux du calcul complet |
+| Mesure | À faire sur PC-THOMAS (essai `nuages-legers`) |
+
 ## Ciel caché par le décor (2 janvier 2027)
 
 Au lac de montagne, montagnes, sapins et maisons cachent la plus grande part du ciel, mais la Voûte en calculait tous les nuages.
