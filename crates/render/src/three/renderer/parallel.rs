@@ -148,6 +148,15 @@ pub(super) fn par_each<T: Send, F: Fn(T) + Sync + Send>(parts: Vec<T>, f: F) {
     parts.into_par_iter().with_max_len(1).for_each(f);
 }
 
+/// [`par_each`] si le travail total (`work` éléments) en vaut la peine, sinon en séquentiel.
+pub(super) fn par_each_if<T: Send, F: Fn(T) + Sync + Send>(work: usize, parts: Vec<T>, f: F) {
+    if work < 8192 {
+        parts.into_iter().for_each(f);
+    } else {
+        par_each(parts, f);
+    }
+}
+
 /// Navigateur (phase 38) : comme [`par_each`] natif, en séquentiel.
 #[cfg(target_arch = "wasm32")]
 pub(super) fn par_each<T, F: Fn(T)>(parts: Vec<T>, f: F) {

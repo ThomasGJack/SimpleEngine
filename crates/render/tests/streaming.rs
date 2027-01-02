@@ -76,7 +76,7 @@ fn near_camera(i: usize) -> Camera3d {
     let z = -(i as f32) * 20.0;
     Camera3d {
         far: 12.0,
-        ..Camera3d::look_at(Vec3::new(0.0, 0.0, z + 6.0), Vec3::new(0.0, 0.0, z))
+        ..Camera3d::look_at(Vec3::new(0.0, 0.0, z + 7.0), Vec3::new(0.0, 0.0, z))
     }
 }
 
@@ -131,14 +131,14 @@ fn tight_budget_evicts_unseen_models_and_brings_them_back() {
         ..Frame3d::new(camera_at(0), &[])
     })
     .unwrap();
-    // Cubes de 4 m qui remplissent l'image : textures voulues à pleine résolution.
+    // Cubes étirés vus à 1 m de leur bout : leurs textures sont voulues à pleine résolution.
     let instances: Vec<ModelInstance> = (0..24u32)
         .map(|i| {
             let id = r.load_model(&big_cube(i)).unwrap();
             ModelInstance::new(
                 id,
                 Mat4::from_scale_rotation_translation(
-                    Vec3::splat(4.0),
+                    Vec3::new(1.0, 1.0, 12.0),
                     glam::Quat::IDENTITY,
                     Vec3::new(0.0, 0.0, -(i as f32) * 20.0),
                 ),

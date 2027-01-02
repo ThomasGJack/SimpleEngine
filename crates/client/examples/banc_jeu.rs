@@ -4,7 +4,7 @@
 //! cargo run --release -p client --example banc_jeu -- --project demos/dernier-virage
 //!     [--scene scenes/rassemblement.sescene] [--quality low,high] [--size 1600x900]
 //!     [--frames 120] [--set '{"lueur":{"enabled":false}}'] [--png dossier] [--at 0,5]
-//!     [--cine cine/travelling.secine] [--warmup 90] [--beside yes] [--cache dossier]
+//!     [--cine cine/travelling.secine] [--warmup 90] [--beside yes] [--shaders later] [--cache dossier]
 //! ```
 //!
 //! La caméra suit le tracé d'une course (`TrackPoint`), voitures devant elle ; sans tracé, elle
@@ -51,6 +51,8 @@ struct Options {
     at: Option<Vec3>,
     cine: Option<Cinematic>,
     warmup: u32,
+    /// Ne pas finir les shaders avant la mesure : sur un rendu logiciel, cela prend des minutes.
+    shaders_later: bool,
     beside: bool,
     cache: Option<PathBuf>,
 }
@@ -67,6 +69,7 @@ fn parse() -> Result<Options> {
         at: None,
         cine: None,
         warmup: WARMUP,
+        shaders_later: false,
         beside: false,
         cache: None,
     };
@@ -95,6 +98,7 @@ fn parse() -> Result<Options> {
             "--set" => o.set = Some(serde_json::from_str(&value)?),
             "--cine" => cine = Some(value),
             "--warmup" => o.warmup = value.parse()?,
+            "--shaders" => o.shaders_later = value == "later",
             "--beside" => o.beside = value == "yes",
             "--cache" => {
                 o.beside = true;
@@ -108,7 +112,7 @@ fn parse() -> Result<Options> {
                 o.at = Some(Vec3::new(x.trim().parse()?, 0.0, z.trim().parse()?));
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png, --at, --cine, --warmup, --beside, --cache"
+                "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png, --at, --cine, --warmup, --beside, --shaders, --cache"
             ),
         }
     }
@@ -313,7 +317,11 @@ fn main() -> Result<()> {
             arriving = models.coming().is_some() || se_render::images_to_lighten() > 0;
         }
         let mut passes: Vec<(String, f64)> = Vec::new();
+        let mut stages: Vec<(String, f64)> = Vec::new();
         let (mut gpu, mut cpu, mut counts) = (0.0, 0.0, Value::Null);
+        let mut shadows = (0u64, 0.0f64);
+        // Secondes à finir les shaders avant la mesure, puis millisecondes à en attendre pendant.
+        let mut shaders = (0.0, 0.0);
         let mut whole: Vec<f64> = Vec::new();
         let (mut moved, mut memory) = ((0, 0), String::new());
         for frame in 0..o.warmup + o.frames {
@@ -356,6 +364,14 @@ fn main() -> Result<()> {
             let shot = (frame.checked_sub(o.warmup))
                 .filter(|f| f % every == every - 1)
                 .and(o.png.as_ref());
+            if frame == o.warmup && !o.shaders_later {
+                // Hors écran, une image attend ses shaders au lieu de montrer l'objet plus tard : ceux
+                // que la caméra découvrirait pendant la mesure se finissent ici, et se comptent à part.
+                let since = std::time::Instant::now();
+                let gpu = renderer.gpu().clone();
+                renderer.renderer_3d()?.prepare_pipelines(&gpu, &post);
+                shaders = (since.elapsed().as_secs_f64(), 0.0);
+            }
             let started = std::time::Instant::now();
             let image =
                 with_offscreen_frame(&mut renderer, o.size, &mut engine, &mut models, |r, f| {
@@ -382,17 +398,26 @@ fn main() -> Result<()> {
             }
             if frame + 1 == o.warmup + o.frames {
                 memory = format!(
-                    "modèles : {:.0} Mo sur {:.0} Mo permis, {:.0} Mo pour tout garder ; {} envois et {} retraits pendant la mesure",
+                    "modèles : {:.0} Mo sur {:.0} Mo permis, {:.0} Mo pour tout garder, {:.0} Mo utiles à cette vue, {} modèles flous ; {} envois et {} retraits pendant la mesure",
                     streaming.resident_mb,
                     streaming.budget_mb,
                     streaming.full_mb,
+                    streaming.useful_mb,
+                    streaming.degraded_models,
                     streaming.loads_total - moved.0,
                     streaming.evictions_total - moved.1
                 );
             }
             whole.push(spent);
+            shaders.1 += f64::from(profile.pipelines_ms);
             gpu += f64::from(profile.gpu_ms);
             cpu += f64::from(profile.cpu_ms);
+            for stage in &profile.cpu_stages {
+                match stages.iter_mut().find(|(n, _)| *n == stage.name) {
+                    Some(known) => known.1 += f64::from(stage.ms),
+                    None => stages.push((stage.name.clone(), f64::from(stage.ms))),
+                }
+            }
             for pass in &profile.passes {
                 match passes.iter_mut().find(|(n, _)| *n == pass.name) {
                     Some(known) => known.1 += f64::from(pass.ms),
@@ -402,6 +427,8 @@ fn main() -> Result<()> {
             if let Some(info) = engine.world.get_resource::<RenderInfo>() {
                 counts = info.profile.clone();
             }
+            shadows.0 += profile.shadow_triangles;
+            shadows.1 += f64::from(profile.shadow_sun_drawn);
         }
         let n = f64::from(o.frames);
         println!(
@@ -411,6 +438,15 @@ fn main() -> Result<()> {
             cpu / n
         );
         println!("  {memory}");
+        println!(
+            "  ombres : {:.0} triangles et {:.2} carte du soleil redessinés par image",
+            shadows.0 as f64 / n,
+            shadows.1 / n
+        );
+        println!(
+            "  shaders : {:.2} s à les finir avant la mesure, {:.0} ms à en attendre pendant",
+            shaders.0, shaders.1
+        );
         let device = renderer.gpu().clone();
         if let Some(spared) = renderer.renderer_3d()?.spared_shadow_rays(&device) {
             let [sun, first, second] = spared.map(|share| share * 100.0);
@@ -426,6 +462,9 @@ fn main() -> Result<()> {
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (name, ms) in passes {
             println!("  {:7.3} ms  {name}", ms / n);
+        }
+        for (name, ms) in stages {
+            println!("  processeur : {:7.3} ms  {name}", ms / n);
         }
         if let Some(counts) = counts.as_object_mut() {
             counts.remove("passes");

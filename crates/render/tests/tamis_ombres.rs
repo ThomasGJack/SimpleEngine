@@ -8,8 +8,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, Frame3d, ImageData, ModelData, ModelInstance, OffscreenRenderer,
-    PointLight, PostSettings, Quality, RenderProfile,
+    AntiAliasing, Camera3d, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
+    OffscreenRenderer, PointLight, PostSettings, Quality, RenderProfile,
 };
 
 fn renderer() -> Option<OffscreenRenderer> {
@@ -223,4 +223,58 @@ fn shadowed_lights_are_the_ones_near_the_camera() {
     };
     let (_, p) = shot(&mut r, &f);
     assert_eq!(p.shadow_maps_rendered, 3 + 4 * 6, "{}", p.summary());
+}
+
+/// Une caméra qui marche, un cube qui roule et une vitre : les ombres refaites carré par carré
+/// sont celles d'une image isolée, pour une petite part du dessin.
+#[test]
+fn a_walking_camera_redraws_a_few_pages_and_the_image_does_not_change() {
+    let (Some(mut a), Some(mut b)) = (renderer(), renderer()) else {
+        return;
+    };
+    let mut post = settings(true);
+    for quality in [Quality::Medium, Quality::High] {
+        post.shadows = PostSettings::preset(quality).shadows;
+        post.shadows.resolution = 1024;
+        post.shadows.far_cascade_interval = 1;
+        post.shadows.point_shadows = false;
+        let (sa, sb) = (scene(&mut a), scene(&mut b));
+        let mut instances = sa.instances.clone();
+        instances[9].material = Some(MaterialOverride {
+            base_color: [0.9, 0.2, 0.1, 0.4],
+            ..MaterialOverride::default()
+        });
+        let start = instances[3].transform;
+        let (mut drawn, mut maps) = (0.0, 0);
+        for step in 0..14 {
+            let s = step as f32;
+            instances[3].transform = Mat4::from_translation(Vec3::new(s * 0.11, 0.0, 0.0)) * start;
+            let along = Vec3::new(0.35, 0.02, -0.4) * s;
+            let camera = Camera3d::look_at(
+                sa.camera.position + along,
+                sa.camera.target + along + Vec3::new(s * 0.3, 0.0, 0.0),
+            );
+            let f = |s, continuous| Frame3d {
+                post: post.clone(),
+                camera,
+                ..frame(s, &instances, continuous)
+            };
+            let (img_a, p) = shot(&mut a, &f(&sa, step > 0));
+            let (img_b, q) = shot(&mut b, &f(&sb, false));
+            if step > 0 {
+                drawn += p.shadow_sun_drawn;
+                maps += 1;
+                assert!(p.shadow_drawn < q.shadow_drawn, "{}", p.summary());
+            }
+            let changed = different_pixels(&img_a, &img_b);
+            assert!(
+                changed <= 2,
+                "{quality:?}, image {step} : {changed} pixels changent\n{}",
+                p.summary()
+            );
+        }
+        let each = drawn / maps as f32;
+        eprintln!("{quality:?} : {each:.2} carte du soleil redessinée par image");
+        assert!(each < 1.0, "{each}");
+    }
 }

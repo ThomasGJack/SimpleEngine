@@ -85,6 +85,15 @@ impl Frustum {
             .any(|p| points.iter().all(|q| p.xyz().dot(*q) + p.w < 0.0))
     }
 
+    /// La même pyramide dans le repère d'un objet posé par `transform`.
+    pub(crate) fn seen_from(&self, transform: Mat4) -> Self {
+        let back = transform.transpose();
+        Self {
+            planes: self.planes.map(|p| back * p),
+            count: self.count,
+        }
+    }
+
     /// Boîte alignée (centre, demi-taille) contre la pyramide.
     #[must_use]
     pub fn aabb(&self, center: Vec3, half: Vec3) -> Side {

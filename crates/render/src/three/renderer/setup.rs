@@ -241,6 +241,47 @@ impl Renderer3d {
                 },
             )
         });
+        let shadow_wipes = [
+            (None, Some(wgpu::CompareFunction::Always)),
+            (Some(SUN_TINT_FORMAT), None),
+        ]
+        .map(|(color, depth)| {
+            let target = [color.map(|format| wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })];
+            crate::three::pipelines::render(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("se_render.shadow_wipe"),
+                    layout: Some(&shadow_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shadow_shader,
+                        entry_point: Some("vs_wipe"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: depth.map(|compare| wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(compare),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: color.map(|_| wgpu::FragmentState {
+                        module: &shadow_shader,
+                        entry_point: Some("fs_wipe"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &target,
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            )
+        });
         // Hystérésis : nouvelle valeur × (1 − h) + ancienne × h, h = constante de mélange.
         let hysteresis = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::OneMinusConstant,
@@ -273,8 +314,8 @@ impl Renderer3d {
             },
         );
         let view_buffer = slot_buffer(device, "se_render.views3d", VIEW_SLOTS);
-        // Un emplacement de plus pour la pré-passe des occulteurs (phase 93) et un pour l'abri.
-        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", COVER_SLOT + 1);
+        // Avec la pré-passe des occulteurs (phase 93), l'abri et les morceaux de cascades.
+        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", ALL_SHADOW_SLOTS);
         let gi_params = slot_buffer(device, "se_render.gi_params", MAX_GI_PROBES / GI_CHUNK);
         let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.lights3d"),
@@ -288,6 +329,9 @@ impl Renderer3d {
         let cover = CoverMap::new(device);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
+            // Les cartes du soleil se referment sur elles-mêmes (`sun_map_uv`).
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             compare: Some(wgpu::CompareFunction::LessEqual),
@@ -295,6 +339,9 @@ impl Renderer3d {
         });
         let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.env_sampler"),
+            // La carte des vitres teintées se referme sur elle-même, comme celles des ombres.
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
@@ -603,6 +650,7 @@ impl Renderer3d {
             sun_shadows,
             sun_tint,
             sun_tint_pipelines,
+            shadow_wipes,
             sun_cascades: 1,
             point_shadows,
             cover,

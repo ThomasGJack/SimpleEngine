@@ -677,10 +677,12 @@ mod tests {
         let mut post = se_render::PostSettings::preset(se_render::Quality::Low);
         post.streaming.budget_mb = 64;
         let mut big = ModelData::cube(1.0, [1.0; 4]);
-        big.images = vec![ImageData::from_rgba(2048, 2048, vec![200; 2048 * 2048 * 4]).unwrap()];
         big.materials[0].base_color_texture = Some(0);
         let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
-        for _ in 0..12 {
+        // Une image différente par modèle : la même ne compterait qu'une fois.
+        for shade in 100..112 {
+            let pixels = vec![shade; 2048 * 2048 * 4];
+            big.images = vec![ImageData::from_rgba(2048, 2048, pixels).unwrap()];
             three.load_dynamic_model(gpu, &big, None).unwrap();
         }
         let camera = se_render::Camera3d::look_at(Vec3::new(0.0, 0.5, 3.0), Vec3::ZERO);
