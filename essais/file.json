@@ -9,6 +9,7 @@
   "solveur-immeuble",
   "ciel-cache",
   "affichage-leger",
+  "memoire-des-surfaces-2",
   "detail-variable-cout",
   "pages-virtuelles",
   "feuilles-decoupees",
@@ -18,7 +19,6 @@
   "pgo",
   "feuillages-caches-lac",
   "cartes-sans-rayons-lac",
-  "memoire-des-surfaces-2",
   "cartes-sans-rayons-effets",
   "calculs-du-jeu-lac"
  ]
