@@ -1,0 +1,241 @@
+{
+ "piste": "ciel-cache-carres-eclair",
+ "titre": "Ciel caché par le décor : rayons regroupés en carrés",
+ "versions": {
+  "damier": "e05e90f8d43d88acfcdd524b63528bd85e0a9ce3",
+  "carres": "f601119030caa3ccbc7bcf37894718ab0d72274d"
+ },
+ "etat": "interrompu (essai en cours)",
+ "mesures": {
+  "lac-bas-carres": {
+   "carte graphique (ms)": {
+    "mediane": 5.82,
+    "min": 5.82,
+    "max": 5.82,
+    "passages": 1
+   },
+   "processeur (ms)": {
+    "mediane": 2.31,
+    "min": 2.31,
+    "max": 2.31,
+    "passages": 1
+   },
+   "scène (ms)": {
+    "mediane": 2.015,
+    "min": 2.015,
+    "max": 2.015,
+    "passages": 1
+   },
+   "Lueur (ms)": {
+    "mediane": 0.001,
+    "min": 0.001,
+    "max": 0.001,
+    "passages": 1
+   },
+   "sonde de reflets (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "sondes GI (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "ombres (ms)": {
+    "mediane": 0.437,
+    "min": 0.437,
+    "max": 0.437,
+    "passages": 1
+   },
+   "nuages (ms)": {
+    "mediane": 1.578,
+    "min": 1.578,
+    "max": 1.578,
+    "passages": 1
+   },
+   "exposition et bloom (ms)": {
+    "mediane": 0.055,
+    "min": 0.055,
+    "max": 0.055,
+    "passages": 1
+   },
+   "composition (ms)": {
+    "mediane": 0.052,
+    "min": 0.052,
+    "max": 0.052,
+    "passages": 1
+   },
+   "brouillard (ms)": {
+    "mediane": 0.113,
+    "min": 0.113,
+    "max": 0.113,
+    "passages": 1
+   },
+   "passe tardive (ms)": {
+    "mediane": 0.016,
+    "min": 0.016,
+    "max": 0.016,
+    "passages": 1
+   },
+   "Maille (ms)": {
+    "mediane": 0.0,
+    "min": 0.0,
+    "max": 0.0,
+    "passages": 1
+   },
+   "ombre des nuages (ms)": {
+    "mediane": 0.024,
+    "min": 0.024,
+    "max": 0.024,
+    "passages": 1
+   },
+   "profondeur d'abord (ms)": {
+    "mediane": 0.416,
+    "min": 0.416,
+    "max": 0.416,
+    "passages": 1
+   }
+  }
+ },
+ "passages": [
+  {
+   "mesure": "lac-bas-damier",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.17,
+    "processeur (ms)": 2.31,
+    "scène (ms)": 2.017,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.438,
+    "nuages (ms)": 1.93,
+    "exposition et bloom (ms)": 0.055,
+    "composition (ms)": 0.051,
+    "brouillard (ms)": 0.112,
+    "passe tardive (ms)": 0.018,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.023,
+    "profondeur d'abord (ms)": 0.416
+   },
+   "secondes": 32.5
+  },
+  {
+   "mesure": "lac-bas-carres",
+   "passage": 0,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 48 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 5.86,
+    "processeur (ms)": 2.35,
+    "scène (ms)": 2.016,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.438,
+    "nuages (ms)": 1.606,
+    "exposition et bloom (ms)": 0.055,
+    "composition (ms)": 0.051,
+    "brouillard (ms)": 0.112,
+    "passe tardive (ms)": 0.017,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024,
+    "profondeur d'abord (ms)": 0.416
+   },
+   "secondes": 32.7
+  },
+  {
+   "mesure": "lac-bas-carres",
+   "passage": 1,
+   "essai": 0,
+   "fausse": null,
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 48 °C",
+    "PC utilisé pendant ce passage, chiffre confirmé par un autre"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 5.82,
+    "processeur (ms)": 2.31,
+    "scène (ms)": 2.015,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.437,
+    "nuages (ms)": 1.578,
+    "exposition et bloom (ms)": 0.055,
+    "composition (ms)": 0.052,
+    "brouillard (ms)": 0.113,
+    "passe tardive (ms)": 0.016,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024,
+    "profondeur d'abord (ms)": 0.416
+   },
+   "secondes": 32.4
+  },
+  {
+   "mesure": "lac-bas-damier",
+   "passage": 1,
+   "essai": 0,
+   "fausse": "clavier ou souris utilisés",
+   "notes": [
+    "carte peu utilisée"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.91,
+    "processeur (ms)": 38.14,
+    "scène (ms)": 2.235,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.0,
+    "ombres (ms)": 0.507,
+    "nuages (ms)": 2.145,
+    "exposition et bloom (ms)": 0.077,
+    "composition (ms)": 0.056,
+    "brouillard (ms)": 0.171,
+    "passe tardive (ms)": 0.018,
+    "Maille (ms)": 0.001,
+    "ombre des nuages (ms)": 0.029,
+    "profondeur d'abord (ms)": 0.436
+   },
+   "secondes": 84.5
+  },
+  {
+   "mesure": "lac-bas-damier",
+   "passage": 1,
+   "essai": 1,
+   "fausse": "mémoire de la carte ralentie pendant 46% du passage",
+   "notes": [
+    "mémoire 14001 MHz, cœur 2872 MHz, 52 °C"
+   ],
+   "chiffres": {
+    "carte graphique (ms)": 6.38,
+    "processeur (ms)": 2.67,
+    "scène (ms)": 2.11,
+    "Lueur (ms)": 0.001,
+    "sonde de reflets (ms)": 0.0,
+    "sondes GI (ms)": 0.001,
+    "ombres (ms)": 0.445,
+    "nuages (ms)": 1.994,
+    "exposition et bloom (ms)": 0.057,
+    "composition (ms)": 0.051,
+    "brouillard (ms)": 0.113,
+    "passe tardive (ms)": 0.017,
+    "Maille (ms)": 0.0,
+    "ombre des nuages (ms)": 0.024,
+    "profondeur d'abord (ms)": 0.422
+   },
+   "secondes": 39.1
+  }
+ ]
+}
